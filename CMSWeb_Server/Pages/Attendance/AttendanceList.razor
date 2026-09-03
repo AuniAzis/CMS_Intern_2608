@@ -1,0 +1,910 @@
+﻿@page "/attendance/{id:int}"
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin ,TeachingAsistant, VisitingFaculty")]
+
+@inject IJSRuntime _jsRuntime
+@inject IAttendanceScheduleRepository _attendanceScheduleRepository
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject IClassRepository _classRepository
+@inject IRoomRepository _roomRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IUserRepository _userRepository
+@inject IPublicHolidayRepository _publicHolidayRepository
+@inject ISemesterRepository _semesterRepository
+@inject IClassTimetableRepository _classTimetableRepository
+@inject IStudentRepository _studentRepository
+
+@inject NavigationManager _navigationManager
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@using System.Linq
+
+<h3>Attendance List Class : @Class.Name</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1500px">
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+        AllowTextWrap="true"
+        DataSource="tableData" Toolbar="@toolbar">
+
+            <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Both"></GridTextWrapSettings>
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Dialog" AllowAdding="@(!IsVisitingFaculty)" AllowEditing="@(!IsVisitingFaculty)" AllowDeleting="@(!IsVisitingFaculty)">
+                <HeaderTemplate>
+                    <span style="font-size:18px;">@(GetEditDialogHeaderText(context as AttendanceScheduleDTO))</span>
+                </HeaderTemplate>
+                <Template>
+                    @{
+                        var attendance = (context as AttendanceScheduleDTO);
+                        <div class="d-flex flex-column gap-3 mb-3 mt-1">
+                            <div class="mb-3">
+                                <label class="form-label" style="color:Dimgrey; font-weight:600;">Date</label>
+                                <SfDatePicker @bind-Value="@((context as AttendanceScheduleDTO).AttendanceDate)"
+                                TValue="DateTime"
+                                FloatLabelType="@FloatLabelType.Never"
+                                Format="dd-MM-yyyy"
+                                Start="@CalendarView.Year">
+                                </SfDatePicker>
+                            </div>
+                            <div class="row">
+                                <div class="col mb-3">
+                                    <label class="form-label" style="color:Dimgrey; font-weight:600;">Time Start</label>
+                                    <SfTimePicker @bind-Value="@((context as AttendanceScheduleDTO).TimeStart)"
+                                    TValue="DateTime"
+                                    FloatLabelType="@FloatLabelType.Never"
+                                    Format="hh:mm tt"
+                                    Start="@DateTime.Now"
+                                    Step="30">
+                                    </SfTimePicker>
+                                </div>
+                                <div class="col mb-3">
+                                    <label class="form-label" style="color:Dimgrey; font-weight:600;">Time End</label>
+                                    <SfTimePicker @bind-Value="@((context as AttendanceScheduleDTO).TimeEnd)"
+                                    TValue="DateTime"
+                                    FloatLabelType="@FloatLabelType.Never"
+                                    Format="hh:mm tt"
+                                    Start="@DateTime.Now"
+                                    Step="30">
+                                    </SfTimePicker>
+                                </div>
+                            </div>
+                            <div class="row">
+                                <div class="col mb-3">
+                                    <label class="form-label" style="color:Dimgrey; font-weight:600;">Class Type</label>
+                                    <SfDropDownList DataSource="TypeList" TItem="string" TValue="string" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    @bind-Value="((context as AttendanceScheduleDTO).ClassType)">
+                                    </SfDropDownList>
+                                </div>
+                                <div class="col mb-3">
+                                    <label class="form-label" style="color:Dimgrey; font-weight:600;">Room</label>
+                                    <SfDropDownList @bind-value="@((context as AttendanceScheduleDTO).RoomId)"
+                                    ID="RoomId"
+                                    DataSource="roomDataActive" TItem="RoomLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int?">
+                                        <DropDownListFieldSettings Text="Name" Value="RoomId">
+                                        </DropDownListFieldSettings>
+                                    </SfDropDownList>
+                                </div>
+                            </div>
+
+                            <div class="row">
+                                <div class="col mb-3">
+                                    <label class="form-label" style="color:Dimgrey; font-weight:600;">Sub-Group (for split sessions, e.g. lab/practical groups)</label>
+                                    <SfDropDownList DataSource="SubGroupList" TItem="string" TValue="string" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    Placeholder="All Students (no split)"
+                                    @bind-Value="((context as AttendanceScheduleDTO).SubGroup)">
+                                    </SfDropDownList>
+                                    <small class="text-muted">Leave empty for full-class sessions (e.g. lectures). Select a group for split sessions (e.g. lab Group A, Group B).</small>
+                                </div>
+                            </div>
+
+                            <div class="row">
+                                <div class="col mb-3">
+                                    <label class="form-label" style="color:Dimgrey; font-weight:600;">Is within calculated week? (Long: week 3 - 12, Short: week 2 - 5)</label>
+                                    <SfCheckBox @bind-Checked="((context as AttendanceScheduleDTO).CalculateAttendance)">
+                                    </SfCheckBox>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </Template>
+                <FooterTemplate>
+                    <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                    <SfButton OnClick="@Cancel">Cancel</SfButton>
+                </FooterTemplate>
+            </GridEditSettings>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+            OnActionBegin="ActionBeginHandler"
+            OnActionComplete="ActionCompleteHandler"
+            CommandClicked="OnCommandClicked"
+            RowDataBound="RowBound"
+            TValue="AttendanceScheduleDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="50px">
+                    <Template>
+                        @{
+                            var val = GetRowCounter(context as AttendanceScheduleDTO);
+                            @val
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(AttendanceScheduleDTO.Id) HeaderText="ID" Visible=false></GridColumn>
+
+                <GridColumn HeaderText="Class Id" Field="@nameof(AttendanceScheduleDTO.ClassId)" DefaultValue="@Class.Id" Visible="false"></GridColumn>
+
+                <GridColumn HeaderText="Date" Field="@nameof(AttendanceScheduleDTO.AttendanceDate)" EditType="EditType.DateTimePickerEdit" Format="dd/MM/yyyy" DefaultValue="@(DateTime.Now)" Width="110px"></GridColumn>
+                <GridColumn HeaderText="Wk" AllowEditing="false" Width="50px" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{
+                            var item = context as AttendanceScheduleDTO;
+                            var weekNum = GetWeekNumber(item.AttendanceDate);
+                            if (!item.CalculateAttendance)
+                            {
+                                <span style="font-weight:bold; color:#d9534f;">@weekNum</span>
+                            }
+                            else
+                            {
+                                @weekNum
+                            }
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Start" Field="@nameof(AttendanceScheduleDTO.TimeStart)" EditType="EditType.DateTimePickerEdit" Format="hh:mm tt" DefaultValue="@(DateTime.Now)" Width="95px"></GridColumn>
+                <GridColumn HeaderText="End" Field="@nameof(AttendanceScheduleDTO.TimeEnd)" EditType="EditType.DateTimePickerEdit" Format="hh:mm tt" DefaultValue="@(DateTime.Now)" Width="95px"></GridColumn>
+                <GridColumn HeaderText="Type" Field="@nameof(AttendanceScheduleDTO.ClassType)" Width="120px">
+                    <EditTemplate>
+                        <SfDropDownList DataSource="TypeList" TItem="string" TValue="string" AllowFiltering="true"
+                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                        @bind-Value="((context as AttendanceScheduleDTO).ClassType)">
+                        </SfDropDownList>
+                    </EditTemplate>
+                </GridColumn>
+                <GridColumn HeaderText="Group" Field="@nameof(AttendanceScheduleDTO.SubGroup)" Width="80px" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{
+                            var grpItem = context as AttendanceScheduleDTO;
+                            if (!string.IsNullOrWhiteSpace(grpItem?.SubGroup))
+                            {
+                                <span class="badge bg-info text-dark">@grpItem.SubGroup</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">All</span>
+                            }
+                        }
+                    </Template>
+                    <EditTemplate>
+                        <SfDropDownList DataSource="SubGroupList" TItem="string" TValue="string" AllowFiltering="true"
+                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                        Placeholder="All Students"
+                        @bind-Value="((context as AttendanceScheduleDTO).SubGroup)">
+                        </SfDropDownList>
+                    </EditTemplate>
+                </GridColumn>
+                <GridColumn HeaderText="Room" Field="@nameof(AttendanceScheduleDTO.RoomId)" Width="160px">
+                    <Template>
+                        @{
+
+                            var roomItem = context as AttendanceScheduleDTO;
+                            string roomName = "-";
+                            if (roomItem?.RoomId.HasValue == true)
+                            {
+                                roomLookupDict.TryGetValue(roomItem.RoomId.Value, out var name);
+                                roomName = name ?? "-";
+                            }
+                        }
+                        @roomName
+                    </Template>
+                    <EditTemplate>
+                        <SfDropDownList @bind-value="@((context as AttendanceScheduleDTO).RoomId)"
+                        ID="RoomId"
+                        DataSource="roomDataActive" TItem="RoomLookup"
+                        AllowFiltering="true"
+                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                        TValue="int?">
+                            <DropDownListFieldSettings Text="Name" Value="RoomId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList> 
+                    </EditTemplate>
+                </GridColumn>
+                <GridColumn HeaderText="Present" Field="@nameof(AttendanceScheduleDTO.PresentCount)" Width="75px" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                <GridColumn HeaderText="Absent" Field="@nameof(AttendanceScheduleDTO.AbsentCount)" Width="70px" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+
+                <GridColumn HeaderText="Absent Forms" Width="120px" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" AllowEditing="false">
+                    <Template>
+                        @{
+
+                            var item = context as AttendanceScheduleDTO;
+                            int afCount = 0;
+                            int afPending = 0;
+                            if (item != null && item.Id > 0)
+                            {
+                                absentFormCounts.TryGetValue(item.Id, out afCount);
+                                absentFormPendingCounts.TryGetValue(item.Id, out afPending);
+                            }
+                        }
+                        @if (afCount > 0)
+                        {
+                            <button class="btn btn-sm btn-outline-info" @onclick="() => ShowAbsentForms(item.Id)">
+                                @afCount form(s)
+                                @if (afPending > 0)
+                                {
+                                    <span class="badge bg-danger ms-1">@afPending</span>
+                                }
+                            </button>
+                        }
+                    </Template>
+                </GridColumn>
+
+                @if (!IsVisitingFaculty)
+                {
+                    <GridColumn HeaderText="Attendance" Width="100px" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(
+                            new CommandButtonOptions() { Content = "View", IconCss = "e-icons e-eye", CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                    <GridColumn HeaderText="Actions" Width="90px" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                        <GridCommandColumns>
+                            <GridCommandColumn Type="CommandButtonType.Edit"
+                            ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-edit",
+                                                    CssClass = "e-flat"
+                                                })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Delete"
+                            ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-delete",
+                                                    CssClass = "e-flat"
+                                                })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Save"
+                            ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-update",
+                                                    CssClass = "e-flat"
+                                                })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Cancel"
+                            ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-cancel-icon",
+                                                    CssClass = "e-flat"
+                                                })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                }
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+    <br />
+    <NavLink href="class" class="btn btn-secondary">Back</NavLink>
+
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<SfDialog @ref="absentFormsDialog" Width="700px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogTemplates>
+        <Header>Submitted Absent Forms</Header>
+        <Content>
+            @if (absentFormsList != null && absentFormsList.Any())
+            {
+                <table class="table table-sm table-bordered table-hover mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width:30px">#</th>
+                            <th>Student</th>
+                            <th>Status</th>
+                            <th>Reason</th>
+                            <th>Doc</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entry in absentFormsList.Select((f, idx) => new { Form = f, Idx = idx }))
+                        {
+                            <tr>
+                                <td>@(entry.Idx + 1)</td>
+                                <td>@entry.Form.StdName</td>
+                                <td>
+                                    @if (entry.Form.Status == "Absent with reason (Pending approval)" || entry.Form.Status == "Leave application (Pending approval)")
+                                    {<span class="badge bg-warning text-dark">Pending</span>}
+                                    else if (entry.Form.Status == "Absent with reason (Approved)")
+                                    {<span class="badge bg-success">Approved</span>}
+                                    else if (entry.Form.Status == "Absent - Declined")
+                                    {<span class="badge bg-danger">Declined</span>}
+                                    else
+                                    {<span class="badge bg-secondary">@entry.Form.Status</span>}
+                                </td>
+                                <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="@entry.Form.Comment">@(entry.Form.Comment ?? "-")</td>
+                                <td>@(entry.Form.WithDoc ? "Yes" : "No")</td>
+                                <td>
+                                    <a href="/attendance/absent-approval/@entry.Form.Id/view" class="btn btn-sm btn-outline-primary">View</a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <div class="text-muted">No absent forms submitted for this session.</div>
+            }
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@CloseAbsentFormsDialog" Content="Close" IsPrimary="true"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<style>
+    .e-grid .e-headercell {
+    white-space: normal; /* Allows wrapping */
+    word-wrap: break-word; /* Breaks long words */
+    }
+
+    .is-public {
+    background-color: rgb(173, 216, 230);
+    }
+</style>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    public bool IsLoading { get; set; }
+    private string DialogButtonCaption { get; set; }
+
+    private SfGrid<AttendanceScheduleDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<AttendanceScheduleDTO> tableData { get; set; }
+    public IEnumerable<ClassLookup> classData { get; set; }
+    public IEnumerable<RoomLookup> roomData { get; set; }
+    public IEnumerable<RoomLookup> roomDataActive { get; set; }
+    private Dictionary<int, string> roomLookupDict = new();
+    public IEnumerable<EnrollmentClassDTO> enrollmentclasslist { get; set; }
+    public IEnumerable<AttendanceStudentDTO> attendanceStudentList { get; set; }
+    public IEnumerable<PublicHolidayDTO> PublicHolidayList { get; set; }
+
+    private HashSet<DayOfWeek> ClassScheduledDays { get; set; } = new HashSet<DayOfWeek>();
+
+    private AttendanceScheduleDTO AttendanceData = new AttendanceScheduleDTO();
+    private AttendanceStudentDTO AttendanceStudent = new AttendanceStudentDTO();
+    private ClassDTO Class = new ClassDTO();
+    private SemesterDTO Semester = new SemesterDTO();
+
+    public int RowCounter = 0;
+
+    public DateTime MinDate { get; set; } = DateTime.Now;
+    private bool IsVisitingFaculty { get; set; } = false;
+    //Define toolbar items
+    private List<object> toolbar = new List<object>
+    {
+        "Add", "Update", "Cancel", "Search", "ExcelExport", "PdfExport"
+    };
+
+    IEnumerable<String> TypeList = new List<String>()
+    {
+        "Lecture (L)",
+        "Tutorial (T)",
+        "Practical (P)",
+        "Lecture & Tutorial (L&T)",
+        "Lecture & Practical (L&P)"
+    };
+
+    IEnumerable<String> SubGroupList = new List<String>()
+    {
+        "",
+        "Group A",
+        "Group B",
+        "Group C",
+        "Group D",
+        "Group E",
+        "Group F"
+    };
+
+    private bool VisibleProp { get; set; }
+
+    private string GetEditDialogHeaderText(AttendanceScheduleDTO obj)
+    {
+        if (obj.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add a new timetable:";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit timetable";
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        var authState = await AuthenticationState;
+        IsVisitingFaculty = authState.User.IsInRole("VisitingFaculty");
+        if (IsVisitingFaculty)
+        {
+            toolbar = new List<object> { "Search", "ExcelExport", "PdfExport" };
+        }
+
+        classData = await _classRepository.GetLookup();
+        roomData = await _roomRepository.GetLookup();
+        roomDataActive = await _roomRepository.GetLookupActive();
+        roomLookupDict = roomData.ToDictionary(r => r.RoomId, r => r.Name);
+        Class = await _classRepository.Get(Id);
+        Semester = await _semesterRepository.Get(Class.SemesterId);
+        DateTime startDate = Semester.StartDate;
+        DateTime endDate = Semester.EndDate;
+        PublicHolidayList = await _publicHolidayRepository.GetPublicHolidays(startDate, endDate);
+
+        // Get the scheduled days of the week for this class
+        var classTimetables = await _classTimetableRepository.GetAllByClassId(Id);
+        ClassScheduledDays = new HashSet<DayOfWeek>();
+        foreach (var tt in classTimetables)
+        {
+            var day = NormalizeDayToEnum(tt.Day);
+            if (day.HasValue)
+                ClassScheduledDays.Add(day.Value);
+        }
+
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        var attendanceData = (await _attendanceScheduleRepository.GetAllByClassIdTotal(Id)).ToList();
+
+        foreach (var record in attendanceData)
+        {
+            if (PublicHolidayList.Any(ph => record.AttendanceDate.Date >= ph.StartDate.Date && record.AttendanceDate.Date <= ph.EndDate.Date))
+            {
+                record.IsPublic = true;
+            }
+        }
+
+        // Only insert virtual public holiday rows if timetable has been created (real attendance records exist)
+        if (attendanceData.Any() && PublicHolidayList != null)
+        {
+            foreach (var ph in PublicHolidayList)
+            {
+                bool isSingleDay = ph.StartDate.Date == ph.EndDate.Date;
+
+                // Check if this holiday is part of a full-week holiday (Mon-Fri)
+                bool isFullWeek = IsFullWeekHoliday(ph.StartDate, ph.EndDate);
+
+                if (!isSingleDay)
+                {
+                    // Check if this multi-day holiday merges with others to form a full week
+                    var mergedHolidays = GetMergedHolidayPeriods(PublicHolidayList);
+                    isFullWeek = mergedHolidays.Any(m =>
+                        ph.StartDate.Date >= m.StartDate.Date && ph.EndDate.Date <= m.EndDate.Date
+                        && IsFullWeekHoliday(m.StartDate, m.EndDate));
+                }
+
+                // Rule 2: Full-week holiday → no display, week excluded from numbering
+                if (isFullWeek)
+                    continue;
+
+                // Rule 1: Single-day or partial holiday → show virtual row on class's scheduled days
+                for (DateTime d = ph.StartDate.Date; d <= ph.EndDate.Date; d = d.AddDays(1))
+                {
+                    // Skip weekends
+                    if (d.DayOfWeek == DayOfWeek.Saturday || d.DayOfWeek == DayOfWeek.Sunday)
+                        continue;
+
+                    // Only show on the class's scheduled days
+                    if (ClassScheduledDays.Any() && !ClassScheduledDays.Contains(d.DayOfWeek))
+                        continue;
+
+                    bool dayExists = attendanceData.Any(a => a.AttendanceDate.Date == d.Date);
+                    if (!dayExists)
+                    {
+                        attendanceData.Add(new AttendanceScheduleDTO
+                        {
+                            Id = 0,
+                            ClassId = Id,
+                            AttendanceDate = d,
+                            ClassType = ph.HolidayName,
+                            CalculateAttendance = isSingleDay,
+                            IsPublic = true
+                        });
+                    }
+                }
+            }
+        }
+
+        // Sort by date so holiday rows appear in correct chronological order
+        tableData = attendanceData.OrderBy(a => a.AttendanceDate).ThenBy(a => a.TimeStart).ToList();
+
+        // Load absent form counts in a single bulk query instead of per-row
+        await LoadAbsentFormCounts();
+        await GetCurrentAndAllUsers();
+    }
+
+    /// <summary>
+    /// Merge overlapping/adjacent public holidays into combined periods.
+    /// e.g. "Hari Raya Replacement 20/3", "Hari Raya 21/3-22/3", "Hari Raya Week 23/3-27/3" → one period 20/3-27/3
+    /// </summary>
+    private List<(DateTime StartDate, DateTime EndDate, string Name)> GetMergedHolidayPeriods(IEnumerable<PublicHolidayDTO> holidays)
+    {
+        var sorted = holidays.OrderBy(h => h.StartDate).ToList();
+        var merged = new List<(DateTime StartDate, DateTime EndDate, string Name)>();
+
+        foreach (var h in sorted)
+        {
+            if (merged.Count > 0 && h.StartDate.Date <= merged.Last().EndDate.Date.AddDays(1))
+            {
+                // Overlapping or adjacent — extend the last merged period
+                var last = merged.Last();
+                merged[merged.Count - 1] = (
+                    last.StartDate,
+                    h.EndDate.Date > last.EndDate.Date ? h.EndDate : last.EndDate,
+                    // Keep the longer/more descriptive name, or the one covering more days
+                    (h.EndDate - h.StartDate) > (last.EndDate - last.StartDate) ? h.HolidayName : last.Name
+                );
+            }
+            else
+            {
+                merged.Add((h.StartDate, h.EndDate, h.HolidayName));
+            }
+        }
+
+        return merged;
+    }
+
+    /// <summary>
+    /// Check if a holiday period covers an entire semester week (Mon-Fri).
+    /// </summary>
+    private bool IsFullWeekHoliday(DateTime holidayStart, DateTime holidayEnd)
+    {
+        if (Semester == null || Semester.StartDate == default) return false;
+
+        // Check each semester week to see if this holiday fully covers it
+        DateTime semStart = Semester.StartDate.Date;
+        DateTime semEnd = Semester.EndDate.Date;
+
+        for (DateTime weekStart = semStart; weekStart <= semEnd; weekStart = weekStart.AddDays(7))
+        {
+            DateTime weekEnd = weekStart.AddDays(4); // Friday
+            if (holidayStart.Date <= weekStart.Date && holidayEnd.Date >= weekEnd.Date)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public async Task ActionBeginHandler(ActionEventArgs<AttendanceScheduleDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+
+            if (args.Action == "Add")
+            {
+                IsLoading = true;
+                VisibleProp = true;
+                await _attendanceScheduleRepository.Create(args.Data);
+                //await Task.Delay(TimeSpan.FromSeconds(2));
+                // enrollmentclasslist = await _enrollmentClassRepository.GetAllEnrollmentByClassId(AttendanceData.ClassId);
+                // AttendanceStudent.AttendanceScheduleId = AttendanceData.Id;
+                // AttendanceStudent.CreatedByUserId = currentUserId;
+                // AttendanceStudent.UpdatedByUserId = currentUserId;
+
+                // foreach (var item in enrollmentclasslist)
+                // {
+                //     AttendanceStudent.StudentId = item.StudentId;
+                //     await _attendanceStudentRepository.Create(AttendanceStudent);
+                //     await Task.Delay(TimeSpan.FromSeconds(2));
+
+                // }
+                //await _attendanceStudentRepository.Create
+
+                await _jsRuntime.ToastrSuccess("Attendance created");
+                VisibleProp = false;
+                IsLoading = false;
+                StateHasChanged();
+            }
+            else if (args.Action == "Edit")
+            {
+                await _attendanceScheduleRepository.Update(args.Data);
+            }
+        }
+    }
+
+    public async Task ActionCompleteHandler(ActionEventArgs<AttendanceScheduleDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await LoadMainData();
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<AttendanceScheduleDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "View")
+        {
+            //_navigationManager.NavigateTo("class");
+            _navigationManager.NavigateTo("attendance/view/" + args.RowData.Id);
+            //    //_navigationManager.NavigateTo("class/edit/" + args.RowData.Id);
+        }
+        //else if (args.CommandColumn.ButtonOption.Content == "View")
+        //{
+        //    _navigationManager.NavigateTo("attendance");
+        //    //_navigationManager.NavigateTo("class/edit/" + args.RowData.Id);
+        //}
+    }
+
+    public int GetRowCounter(AttendanceScheduleDTO val)
+    {
+        var list = tableData as IList<AttendanceScheduleDTO> ?? tableData.ToList();
+        return list.IndexOf(val) + 1;
+    }
+
+    public void RowBound(RowDataBoundEventArgs<AttendanceScheduleDTO> args)
+    {
+        if (args.Data.IsPublic == true)
+        {
+            args.Row.AddClass(new string[] { "is-public" });
+        }
+        // Hide edit/delete buttons for virtual public holiday rows (Id == 0)
+        if (args.Data.Id == 0)
+        {
+            args.Row.AddClass(new string[] { "e-removeEditcommand", "e-removeDeletecommand" });
+        }
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<SemesterDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        IsLoading = true;
+        await _attendanceScheduleRepository.Delete((int)selectedRowId);
+        attendanceStudentList = await _attendanceStudentRepository.GetByAttendanceSchedule((int)selectedRowId);
+        foreach (var item in attendanceStudentList)
+        {
+            await _attendanceStudentRepository.DeleteByAttendanceScheduleId(item.AttendanceScheduleId);
+        }
+
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        IsLoading = false;
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    //class UserLookup
+    //{
+    //    public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+    //    public string Email { get; set; }
+    //    public string Name { get; set; }
+    //}
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+
+    private int GetWeekNumber(DateTime attendanceDate)
+    {
+        if (Semester == null || Semester.StartDate == default)
+            return 0;
+
+        int days = (attendanceDate.Date - Semester.StartDate.Date).Days;
+        if (days < 0) return 0;
+
+        int rawWeek = (days / 7) + 1;
+
+        // Count how many full holiday weeks exist before this raw week
+        // A full holiday week = public holiday covers the entire week (Mon to Fri)
+        if (PublicHolidayList != null)
+        {
+            int skippedWeeks = 0;
+            for (int w = 1; w < rawWeek; w++)
+            {
+                // Calculate the start date (Monday) of raw week w
+                DateTime weekStartDate = Semester.StartDate.Date.AddDays((w - 1) * 7);
+                DateTime weekEndDate = weekStartDate.AddDays(4); // Friday of that week
+
+                // Only skip if the holiday covers the entire week (Mon-Fri)
+                if (PublicHolidayList.Any(ph => ph.StartDate.Date <= weekStartDate.Date && ph.EndDate.Date >= weekEndDate.Date))
+                {
+                    skippedWeeks++;
+                }
+            }
+            return rawWeek - skippedWeeks;
+        }
+
+        return rawWeek;
+    }
+
+    private static DayOfWeek? NormalizeDayToEnum(string? day)
+    {
+        if (string.IsNullOrWhiteSpace(day)) return null;
+        var d = day.Trim().ToLowerInvariant();
+        if (d.StartsWith("mon")) return DayOfWeek.Monday;
+        if (d.StartsWith("tue")) return DayOfWeek.Tuesday;
+        if (d.StartsWith("wed")) return DayOfWeek.Wednesday;
+        if (d.StartsWith("thu")) return DayOfWeek.Thursday;
+        if (d.StartsWith("fri")) return DayOfWeek.Friday;
+        return null;
+    }
+
+    #endregion USER MANAGEMENT
+
+    #region ABSENT FORMS
+    SfDialog absentFormsDialog;
+    private List<AttendanceStudentDTO> absentFormsList = new();
+    private Dictionary<int, int> absentFormCounts = new();
+    private Dictionary<int, int> absentFormPendingCounts = new();
+
+    private static readonly string[] AbsentFormStatuses = new[]
+    {
+        "Absent with reason (Pending approval)",
+        "Absent with reason (Approved)",
+        "Absent - Declined",
+        "Leave application (Pending approval)"
+    };
+
+    private static readonly string[] PendingStatuses = new[]
+    {
+        "Absent with reason (Pending approval)",
+        "Leave application (Pending approval)"
+    };
+
+    private async Task LoadAbsentFormCounts()
+    {
+        absentFormCounts.Clear();
+        absentFormPendingCounts.Clear();
+
+        var counts = await _attendanceStudentRepository.GetAbsentFormCountsByClassId(Id);
+        foreach (var c in counts)
+        {
+            if (c.TotalCount > 0)
+                absentFormCounts[c.AttendanceScheduleId] = c.TotalCount;
+            if (c.PendingCount > 0)
+                absentFormPendingCounts[c.AttendanceScheduleId] = c.PendingCount;
+        }
+    }
+
+    private async Task ShowAbsentForms(int scheduleId)
+    {
+        try
+        {
+            var students = await _attendanceStudentRepository.GetByAttendanceSchedule(scheduleId);
+            absentFormsList = students
+                .Where(s => !string.IsNullOrWhiteSpace(s.Status) && AbsentFormStatuses.Contains(s.Status))
+                .ToList();
+
+            // Resolve student names
+            foreach (var form in absentFormsList)
+            {
+                if (string.IsNullOrWhiteSpace(form.StdName))
+                {
+                    try
+                    {
+                        var student = await _studentRepository.Get(form.StudentId);
+                        if (student != null)
+                            form.StdName = student.FormalName;
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch
+        {
+            absentFormsList = new();
+        }
+
+        await absentFormsDialog.ShowAsync();
+    }
+
+    private async Task CloseAbsentFormsDialog()
+    {
+        await absentFormsDialog.HideAsync();
+    }
+    #endregion ABSENT FORMS
+}

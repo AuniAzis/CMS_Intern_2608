@@ -1,0 +1,223 @@
+@page "/student/mypaymentgateway/{SemesterFeeId:int}"
+
+@using Microsoft.AspNetCore.Identity
+@using System.Linq
+@using CMS_Business.Services
+
+@inject IJSRuntime _jsRuntime
+@inject IStudentSemesterFeeRepository _studentSemesterFeeRepository
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IFiuuPaymentService _fiuuPaymentService
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+
+@attribute [Authorize(Roles = "Student")]
+
+<h3 class="mb-1"><span class="oi oi-credit-card me-2"></span>Make Payment</h3>
+<p class="text-muted mb-3">Pay your semester fees online</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else if (!string.IsNullOrEmpty(ErrorMessage))
+{
+    <div class="alert alert-danger">@ErrorMessage</div>
+    <NavLink href="student/myfinance" class="btn btn-secondary">
+        <span class="oi oi-arrow-left me-1"></span> Back to My Finance
+    </NavLink>
+}
+else if (semesterFee != null)
+{
+    <div class="container" style="max-width: 700px;">
+        <!-- Student Info -->
+        <div class="card mb-3 shadow-sm">
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-4"><strong>Student ID:</strong> @StudentNumber</div>
+                    <div class="col-md-4"><strong>Name:</strong> @Student?.FormalName</div>
+                    <div class="col-md-4"><strong>Programme:</strong> @ProgrammeName</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Payment Details -->
+        <div class="card mb-3 shadow-sm">
+            <div class="card-header bg-primary text-white">
+                <strong><span class="oi oi-credit-card me-1"></span> Payment Details</strong>
+            </div>
+            <div class="card-body">
+                <table class="table table-borderless mb-0">
+                    <tr>
+                        <td class="fw-bold" style="width: 200px;">Semester</td>
+                        <td>@semesterFee.SemesterName</td>
+                    </tr>
+                    <tr>
+                        <td class="fw-bold">Tuition Fee</td>
+                        <td>RM @semesterFee.TuitionFee.ToString("N2")</td>
+                    </tr>
+                    <tr>
+                        <td class="fw-bold">MISC Fee</td>
+                        <td>RM @semesterFee.MiscFee.ToString("N2")</td>
+                    </tr>
+                    @if (semesterFee.MedicalCheckupReimbursement > 0)
+                    {
+                        <tr>
+                            <td class="fw-bold">Medical Reimbursement</td>
+                            <td class="text-success">- RM @semesterFee.MedicalCheckupReimbursement.ToString("N2")</td>
+                        </tr>
+                    }
+                    <tr class="border-top">
+                        <td class="fw-bold fs-5">Total Amount</td>
+                        <td class="fw-bold fs-5 text-primary">RM @paymentAmount.ToString("N2")</td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+
+        @if (semesterFee.PaymentStatus == "Paid")
+        {
+            <div class="alert alert-success text-center">
+                <span class="oi oi-circle-check me-1"></span> This semester fee has already been paid.
+            </div>
+        }
+        else
+        {
+            <!-- Payment Form (hidden, submitted via JS to Fiuu) -->
+            <div class="card mb-3 shadow-sm border-success">
+                <div class="card-body text-center py-4">
+                    <p class="text-muted mb-3">Click the button below to proceed to the secure payment gateway.</p>
+
+                    <form id="fiuuPaymentForm" method="POST" action="@paymentUrl">
+                        @foreach (var kvp in paymentFormData)
+                        {
+                            <input type="hidden" name="@kvp.Key" value="@kvp.Value" />
+                        }
+                        <button type="submit" class="btn btn-success btn-lg" disabled="@isProcessing">
+                            @if (isProcessing)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            <span class="oi oi-credit-card me-1"></span> Pay RM @paymentAmount.ToString("N2")
+                        </button>
+                    </form>
+
+                    <p class="text-muted mt-3 mb-0" style="font-size: 0.85rem;">
+                        <span class="oi oi-lock-locked me-1"></span> You will be redirected to a secure payment page powered by Fiuu.
+                    </p>
+                </div>
+            </div>
+        }
+
+        <NavLink href="student/myfinance" class="btn btn-secondary">
+            <span class="oi oi-arrow-left me-1"></span> Back to My Finance
+        </NavLink>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int SemesterFeeId { get; set; }
+
+    private bool IsLoading { get; set; }
+    private string? ErrorMessage { get; set; }
+    private bool isProcessing { get; set; }
+
+    private StudentDTO? Student { get; set; }
+    private string StudentNumber { get; set; } = "-";
+    private string ProgrammeName { get; set; } = "-";
+    private StudentSemesterFeeDTO? semesterFee { get; set; }
+    private decimal paymentAmount { get; set; }
+
+    private string paymentUrl { get; set; } = "";
+    private Dictionary<string, string> paymentFormData { get; set; } = new();
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        try
+        {
+            var user = (await AuthenticationState).User;
+            var currentUser = await UserManager.GetUserAsync(user);
+            if (currentUser == null || string.IsNullOrWhiteSpace(currentUser.Email))
+            {
+                ErrorMessage = "Unable to identify the current user.";
+                return;
+            }
+
+            Student = await _studentRepository.GetByStudentVitroxEmail(currentUser.Email);
+            if (Student == null || Student.Id <= 0)
+            {
+                ErrorMessage = "No student record found for your account.";
+                return;
+            }
+
+            // Load enrollment data for display
+            var enrollment = await _enrollmentRepository.GetLatestEnrollmentByStudentID(Student.Id);
+            if (enrollment != null && enrollment.Id > 0)
+            {
+                StudentNumber = enrollment.StudentNumber ?? "-";
+                if (enrollment.ProgrammeId.HasValue)
+                {
+                    var programme = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+                    ProgrammeName = programme?.Name ?? "-";
+                }
+            }
+
+            // Load the specific semester fee
+            var fees = await _studentSemesterFeeRepository.GetByStudentId(Student.Id);
+            semesterFee = fees.FirstOrDefault(f => f.Id == SemesterFeeId);
+
+            if (semesterFee == null)
+            {
+                ErrorMessage = "Semester fee record not found.";
+                return;
+            }
+
+            // Security: Ensure the fee belongs to the current student
+            if (semesterFee.StudentId != Student.Id)
+            {
+                ErrorMessage = "You do not have permission to pay this fee.";
+                return;
+            }
+
+            paymentAmount = semesterFee.TuitionFee + semesterFee.MiscFee - semesterFee.MedicalCheckupReimbursement;
+
+            // Build Fiuu payment form if not already paid
+            if (semesterFee.PaymentStatus != "Paid")
+            {
+                var baseUrl = _navigationManager.BaseUri.TrimEnd('/');
+                var request = new FiuuPaymentRequestDTO
+                {
+                    OrderId = $"SEMFEE-{semesterFee.Id}",
+                    Amount = paymentAmount,
+                    BillName = Student.FormalName ?? "Student",
+                    BillEmail = currentUser.Email,
+                    BillPhone = Student.Mobile ?? "",
+                    BillDescription = $"Semester Fee - {semesterFee.SemesterName}",
+                    ReturnUrl = $"{baseUrl}/api/fiuupayment/return",
+                    CallbackUrl = $"{baseUrl}/api/fiuupayment/callback"
+                };
+
+                paymentFormData = _fiuuPaymentService.BuildPaymentFormData(request);
+                paymentUrl = _fiuuPaymentService.GetPaymentUrl();
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error loading payment data: {ex.Message}";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+}

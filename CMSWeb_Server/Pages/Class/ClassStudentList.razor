@@ -1,0 +1,682 @@
+﻿@page "/class/studentlist/{id:int}"
+@using Microsoft.AspNetCore.Identity
+
+@inject IClassRepository _classRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IStudentRepository _studentRepository
+@inject IUserRepository _userRepository
+@inject UserManager<IdentityUser> UserManager
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, TeachingAsistant")]
+
+<h3>Student List : @Class.Name</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1200px">
+
+        <div class="mb-3 d-flex flex-wrap gap-2 align-items-center">
+            <SfButton Type="button" CssClass="e-primary" Content="Enroll Students" @onclick="OpenStudentSelectionDialog"></SfButton>
+            <SfButton Type="button" CssClass="e-info" Content="Auto-Assign Groups" @onclick="OpenAutoAssignDialog"></SfButton>
+            <NavLink href="class" class="btn btn-secondary ms-2">Back</NavLink>
+        </div>
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+        DataSource="tableData" Toolbar="@toolbar">
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"></GridEditSettings>
+
+            <GridEvents CommandClicked="OnCommandClicked"
+            OnActionComplete="ActionCompleteHandler"  
+            OnActionBegin="ActionBeginHandler"
+            TValue="EnrollmentClassDTO"></GridEvents>
+
+            <GridColumns>
+                <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="50">
+                    <Template>
+                        @{
+                            var val = GetRowCounterStudent(context as EnrollmentClassDTO);
+                            @val.Result
+                        }
+                    </Template>
+                </GridColumn>
+
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" AllowFiltering="false" Field=@nameof(EnrollmentClassDTO.Id) HeaderText="ID" Width="50" Visible="false"></GridColumn>
+
+                <GridForeignColumn HeaderText="Student Name" TValue="StudentLookup"
+                Field="@nameof(EnrollmentClassDTO.StudentId)"
+                ForeignDataSource="studentDataCombine"
+                ForeignKeyValue="FormalName"
+                AllowEditing=false>
+                </GridForeignColumn>
+                <GridColumn HeaderText="Student Number" Field="@nameof(EnrollmentClassDTO.StudentNumber)" AllowEditing="false"></GridColumn>
+                <GridColumn HeaderText="Sub-Group" Field="@nameof(EnrollmentClassDTO.SubGroup)" Width="130" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{
+                            var row = context as EnrollmentClassDTO;
+                            if (!string.IsNullOrWhiteSpace(row?.SubGroup))
+                            {
+                                <span class="badge bg-info text-dark">@row.SubGroup</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">-</span>
+                            }
+                        }
+                    </Template>
+                    <EditTemplate>
+                        <SfDropDownList DataSource="SubGroupList" TItem="string" TValue="string"
+                        AllowFiltering="true"
+                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                        Placeholder="No group"
+                        @bind-Value="((context as EnrollmentClassDTO).SubGroup)">
+                        </SfDropDownList>
+                    </EditTemplate>
+                </GridColumn>
+                <GridColumn>
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Remove from my class", IconCss = "e-icons e-link-remove", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                <GridColumn HeaderText="Quick Actions">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                        ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-edit",
+                                                CssClass ="e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type = "CommandButtonType.Save"
+                        ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-update",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type = "CommandButtonType.Cancel"
+                        ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-cancel-icon",
+                                                CssClass ="e-flat"
+                                            })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+
+        <!-- Student Selection Dialog -->
+        <SfDialog ID="studentSelectionDialog" Width="800px" Height="600px" IsModal="true" ShowCloseIcon="true" @bind-Visible="showStudentSelectDialog">
+            <DialogTemplates>
+                <Header>
+                    Select students to enroll
+                    @if (selectedStudentCount > 0)
+                    {
+                        <span class="badge bg-primary ms-2">@selectedStudentCount selected</span>
+                    }
+                </Header>
+                <Content>
+                    <div>
+                        <SfGrid @ref="StudentSelectionGrid" DataSource="studentDataCombine" AllowPaging="true" AllowSorting="true" AllowSelection="true" AllowFiltering="true" Toolbar="@(new List<object>{"Search"})">
+                            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                            <Syncfusion.Blazor.Grids.GridEvents DataBound="OnStudentGridDataBound" RowSelected="OnStudentRowSelected" RowDeselected="OnStudentRowDeselected" TValue="StudentLookup"></Syncfusion.Blazor.Grids.GridEvents>
+                            <Syncfusion.Blazor.Grids.GridPageSettings PageSize="10"></Syncfusion.Blazor.Grids.GridPageSettings>
+                            <Syncfusion.Blazor.Grids.GridSelectionSettings Type="Syncfusion.Blazor.Grids.SelectionType.Multiple" CheckboxOnly="true" PersistSelection="true"></Syncfusion.Blazor.Grids.GridSelectionSettings>
+                            <GridColumns>
+                                <GridColumn Type="Syncfusion.Blazor.Grids.ColumnType.CheckBox" Width="60"></GridColumn>
+                                <GridColumn IsPrimaryKey="true" HeaderText="Student Id" Field="@nameof(StudentLookup.StudentId)" Width="120"></GridColumn>
+                                <GridColumn HeaderText="Student Name" Field="@nameof(StudentLookup.FormalName)" Width="220"></GridColumn>
+                                <GridColumn HeaderText="Student Number" Field="@nameof(StudentLookup.StudentNumber)" Width="160"></GridColumn>
+                            </GridColumns>
+                        </SfGrid>
+                    </div>
+                </Content>
+            </DialogTemplates>
+            <DialogButtons>
+                <DialogButton Content="@($"Enroll Selected ({selectedStudentCount})")" OnClick="@ConfirmEnrollSelectedStudents" IsPrimary="true"></DialogButton>
+                <DialogButton Content="Cancel" OnClick="@CloseStudentSelectDialog"></DialogButton>
+            </DialogButtons>
+        </SfDialog>
+
+        <NavLink href="class" class="btn btn-secondary">Back</NavLink>
+    </div>
+
+    <SfDialog @ref="confirmUnenrollDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+        <DialogEvents Closed="ConfirmUnenrollDialogClosed"></DialogEvents>
+        <DialogTemplates>
+            <Header> Remove From Class</Header>
+            <Content> By clicking Yes will remove all student's record from this class. Confirm remove? </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton OnClick="@ConfirmUnenrollDialogOkClick" Content="Yes" IsPrimary="true"></DialogButton>
+            <DialogButton OnClick="@ConfirmUnenrollDialogCancelClick" Content="Cancel"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+
+    <!-- Auto-Assign Groups Dialog -->
+    <SfDialog @ref="autoAssignDialog" Width="400px" Visible="false" ShowCloseIcon="true" IsModal="true">
+        <DialogTemplates>
+            <Header>Auto-Assign Sub-Groups</Header>
+            <Content>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Number of groups</label>
+                    <SfNumericTextBox @bind-Value="autoAssignGroupCount" TValue="int" Min="2" Max="6" Step="1" Format="N0"></SfNumericTextBox>
+                </div>
+                <p class="text-muted small mb-0">
+                    Students will be split evenly into @autoAssignGroupCount groups (Group A, B, C...) sorted by student number.
+                    Students who already have a group assigned will be reassigned.
+                </p>
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton OnClick="@ConfirmAutoAssign" Content="Assign" IsPrimary="true"></DialogButton>
+            <DialogButton OnClick="@CloseAutoAssignDialog" Content="Cancel"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private SfGrid<EnrollmentClassDTO>? SfTableGrid { get; set; }
+    public IEnumerable<EnrollmentClassDTO> tableData { get; set; }
+    public IEnumerable<StudentLookup> studentData { get; set; }
+    public List<StudentLookup> studentDataCombine { get; set; } = new List<StudentLookup>();
+    private ClassDTO Class = new ClassDTO();
+    private ClassDTO ClassPrg = new ClassDTO();
+    private EnrollmentDTO Enrollment = new EnrollmentDTO();
+    private EnrollmentClassDTO existingData = new EnrollmentClassDTO();
+
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; } = false;
+    public int RowCounter = 0;
+    private string[] intakeArray;
+    private int prgId;
+
+    private List<object> toolbar = new List<object>
+    {
+        "Add","Search", "ExcelExport", "PdfExport"
+    };
+
+    IEnumerable<String> SubGroupList = new List<String>()
+    {
+        "",
+        "Group A",
+        "Group B",
+        "Group C",
+        "Group D",
+        "Group E",
+        "Group F"
+    };
+
+    private static readonly string[] GroupNames = { "Group A", "Group B", "Group C", "Group D", "Group E", "Group F" };
+
+    // Student selection
+    private bool showStudentSelectDialog = false;
+    private SfGrid<StudentLookup> StudentSelectionGrid;
+    private HashSet<int> alreadyEnrolledStudentIds = new HashSet<int>();
+    private HashSet<int> initialSelectionAppliedIds = new HashSet<int>();
+    private int selectedStudentCount = 0;
+    private bool isApplyingInitialSelection = false;
+
+    // Auto-assign dialog
+    SfDialog autoAssignDialog;
+    private int autoAssignGroupCount = 2;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await GetCurrentUser();
+        await LoadRecord();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task LoadRecord()
+    {
+        Class = await _classRepository.Get(Id);
+        ClassPrg = await _classRepository.GetClassWithProgramme(Id);
+        // Retrieve the stored array value from the database
+        string storedArrayValue = Class.Intake;
+
+        // Remove the brackets and split the array value
+        string[] retrievedArray = storedArrayValue.Trim('[', ']').Split(',');
+        int[] retrievedArrayInt = retrievedArray.Select(int.Parse).ToArray();
+
+        intakeArray = retrievedArray;
+        // Create a new list to store the day names
+        List<string> intakeNames = new List<string>();
+
+        // Map the array values to day names
+        studentDataCombine.Clear();
+        foreach (string value in retrievedArray)
+        {
+            if (int.TryParse(value, out int intakeId))
+            {
+                studentData = await _studentRepository.GetLookupByIntake(ClassPrg.ProgrammeId, intakeId);
+                if (studentData.Any()) // Ensure there's data before adding
+                {
+                    studentDataCombine.AddRange(studentData); // Add the results to the list
+                }
+
+            }
+        }
+
+        // Override StudentNumber with the value from the latest Active enrollment
+        foreach (var student in studentDataCombine)
+        {
+            var activeEnrollment = await _enrollmentRepository.GetByStudentIDActivePending(student.StudentId);
+            if (activeEnrollment != null && activeEnrollment.Id != 0 && !string.IsNullOrEmpty(activeEnrollment.StudentNumber))
+            {
+                student.StudentNumber = activeEnrollment.StudentNumber;
+            }
+        }
+
+        tableData = (await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id))
+            .ToList();
+
+        // Add missing students to studentDataCombine (students enrolled in class but not found in the intake-based lookup)
+        var existingStudentIds = studentDataCombine.Select(s => s.StudentId).ToHashSet();
+        foreach (var item in tableData)
+        {
+            if (!existingStudentIds.Contains(item.StudentId))
+            {
+                var studentDto = await _studentRepository.Get(item.StudentId);
+                if (studentDto != null && studentDto.Id != 0)
+                {
+                    var activeEnrollment = await _enrollmentRepository.GetByStudentIDActivePending(item.StudentId);
+                    studentDataCombine.Add(new StudentLookup
+                    {
+                        StudentId = studentDto.Id,
+                        FormalName = studentDto.FormalName,
+                        StudentNumber = (activeEnrollment != null && activeEnrollment.Id != 0 && !string.IsNullOrEmpty(activeEnrollment.StudentNumber))
+                            ? activeEnrollment.StudentNumber
+                            : studentDto.StudentNumber,
+                        VitroxEmail = studentDto.VitroxEmail,
+                        NRIC = studentDto.NRIC
+                    });
+                    existingStudentIds.Add(item.StudentId);
+                }
+            }
+        }
+
+        // Populate StudentNumber on each EnrollmentClassDTO from the student lookup
+        foreach (var item in tableData)
+        {
+            var student = studentDataCombine.FirstOrDefault(s => s.StudentId == item.StudentId);
+            if (student != null)
+            {
+                item.StudentNumber = student.StudentNumber;
+            }
+        }
+
+        // Order by StudentNumber after all values are populated
+        tableData = tableData.OrderBy(e => e.StudentNumber ?? "").ToList();
+    }
+
+    public async Task ActionBeginHandler(ActionEventArgs<EnrollmentClassDTO> args)
+    {
+        if (args.RequestType.ToString() == "Remove from my class" && enableUnenrollConfirmation)
+        {
+            args.Cancel = true;  //Cancel default Unenroll action.
+            selectedRowId = args.Data.Id;
+            await confirmUnenrollDialog.ShowAsync(); //.Show();
+            enableUnenrollConfirmation = false;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            IsLoading = true;
+            if (args.Action == "Add")
+            {
+                Enrollment = await _enrollmentRepository.GetByStudentIDActivePending(args.Data.StudentId);
+                existingData = await _enrollmentClassRepository.GetStudentEnrolledClass(Id, Enrollment.Id);
+
+                if (existingData.Id != 0)
+                {
+                    await _jsRuntime.ToastrError("Student already exist in class");
+                }
+                else
+                {
+                    args.Data.EnrollmentId = Enrollment.Id;
+                    args.Data.ClassId = Id;
+                    args.Data.CreatedBy = currentUserId;
+                    args.Data.CreatedDate = DateTime.UtcNow.AddHours(8);
+                    await _enrollmentClassRepository.Create(args.Data);
+                }
+            }
+            else if (args.Action == "Edit")
+            {
+                // Save SubGroup change
+                var existing = await _enrollmentClassRepository.Get(args.Data.Id);
+                if (existing != null && existing.Id != 0)
+                {
+                    existing.SubGroup = args.Data.SubGroup;
+                    await _enrollmentClassRepository.Update(existing);
+                }
+            }
+            IsLoading = false;
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<EnrollmentClassDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "Remove from my class")
+        {
+            selectedRowId = args.RowData.Id;
+            await confirmUnenrollDialog.ShowAsync(); //.Show();
+            enableUnenrollConfirmation = false;
+        }
+
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<EnrollmentClassDTO> args)
+    {
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) || args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Refresh))
+        {
+            if (args.Action == "Add" || args.Action == "Edit")
+            {
+                await LoadRecord();
+                SfTableGrid?.Refresh();
+            }
+        }
+
+    }
+
+    #region Unenroll_CONFIRMATION
+    SfDialog confirmUnenrollDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableUnenrollConfirmation = true;
+
+    public void ConfirmUnenrollDialogClosed()
+    {
+        enableUnenrollConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<SemesterDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmUnenrollDialogOkClick()
+    {
+        IsLoading = true;
+
+        //check attendance record
+        //check assessment record
+
+        await _enrollmentClassRepository.Delete((int)selectedRowId);
+
+        await confirmUnenrollDialog.HideAsync();
+        await LoadRecord();
+        IsLoading = false;
+        SfTableGrid?.Refresh();
+        StateHasChanged();
+
+    }
+
+    private async void ConfirmUnenrollDialogCancelClick()
+    {
+        await confirmUnenrollDialog.HideAsync();
+    }
+    #endregion Unenroll_CONFIRMATION
+
+
+    public async Task<int> GetRowCounterStudent(EnrollmentClassDTO val)
+    {
+        RowCounter = tableData.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+    private string currentUserName = "";
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+        currentUserName = await _userRepository.GetDerivedName(currentUserId);
+    }
+    #endregion USER MANAGEMENT
+
+    #region STUDENT_SELECTION_DIALOG
+    private async Task OpenStudentSelectionDialog(MouseEventArgs args)
+    {
+        // Build student list (already built in LoadRecord), ensure preselection set
+        alreadyEnrolledStudentIds.Clear();
+        initialSelectionAppliedIds.Clear();
+        selectedStudentCount = 0;
+        var existingEnrollments = await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id);
+        foreach (var ec in existingEnrollments)
+        {
+            alreadyEnrolledStudentIds.Add(ec.StudentId);
+        }
+        selectedStudentCount = alreadyEnrolledStudentIds.Count;
+        showStudentSelectDialog = true;
+        StateHasChanged();
+    }
+
+    private async Task ConfirmEnrollSelectedStudents(MouseEventArgs args)
+    {
+        try
+        {
+            if (StudentSelectionGrid == null)
+            {
+                showStudentSelectDialog = false;
+                return;
+            }
+
+            var selected = await StudentSelectionGrid.GetSelectedRecordsAsync();
+            if (selected == null || !selected.Any())
+            {
+                showStudentSelectDialog = false;
+                return;
+            }
+
+            // Current enrollments in this class
+            var currentEnrollments = await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id);
+            var currentlyEnrolledStudentIds = currentEnrollments.Select(e => e.StudentId).ToHashSet();
+
+            int enrolledCount = 0;
+
+            // Enroll newly selected students not already enrolled
+            foreach (var stu in selected)
+            {
+                if (!currentlyEnrolledStudentIds.Contains(stu.StudentId))
+                {
+                    var enrol = await _enrollmentRepository.GetByStudentIDActivePending(stu.StudentId);
+                    if (enrol == null || enrol.Id == 0)
+                    {
+                        continue;
+                    }
+
+                    var newEnrollClass = new EnrollmentClassDTO
+                    {
+                        EnrollmentId = enrol.Id,
+                        ClassId = Id,
+                        StudentId = stu.StudentId,
+                        CreatedBy = currentUserId,
+                        CreatedDate = DateTime.UtcNow.AddHours(8)
+                    };
+                    await _enrollmentClassRepository.Create(newEnrollClass);
+                    enrolledCount++;
+                }
+            }
+
+            if (enrolledCount > 0)
+            {
+                await _jsRuntime.ToastrSuccess($"{enrolledCount} student(s) enrolled successfully.");
+            }
+            else
+            {
+                await _jsRuntime.ToastrSuccess("No new students to enroll.");
+            }
+
+            await LoadRecord();
+            SfTableGrid?.Refresh();
+        }
+        finally
+        {
+            showStudentSelectDialog = false;
+            StateHasChanged();
+        }
+    }
+
+    private Task CloseStudentSelectDialog(MouseEventArgs args)
+    {
+        showStudentSelectDialog = false;
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private async Task OnStudentRowSelected(RowSelectEventArgs<StudentLookup> args)
+    {
+        if (isApplyingInitialSelection)
+            return;
+        await UpdateSelectedCount();
+    }
+
+    private async Task OnStudentRowDeselected(RowDeselectEventArgs<StudentLookup> args)
+    {
+        if (isApplyingInitialSelection)
+            return;
+        await UpdateSelectedCount();
+    }
+
+    private async Task UpdateSelectedCount()
+    {
+        if (StudentSelectionGrid != null)
+        {
+            var records = await StudentSelectionGrid.GetSelectedRecordsAsync();
+            var gridCount = records?.Count ?? 0;
+            // Add enrolled students on pages not yet visited (not yet programmatically selected)
+            var unvisitedCount = alreadyEnrolledStudentIds.Count(id => !initialSelectionAppliedIds.Contains(id));
+            selectedStudentCount = gridCount + unvisitedCount;
+        }
+    }
+
+    private async Task OnStudentGridDataBound()
+    {
+        if (StudentSelectionGrid == null || studentDataCombine == null)
+            return;
+
+        var currentViewRecords = await StudentSelectionGrid.GetCurrentViewRecordsAsync();
+        if (currentViewRecords == null)
+            return;
+
+        isApplyingInitialSelection = true;
+        try
+        {
+            for (int i = 0; i < currentViewRecords.Count; i++)
+            {
+                var stuId = currentViewRecords[i].StudentId;
+                if (alreadyEnrolledStudentIds.Contains(stuId) && !initialSelectionAppliedIds.Contains(stuId))
+                {
+                    await StudentSelectionGrid.SelectRowAsync(i, true);
+                    initialSelectionAppliedIds.Add(stuId);
+                }
+            }
+        }
+        finally
+        {
+            isApplyingInitialSelection = false;
+        }
+    }
+    #endregion STUDENT_SELECTION_DIALOG
+
+    #region AUTO_ASSIGN_GROUPS
+    private async Task OpenAutoAssignDialog()
+    {
+        autoAssignGroupCount = 2;
+        await autoAssignDialog.ShowAsync();
+    }
+
+    private async Task CloseAutoAssignDialog()
+    {
+        await autoAssignDialog.HideAsync();
+    }
+
+    private async Task ConfirmAutoAssign()
+    {
+        IsLoading = true;
+        await autoAssignDialog.HideAsync();
+        StateHasChanged();
+
+        try
+        {
+            // Get all enrolled students sorted by student number
+            var allEnrolled = (await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id)).ToList();
+
+            // Populate student numbers for sorting
+            foreach (var item in allEnrolled)
+            {
+                var student = studentDataCombine.FirstOrDefault(s => s.StudentId == item.StudentId);
+                if (student != null)
+                {
+                    item.StudentNumber = student.StudentNumber;
+                }
+            }
+
+            var sorted = allEnrolled.OrderBy(e => e.StudentNumber ?? "").ToList();
+            int groupCount = Math.Min(autoAssignGroupCount, GroupNames.Length);
+
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                var ec = sorted[i];
+                string assignedGroup = GroupNames[i % groupCount];
+
+                // Only update if group changed
+                if (ec.SubGroup != assignedGroup)
+                {
+                    var existing = await _enrollmentClassRepository.Get(ec.Id);
+                    if (existing != null && existing.Id != 0)
+                    {
+                        existing.SubGroup = assignedGroup;
+                        await _enrollmentClassRepository.Update(existing);
+                    }
+                }
+            }
+
+            await _jsRuntime.ToastrSuccess($"Students assigned to {groupCount} groups successfully.");
+            await LoadRecord();
+            SfTableGrid?.Refresh();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+    #endregion AUTO_ASSIGN_GROUPS
+}

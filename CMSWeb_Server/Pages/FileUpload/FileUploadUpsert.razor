@@ -1,0 +1,100 @@
+﻿@page "/file/upload/{id:int}"
+
+@inject IStudentRepository _studentRepository
+@inject IFileUploadRepository _fileUploadRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+
+@if (Id != 0)
+{
+    <h3 class="card-title text-primary mb-3 ml-3">Edit File: @Student.FormalName</h3>
+}
+else
+{
+    <h3 class="card-title text-primary mb-3 ml-3">New FIle</h3>
+}
+
+<EditForm Model="Student" OnValidSubmit="UpsertStudent">
+    <DataAnnotationsValidator />
+    <div class="row">
+        <div class="form-group col-md-6">
+            <SfTextBox Placeholder="Formal Name" FloatLabelType="@FloatLabelType.Auto"
+                       @bind-Value="@Student.FormalName"></SfTextBox>
+        </div>
+
+        <div class="form-group col-md-6">
+            <InputFile OnChange="LoadFiles"></InputFile>
+        </div>
+    </div>
+
+    <DialogButtons>
+        <button class="btn btn-primary">@Title</button>
+        <NavLink href="fileupload" class="btn btn-secondary">Back to Student List</NavLink>
+    </DialogButtons>
+</EditForm>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private StudentDTO Student { get; set; } = new StudentDTO();
+
+    private string Title { get; set; } = "Create";
+
+    protected override async Task OnInitializedAsync()
+    {
+            await LoadStudent();
+       
+    }
+
+    private async Task LoadStudent()
+    {        
+        if (Id != 0)
+        {
+            //update
+            Title = "Update";
+            Student = await _studentRepository.Get(Id);
+        }        
+        StateHasChanged();
+    }
+
+    private async Task UpsertStudent()
+    {
+        if (Student.Id == 0)
+        {
+            //create
+            await _studentRepository.Create(Student);
+            await _jsRuntime.ToastrSuccess("Student record created successfully.");
+        }
+        else
+        {
+            await _studentRepository.Update(Student);
+            await _jsRuntime.ToastrSuccess("Student record updated successfully.");
+        }
+        _navigationManager.NavigateTo("fileupload");
+    }
+
+    private async Task LoadFiles(InputFileChangeEventArgs e)
+    {
+        foreach (var file in e.GetMultipleFiles())
+        {
+            System.IO.FileInfo fileInfo = new System.IO.FileInfo(file.Name);
+
+            var filename = fileInfo;
+            Console.WriteLine(filename);
+            if(file.Size > 100)
+            {
+                await _jsRuntime.ToastrError("exceed size");
+            }
+            else
+            {
+                await _fileUploadRepository.Upload(file);
+                Student.SocialMediaIDs = file.Name;
+                await _jsRuntime.ToastrSuccess("File uploaded");
+            }
+            //Filename = file.Name;
+            
+
+        }
+    }
+}

@@ -1,0 +1,755 @@
+@page "/studenttranscriptv2/{id:int}"
+
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IStudentRepository _studentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ISemesterRepository _semesterRepository
+@inject ISchoolRepository _schoolRepository
+@inject IIntakeRepository _intakeRepository
+@inject IStaffRepository _staffRepository
+@inject IDocumentTemplateRepository _documentTemplateRepository
+
+@inject NavigationManager _navigationManager
+@inject IJSRuntime JS
+
+@using Syncfusion.DocIO
+@using Syncfusion.DocIO.DLS
+@using Syncfusion.DocIORenderer
+@using SkiaSharp
+
+<h3>Student Transcript</h3>
+
+@if (!IsLoading && Student is not null && Enrollment is not null)
+{
+    <div class="mb-4 border p-3 rounded shadow" style="max-width: 720px;">
+        <div class="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
+            <div><span class="font-semibold">Name</span> : @Student.FormalName</div>
+            <div><span class="font-semibold">Identity Card No.</span> : @Student.NRIC</div>
+            <div><span class="font-semibold">School</span> : @School.Name</div>
+            <div><span class="font-semibold">Student ID</span> : @Enrollment.StudentNumber</div>
+            <div><span class="font-semibold">Programme</span> : @Programme.Name</div>
+            <div><span class="font-semibold">Intake</span> : @Intake.Name</div>
+            <div></div>
+            <div><span class="font-semibold">Date of Completion</span> : @(Enrollment.GraduatedDate?.ToString("MMMM yyyy"))</div>
+        </div>
+    </div>
+}
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif" alt="Loading..." />
+    </div>
+}
+else
+{
+    <div class="grid grid-cols-2 gap-4">
+        @for (int i = 0; i < Math.Max(firstHalf.Count, secondHalf.Count); i++)
+        {
+            <div class="row mb-4">
+                <div class="col-6" style="width: 50%;">
+                    @if (i < firstHalf.Count)
+                    {
+                        var group = firstHalf[i];
+                        var fc = group.FirstOrDefault();
+                        bool isIndustrialOnly = IsIndustrialTrainingOnlySemester(group);
+                        bool showCgpa = semesterMapping[group.Key] != 1;
+                        <div class="border p-4 rounded shadow h-100">
+                            <h5 class="font-semibold mb-2">Semester @semesterMapping[group.Key]</h5>
+                            <table class="table w-full border-collapse text-sm" style="table-layout: fixed;">
+                                <thead>
+                                <tr class="border-b font-semibold">
+                                    <th class="text-left py-1" style="width: 20%;">Code</th>
+                                    <th class="text-left py-1" style="width: 45%;">Course Name</th>
+                                    <th class="text-left py-1" style="width: 15%;">Credit</th>
+                                    <th class="text-left py-1" style="width: 20%;">Grade</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                @foreach (var course in group)
+                                {
+                                    <tr class="border-t">
+                                        <td class="py-1">@course.CourseCode</td>
+                                        <td class="py-1">@course.CourseName</td>
+                                        <td class="py-1">@course.CreditHour</td>
+                                        <td class="py-1">@course.Grade</td>
+                                    </tr>
+                                }
+                                </tbody>
+                            </table>
+                            <div class="flex justify-between mt-2 text-sm">
+                                <span><span class="font-semibold">GPA</span> @((isIndustrialOnly ? 0 : fc?.GPA ?? 0).ToString("0.00"))</span>
+                                @if (showCgpa)
+                                {
+                                    <span><span class="font-semibold">CGPA</span> @fc?.CGPA.ToString("0.00")</span>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="col-6" style="width: 50%;">
+                    @if (i < secondHalf.Count)
+                    {
+                        var group = secondHalf[i];
+                        var fc = group.FirstOrDefault();
+                        bool isIndustrialOnly = IsIndustrialTrainingOnlySemester(group);
+                        bool showCgpa = semesterMapping[group.Key] != 1;
+                        <div class="border p-4 rounded shadow h-100">
+                            <h5 class="font-semibold mb-2">Semester @semesterMapping[group.Key]</h5>
+                            <table class="table w-full border-collapse text-sm" style="table-layout: fixed;">
+                                <thead>
+                                <tr class="border-b font-semibold">
+                                    <th class="text-left py-1" style="width: 20%;">Code</th>
+                                    <th class="text-left py-1" style="width: 45%;">Course Name</th>
+                                    <th class="text-left py-1" style="width: 15%;">Credit</th>
+                                    <th class="text-left py-1" style="width: 20%;">Grade</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                @foreach (var course in group)
+                                {
+                                    <tr class="border-t">
+                                        <td class="py-1">@course.CourseCode</td>
+                                        <td class="py-1">@course.CourseName</td>
+                                        <td class="py-1">@course.CreditHour</td>
+                                        <td class="py-1">@course.Grade</td>
+                                    </tr>
+                                }
+                                </tbody>
+                            </table>
+                            <div class="flex justify-between mt-2 text-sm">
+                                <span><span class="font-semibold">GPA</span> @((isIndustrialOnly ? 0 : fc?.GPA ?? 0).ToString("0.00"))</span>
+                                @if (showCgpa)
+                                {
+                                    <span><span class="font-semibold">CGPA</span> @fc?.CGPA.ToString("0.00")</span>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="mt-6 w-64 border p-3 rounded shadow">
+        <div class="flex justify-between"><span class="font-semibold">Credit Earned</span><span>@TotalCreditHoursDistinct</span></div>
+        <div class="flex justify-between"><span class="font-semibold">Credit Transferred</span><span>0</span></div>
+        <div class="flex justify-between"><span class="font-semibold">Total Credit</span><span>@TotalCreditHoursDistinct</span></div>
+    </div>
+
+    <div class="horizontal-boxes mt-3 mb-3">
+        <div class="left-box">
+            <button class="btn btn-secondary" @onclick="GoBack" disabled="@IsGeneratingPdf">Back</button>
+            <button class="btn btn-primary" @onclick="GeneratePdf" disabled="@IsGeneratingPdf">
+                Print PDF
+                @if (IsGeneratingPdf)
+                {
+                    <span class="mini-spinner spin" style="margin-left: 2px;"></span>
+                }
+            </button>
+        </div>
+
+        <div class="right-box">
+            <div class="progress-header">
+                <h6>Progress Tracker</h6>
+            </div>
+            <div id="progress-messages" class="progress-messages">
+                @foreach (var message in progressMessages)
+                {
+                    <p class="ms-3">@(new MarkupString(message))</p>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    table {
+        min-w-full border border-gray-300
+    }
+
+    .horizontal-boxes {
+        display: flex;
+        gap: 1.5rem;
+        flex-wrap: wrap;
+    }
+
+    .left-box {
+        flex: 0 0 auto;
+    }
+
+    .right-box {
+        flex: 1 1 320px;
+        min-width: 280px;
+    }
+
+    .progress-messages {
+        max-height: 200px;
+        overflow-y: auto;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        padding: 8px 0;
+        background: #fafafa;
+    }
+
+    .message-success {
+        color: #198754;
+        font-weight: 600;
+    }
+
+    .message-error {
+        color: #dc3545;
+        font-weight: 600;
+    }
+
+    .message-normal {
+        color: inherit;
+    }
+
+    .mini-spinner {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border: 2px solid #fff;
+        border-top-color: transparent;
+        border-radius: 50%;
+    }
+
+    .mini-spinner.spin {
+        animation: spin 0.8s linear infinite;
+    }
+
+    @@keyframes spin {
+        to { transform: rotate(360deg); }
+    }
+</style>
+
+@code {
+    [Parameter]
+    public int Id { get; set; } //enrolmentid
+
+    public IEnumerable<EnrollmentDTO> EnrollmentData { get; set; } = new List<EnrollmentDTO>();
+    public List<IGrouping<int, EnrollmentDTO>> CoursesBySemester { get; set; }
+
+    // Distinct total credit hours (latest attempt per CourseCode)
+    public int TotalCreditHoursDistinct { get; set; }
+
+    // ClassIds of the attempt that counts per CourseCode (the retake, when one exists) - lets each
+    // semester box tell whether its copy of a course is the one that counts towards Total Hours Earned,
+    // or an earlier attempt superseded by a later retake elsewhere.
+    private HashSet<int> KeptRetakeClassIds { get; set; } = new();
+
+    public EnrollmentDTO Enrollment = new EnrollmentDTO();
+    public StudentDTO Student = new StudentDTO();
+    public SemesterDTO Semester = new SemesterDTO();
+    public ProgrammeDTO Programme = new ProgrammeDTO();
+    public SchoolDTO School = new SchoolDTO();
+    public IntakeDTO Intake = new IntakeDTO();
+
+    // Registrar signatory looked up from Staff records; falls back to the fixed name/title below if not found
+    private const string RegistrarStaffName = "Lee Shao Wan";
+    private const string RegistrarFallbackName = "Lee Shao Wan";
+    private const string RegistrarFallbackTitle = "Registrar";
+    private StaffDTO? RegistrarStaff { get; set; }
+
+    // TemplateKey to look up in Admin > Document Templates (Google Doc source for this transcript layout)
+    private const string TranscriptTemplateKey = "Transcript";
+
+    public bool IsLoading { get; set; }
+    private bool IsGeneratingPdf { get; set; }
+
+    public enum MessageType
+    {
+        Normal,
+        Info,
+        Success,
+        Error
+    }
+
+    private List<string> progressMessages = new();
+
+    private async Task AddProgressMessage(string message, MessageType type = MessageType.Normal)
+    {
+        string cssClass = type switch
+        {
+            MessageType.Success => "message-success",
+            MessageType.Error => "message-error",
+            _ => "message-normal"
+        };
+
+        message = type != MessageType.Normal
+            ? $"<span class='{cssClass}'>[{type}]:</span> {message}"
+            : $"<span class='{cssClass}'>{message}</span>";
+
+        progressMessages.Add(message);
+        StateHasChanged();
+        await JS.InvokeVoidAsync("scrollToBottom", "progress-messages");
+    }
+
+    Dictionary<int, int> semesterMapping = new();
+    int displaySemesterNumber = 1;
+
+    int midPoint;
+    List<IGrouping<int, EnrollmentDTO>> firstHalf = new();
+    List<IGrouping<int, EnrollmentDTO>> secondHalf = new();
+
+    // Helper method to check if a semester only contains Industrial Training course
+    private bool IsIndustrialTrainingOnlySemester(IGrouping<int, EnrollmentDTO> semesterGroup)
+    {
+        return semesterGroup.All(c => c.CourseName == "Industrial Training");
+    }
+
+    private void GoBack()
+    {
+        _navigationManager.NavigateTo("studenttranscriptlist");
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await LoadData();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task LoadData()
+    {
+        if (Id != 0)
+        {
+            Enrollment = await _enrollmentRepository.Get(Id);
+            Student = await _studentRepository.Get(Enrollment.StudentId);
+            Semester = await _semesterRepository.Get(Enrollment.SemesterId.Value);
+            EnrollmentData = await _enrollmentRepository.GetListCourseEnrolledByEnrollment(Id);
+            // Compute distinct credit hours: for duplicate CourseCode keep the latest (by UpdatedDate, then CreatedDate, then Id)
+            var distinct = EnrollmentData
+                .Where(e => !string.IsNullOrWhiteSpace(e.CourseCode))
+                .GroupBy(e => e.CourseCode!)
+                .Select(g => g
+                    .OrderByDescending(x => x.UpdatedDate ?? DateTime.MinValue)
+                    .ThenByDescending(x => x.CreatedDate ?? DateTime.MinValue)
+                    .ThenByDescending(x => x.Id)
+                    .First());
+            // Include any entries without CourseCode once (no grouping possible)
+            var withoutCode = EnrollmentData.Where(e => string.IsNullOrWhiteSpace(e.CourseCode));
+            TotalCreditHoursDistinct = distinct.Sum(c => c.CreditHour) + withoutCode.Sum(c => c.CreditHour);
+            KeptRetakeClassIds = distinct.Select(c => c.ClassId)
+                .Concat(withoutCode.Select(c => c.ClassId))
+                .Where(id => id.HasValue)
+                .Select(id => id!.Value)
+                .ToHashSet();
+
+            Programme = await _programmeRepository.Get(Enrollment.ProgrammeId.Value);
+            School = await _schoolRepository.Get(Programme.SchoolId.Value);
+            Intake = await _intakeRepository.GetById(Enrollment.IntakeId.Value);
+
+            var staffList = await _staffRepository.GetAll();
+            RegistrarStaff = staffList.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Name)
+                && s.Name.Trim().Equals(RegistrarStaffName, StringComparison.OrdinalIgnoreCase));
+
+            CoursesBySemester = EnrollmentData
+                .Where(c => c.SemesterId.HasValue)
+                .GroupBy(c => c.SemesterId!.Value)
+                .OrderBy(g => g.Key)
+                .ToList();
+
+            foreach (var group in CoursesBySemester)
+            {
+                semesterMapping[group.Key] = displaySemesterNumber++;
+            }
+
+            midPoint = (int)Math.Ceiling(CoursesBySemester.Count / 2.0);
+            firstHalf = CoursesBySemester.Take(midPoint).ToList();
+            secondHalf = CoursesBySemester.Skip(midPoint).ToList();
+        }
+    }
+
+    private string? GetGoogleDocExportUrl(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        try
+        {
+            var uri = new Uri(url.Trim());
+            var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            int dIndex = Array.IndexOf(segments, "d");
+            if (dIndex >= 0 && dIndex + 1 < segments.Length)
+            {
+                var fileId = segments[dIndex + 1];
+                return $"https://docs.google.com/document/d/{fileId}/export?format=docx";
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private async Task GeneratePdf()
+    {
+        IsGeneratingPdf = true;
+        StateHasChanged();
+
+        try
+        {
+            await AddProgressMessage("Loading transcript template...");
+            var template = await _documentTemplateRepository.GetByKey(TranscriptTemplateKey);
+            if (template == null || string.IsNullOrWhiteSpace(template.GoogleDocUrl))
+            {
+                await AddProgressMessage($"No transcript template configured. Please set it in Admin > Document Templates with key '{TranscriptTemplateKey}'.", MessageType.Error);
+                return;
+            }
+
+            var exportUrl = GetGoogleDocExportUrl(template.GoogleDocUrl);
+            if (exportUrl == null)
+            {
+                await AddProgressMessage("Invalid Google Doc template URL. Please check the URL in Admin > Document Templates.", MessageType.Error);
+                return;
+            }
+
+            await AddProgressMessage("Downloading Google Doc template...");
+            using var httpClient = new HttpClient();
+            var docxBytes = await httpClient.GetByteArrayAsync(exportUrl);
+
+            await AddProgressMessage("Merging student data and converting to PDF...");
+            using var docxStream = new MemoryStream(docxBytes);
+            using var wordDocument = new WordDocument(docxStream, Syncfusion.DocIO.FormatType.Docx);
+
+            // The template document may have a stray leading section (e.g. an extra page/section
+            // break before the real content) - identify the section with our two tables and drop the rest,
+            // so the generated PDF never includes any unexpected leading/trailing pages.
+            WSection? contentSection = null;
+            foreach (WSection s in wordDocument.Sections)
+            {
+                if (s.Body.Tables.Count >= 2) { contentSection = s; break; }
+            }
+            contentSection ??= wordDocument.LastSection;
+
+            for (int si = wordDocument.Sections.Count - 1; si >= 0; si--)
+            {
+                if (!ReferenceEquals(wordDocument.Sections[si], contentSection))
+                {
+                    wordDocument.Sections.RemoveAt(si);
+                }
+            }
+
+            FillHeaderInfo(wordDocument);
+            FixWatermarkOpacity(contentSection);
+            BuildSemesterTables(wordDocument, contentSection);
+            FillFooterSummary(wordDocument);
+
+            // PAGE/NUMPAGES fields in the header (e.g. "Page 1 of 4") come from the Doc cached with
+            // whatever page count Google Docs had at export time (its 1-page stencil, before the
+            // semester boxes above were injected) - force them to recompute against the actual layout
+            // now that the real content is in place, or they'd render stuck at that stale cached value.
+            wordDocument.UpdateDocumentFields(true);
+
+            using var renderer = new DocIORenderer();
+            renderer.Settings.EmbedFonts = true;
+            using var pdfDoc = renderer.ConvertToPDF(wordDocument);
+            using var pdfStream = new MemoryStream();
+            pdfDoc.Save(pdfStream);
+            pdfStream.Position = 0;
+
+            await JS.SaveAs(Student.FormalName + " " + Enrollment.StudentNumber + ".pdf", pdfStream.ToArray());
+            await AddProgressMessage("Done.", MessageType.Success);
+        }
+        catch (HttpRequestException ex)
+        {
+            await AddProgressMessage($"Failed to download from Google Docs. Make sure the document is shared as 'Anyone with the link'. Error: {ex.Message}", MessageType.Error);
+        }
+        catch (Exception ex)
+        {
+            await AddProgressMessage($"Error generating transcript: {ex.Message}", MessageType.Error);
+        }
+        finally
+        {
+            IsGeneratingPdf = false;
+            await AddProgressMessage("------");
+            StateHasChanged();
+        }
+    }
+
+    // Type these tokens (with the curly braces) into the corresponding blank cells of the
+    // header info-grid table in the Google Doc template. Wherever a token isn't found, it's simply skipped.
+    private Dictionary<string, string> BuildHeaderPlaceholders()
+    {
+        return new Dictionary<string, string>
+        {
+            { "Name", Student.FormalName ?? "" },
+            { "IdentityCardNo", Student.NRIC ?? "" },
+            { "School", School.Name ?? "" },
+            { "StudentID", Enrollment.StudentNumber ?? "" },
+            { "Programme", Programme.Name ?? "" },
+            { "Intake", Intake.Name ?? "" },
+            { "DateOfCompletion", Enrollment.GraduatedDate?.ToString("MMMM yyyy") ?? "" },
+        };
+    }
+
+    private void FillHeaderInfo(WordDocument wordDocument)
+    {
+        foreach (var kvp in BuildHeaderPlaceholders())
+        {
+            wordDocument.Replace("{{" + kvp.Key + "}}", kvp.Value, false, true);
+        }
+    }
+
+    // Word's picture-transparency effect (alphaModFix in the raw OOXML) that fades the watermark to ~10%
+    // isn't reliably honored by the PDF renderer, so it renders at full opacity instead. WPicture exposes
+    // no transparency property, so bake the fade into the image's actual alpha channel instead.
+    private static byte[] ReduceImageOpacity(byte[] originalBytes, float opacityPercent)
+    {
+        using var original = SKBitmap.Decode(originalBytes);
+        using var surface = SKSurface.Create(new SKImageInfo(original.Width, original.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        var canvas = surface.Canvas;
+        canvas.Clear(SKColors.Transparent);
+
+        float alphaScale = opacityPercent / 100f;
+        using var paint = new SKPaint
+        {
+            ColorFilter = SKColorFilter.CreateColorMatrix(new float[]
+            {
+                1, 0, 0, 0, 0,
+                0, 1, 0, 0, 0,
+                0, 0, 1, 0, 0,
+                0, 0, 0, alphaScale, 0
+            })
+        };
+        canvas.DrawBitmap(original, 0, 0, paint);
+
+        using var image = surface.Snapshot();
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
+    // Only the watermark (anchored behind the text) should be faded - the ViTrox logo, positioned
+    // in front of/inline with text, must stay at full opacity.
+    private void FixWatermarkOpacity(WSection contentSection)
+    {
+        var header = contentSection.HeadersFooters.Header;
+        foreach (WParagraph para in header.Paragraphs)
+        {
+            foreach (Entity item in para.ChildEntities)
+            {
+                if (item is WPicture pic && pic.IsBelowText && pic.ImageBytes != null)
+                {
+                    pic.LoadImage(ReduceImageOpacity(pic.ImageBytes, 10f));
+                }
+            }
+        }
+    }
+
+
+    private static WTable? FindTableWithText(WTextBody body, string text)
+    {
+        foreach (WTable table in body.Tables)
+        {
+            if (TableContainsText(table, text)) return table;
+        }
+        return null;
+    }
+
+    private static bool TableContainsText(WTable table, string text)
+    {
+        foreach (WTableRow row in table.Rows)
+        {
+            foreach (WTableCell cell in row.Cells)
+            {
+                foreach (WParagraph para in cell.Paragraphs)
+                {
+                    if ((para.Text ?? "").Contains(text)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void ReplaceTokenInRow(WTableRow row, string token, string value)
+    {
+        foreach (WTableCell cell in row.Cells)
+        {
+            foreach (WParagraph para in cell.Paragraphs)
+            {
+                para.Replace(token, value, false, true);
+            }
+        }
+    }
+
+    // Clones the exam unit's own semester-box design (a single table whose first row holds {{Title}}
+    // and whose remaining rows are a course table with one example row using
+    // {{Code}}/{{CourseName}}/{{Credit}}/{{Grade}} and a GPA/CGPA row) once per actual enrolled semester -
+    // no cap, and any visual redesign of that one box (fonts, borders, column widths, colors) just works
+    // next time, with no code change needed. Stacked one per row rather than two side by side - this
+    // Doc's course table (with its wider Course Name and Grade Points columns) is already wider than
+    // half the page, so two side by side would push the second column off the printable page entirely.
+    private void BuildSemesterTables(WordDocument wordDocument, WSection contentSection)
+    {
+        var body = contentSection.Body;
+
+        WTable? originalCourseTable = FindTableWithText(body, "{{Code}}");
+        if (originalCourseTable == null || !TableContainsText(originalCourseTable, "{{Title}}"))
+        {
+            throw new InvalidOperationException("Could not find the semester box template in the Doc - expected a table containing {{Title}} (as its own row) together with {{Code}}.");
+        }
+
+        WTable stencilCourseTable = originalCourseTable.Clone();
+
+        int insertIndex = body.ChildEntities.IndexOf(originalCourseTable);
+        body.ChildEntities.Remove(originalCourseTable);
+
+        foreach (var group in firstHalf.Concat(secondHalf))
+        {
+            WTable? semesterBox = BuildSemesterBoxTable(stencilCourseTable, group);
+            if (semesterBox == null) continue;
+            body.ChildEntities.Insert(insertIndex, semesterBox);
+            insertIndex++;
+        }
+    }
+
+    // Returns null when there's no semester for this slot (fewer than the max enrolled semesters).
+    private WTable? BuildSemesterBoxTable(WTable stencilCourseTable, IGrouping<int, EnrollmentDTO>? group)
+    {
+        if (group == null) return null;
+
+        // Left indent/position is intentionally NOT reset here (unlike the outer positioning grid below) -
+        // this table keeps whatever left indent is authored on it in the Google Doc template, so editing
+        // the table's "Left indent" there actually controls how far left/right it sits in the generated PDF.
+        WTable courseTableClone = stencilCourseTable.Clone();
+        courseTableClone.TableFormat.Paddings.Left = 0f;
+        courseTableClone.TableFormat.Paddings.Right = 0f;
+        courseTableClone.Replace("{{Title}}", $"Semester {semesterMapping[group.Key]}", false, true);
+
+        WTableRow? exampleRow = null;
+        int exampleRowIndex = -1;
+        for (int ri = 0; ri < courseTableClone.Rows.Count; ri++)
+        {
+            var row = courseTableClone.Rows[ri];
+            bool hasToken = false;
+            foreach (WTableCell cell in row.Cells)
+            {
+                foreach (WParagraph para in cell.Paragraphs)
+                {
+                    if ((para.Text ?? "").Contains("{{Code}}")) { hasToken = true; break; }
+                }
+                if (hasToken) break;
+            }
+            if (hasToken) { exampleRow = row; exampleRowIndex = ri; break; }
+        }
+
+        var courses = group.ToList();
+        if (exampleRow != null)
+        {
+            if (courses.Count == 0)
+            {
+                courseTableClone.Rows.RemoveAt(exampleRowIndex);
+            }
+            else
+            {
+                for (int i = 1; i < courses.Count; i++)
+                {
+                    WTableRow rowClone = exampleRow.Clone();
+                    courseTableClone.Rows.Insert(exampleRowIndex + i, rowClone);
+                }
+                for (int i = 0; i < courses.Count; i++)
+                {
+                    WTableRow row = courseTableClone.Rows[exampleRowIndex + i];
+                    var c = courses[i];
+                    ReplaceTokenInRow(row, "{{No}}", (i + 1).ToString());
+                    ReplaceTokenInRow(row, "{{Code}}", c.CourseCode ?? "");
+                    ReplaceTokenInRow(row, "{{CourseName}}", c.CourseName ?? "");
+                    ReplaceTokenInRow(row, "{{Credit}}", c.CreditHour.ToString());
+                    ReplaceTokenInRow(row, "{{Grade}}", c.Grade ?? "");
+                    ReplaceTokenInRow(row, "{{GradePoint}}", c.GradePoint.ToString("0.00"));
+                }
+            }
+        }
+
+        bool isIndustrialOnly = IsIndustrialTrainingOnlySemester(group);
+        bool showCgpa = semesterMapping[group.Key] != 1;
+        var fc = group.FirstOrDefault();
+        string gpaText = (isIndustrialOnly ? 0 : fc?.GPA ?? 0).ToString("0.00");
+        string cgpaText = showCgpa ? (fc?.CGPA.ToString("0.00") ?? "") : "";
+
+        // Evaluated = every course attempted this semester (including a later-superseded attempt);
+        // Earned = only the attempts that count towards graduation - excludes a course here if it was
+        // retaken in a later semester (see KeptRetakeClassIds). Industrial Training carries no credit
+        // hours (same reason its GPA is forced to 0 above).
+        int evaluatedCreditHours = isIndustrialOnly ? 0 : courses.Sum(c => c.CreditHour);
+        int earnedCreditHours = isIndustrialOnly ? 0 : courses
+            .Where(c => c.ClassId.HasValue && KeptRetakeClassIds.Contains(c.ClassId.Value))
+            .Sum(c => c.CreditHour);
+
+        courseTableClone.Replace("{{TotalCreditHourEvaluated}}", evaluatedCreditHours.ToString(), false, true);
+        courseTableClone.Replace("{{TotalHoursEarned}}", earnedCreditHours.ToString(), false, true);
+
+        courseTableClone.Replace("{{GPA}}", gpaText, false, true);
+        courseTableClone.Replace("{{CGPA}}", cgpaText, false, true);
+        // The "CGPA" label is static text in the Doc, separate from the {{CGPA}} token - blanking just the
+        // token value (above) leaves the bare label showing with nothing after it. Once the token itself is
+        // gone, "CGPA" only remains as that label, so clearing it here can't clobber anything else. Try
+        // "CGPA:" first since some Docs author the colon as part of the label text itself - leaving that
+        // stripped before falling back to the bare word covers Docs that don't.
+        if (!showCgpa)
+        {
+            courseTableClone.Replace("CGPA:", "", false, true);
+            courseTableClone.Replace("CGPA", "", false, true);
+        }
+
+        KeepTableTogetherOnOnePage(courseTableClone);
+
+        return courseTableClone;
+    }
+
+    // Prevents Word/PDF from splitting a semester box across a page boundary - KeepFollow ("keep with
+    // next") chains every row to the one after it (skipping the last row, so it doesn't also chain to
+    // whatever content follows the table), and disabling row split stops a single row breaking mid-row.
+    // Together, if the whole table doesn't fit on the current page, it moves to the next page as one
+    // unit instead of splitting partway through.
+    private static void KeepTableTogetherOnOnePage(WTable table)
+    {
+        for (int ri = 0; ri < table.Rows.Count; ri++)
+        {
+            WTableRow row = table.Rows[ri];
+            row.RowFormat.IsBreakAcrossPages = false;
+            if (ri == table.Rows.Count - 1) continue;
+
+            foreach (WTableCell cell in row.Cells)
+            {
+                foreach (WParagraph para in cell.Paragraphs)
+                {
+                    para.ParagraphFormat.KeepFollow = true;
+                }
+            }
+        }
+    }
+
+    // Type these tokens into the Doc's credit-summary and signature area.
+    private Dictionary<string, string> BuildFooterPlaceholders()
+    {
+        string registrarName = (RegistrarStaff?.Name ?? RegistrarFallbackName).ToUpper();
+        string registrarTitle = (RegistrarStaff?.Designation ?? RegistrarFallbackTitle).ToUpper();
+        DateTime completionDate = Enrollment.GraduatedDate.HasValue
+            ? Enrollment.GraduatedDate.Value
+            : (Semester.EndDate != default ? Semester.EndDate : Semester.CompleteDate);
+        DateTime footerDate = new DateTime(completionDate.Year, completionDate.Month, 1).AddMonths(1);
+        // CGPA is already cumulative, so the final overall value is just the last enrolled semester's CGPA.
+        string finalCgpa = CoursesBySemester?.LastOrDefault()?.FirstOrDefault()?.CGPA.ToString("0.00") ?? "";
+
+        return new Dictionary<string, string>
+        {
+            { "CreditEarned", TotalCreditHoursDistinct.ToString() },
+            { "CreditTransferred", "0" },
+            { "TotalCredit", TotalCreditHoursDistinct.ToString() },
+            { "CGPA", finalCgpa },
+            { "RegistrarName", registrarName },
+            { "RegistrarTitle", registrarTitle },
+            { "RegistrarDate", "DATE: " + footerDate.ToString("dd MMMM yyyy").ToUpper() },
+        };
+    }
+
+    private void FillFooterSummary(WordDocument wordDocument)
+    {
+        foreach (var kvp in BuildFooterPlaceholders())
+        {
+            wordDocument.Replace("{{" + kvp.Key + "}}", kvp.Value, false, true);
+        }
+    }
+}

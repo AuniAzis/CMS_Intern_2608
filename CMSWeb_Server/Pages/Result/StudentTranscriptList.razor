@@ -1,0 +1,91 @@
+﻿@page "/studenttranscriptlist"
+
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IStudentRepository _studentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject NavigationManager _navigationManager
+
+<h3>Student Transcript List</h3>
+
+<SfGrid @ref="SfTableGrid" DataSource="tableData" AllowSorting="true" AllowFiltering="true" Toolbar="@toolbar">
+    <GridEvents CommandClicked="OnCommandClicked"
+    TValue="EnrollmentDTO">
+    </GridEvents>
+    <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+    <GridColumns>
+        <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+        TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right" AutoFit="true">
+            <Template>
+                @{
+                    var val = GetRowCounter(context as EnrollmentDTO);
+                    @val.Result
+                }
+            </Template>
+        </GridColumn>
+          <GridForeignColumn HeaderText="Student" TValue="StudentLookup"
+                           Field="@nameof(EnrollmentDTO.StudentId)" ForeignDataSource="studentData" ForeignKeyValue="FormalName">
+        </GridForeignColumn>
+        <GridColumn Field="@nameof(EnrollmentDTO.StudentNumber)" HeaderText="Student Number"></GridColumn>
+
+        <GridColumn HeaderText="Transcript" Width="160px" AllowFiltering="false">
+            <GridCommandColumns>
+                <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "View", CssClass = "e-flat" })">
+                </GridCommandColumn>
+                <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "View V2", CssClass = "e-flat" })">
+                </GridCommandColumn>
+            </GridCommandColumns>
+        </GridColumn>
+    </GridColumns>
+</SfGrid>
+
+@code {
+    public bool IsLoading { get; set; } = true;
+
+    private SfGrid<EnrollmentDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<EnrollmentDTO> tableData { get; set; }
+    public IEnumerable<StudentLookup> studentData { get; set; }
+
+
+    private List<object> toolbar = new List<object>
+    {
+        "Search", "ExcelExport", "PdfExport"
+    };
+
+    public int RowCounter = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await LoadData();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task LoadData()
+    {
+        studentData = await _studentRepository.GetLookup();
+        tableData = await _enrollmentRepository.GetGraduatedStudent();
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<EnrollmentDTO> args)
+    {
+       if (args.CommandColumn.ButtonOption.Content == "View")
+        {
+            _navigationManager.NavigateTo("studenttranscript/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "View V2")
+        {
+            _navigationManager.NavigateTo("studenttranscriptv2/" + args.RowData.Id);
+        }
+    }
+
+    public async Task<int> GetRowCounter(EnrollmentDTO val)
+    {
+        RowCounter = tableData.IndexOf(val);
+        return RowCounter + 1;
+    }
+}

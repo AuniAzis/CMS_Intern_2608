@@ -1,0 +1,638 @@
+@page "/training/attendance"
+
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+
+@inject IJSRuntime _jsRuntime
+@inject ITrainingCourseRepository _trainingCourseRepository
+@inject IRoomRepository _roomRepository
+@inject AuthenticationStateProvider _authStateProvider
+@inject UserManager<IdentityUser> UserManager
+
+@using Microsoft.AspNetCore.Identity.UI.Services
+@using CMSWeb_Server.Service.IService
+@inject IExtendedEmailSender _emailSender
+
+@attribute [Authorize(Roles = "SystemAdmin, CollageAdmin, Registry")]
+
+<div class="training-page">
+    <!-- Page Header -->
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="text-primary mb-1"><span class="oi oi-badge me-2"></span>Training X Attendance</h4>
+            <p class="text-muted mb-0" style="font-size: 0.85rem;">Select a training to record student attendance via badge scanning</p>
+        </div>
+        <div class="d-flex gap-2">
+            <button class="btn btn-success btn-sm" @onclick="OpenCreateModal">
+                <span class="oi oi-plus me-1"></span> New Training
+            </button>
+            <button class="btn btn-outline-primary btn-sm" @onclick="RefreshData" disabled="@IsLoading">
+                <span class="oi oi-reload me-1"></span> Refresh
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(EmailStatusMessage))
+    {
+        <div class="alert @EmailStatusClass d-flex justify-content-between align-items-center mb-3" style="font-size: 0.85em;">
+            <span>@EmailStatusMessage</span>
+            <button type="button" class="btn-close btn-close-sm" @onclick="@(() => EmailStatusMessage = null)"></button>
+        </div>
+    }
+
+    @if (IsLoading)
+    {
+        <div class="text-center py-5">
+            <img src="/images/loading.gif" alt="Loading">
+            <p class="text-muted mt-2">Loading trainings...</p>
+        </div>
+    }
+    else
+    {
+        @if (!TrainingData.Any())
+        {
+            <div class="text-center py-5">
+                <span class="oi oi-inbox" style="font-size: 2.5rem; color: #ccc;"></span>
+                <p class="text-muted mt-2">No trainings found.</p>
+            </div>
+        }
+        else
+        {
+            @foreach (var item in TrainingData)
+            {
+                var catColor = item.CategoryName == "Soft" ? "bg-info" : item.CategoryName == "Hard" ? "bg-warning" : "bg-secondary";
+                <div class="card border-0 shadow-sm mb-2 training-select-card">
+                    <div class="card-body py-3 px-3">
+                        <div class="row align-items-center">
+                            <div class="col-md-4">
+                                <div class="fw-bold" style="color: #1a73e8; font-size: 0.92em;">@item.ProgrammeName</div>
+                                <div class="mt-1">
+                                    @if (!string.IsNullOrEmpty(item.CategoryName))
+                                    {
+                                        <span class="badge @catColor text-white me-1" style="font-size: 0.63em;">@item.CategoryName</span>
+                                    }
+                                    @if (!string.IsNullOrEmpty(item.TrainingType))
+                                    {
+                                        <span class="badge bg-light text-dark border" style="font-size: 0.63em;">@item.TrainingType</span>
+                                    }
+                                </div>
+                            </div>
+                            <div class="col-md-2">
+                                <div style="font-size: 0.8em;">
+                                    <div class="text-muted"><span class="oi oi-briefcase me-1"></span>@item.Provider</div>
+                                </div>
+                            </div>
+                            <div class="col-md-2">
+                                <div style="font-size: 0.78em;">
+                                    @if (item.ExternalId == 0)
+                                    {
+                                        <div><span class="text-success">&#9658;</span> @FormatDateTime(item.SessionStart)</div>
+                                        <div><span class="text-danger">&#9658;</span> @FormatDateTime(item.SessionEnd)</div>
+                                    }
+                                    else
+                                    {
+                                        <div><span class="text-success">&#9658;</span> @ToMYT(item.StartDate)</div>
+                                        <div><span class="text-danger">&#9658;</span> @ToMYT(item.EndDate)</div>
+                                    }
+                                </div>
+                            </div>
+                            <div class="col-md-2">
+                                <div style="font-size: 0.8em;">
+                                    <div class="text-muted"><span class="oi oi-map-marker me-1"></span>@item.Venue</div>
+                                    <small class="text-muted">@item.Location</small>
+                                </div>
+                            </div>
+                            <div class="col-md-2 text-end">
+                                @if (item.ExternalId == 0)
+                                {
+                                    <button class="btn btn-outline-warning btn-sm me-1" @onclick="() => OpenEditModal(item)">
+                                        <span class="oi oi-pencil"></span>
+                                    </button>
+                                }
+                                <a class="btn btn-primary btn-sm" href="/training/attendance/@item.Id">
+                                    <span class="oi oi-badge me-1"></span> Take Attendance
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        }
+    }
+</div>
+
+@* Create Training Modal *@
+@if (ShowCreateModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><span class="oi oi-plus me-1"></span>Create New Training</h5>
+                    <button type="button" class="btn-close" @onclick="CloseCreateModal"></button>
+                </div>
+                <EditForm Model="NewTraining" OnValidSubmit="CreateTraining">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        @if (!string.IsNullOrEmpty(CreateErrorMessage))
+                        {
+                            <div class="alert alert-danger" style="font-size: 0.85em;">@CreateErrorMessage</div>
+                        }
+                        @TrainingFormFields(NewTraining)
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary btn-sm" @onclick="CloseCreateModal">Cancel</button>
+                        <button type="submit" class="btn btn-success btn-sm" disabled="@IsSaving">
+                            @if (IsSaving)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            <span class="oi oi-check me-1"></span> Save Training
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@* Edit Training Modal *@
+@if (ShowEditModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><span class="oi oi-pencil me-1"></span>Edit Training</h5>
+                    <button type="button" class="btn-close" @onclick="CloseEditModal"></button>
+                </div>
+                <EditForm Model="EditTraining" OnValidSubmit="UpdateTraining">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        @if (!string.IsNullOrEmpty(EditErrorMessage))
+                        {
+                            <div class="alert alert-danger" style="font-size: 0.85em;">@EditErrorMessage</div>
+                        }
+                        @TrainingFormFields(EditTraining)
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-danger btn-sm me-auto" @onclick="DeleteTraining" disabled="@IsSaving">
+                            <span class="oi oi-trash me-1"></span> Delete
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm" @onclick="CloseEditModal">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm" disabled="@IsSaving">
+                            @if (IsSaving)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            <span class="oi oi-check me-1"></span> Update Training
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .training-page {
+        padding: 5px;
+        max-width: 100%;
+        overflow-x: hidden;
+    }
+
+    .training-select-card {
+        border-radius: 10px;
+        border-left: 3px solid #1a73e8 !important;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .training-select-card:hover {
+        transform: translateX(3px);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08) !important;
+    }
+
+    .card {
+        border-radius: 10px;
+    }
+</style>
+
+@code {
+    public bool IsLoading { get; set; }
+    public List<TrainingCourseDTO> TrainingData { get; set; } = new List<TrainingCourseDTO>();
+    public IEnumerable<RoomLookup> RoomData { get; set; } = Enumerable.Empty<RoomLookup>();
+
+    // Create modal state
+    public bool ShowCreateModal { get; set; }
+    public bool IsSaving { get; set; }
+    public string? CreateErrorMessage { get; set; }
+    public TrainingCourseDTO NewTraining { get; set; } = new TrainingCourseDTO();
+
+    // Edit modal state
+    public bool ShowEditModal { get; set; }
+    public string? EditErrorMessage { get; set; }
+    public TrainingCourseDTO EditTraining { get; set; } = new TrainingCourseDTO();
+
+    // Snapshot of the training's schedule/creator as it was when the Edit modal was opened,
+    // used to detect date/time changes and to know who to CC when saving
+    private DateTime? EditOriginalSessionStart { get; set; }
+    private DateTime? EditOriginalSessionEnd { get; set; }
+    private Guid? EditOriginalSyncedByUserId { get; set; }
+
+    // Email status
+    public string? EmailStatusMessage { get; set; }
+    public string EmailStatusClass { get; set; } = "alert-success";
+
+    private RenderFragment<TrainingCourseDTO> TrainingFormFields => (training) => __builder =>
+    {
+        <div class="row mb-3">
+            <div class="col-md-12">
+                <label class="form-label">Programme Name <span class="text-danger">*</span></label>
+                <InputText class="form-control form-control-sm" @bind-Value="training.ProgrammeName" />
+                <ValidationMessage For="@(() => training.ProgrammeName)" />
+            </div>
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-4">
+                <label class="form-label">Category</label>
+                <InputSelect class="form-select form-select-sm" @bind-Value="training.CategoryName">
+                    <option value="">-- Select --</option>
+                    <option value="Soft">Soft</option>
+                    <option value="Hard">Hard</option>
+                </InputSelect>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Training Type</label>
+                <InputText class="form-control form-control-sm" @bind-Value="training.TrainingType" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Status</label>
+                <InputSelect class="form-select form-select-sm" @bind-Value="training.Status">
+                    <option value="Confirmed">Confirmed</option>
+                    <option value="Pending">Pending</option>
+                    <option value="Cancelled">Cancelled</option>
+                </InputSelect>
+            </div>
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <label class="form-label">Provider</label>
+                <InputText class="form-control form-control-sm" @bind-Value="training.Provider" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Trainers</label>
+                <InputText class="form-control form-control-sm" @bind-Value="training.Trainers" />
+            </div>
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-12">
+                <label class="form-label">Venue</label>
+                <InputSelect class="form-select form-select-sm" @bind-Value="training.Venue">
+                    <option value="">-- Select Venue --</option>
+                    @foreach (var room in RoomData)
+                    {
+                        <option value="@room.Name">@room.Name</option>
+                    }
+                </InputSelect>
+            </div>
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <label class="form-label">Session Start Date & Time</label>
+                <InputDate Type="InputDateType.DateTimeLocal" class="form-control form-control-sm" @bind-Value="training.SessionStart" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Session End Date & Time</label>
+                <InputDate Type="InputDateType.DateTimeLocal" class="form-control form-control-sm" @bind-Value="training.SessionEnd" />
+            </div>
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-12">
+                <label class="form-label">Student Max Pax</label>
+                <InputNumber class="form-control form-control-sm" @bind-Value="training.StudentMaxPax" />
+            </div>
+        </div>
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        RoomData = await _roomRepository.GetLookupActive();
+        await LoadTrainingData();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task RefreshData()
+    {
+        TrainingData.Clear();
+        IsLoading = true;
+        StateHasChanged();
+        await LoadTrainingData();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private static readonly TimeZoneInfo MalaysiaTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Singapore Standard Time");
+
+    private string ToMYT(DateTime? utcDate, string format = "dd MMM yyyy")
+    {
+        if (!utcDate.HasValue) return "-";
+        var dt = DateTime.SpecifyKind(utcDate.Value, DateTimeKind.Utc);
+        return TimeZoneInfo.ConvertTimeFromUtc(dt, MalaysiaTimeZone).ToString(format);
+    }
+
+    private string FormatDateTime(DateTime? date)
+    {
+        if (!date.HasValue) return "-";
+        return date.Value.ToString("dd MMM yyyy, hh:mm tt");
+    }
+
+    private async Task LoadTrainingData()
+    {
+        try
+        {
+            TrainingData = (await _trainingCourseRepository.GetAll())
+                .Where(t => t.Status == "Confirmed")
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Error loading training data: " + ex.Message);
+        }
+    }
+
+    private void OpenCreateModal()
+    {
+        NewTraining = new TrainingCourseDTO { Status = "Confirmed" };
+        CreateErrorMessage = null;
+        ShowCreateModal = true;
+    }
+
+    private void CloseCreateModal()
+    {
+        ShowCreateModal = false;
+    }
+
+    private void OpenEditModal(TrainingCourseDTO item)
+    {
+        EditTraining = new TrainingCourseDTO
+        {
+            Id = item.Id,
+            ExternalId = item.ExternalId,
+            ProgrammeName = item.ProgrammeName,
+            CategoryName = item.CategoryName,
+            TrainingType = item.TrainingType,
+            Provider = item.Provider,
+            Trainers = item.Trainers,
+            Status = item.Status,
+            ProgressStatus = item.ProgressStatus,
+            StartDate = item.StartDate,
+            EndDate = item.EndDate,
+            RegDue = item.RegDue,
+            Duration = item.Duration,
+            Venue = item.Venue,
+            Location = item.Location,
+            MaxPax = item.MaxPax,
+            StudentMaxPax = item.StudentMaxPax,
+            Cost = item.Cost,
+            CostType = item.CostType,
+            SessionStart = item.SessionStart,
+            SessionEnd = item.SessionEnd,
+            SyncedDate = item.SyncedDate,
+            SyncedByUserId = item.SyncedByUserId
+        };
+
+        // Snapshot the schedule and creator/last-synced-by user before any edits are made,
+        // so UpdateTraining() can tell whether the date/time actually changed and who to CC
+        EditOriginalSessionStart = item.SessionStart;
+        EditOriginalSessionEnd = item.SessionEnd;
+        EditOriginalSyncedByUserId = item.SyncedByUserId;
+
+        EditErrorMessage = null;
+        ShowEditModal = true;
+    }
+
+    private void CloseEditModal()
+    {
+        ShowEditModal = false;
+    }
+
+    private void PopulateAutoFields(TrainingCourseDTO training)
+    {
+        training.StartDate = training.SessionStart;
+        training.EndDate = training.SessionEnd;
+        training.MaxPax = training.StudentMaxPax;
+        if (training.SessionStart.HasValue && training.SessionEnd.HasValue)
+        {
+            training.Duration = (int)(training.SessionEnd.Value - training.SessionStart.Value).TotalHours;
+        }
+    }
+
+    private async Task CreateTraining()
+    {
+        if (string.IsNullOrWhiteSpace(NewTraining.ProgrammeName))
+        {
+            CreateErrorMessage = "Programme Name is required.";
+            return;
+        }
+
+        IsSaving = true;
+        CreateErrorMessage = null;
+        try
+        {
+            PopulateAutoFields(NewTraining);
+
+            var authState = await _authStateProvider.GetAuthenticationStateAsync();
+            var user = await UserManager.GetUserAsync(authState.User);
+            if (user != null && Guid.TryParse(user.Id, out var userId))
+            {
+                NewTraining.SyncedByUserId = userId;
+            }
+
+            var created = await _trainingCourseRepository.Create(NewTraining);
+            ShowCreateModal = false;
+
+            // Send notification email to student group
+            try
+            {
+                await SendTrainingNotificationEmail(created);
+                EmailStatusMessage = "Training created and email notification sent successfully.";
+                EmailStatusClass = "alert-success";
+            }
+            catch (Exception emailEx)
+            {
+                EmailStatusMessage = $"Training created but failed to send email: {emailEx.Message}";
+                EmailStatusClass = "alert-warning";
+            }
+
+            await RefreshData();
+        }
+        catch (Exception ex)
+        {
+            CreateErrorMessage = "Error creating training: " + ex.Message;
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private async Task SendTrainingNotificationEmail(TrainingCourseDTO training)
+    {
+        var sessionStart = training.SessionStart.HasValue ? training.SessionStart.Value.ToString("dd MMM yyyy, hh:mm tt") : "TBA";
+        var sessionEnd = training.SessionEnd.HasValue ? training.SessionEnd.Value.ToString("dd MMM yyyy, hh:mm tt") : "TBA";
+
+        var subject = "[CMS] New Training: " + training.ProgrammeName;
+        var htmlBody = "<html><body style='font-family: Arial, sans-serif;'>"
+            + "<h3 style='color: #1a73e8;'>New Training Available</h3>"
+            + "<p>Dear Students,</p>"
+            + "<p>A new training session has been created. Please find the details below:</p>"
+            + "<table style='border-collapse: collapse; width: 100%; max-width: 600px;'>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold; width: 40%;'>Training Name</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (training.ProgrammeName ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Category</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (training.CategoryName ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Training Type</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (training.TrainingType ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Provider</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (training.Provider ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Trainers</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (training.Trainers ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Session Start</td><td style='padding: 8px; border: 1px solid #ddd;'>" + sessionStart + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Session End</td><td style='padding: 8px; border: 1px solid #ddd;'>" + sessionEnd + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Venue</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (training.Venue ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Max Participants</td><td style='padding: 8px; border: 1px solid #ddd;'>" + training.StudentMaxPax + "</td></tr>"
+            + "</table>"
+            + "<br/>"
+            + "<p>Please log in to <a href='https://vacms.azurewebsites.net/training/list'>CMS Portal</a> to register for this training.</p>"
+            + "<br/>"
+            + "<p>Best Regards,<br/>ViTrox College</p>"
+            + "<hr/>"
+            + "<p style='font-size: 11px; color: gray;'><em>This is an auto-generated email. Please do not reply to this email.</em></p>"
+            + "</body></html>";
+
+         await _emailSender.SendEmailAsync("vclg_student@vitrox.edu.my", subject, htmlBody);
+        //await _emailSender.SendEmailAsync("nurul-auni.azis@vitrox.edu.my", subject, htmlBody);
+    }
+
+    private async Task UpdateTraining()
+    {
+        if (string.IsNullOrWhiteSpace(EditTraining.ProgrammeName))
+        {
+            EditErrorMessage = "Programme Name is required.";
+            return;
+        }
+
+        IsSaving = true;
+        EditErrorMessage = null;
+        try
+        {
+            var scheduleChanged = EditTraining.SessionStart != EditOriginalSessionStart
+                || EditTraining.SessionEnd != EditOriginalSessionEnd;
+
+            PopulateAutoFields(EditTraining);
+
+            var authState = await _authStateProvider.GetAuthenticationStateAsync();
+            var user = await UserManager.GetUserAsync(authState.User);
+            if (user != null && Guid.TryParse(user.Id, out var userId))
+            {
+                EditTraining.SyncedByUserId = userId;
+            }
+
+            await _trainingCourseRepository.Update(EditTraining);
+            ShowEditModal = false;
+
+            if (scheduleChanged)
+            {
+                try
+                {
+                    await SendTrainingDateChangeNotificationEmail(EditTraining, EditOriginalSessionStart, EditOriginalSessionEnd, EditOriginalSyncedByUserId);
+                    EmailStatusMessage = "Training updated and schedule change notification email sent successfully.";
+                    EmailStatusClass = "alert-success";
+                }
+                catch (Exception emailEx)
+                {
+                    EmailStatusMessage = $"Training updated but failed to send schedule change notification email: {emailEx.Message}";
+                    EmailStatusClass = "alert-warning";
+                }
+            }
+
+            await RefreshData();
+        }
+        catch (Exception ex)
+        {
+            EditErrorMessage = "Error updating training: " + ex.Message;
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    /// <summary>
+    /// Notifies students by email when a training's session date/time has been changed after creation,
+    /// CC'ing the user on record as having created/last synced the training.
+    /// </summary>
+    private async Task SendTrainingDateChangeNotificationEmail(TrainingCourseDTO training, DateTime? oldSessionStart, DateTime? oldSessionEnd, Guid? creatorUserId)
+    {
+        var oldStart = oldSessionStart.HasValue ? oldSessionStart.Value.ToString("dd MMM yyyy, hh:mm tt") : "TBA";
+        var oldEnd = oldSessionEnd.HasValue ? oldSessionEnd.Value.ToString("dd MMM yyyy, hh:mm tt") : "TBA";
+        var newStart = training.SessionStart.HasValue ? training.SessionStart.Value.ToString("dd MMM yyyy, hh:mm tt") : "TBA";
+        var newEnd = training.SessionEnd.HasValue ? training.SessionEnd.Value.ToString("dd MMM yyyy, hh:mm tt") : "TBA";
+
+        string? creatorEmail = null;
+        if (creatorUserId.HasValue)
+        {
+            var creator = await UserManager.FindByIdAsync(creatorUserId.Value.ToString());
+            creatorEmail = creator?.Email;
+        }
+
+        var subject = "[CMS] Training Schedule Changed: " + training.ProgrammeName;
+        var htmlBody = "<html><body style='font-family: Arial, sans-serif;'>"
+            + "<h3 style='color: #d93025;'>Training Schedule Change Notice</h3>"
+            + "<p>Dear Students,</p>"
+            + "<p>Please be informed that the date/time for the following training has been <b>updated</b>:</p>"
+            + "<table style='border-collapse: collapse; width: 100%; max-width: 600px;'>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold; width: 40%;'>Training Name</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (training.ProgrammeName ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Venue</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (training.Venue ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Previous Session Start</td><td style='padding: 8px; border: 1px solid #ddd; text-decoration: line-through; color: #999;'>" + oldStart + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Previous Session End</td><td style='padding: 8px; border: 1px solid #ddd; text-decoration: line-through; color: #999;'>" + oldEnd + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold; color: #1a73e8;'>New Session Start</td><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold; color: #1a73e8;'>" + newStart + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold; color: #1a73e8;'>New Session End</td><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold; color: #1a73e8;'>" + newEnd + "</td></tr>"
+            + "</table>"
+            + "<br/>"
+            + "<p>Please log in to <a href='https://vacms.azurewebsites.net/training/list'>CMS Portal</a> for more details.</p>"
+            + "<br/>"
+            + "<p>Best Regards,<br/>ViTrox College</p>"
+            + "<hr/>"
+            + "<p style='font-size: 11px; color: gray;'><em>This is an auto-generated email. Please do not reply to this email.</em></p>"
+            + "</body></html>";
+
+        await _emailSender.SendEmailAsync("vclg_student@vitrox.edu.my", subject, htmlBody, creatorEmail);
+        //await _emailSender.SendEmailAsync("nurul-auni.azis@vitrox.edu.my", subject, htmlBody, creatorEmail);
+    }
+
+    private async Task DeleteTraining()
+    {
+        IsSaving = true;
+        EditErrorMessage = null;
+        try
+        {
+            var confirmed = await _jsRuntime.InvokeAsync<bool>("confirm", "Are you sure you want to delete this training?");
+            if (!confirmed)
+            {
+                IsSaving = false;
+                return;
+            }
+
+            await _trainingCourseRepository.Delete(EditTraining.Id);
+            ShowEditModal = false;
+            await RefreshData();
+        }
+        catch (Exception ex)
+        {
+            EditErrorMessage = "Error deleting training: " + ex.Message;
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+}

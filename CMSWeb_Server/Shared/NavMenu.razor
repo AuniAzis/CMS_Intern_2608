@@ -1,0 +1,2060 @@
+﻿@using Microsoft.AspNetCore.Identity
+@using CMS_Business.Repository.IRepository
+@using CMS_Models
+@using CMSWeb_Server.Service
+@using CMSWeb_Server.Areas.Identity.Pages.Account
+
+@inject UserManager<IdentityUser> UserManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IStudentRepository _studentRepository
+@inject IFileStorageRepository _fileStorageRepository
+@inject ISemesterRepository _semesterRepository
+@inject ISSISurveyRepository _ssiSurveyRepository
+@inject ISSISurveyQuestionRepository _ssiSurveyQuestionRepository
+@inject ISSICategoryRepository _ssiCategoryRepository
+@inject ISSISurveyAnswerRepository _ssiSurveyAnswerRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IClassRepository _classRepository
+@inject IStudentStudyPlanRepository _studentStudyPlanRepository
+
+
+@*<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="">ViTrox Academy  CMS</a>
+        <button title="Navigation menu" class="navbar-toggler" @onclick="ToggleNavMenu">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+    </div>
+</div>*@
+
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand logo-brand" href="">
+            <img src="images/NEW_logo.png" alt="VACMS_image" class="img-logo" />
+            VA CMS
+        </a>
+        <button title="Navigation menu" class="navbar-toggler" @onclick="ToggleNavMenu">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+    </div>
+</div>
+
+<AuthorizeView>
+    <Authorized Context="outerContext">
+        <div class="navbar-container">
+            <div class="navbar-container">
+                <div class="@NavMenuCssClass" @onclick="ToggleNavMenu">
+
+                    @* Icon list: https://www.angry-frog.com/xavier/demo/ui-icons.php *@
+
+                    <div class="nav-drawer-close">
+                        <span class="oi oi-x" aria-hidden="true"></span> Close Menu
+                    </div>
+
+                    <nav class="flex-column">
+                        @if (not_Student)
+                        {
+                            <!-- ==================== Academic Core ==================== -->
+                            <!------- Registry Related ------->
+                            <!----- Enrollments Related ----->
+                            <AuthorizeView Roles="SystemAdmin, Registry, Finance, Faculty, Counseling, TeachingAsistant">
+                                <Authorized Context="ParentItem">
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_Enrollment_Nav = !expand_Enrollment_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-people" aria-hidden="true"></span> Enrollment Related
+                                            <span class="menu-arrow @(expand_Enrollment_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_Enrollment_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <AuthorizeView Roles="SystemAdmin, Registry, Faculty, TeachingAsistant">
+                                                    <Authorized>
+                                                        <!-- Intake -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/intake">
+                                                                <span class="oi oi-list" aria-hidden="true"></span> Intake
+                                                            </NavLink>
+                                                        </div>
+                                                        <!-- Semester -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/semester">
+                                                                <span class="oi oi-calendar" aria-hidden="true"></span> Semester
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <AuthorizeView Roles="Registry, Faculty, Counseling, Finance, SystemAdmin, TeachingAsistant">
+                                                    <!-- Student Mgmt. -->
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/student">
+                                                            <span class="oi oi-person" aria-hidden="true"></span> Student Mgmt.
+                                                        </NavLink>
+                                                    </div>
+                                                    <!-- Enrollment -->
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/enrollment">
+                                                            <span class="oi oi-person" aria-hidden="true"></span> Enrollment
+                                                        </NavLink>
+                                                    </div>
+                                                    <!-- Enrollment Reports -->
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/enrollmentreport">
+                                                            <span class="oi oi-graph" aria-hidden="true"></span> Enrollment Reports
+                                                        </NavLink>
+                                                    </div>
+
+                                                    <!-- Student Employment -->
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/student/employment">
+                                                            <span class="oi oi-briefcase" aria-hidden="true"></span> Student Employment
+                                                        </NavLink>
+                                                    </div>
+                                                </AuthorizeView>
+                                            </div>
+                                        }
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            <!----- School Related ----->
+                            <AuthorizeView Roles="SystemAdmin, Registry, Faculty, TeachingAsistant">
+                                <Authorized Context="ParentItem">
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_Faculty_Nav = !expand_Faculty_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-vertical-align-bottom" aria-hidden="true"></span> School Related
+                                            <span class="menu-arrow @(expand_Faculty_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_Faculty_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <AuthorizeView Roles="SystemAdmin, Registry, Faculty, TeachingAsistant">
+                                                    <Authorized>
+                                                        <!-- School -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/school">
+                                                                <span class="oi oi-home" aria-hidden="true"></span> School
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Education Level -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/educationlevel">
+                                                                <span class="oi oi-layers" aria-hidden="true"></span> Education Level
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Programme -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/programme">
+                                                                <span class="oi oi-signal" aria-hidden="true"></span> Programme
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Course -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/course">
+                                                                <span class="oi oi-badge" aria-hidden="true"></span> Course
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Class -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/class">
+                                                                <span class="oi oi-beaker" aria-hidden="true"></span> Class
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Class -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/attendance/absent-over-30">
+                                                                <span class="oi oi-beaker" aria-hidden="true"></span> Attendance %
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Student Course Attendance -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/attendance/student-course-attendance">
+                                                                <span class="oi oi-list-rich" aria-hidden="true"></span> Student Course Attendance
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Class -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/attendance/empty">
+                                                                <span class="oi oi-beaker" aria-hidden="true"></span> Attendance Empty
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Class -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/attendance/letter-monitor">
+                                                                <span class="oi oi-beaker" aria-hidden="true"></span> Warning Letter
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Attendance Dashboard (HOP/HOS) -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/attendance/dashboard">
+                                                                <span class="oi oi-dashboard" aria-hidden="true"></span> Attendance Dashboard
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Timetable Generator -->
+                                                        <AuthorizeView Roles="SystemAdmin">
+                                                            <Authorized Context="timetableCtx">
+                                                                <div class="nav-item px-2">
+                                                                    <NavLink class="nav-link" href="/timetable/generate">
+                                                                        <span class="oi oi-clock" aria-hidden="true"></span> Timetable Generator
+                                                                    </NavLink>
+                                                                </div>
+                                                            </Authorized>
+                                                            <NotAuthorized Context="timetableNotCtx">
+                                                                <div class="nav-item px-2">
+                                                                    <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="In development">
+                                                                        <span class="oi oi-clock" aria-hidden="true"></span> Timetable Generator 🚧
+                                                                    </span>
+                                                                </div>
+                                                            </NotAuthorized>
+                                                        </AuthorizeView>
+
+                                                        <!-- Programme Plan -->
+                                                        <AuthorizeView Roles="SystemAdmin">
+                                                            <Authorized Context="progPlanCtx">
+                                                                <div class="nav-item px-2">
+                                                                    <NavLink class="nav-link" href="/programmeplan">
+                                                                        <span class="oi oi-spreadsheet" aria-hidden="true"></span> Programme Plan
+                                                                    </NavLink>
+                                                                </div>
+                                                            </Authorized>
+                                                            <NotAuthorized Context="progPlanNotCtx">
+                                                                <div class="nav-item px-2">
+                                                                    <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="In development">
+                                                                        <span class="oi oi-spreadsheet" aria-hidden="true"></span> Programme Plan 🚧
+                                                                    </span>
+                                                                </div>
+                                                            </NotAuthorized>
+                                                        </AuthorizeView>
+
+                                                    </Authorized>
+                                                </AuthorizeView>
+                                            </div>
+
+                                        }
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            <!----- Exam Related (Evaluation Metrics) ----->
+                            <AuthorizeView Roles="SystemAdmin, Registry, HOP, HOS, Finance, TeachingAsistant">
+                                <Authorized>
+
+                                    <!-- Assessment Setup -->
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_ExamSetup_Nav = !expand_ExamSetup_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-pie-chart" aria-hidden="true"></span> Assessment Setup
+                                            <span class="menu-arrow @(expand_ExamSetup_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_ExamSetup_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <!-- Assessment Type -->
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/assessmenttype">
+                                                        <span class="oi oi-pie-chart" aria-hidden="true"></span> Assessment Type
+                                                    </NavLink>
+                                                </div>
+
+                                                <!-- PLO -->
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/plotype">
+                                                        <span class="oi oi-signal" aria-hidden="true"></span> PLO/PO
+                                                    </NavLink>
+                                                </div>
+
+                                                <!-- CLO -->
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/clotype">
+                                                        <span class="oi oi-signal" aria-hidden="true"></span> CLO
+                                                    </NavLink>
+                                                </div>
+
+                                                <!-- Grade Scheme -->
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/gradescheme">
+                                                        <span class="oi oi-signal" aria-hidden="true"></span> Grade Scheme
+                                                    </NavLink>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+
+                                    <!-- Result & Transcript -->
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_ExamResult_Nav = !expand_ExamResult_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-bookmark" aria-hidden="true"></span> Result & Transcript
+                                            <span class="menu-arrow @(expand_ExamResult_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_ExamResult_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <!-- Result List -->
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/resultstudent">
+                                                        <span class="oi oi-signal" aria-hidden="true"></span> Individual Result
+                                                    </NavLink>
+                                                </div>
+
+                                                <!-- Result List -->
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/resultstudentall">
+                                                        <span class="oi oi-bookmark" aria-hidden="true"></span> Semester Result
+                                                    </NavLink>
+                                                </div>
+
+                                                <!-- resit Result List -->
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/resit-retake-list">
+                                                        <span class="oi oi-bookmark" aria-hidden="true"></span> Resit/Retake Report
+                                                    </NavLink>
+                                                </div>
+
+                                                <!-- Transcript -->
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/studenttranscriptlist">
+                                                        <span class="oi oi-bookmark" aria-hidden="true"></span> Student Transcript
+                                                    </NavLink>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+
+                                    <!-- PLO/CLO Averages -->
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_ExamAverage_Nav = !expand_ExamAverage_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-signal" aria-hidden="true"></span> PLO/CLO Averages
+                                            <span class="menu-arrow @(expand_ExamAverage_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_ExamAverage_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/poaverage">
+                                                        <span class="oi oi-signal" aria-hidden="true"></span> PO/PLO Average List
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/cloaverage">
+                                                        <span class="oi oi-signal" aria-hidden="true"></span> CLO Average List
+                                                    </NavLink>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+
+                                    <!-- Academic Monitoring -->
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_ExamMonitoring_Nav = !expand_ExamMonitoring_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-warning" aria-hidden="true"></span> Academic Monitoring
+                                            <span class="menu-arrow @(expand_ExamMonitoring_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_ExamMonitoring_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <!-- Graduated Diploma List -->
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/graduateddiplomalist">
+                                                        <span class="oi oi-bookmark" aria-hidden="true"></span> Graduated Diploma List
+                                                    </NavLink>
+                                                </div>
+
+                                                <!-- Consecutive Low GPA -->
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/result/consecutive-low-gpa">
+                                                        <span class="oi oi-warning" aria-hidden="true"></span> Consecutive Low GPA
+                                                    </NavLink>
+                                                </div>
+
+                                                <!-- Academic Status Report -->
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/result/academic-status-report">
+                                                        <span class="oi oi-clipboard" aria-hidden="true"></span> Academic Status Report
+                                                    </NavLink>
+                                                </div>
+
+                                                <!-- Probation Letter to Parent -->
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/result/probation-letter-parent">
+                                                        <span class="oi oi-envelope-closed" aria-hidden="true"></span> Probation Letter (Parent)
+                                                    </NavLink>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            <!----- SLDN Related ---->
+                            <AuthorizeView Roles="SystemAdmin, SLDNRegistry, SLDNInstructor">
+                                <Authorized Context="ParentItem">
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_SLDN_Nav = !expand_SLDN_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-vertical-align-bottom" aria-hidden="true"></span> SLDN Related
+                                            <span class="menu-arrow @(expand_SLDN_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_SLDN_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <AuthorizeView Roles="SystemAdmin, SLDNRegistry, SLDNInstructor">
+                                                    <Authorized>
+                                                        <!-- Company -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/sldncompany">
+                                                                <span class="oi oi-home" aria-hidden="true"></span> Company
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Student -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/sldnstudent">
+                                                                <span class="oi oi-signal" aria-hidden="true"></span> Student
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Class -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/sldnclass">
+                                                                <span class="oi oi-badge" aria-hidden="true"></span> Class
+                                                            </NavLink>
+                                                        </div>
+
+
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/sldnimport">
+                                                                <span class="oi oi-flash" aria-hidden="true"></span> Import Excel
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/kyouthreport">
+                                                                <span class="oi oi-document" aria-hidden="true"></span> K-Youth Report
+                                                            </NavLink>
+                                                        </div>
+
+                                                    </Authorized>
+                                                </AuthorizeView>
+                                            </div>
+
+                                        }
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            <!-- ==================== Finance ==================== -->
+                            <!-- Finance Related -->
+                            <AuthorizeView Roles="SystemAdmin, Finance, Registry">
+                                <Authorized Context="ParentItem">
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_Fin_Nav = !expand_Fin_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-dollar" aria-hidden="true"></span> Finance
+                                            <span class="menu-arrow @(expand_Fin_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_Fin_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <!-- Finance List -->
+                                                @* <AuthorizeView Roles="SystemAdmin, Finance, Registry">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="findocslist">
+                                                                <span class="oi oi-dollar" aria-hidden="true"></span> Billings
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView> *@
+
+                                                <!-- Finance Category -->
+                                                @* <AuthorizeView Roles="SystemAdmin">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="findocscategorylist">
+                                                                <span class="oi oi-dollar" aria-hidden="true"></span> Billings Type
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView> *@
+
+                                                <!-- Tuition Fee List -->
+                                                <AuthorizeView Roles="SystemAdmin, Finance, Registry">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="finance/tuitionfee">
+                                                                <span class="oi oi-spreadsheet" aria-hidden="true"></span> Tuition Fee
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <!-- Payment Records -->
+                                                <AuthorizeView Roles="SystemAdmin, Finance, Registry">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="finance/paymenttransaction">
+                                                                <span class="oi oi-spreadsheet" aria-hidden="true"></span> Payment Records
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <!-- Fee Breakdown -->
+                                                <AuthorizeView Roles="SystemAdmin, Finance, Registry">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="finance/feebreakdown">
+                                                                <span class="oi oi-list-rich" aria-hidden="true"></span> Fee Breakdown
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <!-- Scholarship Type List -->
+                                                <AuthorizeView Roles="SystemAdmin, Finance, Registry">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="finance/scholarshiptype">
+                                                                <span class="oi oi-star" aria-hidden="true"></span> Scholarship Type
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <!-- Student Finance Summary -->
+                                                <AuthorizeView Roles="SystemAdmin, Finance, Registry">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="finance/studentfinance">
+                                                                <span class="oi oi-people" aria-hidden="true"></span> Student Finance
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <!-- Payment Gateway -->
+                                                <AuthorizeView Roles="SystemAdmin, Finance, Registry">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="finance/paymentgateway">
+                                                                <span class="oi oi-credit-card" aria-hidden="true"></span> Payment Gateway
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <!-- Payment Type -->
+                                                <AuthorizeView Roles="SystemAdmin, Finance, Registry">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="finance/paymenttype">
+                                                                <span class="oi oi-list" aria-hidden="true"></span> Payment Type
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <!-- Finance Reconciliation -->
+                                                <AuthorizeView Roles="SystemAdmin, Finance, Registry, Bursary">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="finance/reconciliation">
+                                                                <span class="oi oi-warning" aria-hidden="true"></span> Finance Reconciliation
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+                                            </div>
+                                        }
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            <!-- Finance (ExtFinance & Finance & Bursary) -->
+                            <AuthorizeView Roles="Finance, Bursary, ExtFinance">
+                                <Authorized>
+                                    <div class="nav-item px-2">
+                                        <NavLink class="nav-link" href="findocslist">
+                                            <span class="oi oi-dollar" aria-hidden="true"></span> Billings
+                                        </NavLink>
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            <!-- ==================== Facility & Support ==================== -->
+                            <!-- Ticket Related -->
+                            <AuthorizeView Roles="SystemAdmin, Finance, Registry, Counseling, Marketing, Facility, CollageAdmin, Library">
+                                <Authorized Context="ParentItem">
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_Ticket_Nav = !expand_Ticket_Nav" @onclick:stopPropagation="true">
+                                            <span class="menu-label-icon">
+                                                <span class="oi oi-task" aria-hidden="true"></span> Ticket
+                                            </span>
+                                            <span class="menu-arrow @(expand_Ticket_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+
+                                        </a>
+                                        @if (expand_Ticket_Nav)
+                                        {
+                                            <div class="nav-submenu">
+
+                                                <AuthorizeView Roles="SystemAdmin, Finance, Registry, Counseling, Marketing, Facility, CollageAdmin, Library">
+                                                    <Authorized>
+                                                        <!-- Ticket List -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/tktticketadminlist">
+                                                                <span class="oi oi-task" aria-hidden="true"></span> Ticket List
+                                                            </NavLink>
+                                                        </div>
+
+                                                        <!-- Ticket Reports -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/reports/ticket">
+                                                                <span class="oi oi-graph" aria-hidden="true"></span> Ticket Reports
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+                                                <AuthorizeView Roles="SystemAdmin">
+                                                    <Authorized>
+                                                        <!-- Ticket Category -->
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/tktcategorylist">
+                                                                <span class="oi oi-task" aria-hidden="true"></span> Ticket Category
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+                                            </div>
+                                        }
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            @*<!-- Ticket List (All Admins) -->
+                            @if (not_SystemAdmin)
+                            {
+                                <AuthorizeView Roles="Finance, Registry, Counseling, Marketing, Faculty, Facility, CollageAdmin, Library">
+                                    <Authorized>
+                                        <div class="nav-item px-2">
+                                            <NavLink class="nav-link" href="/tktticketadminlist">
+                                                <span class="oi oi-task" aria-hidden="true"></span> Ticket List
+                                            </NavLink>
+                                        </div>
+                                    </Authorized>
+                                </AuthorizeView>
+                            }*@
+
+                            <!-- Facility & Accomodation -->
+                            <AuthorizeView Roles="SystemAdmin, CollageAdmin, Facility, Registry, TeachingAsistant">
+                                <Authorized>
+                                    <!-- Facility -->
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_Facility_Nav = !expand_Facility_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-signpost" aria-hidden="true"></span> Facility
+                                            <span class="menu-arrow @(expand_Facility_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_Facility_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/room">
+                                                        <span class="oi oi-signpost" aria-hidden="true"></span> Facility List
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/facilitybook">
+                                                        <span class="oi oi-signpost" aria-hidden="true"></span> Facility Bookings
+                                                    </NavLink>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+
+                                    <!-- Accomodation -->
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_Accommodation_Nav = !expand_Accommodation_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-signpost" aria-hidden="true"></span> Accommodation
+                                            <span class="menu-arrow @(expand_Accommodation_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_Accommodation_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/accommodation">
+                                                        <span class="oi oi-signpost" aria-hidden="true"></span> Accomm. List
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/accommodationapplication">
+                                                        <span class="oi oi-signpost" aria-hidden="true"></span> Applications
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/studentaccommodation">
+                                                        <span class="oi oi-signpost" aria-hidden="true"></span> Stu Accomm. List
+                                                    </NavLink>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+
+                                    <!-- Inventory -->
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_Inventory_Nav = !expand_Inventory_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-signpost" aria-hidden="true"></span> Inventory
+                                            <span class="menu-arrow @(expand_Inventory_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_Inventory_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/inventorylist">
+                                                        <span class="oi oi-signpost" aria-hidden="true"></span> Inventory List
+                                                    </NavLink>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            <!------- BD & Marketing Related ------->
+                            <!-- Leads -->
+                            <AuthorizeView Roles="Marketing, Counseling, SLDNRegistry, SystemAdmin">
+                                <Authorized Context="ParentItem">
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_Lead_Nav = !expand_Lead_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-people" aria-hidden="true"></span> Leads
+                                            <span class="menu-arrow @(expand_Lead_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_Lead_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <!-- Partner School -->
+                                                <AuthorizeView Roles="Marketing, Counseling, SLDNRegistry, SystemAdmin">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/crmschool">
+                                                                <span class="oi oi-home" aria-hidden="true"></span> Partner Schools
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <!-- Leads List -->
+                                                <AuthorizeView Roles="Marketing, Counseling, SLDNRegistry, SystemAdmin">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/crmlead">
+                                                                <span class="oi oi-people" aria-hidden="true"></span> Leads List
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <!-- Leads Issues -->
+                                                <AuthorizeView Roles="Marketing, Counseling, SLDNRegistry, SystemAdmin">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/crmissue">
+                                                                <span class="oi oi-bell" aria-hidden="true"></span> Leads Issues
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <!-- Import Excel -->
+                                                <AuthorizeView Roles="Marketing, Counseling, SLDNRegistry, SystemAdmin">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/crmleadimport">
+                                                                <span class="oi oi-flash" aria-hidden="true"></span> Import Excel
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <AuthorizeView Roles="Marketing, Counseling, SystemAdmin">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/crmleadspreadsheet">
+                                                                <span class="oi oi-flash" aria-hidden="true"></span> Import Spreadsheet
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <!-- Leads Reports -->
+                                                <AuthorizeView Roles="Marketing, Counseling, SLDNRegistry, SystemAdmin">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/reportsleads">
+                                                                <span class="oi oi-graph" aria-hidden="true"></span> Leads Reports
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+                                            </div>
+                                        }
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            <!-- Events -->
+                            <AuthorizeView Roles="Marketing, Counseling,SLDNRegistry, SystemAdmin">
+                                <Authorized Context="ParentItem">
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_Event_Nav = !expand_Event_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-flash" aria-hidden="true"></span> Events
+                                            <span class="menu-arrow @(expand_Event_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_Event_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <!-- Events List -->
+                                                <AuthorizeView Roles="SystemAdmin, Marketing, SLDNRegistry, Counseling">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/crmevent">
+                                                                <span class="oi oi-flash" aria-hidden="true"></span> Events List
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+
+                                                <!-- Event Categories -->
+                                                <AuthorizeView Roles="SystemAdmin, Marketing, SLDNRegistry, Counseling">
+                                                    <Authorized>
+                                                        <div class="nav-item px-2">
+                                                            <NavLink class="nav-link" href="/crmeventcategory">
+                                                                <span class="oi oi-flash" aria-hidden="true"></span> Event Categories
+                                                            </NavLink>
+                                                        </div>
+                                                    </Authorized>
+                                                </AuthorizeView>
+                                            </div>
+                                        }
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            <!-- ==================== Library ==================== -->
+                            <!-- Library ( Staff View ) -->
+                            <AuthorizeView Roles="SystemAdmin, Marketing, Counseling, Finance, Bursary, Registry, Faculty, Facility, CollageAdmin, TeachingAsistant">
+                                <Authorized>
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_Lib_Staff_Nav = !expand_Lib_Staff_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-book" aria-hidden="true"></span> Staff Library
+                                            <span class="menu-arrow @(expand_Lib_Staff_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+
+                                        </a>
+                                        @if (expand_Lib_Staff_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <div class="nav-item">
+                                                    <NavLink class="nav-link" href="/librarylist">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> Library Items
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item">
+                                                    <NavLink class="nav-link" href="/borrowrequestlist">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> My Borrow Requests
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item">
+                                                    <NavLink class="nav-link" href="@libraryUrl" target="_blank">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> Library Information
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item">
+                                                    <NavLink class="nav-link" href="https://drive.google.com/drive/folders/1ypQAS062nCESrm9-1T0eLmpb-l-gnanD?usp=drive_link" target="_blank">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> e-Journal
+                                                    </NavLink>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            <!-- Library ( Librarian ) -->
+                            <AuthorizeView Roles="Librarian, Staff, SystemAdmin">
+                                <Authorized>
+                                    <div class="nav-item px-2">
+                                        <a class="nav-link" @onclick="() => expand_Lib_Librarian_Nav = !expand_Lib_Librarian_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-book" aria-hidden="true"></span> Librarian
+                                            <span class="menu-arrow @(expand_Lib_Librarian_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+
+                                        </a>
+                                        @if (expand_Lib_Librarian_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/libitemtype">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> Library Item Types
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/libitemlist">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> Library Items
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/libborrow">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> Library Borrow
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/libstocktake">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> Stock Take
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/libstocktakelist">
+                                                        <span class="oi oi-list" aria-hidden="true"></span> Stock Take Records
+                                                    </NavLink>
+                                                </div>
+
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="https://drive.google.com/drive/folders/1ypQAS062nCESrm9-1T0eLmpb-l-gnanD?usp=drive_link" target="_blank">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> e-Journal
+                                                    </NavLink>
+                                                </div>
+
+                                            </div>
+                                        }
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            <!-- ==================== Misc ==================== -->
+                            <!----- USCI Admin (view-only: class list, attendance & report) ----->
+                            <AuthorizeView Roles="VisitingFaculty">
+                                <Authorized>
+                                    <div class="nav-item px-2">
+                                        <NavLink class="nav-link" href="/class">
+                                            <span class="oi oi-beaker" aria-hidden="true"></span> Class List
+                                        </NavLink>
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView>
+
+                            <!-- Visitors -->
+                            @* <AuthorizeView Roles="Marketing, Counseling, Finance, SystemAdmin">
+                                <Authorized>
+                                    <div class="nav-item px-2">
+                                        <NavLink class="nav-link" href="/visitor">
+                                            <span class="oi oi-transfer" aria-hidden="true"></span> Visitor
+                                        </NavLink>
+                                    </div>
+                                </Authorized>
+                            </AuthorizeView> *@
+                        }
+
+                        <!-------------- Student View -------------->
+                        <AuthorizeView Roles="Student">
+                            <Authorized>
+                                <!-- Profile - Locked if survey not submitted -->
+                                <div class="nav-item px-2">
+                                    @if (_hasSurveySubmitted)
+                                    {
+                                        <NavLink class="nav-link" href="@($"/studentprofile/view")">
+                                            <span class="oi oi-person" aria-hidden="true"></span> My Profile
+                                        </NavLink>
+                                    }
+                                    else
+                                    {
+                                        <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="Please complete the SSI survey to access this feature">
+                                            <span class="oi oi-person" aria-hidden="true"></span> My Profile 🔒
+                                        </span>
+                                    }
+                                </div>
+
+                                <!-- Finance Billings -->
+                                @* <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="findocslist">
+                                        <span class="oi oi-dollar" aria-hidden="true"></span> My Billings
+                                    </NavLink>
+                                </div> *@
+
+                                <!-- Student Files - soft launch preview only, see _myFilesVisible above -->
+                                @if (_myFilesVisible)
+                                {
+                                    <!-- My Files - Locked if survey not submitted -->
+                                    <div class="nav-item px-2">
+                                        @if (_hasSurveySubmitted)
+                                        {
+                                            <NavLink class="nav-link" href="/student/myfiles">
+                                                <span class="oi oi-document" aria-hidden="true"></span> My Files
+                                            </NavLink>
+                                        }
+                                        else
+                                        {
+                                            <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="Please complete the SSI survey to access this feature">
+                                                <span class="oi oi-document" aria-hidden="true"></span> My Files 🔒
+                                            </span>
+                                        }
+                                    </div>
+                                }
+
+                                <!-- Ticket - Locked if survey not submitted -->
+                                <div class="nav-item px-2">
+                                    @if (_hasSurveySubmitted)
+                                    {
+                                        <NavLink class="nav-link" href="/tktticketstudentlist">
+                                            <span class="oi oi-task" aria-hidden="true"></span> My Tickets
+                                        </NavLink>
+                                    }
+                                    else
+                                    {
+                                        <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="Please complete the SSI survey to access this feature">
+                                            <span class="oi oi-task" aria-hidden="true"></span> My Tickets 🔒
+                                        </span>
+                                    }
+                                </div>
+
+                                <!-- Facility - Locked if survey not submitted -->
+                                <div class="nav-item px-2">
+                                    @if (_hasSurveySubmitted)
+                                    {
+                                        <NavLink class="nav-link" href="/facilitybook">
+                                            <span class="oi oi-script" aria-hidden="true"></span> Facility Booking
+                                        </NavLink>
+                                    }
+                                    else
+                                    {
+                                        <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="Please complete the SSI survey to access this feature">
+                                            <span class="oi oi-script" aria-hidden="true"></span> Facility Booking 🔒
+                                        </span>
+                                    }
+                                </div>
+
+                                <!-- Student Attendance - Locked if survey not submitted -->
+                                <div class="nav-item px-2">
+                                    @if (_hasSurveySubmitted)
+                                    {
+                                        <NavLink class="nav-link" href="/myattendance">
+                                            <span class="oi oi-signpost" aria-hidden="true"></span> My Attendance
+                                        </NavLink>
+                                    }
+                                    else
+                                    {
+                                        <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="Please complete the SSI survey to access this feature">
+                                            <span class="oi oi-signpost" aria-hidden="true"></span> My Attendance 🔒
+                                        </span>
+                                    }
+                                </div>
+
+                                <!-- Student Finance - soft launch preview only, see _myFinanceVisible above -->
+                                @if (_myFinanceVisible)
+                                {
+                                    <div class="nav-item px-2">
+                                        @if (_hasSurveySubmitted)
+                                        {
+                                            <NavLink class="nav-link" href="/student/myfinance">
+                                                <span class="oi oi-dollar" aria-hidden="true"></span> My Finance
+                                            </NavLink>
+                                        }
+                                        else
+                                        {
+                                            <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="Please complete the SSI survey to access this feature">
+                                                <span class="oi oi-dollar" aria-hidden="true"></span> My Finance 🔒
+                                            </span>
+                                        }
+                                    </div>
+                                }
+
+                                <!-- Student Result - Locked if survey not submitted -->
+                                <div class="nav-item px-2">
+                                    @if (_hasSurveySubmitted)
+                                    {
+                                        <NavLink class="nav-link" href="/resultstudentbysema">
+                                            <span class="oi oi-signal" aria-hidden="true"></span> Exam Result
+                                        </NavLink>
+                                    }
+                                    else
+                                    {
+                                        <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="Please complete the SSI survey to access your results">
+                                            <span class="oi oi-signal" aria-hidden="true"></span> Exam Result 🔒
+                                        </span>
+                                    }
+                                </div>
+
+                                <!-- Course Enrollment - disabled, in development -->
+                                <AuthorizeView Roles="SystemAdmin">
+                                    <Authorized Context="courseEnrollCtx">
+                                        <div class="nav-item px-2">
+                                            <NavLink class="nav-link" href="/student/selfenrollment">
+                                                <span class="oi oi-list-rich" aria-hidden="true"></span> Course Enrollment
+                                            </NavLink>
+                                        </div>
+                                    </Authorized>
+                                    <NotAuthorized Context="courseEnrollNotCtx">
+                                        <div class="nav-item px-2">
+                                            <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="In development">
+                                                <span class="oi oi-list-rich" aria-hidden="true"></span> Course Enrollment 🚧
+                                            </span>
+                                        </div>
+                                    </NotAuthorized>
+                                </AuthorizeView>
+
+                                <!-- PLO Student - Locked if survey not submitted -->
+                                <div class="nav-item px-2">
+                                    @if (_hasSurveySubmitted)
+                                    {
+                                        <NavLink class="nav-link" href="/plostudent">
+                                            <span class="oi oi-signal" aria-hidden="true"></span> PO/PLO
+                                        </NavLink>
+                                    }
+                                    else
+                                    {
+                                        <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="Please complete the SSI survey to access this feature">
+                                            <span class="oi oi-signal" aria-hidden="true"></span> PO/PLO 🔒
+                                        </span>
+                                    }
+                                </div>
+
+                                <!-- Library Related - Locked if survey not submitted -->
+                                <div class="nav-item px-2">
+                                    @if (_hasSurveySubmitted)
+                                    {
+                                        <a class="nav-link" @onclick="() => expand_Stu_Lib_Nav = !expand_Stu_Lib_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-book" aria-hidden="true"></span> Library
+                                            <span class="menu-arrow @(expand_Stu_Lib_Nav ? "expanded" : "")">
+                                                <span class="oi oi-chevron-right"></span>
+                                            </span>
+                                        </a>
+                                        @if (expand_Stu_Lib_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <div class="nav-item">
+                                                    <NavLink class="nav-link" href="/librarylist">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> Library Items
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item">
+                                                    <NavLink class="nav-link" href="borrowrequestlist">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> My Borrow Requests
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item">
+                                                    <NavLink class="nav-link" href="@libraryUrl" target="_blank">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> Library Information
+                                                    </NavLink>
+                                                </div>
+                                                <div class="nav-item">
+                                                    <NavLink class="nav-link" href="https://drive.google.com/drive/folders/1ypQAS062nCESrm9-1T0eLmpb-l-gnanD?usp=drive_link" target="_blank">
+                                                        <span class="oi oi-book" aria-hidden="true"></span> e-Journal
+                                                    </NavLink>
+                                                </div>
+                                            </div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="Please complete the SSI survey to access this feature">
+                                            <span class="oi oi-book" aria-hidden="true"></span> Library 🔒
+                                        </span>
+                                    }
+                                </div>
+
+                                <!-- SSI Survey - Always accessible so students can complete it -->
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/student/surveys">
+                                        <span class="oi oi-clipboard" aria-hidden="true"></span> SSI Survey
+                                        @if (!_hasSurveySubmitted)
+                                        {
+                                            <span class="badge bg-warning text-dark ms-1">Pending</span>
+                                        }
+                                    </NavLink>
+                                </div>
+
+                                <!-- Training List -->
+                                <div class="nav-item px-2">
+                                    @if (_hasSurveySubmitted)
+                                    {
+                                        <NavLink class="nav-link" href="/training/list">
+                                            <span class="oi oi-list-rich" aria-hidden="true"></span> Training List
+                                        </NavLink>
+                                    }
+                                    else
+                                    {
+                                        <span class="nav-link disabled" style="color: #6c757d; cursor: not-allowed;" title="Please complete the SSI survey to access this feature">
+                                            <span class="oi oi-list-rich" aria-hidden="true"></span> Training List 🔒
+                                        </span>
+                                    }
+                                </div>
+
+                                <!-- Quick Links - Always accessible -->
+                                <div class="nav-item px-2">
+                                    <a class="nav-link" @onclick="() => expand_Stu_Links_Nav = !expand_Stu_Links_Nav" @onclick:stopPropagation="true">
+                                        <span class="oi oi-link-intact" aria-hidden="true"></span> Quick Links
+                                        <span class="menu-arrow @(expand_Stu_Links_Nav ? "expanded" : "")">
+                                            <span class="oi oi-chevron-right"></span>
+                                        </span>
+
+                                    </a>
+                                    @if (expand_Stu_Links_Nav)
+                                    {
+                                        <div class="nav-submenu">
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="https://learn.vitrox.edu.my/login" target="_blank">
+                                                    <span class="oi oi-magnifying-glass" aria-hidden="true"></span> VCLG LMS
+                                                </NavLink>
+                                            </div>
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="https://vwallet.vitrox.com.my/login" target="_blank">
+                                                    <span class="oi oi-cart" aria-hidden="true"></span> V-Wallet ( Meal )
+                                                </NavLink>
+                                            </div>
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="https://live.centralhrms.com/login.php" target="_blank">
+                                                    <span class="oi oi-transfer" aria-hidden="true"></span> WBL Central HR
+                                                </NavLink>
+                                            </div>
+
+                                        </div>
+                                    }
+                                </div>
+
+                                @* Student Clubs - hidden from student view for now
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/student/club/browse">
+                                        <span class="oi oi-people" aria-hidden="true"></span> Browse Clubs
+                                    </NavLink>
+                                </div>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/student/club/my">
+                                        <span class="oi oi-person" aria-hidden="true"></span> My Clubs
+                                    </NavLink>
+                                </div>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/student/club/points">
+                                        <span class="oi oi-star" aria-hidden="true"></span> My Club Points
+                                    </NavLink>
+                                </div>
+                                *@
+                            </Authorized>
+                        </AuthorizeView>
+
+                        <!-------------- Student Affairs: Club Management -------------->
+                        <AuthorizeView Roles="StudentAffairs, SystemAdmin">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <a class="nav-link" @onclick="() => expand_ClubMgmt_Nav = !expand_ClubMgmt_Nav" @onclick:stopPropagation="true">
+                                        <span class="oi oi-people" aria-hidden="true"></span> Club Management
+                                        <span class="menu-arrow @(expand_ClubMgmt_Nav ? "expanded" : "")">
+                                            <span class="oi oi-chevron-right"></span>
+                                        </span>
+                                    </a>
+                                    @if (expand_ClubMgmt_Nav)
+                                    {
+                                        <div class="nav-submenu">
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="/club/list">
+                                                    <span class="oi oi-people" aria-hidden="true"></span> Manage Clubs
+                                                </NavLink>
+                                            </div>
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="/club/eligible-programmes">
+                                                    <span class="oi oi-star" aria-hidden="true"></span> Club Points - Eligible Programmes
+                                                </NavLink>
+                                            </div>
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="/rubric/categories">
+                                                    <span class="oi oi-list-rich" aria-hidden="true"></span> Points Rubric
+                                                </NavLink>
+                                            </div>
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="/club/award-leadership-points">
+                                                    <span class="oi oi-badge" aria-hidden="true"></span> Award Leadership Points
+                                                </NavLink>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+
+                        <!-- Information/ Files Uploaded by Registry -->
+                        <AuthorizeView Roles="Student, Registry, Faculty, Counseling, Facility, TeachingAsistant">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <a class="nav-link" @onclick="() => expand_Stu_Info_Nav = !expand_Stu_Info_Nav" @onclick:stopPropagation="true">
+                                        <span class="oi oi-info" aria-hidden="true"></span> Information
+                                        <span class="menu-arrow @(expand_Stu_Info_Nav ? "expanded" : "")">
+                                            <span class="oi oi-chevron-right"></span>
+                                        </span>
+
+                                    </a>
+                                    @if (expand_Stu_Info_Nav)
+                                    {
+                                        <div class="nav-submenu">
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="@handbookUrl" target="_blank">
+                                                    <span class="oi oi-document" aria-hidden="true"></span> VCLG Student HandBook
+                                                </NavLink>
+                                            </div>
+
+                                            <div class="nav-item">
+                                                <a class="nav-link" @onclick="() => expand_Prgrm_Handbook_Nav = !expand_Prgrm_Handbook_Nav" @onclick:stopPropagation="true">
+                                                    <span class="oi oi-document" aria-hidden="true"></span> Programme Handbook
+                                                    <span class="menu-arrow @(expand_Prgrm_Handbook_Nav ? "expanded" : "")">
+                                                        <span class="oi oi-chevron-right"></span>
+                                                    </span>
+                                                </a>
+                                            </div>
+
+                                            @if (expand_Prgrm_Handbook_Nav)
+                                            {
+                                                <div class="nav-submenu">
+                                                    <div class="nav-item">
+                                                        <NavLink class="nav-link" href="@DMTEhandbookUrl" target="_blank">
+                                                            <span class="oi oi-document" aria-hidden="true"></span> DMTE
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item">
+                                                        <NavLink class="nav-link" href="@DEEEhandbookUrl" target="_blank">
+                                                            <span class="oi oi-document" aria-hidden="true"></span> DEEE
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item">
+                                                        <NavLink class="nav-link" href="@DBShandbookUrl" target="_blank">
+                                                            <span class="oi oi-document" aria-hidden="true"></span> DBS
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item">
+                                                        <NavLink class="nav-link" href="@DCShandbookUrl" target="_blank">
+                                                            <span class="oi oi-document" aria-hidden="true"></span> DCS
+                                                        </NavLink>
+                                                    </div>
+                                                </div>
+                                            }
+
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="@hanbookclubUrl" target="_blank">
+                                                    <span class="oi oi-document" aria-hidden="true"></span> Clubs/Societies HandBook
+                                                </NavLink>
+                                            </div>
+
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="@semUrl" target="_blank">
+                                                    <span class="oi oi-calendar" aria-hidden="true"></span> Semester Calendar
+                                                </NavLink>
+                                            </div>
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="@academicUrl" target="_blank">
+                                                    <span class="oi oi-calendar" aria-hidden="true"></span> Academic Calendar
+                                                </NavLink>
+                                            </div>
+
+                                            <div class="nav-item">
+                                                <a class="nav-link" @onclick="() => expand_Dip_Time_Nav = !expand_Dip_Time_Nav" @onclick:stopPropagation="true">
+                                                    <span class="oi oi-clock" aria-hidden="true"></span> Diploma Timetable
+                                                    <span class="menu-arrow @(expand_Dip_Time_Nav ? "expanded" : "")">
+                                                        <span class="oi oi-chevron-right"></span>
+                                                    </span>
+                                                    </a>
+                                                </div>
+
+                                                @if (expand_Dip_Time_Nav)
+                                                {
+                                                    <div class="nav-submenu">
+                                                        <div class="nav-item">
+                                                            <NavLink class="nav-link" href="@DMTETimetableUrl" target="_blank">
+                                                                <span class="oi oi-clock" aria-hidden="true"></span> DMTE
+                                                            </NavLink>
+                                                        </div>
+                                                        <div class="nav-item">
+                                                            <NavLink class="nav-link" href="@DEEETimetableUrl" target="_blank">
+                                                                <span class="oi oi-clock" aria-hidden="true"></span> DEEE
+                                                            </NavLink>
+                                                        </div>
+                                                        <div class="nav-item">
+                                                            <NavLink class="nav-link" href="@DBSTimetableUrl" target="_blank">
+                                                                <span class="oi oi-clock" aria-hidden="true"></span> DBS
+                                                            </NavLink>
+                                                        </div>
+                                                        <div class="nav-item">
+                                                            <NavLink class="nav-link" href="@DCSTimetableUrl" target="_blank">
+                                                                <span class="oi oi-clock" aria-hidden="true"></span> DCS
+                                                            </NavLink>
+                                                        </div>
+                                                    </div>
+                                                }
+
+
+                                                <div class="nav-item">
+                                                    <a class="nav-link" @onclick="ShowFeedbackPopup" style="cursor: pointer;">
+                                                        <span class="oi oi-people" aria-hidden="true"></span> Customer Feedback Form
+                                                    </a>
+                                                </div>
+                                           
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="@directoryUrl" target="_blank">
+                                                    <span class="oi oi-people" aria-hidden="true"></span> VCLG Staff Directory
+                                                </NavLink>
+                                            </div>
+
+                                            <div class="nav-item">
+                                                <NavLink class="nav-link" href="@sdpaUrl" target="_blank">
+                                                    <span class="oi oi-people" aria-hidden="true"></span> Student Data Protection Act
+                                                </NavLink>
+                                            </div>
+
+                                        </div>
+                                    }
+                                </div>
+
+
+                            </Authorized>
+                        </AuthorizeView>
+
+                        <!-- SSI Related -->
+                        <AuthorizeView Roles="SystemAdmin, CollageAdmin, HOS, TeachingAsistant">
+                            <Authorized Context="ParentItem">
+                                <div class="nav-item px-2">
+                                    <a class="nav-link" @onclick="() => expand_SSI_Nav = !expand_SSI_Nav" @onclick:stopPropagation="true">
+                                        <span class="oi oi-dollar" aria-hidden="true"></span> SSI
+                                        <span class="menu-arrow @(expand_SSI_Nav ? "expanded" : "")">
+                                            <span class="oi oi-chevron-right"></span>
+                                        </span>
+                                        </a>
+                                        @if (expand_SSI_Nav)
+                                        {
+                                            <div class="nav-submenu">
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/admin/ssi-department-setup">
+                                                        <span class="oi oi-grid-three-up" aria-hidden="true"></span> Category Setup
+                                                    </NavLink>
+                                                </div>
+
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/admin/ssi-survey-setup">
+                                                        <span class="oi oi-document" aria-hidden="true"></span> Survey Setup
+                                                    </NavLink>
+                                                </div>
+
+                                                @* <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/admin/ssi-question-setup">
+                                                    <span class="oi oi-list" aria-hidden="true"></span> Question Setup
+                                                    </NavLink>
+                                                </div> *@
+
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/admin/ssi-support-average">
+                                                        <span class="oi oi-bar-chart" aria-hidden="true"></span> Support Service Report
+                                                    </NavLink>
+                                                </div>
+
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/admin/ssi-nonsupport-average">
+                                                        <span class="oi oi-bar-chart" aria-hidden="true"></span> Academic Report
+                                                    </NavLink>
+                                                </div>
+
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/admin/ssi-overall-average">
+                                                        <span class="oi oi-spreadsheet" aria-hidden="true"></span> Overall Report
+                                                    </NavLink>
+                                                </div>
+
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/admin/ssi-unsubmitted-students">
+                                                        <span class="oi oi-people" aria-hidden="true"></span> Unsubmitted Students
+                                                    </NavLink>
+                                                </div>
+
+                                                <div class="nav-item px-2">
+                                                    <NavLink class="nav-link" href="/admin/moodle-survey-access">
+                                                        <span class="oi oi-list" aria-hidden="true"></span> Moodle Access
+                                                    </NavLink>
+                                                </div>
+
+
+                                            </div>
+                                        }
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+
+                        <AuthorizeView Roles="SystemAdmin, CollageAdmin, Registry, TeachingAsistant">
+                            <Authorized>
+                                @* <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/training/registrations">
+                                        <span class="oi oi-people" aria-hidden="true"></span> Training Registrations
+                                    </NavLink>
+                                </div> *@
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/training/attendance">
+                                        <span class="oi oi-badge" aria-hidden="true"></span> Training Attendance
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+
+                        <AuthorizeView Roles="SystemAdmin">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/training/sync">
+                                        <span class="oi oi-cloud-download" aria-hidden="true"></span> Training Sync
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+
+                        <!-- My SSI Average (Lecturer View) -->
+                        @* <AuthorizeView Roles="Faculty, HOP">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/lecturer/my-ssi-average">
+                                        <span class="oi oi-bar-chart" aria-hidden="true"></span> My SSI Average
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView> *@
+
+                        <!-- Logout Button -->
+                        <AuthorizeView>
+                            <Authorized>
+                                <div class="nav-item px-2 ">
+                                    <NavLink class="nav-link" href="Identity/Account/Logout">
+                                        <span class="bi bi-box-arrow-left" aria-hidden="true" style="margin-right: 8px;"></span> Logout
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+
+
+                        <!-- Assessment -->
+                        @*<div class="nav-item px-2">
+                            <NavLink class="nav-link" @onclick="()=>expandAssessmentNav = !expandAssessmentNav">
+                                <span class="oi oi-document" aria-hidden="true"></span> Assessment
+                                <span class="menu-arrow @(expandAssessmentNav ? "expanded" : "")">
+                                    <span class="oi oi-chevron-right"></span>
+                                </span>
+                            </NavLink>
+
+                            @if (expandAssessmentNav)
+                            {
+                                <div class="nav-submenu">
+
+                                    <div class="nav-item px-2">
+                                <NavLink class="nav-link" href="/assessment">
+                                <span class="oi oi-document" aria-hidden="true"></span> Assessment
+                                </NavLink>
+                                </div>
+                                </div>
+                            }
+                        </div>*@
+
+                        @*<AuthorizeView Roles="SystemAdmin">
+                        <Authorized>
+                        <div class="nav-item px-2">
+                        <NavLink class="nav-link" href="/admin/userroles">
+                        <span class="oi oi-list" aria-hidden="true"></span> User's Roles
+                        </NavLink>
+                        </div>
+                        </Authorized>
+                        </AuthorizeView>*@
+
+                        @*will only visible for open day*@
+                        @*<AuthorizeView>
+                        <NotAuthorized>
+                        <div class="nav-item px-1">
+                        <NavLink class="nav-link" href="/odregistrationlist">
+                        <span class="oi oi-list" aria-hidden="true"></span> Open Day
+                        </NavLink>
+                        </div>
+                        </NotAuthorized>
+                        </AuthorizeView>*@
+
+
+                    </nav>
+                </div>
+            </div>
+        </div>
+    </Authorized>
+</AuthorizeView>
+
+<SfDialog Width="400px" IsModal="true" ShowCloseIcon="true" @bind-Visible="_showFeedbackPopup">
+    <DialogTemplates>
+        <Header>
+            Customer Feedback Form
+        </Header>
+        <Content>
+            <p>Please download and complete the Customer Feedback Form, then email it to:</p>
+            <p class="text-center">
+                <a>Melissa Moey Yoke Cheng 梅莉诗</a>
+            </p>
+            <p class="text-center">
+                <a>(Quality Assurance & Enhancement)</a>
+            </p>
+            <p class="text-center">
+                <a href="mailto:yoke-cheng.moey@vitrox.com"><strong>yoke-cheng.moey@vitrox.com</strong></a>
+            </p>
+            <div class="text-center mt-3">
+                <a href="@custfeedbackUrl" target="_blank" class="btn btn-primary btn-sm">
+                    <span class="oi oi-cloud-download"></span> Download Form
+                </a>
+            </div>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton Content="Close" CssClass="e-flat" @onclick="CloseFeedbackPopup"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@* Define custom styles here *@
+<head>
+    <style>
+        .img-logo {
+            height: 30px; /* Icon size */
+            width: auto;
+            /*margin-left: -10px; /*Space on the left of icon*/
+            /*margin-right: 8px; /*Space on the right of icon*/
+            margin-bottom: 4px;
+            vertical-align: middle;
+        }
+
+        .logo-brand {
+            font-size: 22px !important;
+            font-weight: bold;
+            letter-spacing: 2px;
+        }
+
+        .menu-label {
+            margin-right: 4rem; /* Spacing between arrow and label */
+        }
+
+        /*--- For Arrow On Expand Nav ---*/
+        .menu-arrow {
+            font-size: 0.01rem; /* Somehow fixes displacement issue with smaller value, so set it to 0.01*/
+            margin-left: 10px; /* Set auto to push all to right most*/
+            margin-bottom: 2px;
+            transition: transform 0.2s ease-in-out; /* Smooth animation */
+            display: inline-block;
+            transform-origin: left; /* Set rotation center */
+            cursor: pointer;
+        }
+
+            .menu-arrow.expanded {
+                transform: rotate(90deg); /* Rotate arrow when expanded */
+                display: inline-block; /* Ensures the element can properly transform */
+                transform-origin: left;
+            }
+
+            .menu-arrow .oi-chevron-right {
+                font-size: 0.5rem; /* Size of icon */
+            }
+
+        .nav-item .nav-link {
+            white-space: nowrap; /* Ensure the text stays on one line */
+            overflow: hidden; /* Hide overflow text */
+            text-overflow: ellipsis; /* Show an ellipsis for overflow text */
+            display: block; /* Ensure the link takes up the full available width */
+            max-width: 100%; /* Set a max-width to prevent overflow */
+        }
+
+        .nav-submenu {
+            margin-top: -1rem;
+            margin-left: 1.5rem; /* Indent submenu items */
+        }
+    </style>
+</head>
+
+@code {
+    // Expand NavMenu
+    private bool expand_Lib_Librarian_Nav;
+    private bool expand_Lib_Staff_Nav;
+
+    private bool expand_Event_Nav;
+    private bool expand_Lead_Nav;
+    private bool expand_Assessment_Nav;
+    private bool expand_Ticket_Nav;
+    private bool expand_Facility_Nav;
+    private bool expand_Accommodation_Nav;
+    private bool expand_Inventory_Nav;
+    private bool expand_ExamSetup_Nav;
+    private bool expand_ExamResult_Nav;
+    private bool expand_ExamAverage_Nav;
+    private bool expand_ExamMonitoring_Nav;
+    private bool expand_Fin_Nav;
+    private bool expand_Faculty_Nav;
+    private bool expand_SLDN_Nav;
+    private bool expand_Enrollment_Nav;
+
+    private bool expand_Student_Nav;
+    private bool expand_Stu_Lib_Nav;
+    private bool expand_Stu_Links_Nav;
+    private bool expand_Stu_Info_Nav;
+    private bool expand_Prgrm_Handbook_Nav;
+    private bool expand_Dip_Time_Nav;
+    private bool expand_SSI_Nav;
+    private bool expand_ClubMgmt_Nav;
+
+    private bool _showFeedbackPopup;
+
+    private bool collapseNavMenu = true;
+    private string NavMenuCssClass => collapseNavMenu ? "nav-drawer collapse" : "nav-drawer";
+
+    // NavItem Name & URLs
+    private string Handbook { get; set; } = "";
+    private string handbookUrl;
+
+    private string DMTEHandbook { get; set; } = "";
+    private string DMTEhandbookUrl;
+
+    private string DEEEHandbook { get; set; } = "";
+    private string DEEEhandbookUrl;
+
+    private string DCSHandbook { get; set; } = "";
+    private string DCShandbookUrl;
+
+    private string DBSHandbook { get; set; } = "";
+    private string DBShandbookUrl;
+
+    private string DMTETimetable { get; set; } = "";
+    private string DMTETimetableUrl;
+
+    private string DEEETimetable { get; set; } = "";
+    private string DEEETimetableUrl;
+
+    private string DCSTimetable { get; set; } = "";
+    private string DCSTimetableUrl;
+
+    private string DBSTimetable { get; set; } = "";
+    private string DBSTimetableUrl;
+
+    private string Timetable { get; set; } = "";
+    private string timetableUrl;
+
+    private string Academic { get; set; } = "";
+    private string academicUrl;
+
+    private string Sem { get; set; } = "";
+    private string semUrl;
+
+    private string CustFeedBack { get; set; } = "";
+    private string custfeedbackUrl;
+    
+    private string Directory { get; set; } = "";
+    private string directoryUrl;
+
+    private string SDPA { get; set; } = "";
+    private string sdpaUrl;
+
+    private string Library { get; set; } = "";
+    private string libraryUrl;
+
+    private string Hanbookclub { get; set; } = "";
+    private string hanbookclubUrl;
+
+    private bool not_Student = true;
+    private bool not_SystemAdmin = true;
+
+    // SSI Survey submission status
+    private bool _hasSurveySubmitted = false; // Default to locked; only unlocked once submission is confirmed
+
+    // My Finance is soft-launched: only visible to this developer, either signed in directly
+    // or while impersonating a student (checked via the real admin's email, not the
+    // impersonated student's email).
+    private const string MyFinancePreviewEmail = "nurul-auni.azis@vitrox.edu.my";
+    private bool _myFinanceVisible = false;
+
+    // My Files is soft-launched the same way: only visible to this developer, either signed in
+    // directly or while impersonating a student (checked via the real admin's email, not the
+    // impersonated student's email).
+    private const string MyFilesPreviewEmail = "nurul-auni.azis@vitrox.edu.my";
+    private bool _myFilesVisible = false;
+
+    private void ToggleNavMenu()
+    {
+        collapseNavMenu = !collapseNavMenu;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        if (user.Identity.IsAuthenticated)
+        {
+            if (authState.User.IsInRole("Student"))
+            {
+                not_Student = false;
+                // Check if student has submitted SSI survey for current semester
+                await CheckSurveySubmissionStatus(user);
+            }
+
+            if (authState.User.IsInRole("SystemAdmin"))
+            {
+                not_SystemAdmin = false;
+            }
+
+            var isImpersonating = user.HasClaim(c => c.Type == ImpersonateModel.OriginalAdminIdClaimType);
+            var realAdminEmail = isImpersonating
+                ? user.FindFirst(ImpersonateModel.OriginalAdminEmailClaimType)?.Value
+                : user.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value;
+            _myFinanceVisible = string.Equals(realAdminEmail, MyFinancePreviewEmail, StringComparison.OrdinalIgnoreCase);
+            _myFilesVisible = string.Equals(realAdminEmail, MyFilesPreviewEmail, StringComparison.OrdinalIgnoreCase);
+        }
+        Handbook = _fileStorageRepository.ShowUrlAzure1MthExpire("VCLG STUDENT HANDBOOK.pdf");
+        handbookUrl = Handbook.Replace(" ", "%20");
+
+        DMTEHandbook = _fileStorageRepository.ShowUrlAzure1MthExpire("DMTE Programme Handbook.pdf");
+        DMTEhandbookUrl = DMTEHandbook.Replace(" ", "%20");
+
+        DEEEHandbook = _fileStorageRepository.ShowUrlAzure1MthExpire("DEEE Programme Handbook.pdf");
+        DEEEhandbookUrl = DEEEHandbook.Replace(" ", "%20");
+
+        DCSHandbook = _fileStorageRepository.ShowUrlAzure1MthExpire("DCS Programme Handbook.pdf");
+        DCShandbookUrl = DCSHandbook.Replace(" ", "%20");
+
+        DBSHandbook = _fileStorageRepository.ShowUrlAzure1MthExpire("DBS Programme Handbook.pdf");
+        DBShandbookUrl = DBSHandbook.Replace(" ", "%20");
+
+        Timetable = _fileStorageRepository.ShowUrlAzure("Timetable.pdf");
+        timetableUrl = Timetable.Replace(" ", "%20");
+
+        Academic = _fileStorageRepository.ShowUrlAzure("Academic Calendar.pdf");
+        academicUrl = Academic.Replace(" ", "%20");
+
+        Sem = _fileStorageRepository.ShowUrlAzure("Semester Calendar Student.pdf");
+        semUrl = Sem.Replace(" ", "%20");
+
+        CustFeedBack = _fileStorageRepository.ShowUrlAzure("Customer Feedback Form.pdf");
+        custfeedbackUrl = CustFeedBack.Replace(" ", "%20");
+        
+        Directory = _fileStorageRepository.ShowUrlAzure("VCLG Staff Directories.pdf");
+        directoryUrl = Directory.Replace(" ", "%20");
+
+        SDPA = _fileStorageRepository.ShowUrlAzure("Student Data Protection Act Acknowledgement.pdf");
+        sdpaUrl = SDPA.Replace(" ", "%20");
+
+        Library = _fileStorageRepository.ShowUrlAzure("ViTrox College Library Information.pdf");
+        libraryUrl = Library.Replace(" ", "%20");
+
+        Hanbookclub = _fileStorageRepository.ShowUrlAzure("Handbook For Clubs Societies and Organizing Student Actvities.pdf");
+        hanbookclubUrl = Hanbookclub.Replace(" ", "%20");
+
+        DMTETimetable = _fileStorageRepository.ShowUrlAzure1MthExpire("DMTE Timetable.pdf");
+        DMTETimetableUrl = DMTETimetable.Replace(" ", "%20");
+
+        DEEETimetable = _fileStorageRepository.ShowUrlAzure1MthExpire("DEEE Timetable.pdf");
+        DEEETimetableUrl = DEEETimetable.Replace(" ", "%20");
+
+        DCSTimetable = _fileStorageRepository.ShowUrlAzure1MthExpire("DCS Timetable.pdf");
+        DCSTimetableUrl = DCSTimetable.Replace(" ", "%20");
+
+        DBSTimetable = _fileStorageRepository.ShowUrlAzure1MthExpire("DBS Timetable.pdf");
+        DBSTimetableUrl = DBSTimetable.Replace(" ", "%20");
+        //await GetTimetable();
+
+    }
+
+    private async Task CheckSurveySubmissionStatus(System.Security.Claims.ClaimsPrincipal user)
+    {
+        try
+        {
+            // Get current user's email
+            var currentUser = await UserManager.GetUserAsync(user);
+            if (currentUser == null)
+            {
+                // Couldn't resolve the user; can't confirm submission, so keep it locked
+                _hasSurveySubmitted = false;
+                return;
+            }
+
+            var currentUserEmail = currentUser.Email;
+            if (string.IsNullOrWhiteSpace(currentUserEmail))
+            {
+                _hasSurveySubmitted = false;
+                return;
+            }
+
+            // Get student record
+            var student = await _studentRepository.GetByStudentVitroxEmail(currentUserEmail);
+            if (student == null || student.Id <= 0)
+            {
+                _hasSurveySubmitted = false;
+                return;
+            }
+
+            // Get current semester
+            var currentSemester = await _semesterRepository.GetCurrentSem();
+            if (currentSemester == null) return;
+
+            // Industrial Training students don't need to fill in the SSI survey for the semester
+            // their study plan schedules it in - even before a class has been created for it.
+            if (await IsIndustrialTrainingSemester(student.Id, currentSemester))
+            {
+                _hasSurveySubmitted = true;
+                return;
+            }
+
+            // Get survey for current semester
+            var surveys = await _ssiSurveyRepository.GetAll();
+            var activeSurvey = surveys?.FirstOrDefault(s => s.SemId == currentSemester.Id);
+            if (activeSurvey == null)
+            {
+                // No survey configured for current semester, allow access
+                _hasSurveySubmitted = true;
+                return;
+            }
+
+            // Check if survey is currently active (within date range)
+            var now = DateTime.UtcNow.AddHours(8);
+            if (now < activeSurvey.DateStart || now > activeSurvey.DateEnd)
+            {
+                // Survey not active, allow access
+                _hasSurveySubmitted = true;
+                return;
+            }
+
+            // Get categories to determine support vs non-support questions
+            var categories = (await _ssiCategoryRepository.GetAll()).ToList();
+            var supportCategoryIds = categories.Where(c => c.Support).Select(c => c.Id).ToHashSet();
+
+            // Get survey questions
+            var questions = (await _ssiSurveyQuestionRepository.GetBySurveyId(activeSurvey.Id)).ToList();
+            var supportQuestionIds = questions.Where(q => supportCategoryIds.Contains(q.SSICategoryId)).Select(q => q.Id).ToHashSet();
+            var nonSupportQuestionIds = questions.Where(q => !supportCategoryIds.Contains(q.SSICategoryId)).Select(q => q.Id).ToHashSet();
+
+            // Get student's answers
+            var answers = (await _ssiSurveyAnswerRepository.GetBySurveyStudent(activeSurvey.Id, student.Id)).ToList();
+
+            // Check support survey submission (answers without ClassId)
+            bool supportSubmitted = !supportQuestionIds.Any() ||
+                                   answers.Any(a => (a.ClassId == null || a.ClassId == 0) && supportQuestionIds.Contains(a.SSIQuestionId));
+
+            // Check non-support survey submission (answers with ClassId for enrolled classes)
+            bool nonSupportSubmitted = true;
+            if (nonSupportQuestionIds.Any())
+            {
+                // Get student's enrolled classes for current semester
+                var enrollment = await _enrollmentRepository.GetLatestEnrollmentByStudentID(student.Id);
+                if (enrollment != null && enrollment.Id > 0)
+                {
+                    var enrollmentClasses = (await _enrollmentClassRepository.GetAllEnrollmentByEnrollmentId(enrollment.Id)).ToList();
+                    var enrolledClassIds = enrollmentClasses.Select(ec => ec.ClassId).ToHashSet();
+
+                    // Filter to only classes in current semester
+                    var semesterClassIds = new HashSet<int>();
+                    foreach (var classId in enrolledClassIds)
+                    {
+                        var cls = await _classRepository.Get(classId);
+                        if (cls != null && cls.SemesterId == currentSemester.Id)
+                        {
+                            semesterClassIds.Add(classId);
+                        }
+                    }
+
+                    // Student needs to have answered for at least one class
+                    nonSupportSubmitted = !semesterClassIds.Any() ||
+                                         answers.Any(a => a.ClassId != null && semesterClassIds.Contains(a.ClassId.Value) && nonSupportQuestionIds.Contains(a.SSIQuestionId));
+                }
+                else
+                {
+                    // Couldn't resolve the student's enrollment, so we can't confirm they've
+                    // submitted the non-support survey; keep it locked instead of defaulting to true
+                    nonSupportSubmitted = false;
+                }
+            }
+
+            // Both surveys must be submitted
+            _hasSurveySubmitted = supportSubmitted && nonSupportSubmitted;
+        }
+        catch
+        {
+            // If any error occurs, we can't confirm submission, so keep it locked
+            _hasSurveySubmitted = false;
+        }
+    }
+
+    // Determines whether the student's OWN study plan (which can differ from the generic
+    // programme plan, since some students go on Industrial Training mid-study rather than
+    // at the standard point) schedules Industrial Training for the current semester.
+    private async Task<bool> IsIndustrialTrainingSemester(int studentId, SemesterDTO currentSemester)
+    {
+        // Work out which of the student's own semesters (1st, 2nd, 3rd...) "now" is, based on
+        // the distinct calendar semesters they've actually been enrolled in a class for. This
+        // still works even if no class has been created yet for the current semester.
+        var enrollments = (await _enrollmentRepository.GetAllWithDetailsByStudentId(studentId)).ToList();
+        var actualSemesters = enrollments
+            .Where(e => e.ClassesGroupedBySemester != null)
+            .SelectMany(e => e.ClassesGroupedBySemester)
+            .Where(sg => sg.Classes != null && sg.Classes.Any())
+            .GroupBy(sg => sg.SemesterId)
+            .Select(g => new { SemesterId = g.Key, StartDate = g.First().SemesterStartDate })
+            .OrderBy(x => x.StartDate)
+            .ToList();
+
+        int currentSeq;
+        var matchedIndex = actualSemesters.FindIndex(x => x.SemesterId == currentSemester.Id);
+        if (matchedIndex >= 0)
+        {
+            // Current semester already has at least one enrolled class
+            currentSeq = matchedIndex + 1;
+        }
+        else
+        {
+            // Nothing enrolled yet this semester (e.g. no class created for Industrial Training
+            // yet) - assume it's the next one after their last actually-enrolled semester
+            currentSeq = actualSemesters.Count(x => x.StartDate < currentSemester.StartDate) + 1;
+        }
+
+        var planForCurrentSeq = (await _studentStudyPlanRepository.GetByStudentIdAndSemesterSeq(studentId, currentSeq)).ToList();
+        return planForCurrentSeq.Any() && planForCurrentSeq.All(p => p.CourseName == "Industrial Training");
+    }
+
+    private void ShowFeedbackPopup()
+    {
+        _showFeedbackPopup = true;
+    }
+
+    private void CloseFeedbackPopup()
+    {
+        _showFeedbackPopup = false;
+    }
+
+}

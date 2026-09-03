@@ -1,0 +1,620 @@
+﻿@page "/libitemlist"
+@inject ILibItemRepository _libItemRepository
+@inject NavigationManager _navigationManager
+@using System.Linq
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+@using CMS_Common;
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "Librarian")]
+
+<h3>Library Item List</h3>
+
+ @if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+
+        @*    <NavLink class="nav-link" href="@($"LibItem/create")">
+    <span class="oi oi-plus" aria-hidden="true"></span>Add in full form
+    </NavLink>*@
+        <div class="mb-2 d-flex align-items-end gap-2">
+            <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+        </div>
+        
+        <div class="mb-2 d-flex align-items-end gap-2">
+            <div class="flex-grow-1" style="max-width: 400px;">
+                <input class="form-control" placeholder="Search by Title, Call Number, Author, Publisher, ISBN" @oninput="OnSearchInput" value="@SearchText" />
+            </div>
+            <div>
+                <button class="btn btn-secondary" @onclick="ClearSearch">Clear</button>
+            </div>
+        </div>
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+            DataSource="filteredData" Toolbar="@toolbar" TValue="LibItemDTO" AllowPaging=true>
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true">
+                <HeaderTemplate>
+                    <span>@(GetDialogHeaderText(context as LibItemDTO))</span>
+                </HeaderTemplate>
+                <FooterTemplate>
+                    <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                    <SfButton OnClick="@Cancel">Cancel</SfButton>
+                </FooterTemplate>
+            </GridEditSettings>
+
+            <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                    CommandClicked="OnCommandClicked"
+                    OnToolbarClick="ToolbarBtnClickHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    TValue="LibItemDTO">
+            </GridEvents>
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            <GridPageSettings PageSize="15"></GridPageSettings>
+
+            <GridColumns>
+                <GridColumn HeaderText="No." Type="ColumnType.Number" AllowFiltering="false" AllowEditing="false" AllowSorting="true"
+                        TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right" AutoFit="true">
+                    <Template>
+                        @{
+                            var item = context as LibItemDTO;
+                        }
+                        @GetRowNumber(item)
+                    </Template>
+                </GridColumn>
+                @*<GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(LibItemDTO.Id) HeaderText="ID" Width="80" ></GridColumn>*@
+                
+                <GridColumn HeaderText="Title" Field="@nameof(LibItemDTO.Title)" AllowFiltering="true" Visible="false"></GridColumn>
+                <GridColumn HeaderText="Title" Field="@nameof(LibItemDTO.Title)" AllowFiltering="true" Width="200px">
+                    <Template>
+                        @{
+                            var library = (context as LibItemDTO);
+                            <SfTooltip Target="#txt" Position="Syncfusion.Blazor.Popups.Position.BottomLeft">
+                                <TooltipTemplates>
+                                    <Content>
+                                        @library.Title
+                                        <br>
+
+                                        @if (library.CurrentQuantity == 0)
+                                        {
+                                            @qtytext
+                                        }
+                                        else
+                                        {
+                                            @book
+                                            @library.CurrentQuantity
+                                        }
+                                    </Content>
+                                </TooltipTemplates>
+                                <span id="txt" style="font-size:14px">@library.Title</span>
+                            </SfTooltip>
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="..." Width="50px">
+                    <Template>
+                        @{
+                            var obj = (context as LibItemDTO);
+                            <div>
+                                <a href="@($"/libitem/edit/{obj.Id}")">More</a>
+                            </div>
+                        }
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="ShortTitle" Field="@nameof(LibItemDTO.ShortTitle)" Visible="false"></GridColumn>
+                <GridColumn HeaderText="ShortTitle" Field="@nameof(LibItemDTO.ShortTitle)">
+                    <Template>
+                        @{
+                            var library = (context as LibItemDTO);
+                            <SfTooltip Target="#txt" Position="Syncfusion.Blazor.Popups.Position.BottomLeft">
+                                <TooltipTemplates>
+                                    <Content>
+                                        @library.ShortTitle
+                                    </Content>
+                                </TooltipTemplates>
+                                <span id="txt" style="font-size:14px">@library.ShortTitle</span>
+                            </SfTooltip>
+                        }
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="CallNumber" Field="@nameof(LibItemDTO.CallNumber)" Visible="false"></GridColumn>
+                <GridColumn HeaderText="CallNumber" Field="@nameof(LibItemDTO.CallNumber)">
+                    <Template>
+                        @{
+                            var library = (context as LibItemDTO);
+
+                            <SfTooltip Target="#txt" Position="Syncfusion.Blazor.Popups.Position.BottomLeft">
+                                <TooltipTemplates>
+                                    <Content>
+                                        @library.CallNumber
+                                    </Content>
+                                </TooltipTemplates>
+                                <span id="txt" style="font-size:14px">@library.CallNumber</span>
+                            </SfTooltip>
+                        }
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Authors" Field="@nameof(LibItemDTO.Authors)" Visible="false"></GridColumn>
+                <GridColumn HeaderText="Authors" Field="@nameof(LibItemDTO.Authors)">
+                    <Template>
+                        @{
+                            var library = (context as LibItemDTO);
+
+                            <SfTooltip Target="#txt" Position="Syncfusion.Blazor.Popups.Position.BottomLeft">
+                                <TooltipTemplates>
+                                    <Content>
+                                        @library.Authors
+                                    </Content>
+                                </TooltipTemplates>
+                                <span id="txt" style="font-size:14px">@library.Authors</span>
+                            </SfTooltip>
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Year" Field="@nameof(LibItemDTO.Year)" Width="65px"></GridColumn>
+
+                <GridColumn HeaderText="Publisher" Field="@nameof(LibItemDTO.Publisher)" Visible="false"></GridColumn>
+                <GridColumn HeaderText="Publisher" Field="@nameof(LibItemDTO.Publisher)">
+                    <Template>
+                        @{
+                            var library = (context as LibItemDTO);
+
+                            <SfTooltip Target="#txt" Position="Syncfusion.Blazor.Popups.Position.BottomLeft">
+                                <TooltipTemplates>
+                                    <Content>
+                                        @library.Publisher
+                                    </Content>
+                                </TooltipTemplates>
+                                <span id="txt" style="font-size:14px">@library.Publisher</span>
+                            </SfTooltip>
+                        }
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="ISBN" Field="@nameof(LibItemDTO.ISBN)" Visible="false"></GridColumn>
+                <GridColumn HeaderText="ISBN" Field="@nameof(LibItemDTO.ISBN)" Width="80px">
+                    <Template>
+                        @{
+                            var library = (context as LibItemDTO);
+
+                            <SfTooltip Target="#txt" Position="Syncfusion.Blazor.Popups.Position.BottomLeft">
+                                <TooltipTemplates>
+                                    <Content>
+                                        @library.ISBN
+                                    </Content>
+                                </TooltipTemplates>
+                                <span id="txt" style="font-size:14px">@library.ISBN</span>
+                            </SfTooltip>
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Quantity" Field="@nameof(LibItemDTO.TotalQuantity)" Visible="false"></GridColumn>
+
+                <GridColumn HeaderText="Book Location" Field="@nameof(LibItemDTO.BookLocation)" Visible="false"></GridColumn>
+                <GridColumn HeaderText="Book Location" Field="@nameof(LibItemDTO.BookLocation)">
+                    <Template>
+                        @{
+                            var library = (context as LibItemDTO);
+
+                            <SfTooltip Target="#txt" Position="Syncfusion.Blazor.Popups.Position.BottomLeft">
+                                <TooltipTemplates>
+                                    <Content>
+                                        @library.BookLocation
+                                    </Content>
+                                </TooltipTemplates>
+                                <span id="txt" style="font-size:14px">@library.BookLocation</span>
+                            </SfTooltip>
+                        }
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Actions" Width="110" TextAlign="TextAlign.Center">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-edit",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-delete",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-update",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-cancel-icon",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+
+    <SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+        <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+        <DialogTemplates>
+            <Header> Delete Record</Header>
+            <Content> You are about to Delete a Record @selectedRowData ?</Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+            <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+}
+
+@code {
+    public bool IsLoading { get; set; } = true;
+
+    public int? typeId;
+
+    //private int DeleteProgrammeId { get; set; } = 0;
+    //private IEnumerable<CrmEventCategoryDTO> Programmes { get; set; } = new List<CrmEventCategoryDTO>();
+
+    private SfGrid<LibItemDTO>? SfTableGrid { get; set; }
+
+    // Use List for faster index operations
+    public List<LibItemDTO> tableData { get; set; } = new();
+    private List<LibItemDTO> filteredData { get; set; } = new();
+
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+    private string qtytext { get; set; } = "(Not Available)";
+    private string book { get; set; } = "Books Left = ";
+
+    // Precomputed index map for fast row numbering
+    private Dictionary<int, int> indexMap = new();
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "Add", "Update", "Cancel", "Search","ExcelExport","PdfExport",
+        new ItemModel(){
+            Text = "XML Export", TooltipText ="Export Data to XML",
+            PrefixIcon = "e-click", Id = "XmlExport"
+        }
+    };
+
+    private string SearchText { get; set; } = string.Empty;
+    private const string SearchStorageKey = "LibItemList_Search";
+    private bool isDataLoaded = false;
+    private bool applySavedSearchPending = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        // Get URL query string data
+        var uri = _navigationManager.ToAbsoluteUri(_navigationManager.Uri);
+        if (QueryHelpers.ParseQuery(uri.Query).TryGetValue("type", out var _stringValue))
+        {
+            if (!string.IsNullOrEmpty(_stringValue))
+            {
+                typeId = Convert.ToInt32(_stringValue);
+                tableData = (await _libItemRepository.GetAllWithTypeId((int)typeId)).ToList();
+            }
+            else
+            {
+                tableData = (await _libItemRepository.GetAll()).ToList();
+            }
+        }
+        else
+        {
+            tableData = (await _libItemRepository.GetAll()).ToList();
+        }
+
+        isDataLoaded = true;
+
+        // Apply any saved search, otherwise show all
+        if (applySavedSearchPending && !string.IsNullOrWhiteSpace(SearchText))
+        {
+            ApplySearchFilter();
+        }
+        else
+        {
+            filteredData = tableData.ToList();
+            RebuildIndexMap();
+        }
+
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var savedSearch = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", SearchStorageKey);
+                if (!string.IsNullOrWhiteSpace(savedSearch))
+                {
+                    SearchText = savedSearch;
+                    if (isDataLoaded)
+                    {
+                        ApplySearchFilter();
+                    }
+                    else
+                    {
+                        applySavedSearchPending = true;
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
+    private void RebuildIndexMap()
+    {
+        indexMap = new Dictionary<int, int>(filteredData.Count);
+        for (int i = 0; i < filteredData.Count; i++)
+        {
+            indexMap[filteredData[i].Id] = i + 1; // store 1-based index
+        }
+    }
+
+    private async void OnSearchInput(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SearchText = e?.Value?.ToString() ?? string.Empty;
+        ApplySearchFilter();
+        try
+        {
+            if (string.IsNullOrWhiteSpace(SearchText))
+                await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey);
+            else
+                await _jsRuntime.InvokeVoidAsync("localStorage.setItem", SearchStorageKey, SearchText);
+        }
+        catch { }
+    }
+
+    private async void ClearSearch()
+    {
+        SearchText = string.Empty;
+        ApplySearchFilter();
+        try { await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey); } catch { }
+    }
+
+    private void ApplySearchFilter()
+    {
+        if (string.IsNullOrWhiteSpace(SearchText))
+        {
+            filteredData = tableData.ToList();
+        }
+        else
+        {
+            var term = SearchText.Trim();
+            filteredData = tableData.Where(x =>
+                Contains(x.Title, term) ||
+                Contains(x.CallNumber, term) ||
+                Contains(x.Authors, term) ||
+                Contains(x.Publisher, term) ||
+                Contains(x.ISBN, term)
+            ).ToList();
+        }
+
+        // refresh row numbers according to filtered list
+        RebuildIndexMap();
+        SfTableGrid?.Refresh();
+        StateHasChanged();
+    }
+
+    private static bool Contains(string? source, string term)
+    {
+        if (string.IsNullOrEmpty(source)) return false;
+        return source.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        if (typeId != null)  // Lib Item Type is specified
+        {
+            _navigationManager.NavigateTo("libitem/create?type=" + typeId);
+        }
+        else
+        {
+            _navigationManager.NavigateTo("libitem/create");
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<LibItemDTO> args)
+    {
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+
+            args.Data.UpdatedDate = DateTime.Now;
+
+            if (args.Action == "Add")
+            {
+                if (args.Data.LibItemTypeId == 0 && typeId != null)
+                {
+                    args.Data.LibItemTypeId = (int)typeId;
+                }
+                await _libItemRepository.Create(args.Data);
+
+            }
+            else if (args.Action == "Edit")
+            {
+                await _libItemRepository.Update(args.Data);
+            }
+
+        }
+        else if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        {
+            await _libItemRepository.Delete(args.Data.Id);
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<LibItemDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                if (typeId != null)
+                {
+                    tableData = (await _libItemRepository.GetAllWithTypeId((int)typeId)).ToList();
+                }
+                else
+                {
+                    try
+                    {
+                        tableData = (await _libItemRepository.GetAll()).ToList();
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+
+                // Reapply current filter and rebuild index map
+                ApplySearchFilter();
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            // await SfTableGrid.ExportToExcelAsync();
+            ExcelExportProperties ExportProperties = new ExcelExportProperties();
+            ExportProperties.IncludeHiddenColumn = true;
+            ExportProperties.FileName = "Library Item List " + DateTime.UtcNow.AddHours(8).ToString("dd/MM/yy") + ".xlsx";
+            await SfTableGrid.ExcelExport(ExportProperties);
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            //await SfTableGrid.ExportToPdfAsync();
+            PdfExportProperties PDFExportProperties = new PdfExportProperties();
+            PDFExportProperties.IncludeHiddenColumn = true;
+            PDFExportProperties.FileName = "Library Item List " + DateTime.UtcNow.AddHours(8).ToString("dd/MM/yy") + ".pdf";
+            await SfTableGrid.PdfExport(PDFExportProperties);
+        }
+        else if (args.Item.Id == "XmlExport")
+        {
+            Console.Write("Export to Xml functionality");
+        }
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<LibItemDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "O1")
+        {
+            Console.Write("Custom Operation 1");
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private string GetDialogHeaderText(LibItemDTO obj)
+    {
+        if (obj.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Library Item";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {obj.Title}";
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<LibItemDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach (LibItemDTO obj in addedRecords)
+        {
+            await _libItemRepository.Create(obj);
+        }
+        foreach (LibItemDTO obj in updatedRecords)
+        {
+            await _libItemRepository.Update(obj);
+        }
+        foreach (LibItemDTO obj in deletedRecords)
+        {
+            await _libItemRepository.Delete(obj.Id);
+        }
+
+    }
+
+    // Fast, synchronous row number lookup
+    private int GetRowNumber(LibItemDTO val)
+    {
+        if (val == null) return 0;
+        return indexMap.TryGetValue(val.Id, out var num) ? num : 0;
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<LibItemDTO> Args)
+    {
+        selectedRowData = Args.Data.Title;
+        selectedRowId = Args.Data.Id;
+    }
+
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _libItemRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await _jsRuntime.ToastrSuccess("Record deleted successfully.");
+        // await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+}

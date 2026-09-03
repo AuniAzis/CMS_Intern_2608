@@ -1,0 +1,402 @@
+﻿@page "/semester/create"
+@page "/semester/edit/{id:int}"
+
+@inject ISemesterRepository _semesterRepository
+@inject IIntakeRepository _intakeRepository
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@inject IJSRuntime _jsRuntime
+
+
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, TeachingAsistant")]
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Edit Semester: @Semester.Name</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Semester</h3>
+    }
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="Semester" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+
+                @*Borrowed from https://www.syncfusion.com/blogs/post/spice-up-your-blazor-editform-with-syncfusion-blazor-components.aspx*@
+
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Name" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@Semester.Name"></SfTextBox>
+                        <ValidationMessage For="() => Semester.Name"></ValidationMessage>
+                    </div>                 
+                </div>
+                
+                <div class="row mt-2">                    
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="YearMonth (YYMM)" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@Semester.MonthYear"></SfTextBox>
+                        <ValidationMessage For="() => Semester.MonthYear"></ValidationMessage>
+                    </div>                    
+                </div>
+
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Long or Short (L/S)" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@Semester.LongShort"></SfTextBox>
+                        <ValidationMessage For="() => Semester.LongShort"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                  Placeholder="Orientation Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@Semester.OrientationDate"></SfDatePicker>
+                        <ValidationMessage For="() => Semester.OrientationDate"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                  Placeholder="Semester Start Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@Semester.StartDate"></SfDatePicker>
+                        <ValidationMessage For="() => Semester.StartDate"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                  Placeholder="Semester End Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@Semester.EndDate"></SfDatePicker>
+                        <ValidationMessage For="() => Semester.EndDate"></ValidationMessage>
+                    </div>
+                </div>
+                
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                  Placeholder="Self Registration Start Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@Semester.SelfRegistrationStartDate"></SfDatePicker>
+                        <ValidationMessage For="() => Semester.SelfRegistrationStartDate"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                      Placeholder="Self Registration End Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@Semester.SelfRegistrationEndDate"></SfDatePicker>
+                        <ValidationMessage For="() => Semester.SelfRegistrationEndDate"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                  Placeholder="Semester Break Start Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@Semester.SemBreakStartDate"></SfDatePicker>
+                        <ValidationMessage For="() => Semester.SemBreakStartDate"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                  Placeholder="Semester Break End Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@Semester.SemBreakEndDate"></SfDatePicker>
+                        <ValidationMessage For="() => Semester.SemBreakEndDate"></ValidationMessage>
+                    </div>
+                </div>
+                
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                  Placeholder="Study Week Start Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@Semester.StudyWeekStartDate"></SfDatePicker>
+                        <ValidationMessage For="() => Semester.StudyWeekStartDate"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                  Placeholder="Study Week End Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@Semester.StudyWeekEndDate"></SfDatePicker>
+                        <ValidationMessage For="() => Semester.StudyWeekEndDate"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                  Placeholder="Exam Start Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@Semester.ExamStartDate"></SfDatePicker>
+                        <ValidationMessage For="() => Semester.ExamStartDate"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                  Placeholder="Exam End Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@Semester.ExamEndDate"></SfDatePicker>
+                        <ValidationMessage For="() => Semester.ExamEndDate"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfDateTimePicker TValue="DateTime"
+                                          Placeholder="Exam Result"
+                                          FloatLabelType="@FloatLabelType.Auto"
+                                          Format="d/M/yyyy hh:mm tt"
+                                          Step="15"
+                                          @bind-Value="@Semester.ResultDate">
+                        </SfDateTimePicker>
+                        <ValidationMessage For="() => Semester.ResultDate"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                      Placeholder="Appeal Date" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="d/M/yyyy"
+                                      Start="@CalendarView.Decade"
+                                      @bind-Value="@Semester.ResultAppealDate"></SfDatePicker>
+                        <ValidationMessage For="() => Semester.ResultAppealDate"></ValidationMessage>
+                    </div>
+                </div>
+                
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfDateTimePicker TValue="DateTime"
+                                          Placeholder="Date Close DMTE"
+                                          FloatLabelType="@FloatLabelType.Auto"
+                                          Format="d/M/yyyy hh:mm tt"
+                                          Step="15"
+                                          @bind-Value="@Semester.CloseDateDMTE">
+                        </SfDateTimePicker>
+
+                        <ValidationMessage For="() => Semester.CloseDateDMTE"></ValidationMessage>
+                    </div>
+                    
+                    <div class="col-md-6">
+                        <SfDateTimePicker TValue="DateTime"
+                                          Placeholder="Date Close DEEE"
+                                          FloatLabelType="@FloatLabelType.Auto"
+                                          Format="d/M/yyyy hh:mm tt"
+                                          Step="15"
+                                          @bind-Value="@Semester.CloseDateDEEE">
+                        </SfDateTimePicker>
+                        <ValidationMessage For="() => Semester.CloseDateDEEE"></ValidationMessage>
+                    </div>
+                </div>
+                
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfDateTimePicker TValue="DateTime"
+                                          Placeholder="Date Close DBS"
+                                          FloatLabelType="@FloatLabelType.Auto"
+                                          Format="d/M/yyyy hh:mm tt"
+                                          Step="15"
+                                          @bind-Value="@Semester.CloseDateDBS">
+                        </SfDateTimePicker>
+                        <ValidationMessage For="() => Semester.CloseDateDBS"></ValidationMessage>
+                    </div>
+                    
+                    <div class="col-md-6">
+                        <SfDateTimePicker TValue="DateTime"
+                                          Placeholder="Date Close DCS"
+                                          FloatLabelType="@FloatLabelType.Auto"
+                                          Format="d/M/yyyy hh:mm tt"
+                                          Step="15"
+                                          @bind-Value="@Semester.CloseDateDCS">
+                        </SfDateTimePicker>
+                        <ValidationMessage For="() => Semester.CloseDateDCS"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Intake" FloatLabelType="@FloatLabelType.Auto"
+                        @bind-value="@Semester.IntakeId"
+                                        ID="IntakeId" AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="intakeLookupData" TItem="IntakeLookup"
+                                        TValue="int">
+                            <DropDownListFieldSettings Text="Code" Value="IntakeId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                    <div class="col-md-6">
+                        <SfDateTimePicker TValue="DateTime"
+                                          Placeholder="Estimate Complete Date (2.5y)"
+                                          FloatLabelType="@FloatLabelType.Auto"
+                                          Format="d/M/yyyy"
+                                          @bind-Value="@Semester.CompleteDate">
+                        </SfDateTimePicker>
+                        <ValidationMessage For="() => Semester.CompleteDate"></ValidationMessage>
+                    </div>
+                </div>
+                
+                <div class="row mt-2">
+                    <div class="col-md-6">
+                        <SfDateTimePicker TValue="DateTime"
+                                          Placeholder="Estimate Complete Date (2y)"
+                                          FloatLabelType="@FloatLabelType.Auto"
+                                          Format="d/M/yyyy"
+                                          @bind-Value="@Semester.CompleteDate2Y">
+                        </SfDateTimePicker>
+                        <ValidationMessage For="() => Semester.CompleteDate2Y"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <SfDateTimePicker TValue="DateTime"
+                                          Placeholder="Resit Result Date"
+                                          FloatLabelType="@FloatLabelType.Auto"
+                                          Format="d/M/yyyy hh:mm tt"
+                                          Step="15"
+                                          @bind-Value="@Semester.ResitResultDate">
+                        </SfDateTimePicker>
+                        <ValidationMessage For="() => Semester.ResitResultDate"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row mt-3">
+                    <div class="col-md-6">
+                        <SfCheckBox Label="Auto Send Result" @bind-Checked="@Semester.AutoSendResult"></SfCheckBox>
+                    </div>
+                    <div class="col-md-6">
+                        <SfCheckBox Label="Active" @bind-Checked="@Semester.IsActive"></SfCheckBox>
+                    </div>
+                </div>               
+
+                <div class="form-group mt-3">
+                    <button class="btn btn-primary">@SaveOrUpdateCaption Semester</button>
+                    <NavLink href="semester" class="btn btn-secondary">Back to Semester list</NavLink>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    public IEnumerable<IntakeLookup> intakeLookupData { get; set; }
+    private SemesterDTO Semester = new SemesterDTO();
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        intakeLookupData = await _intakeRepository.GetLookup();
+        await GetCurrentAndAllUsers();
+
+        await LoadRecord();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        if (Id != 0) // editing a Semester record
+        {
+            SaveOrUpdateCaption = "Update";
+            Semester = await _semesterRepository.Get(Id);
+        }
+
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+    private async Task UpsertRecord()
+    {
+        if (Semester.Id == 0)
+        {
+            //create new record
+            Semester.CreatedByUserId = currentUserId;
+            Semester.CreatedDate = DateTime.UtcNow.AddHours(8);
+            Semester.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            Semester = await _semesterRepository.Create(Semester);
+            Id = Semester.Id;
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+        }
+        else // edit existing record
+        {
+            Semester.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            await _semesterRepository.Update(Semester);
+            await _jsRuntime.ToastrSuccess("Semester record updated successfully.");
+        }
+    }
+
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    class UserDropdownLookup
+    {
+        public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+        public string Email { get; set; }
+        public string Name { get; set; }
+    }
+
+    private List<UserDropdownLookup> UserIdEmailLookup = new List<UserDropdownLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users
+        List<UserDropdownLookup> userListUnsorted = new List<UserDropdownLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserDropdownLookup ulk = new UserDropdownLookup();
+            ulk.AssignedToUserId = new Guid(u.Id);
+            ulk.Email = u.Email;
+            userListUnsorted.Add(ulk);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+    }
+    #endregion USER MANAGEMENT
+
+}
+

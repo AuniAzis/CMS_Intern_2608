@@ -1,0 +1,254 @@
+﻿@page "/accommodationapplication"
+
+@inject IJSRuntime _jsRuntime
+@inject IAccommodationRepository _accommodationRepository
+@inject IAccommodationApplicationRepository _accommodationApplicationRepository
+@inject IStudentAccommodationRepository _studentAccommodationRepository
+@inject IStudentRepository _studentRepository
+@inject NavigationManager _navigationManager
+
+<h3>Accommodation Application List</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+        
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="tableData" Toolbar="@toolbar">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"></GridEditSettings>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                        OnActionBegin="ActionBeginHandler"
+                        OnActionComplete="ActionCompleteHandler"
+                        CommandClicked="OnCommandClicked"
+                        TValue="AccommodationApplicationDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn HeaderText="Id" IsPrimaryKey="true" Field="@nameof(AccommodationApplicationDTO.Id)" Width="50" AllowEditing="false"></GridColumn>
+                <GridForeignColumn HeaderText="Building" TValue="AccommodationLookup"
+                                   Field="@nameof(AccommodationApplicationDTO.AccommodationId)"
+                                   ForeignDataSource="accommodationData"
+                                   ForeignKeyValue="BuildingUnit"
+                                   AllowEditing=false>
+                </GridForeignColumn>
+                <GridForeignColumn HeaderText="Student Name" TValue="StudentLookup"
+                                   Field="@nameof(AccommodationApplicationDTO.StudentId)"
+                                   ForeignDataSource="studentData"
+                                   ForeignKeyValue="FormalName"
+                                   AllowEditing=false>
+                </GridForeignColumn>
+                <GridColumn HeaderText="Status" Field="@nameof(AccommodationApplicationDTO.Status)" Width="100">
+                    <EditTemplate>
+                        <Syncfusion.Blazor.DropDowns.SfDropDownList DataSource="StatusList" TItem="string" TValue="string" AllowFiltering="true"
+                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                        @bind-Value="((context as AccommodationApplicationDTO).Status)">
+                        </Syncfusion.Blazor.DropDowns.SfDropDownList>
+                    </EditTemplate>
+                </GridColumn>
+
+                <GridColumn HeaderText="Quick Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-edit",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-delete",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-update",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-cancel-icon",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+
+        <SfDialog ID="TermDialog" Width="500px" IsModal="true" ShowCloseIcon="true" @bind-Visible="showReasonDialog">
+            <DialogTemplates>
+                <Header>
+                    Reject Reason
+                </Header>
+                <Content>
+                    <SfTextBox Placeholder="reason" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@AccommodationApplication.Reason"></SfTextBox>
+                    <DialogButtons>
+                        <DialogButton Content="I have read and understand all terms and condition" @onclick="confirmApply" ></DialogButton>
+                    </DialogButtons>
+
+
+                </Content>
+            </DialogTemplates>
+        </SfDialog>
+
+        <SfDialog ID="approveDialog" Width="500px" IsModal="true" ShowCloseIcon="true" @bind-Visible="showApproveDialog">
+            <DialogTemplates>
+                <Header>
+                    
+                </Header>
+                <Content>
+                    <SfTextBox Placeholder="reason" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@AccommodationApplication.Reason"></SfTextBox>
+                    <DialogButtons>
+                        <DialogButton Content="I have read and understand all terms and condition" @onclick="confirmApply" ></DialogButton>
+                    </DialogButtons>
+
+
+                </Content>
+            </DialogTemplates>
+        </SfDialog>
+    </div>
+}
+
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private SfGrid<AccommodationApplicationDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<AccommodationApplicationDTO> tableData { get; set; }
+    public IEnumerable<AccommodationLookup> accommodationData { get; set; }
+    public IEnumerable<StudentLookup> studentData { get; set; }
+    private AccommodationApplicationDTO AccommodationApplication = new AccommodationApplicationDTO();
+    private StudentAccommodationDTO StudentAccommodation = new StudentAccommodationDTO();
+
+    private bool showReasonDialog = false;
+    private bool showApproveDialog = false;
+    //Define toolbar items
+    private List<object> toolbar = new List<object>
+    {
+        "ExcelExport", "PdfExport"
+    };
+    IEnumerable<String> StatusList = new List<String>()
+    {
+        "New",
+        "Approved",
+        "Rejected"
+    };
+    private bool VisibleProp { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        accommodationData = await _accommodationRepository.GetLookup();
+        studentData = await _studentRepository.GetLookup();
+        tableData = await _accommodationApplicationRepository.GetAll();
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<AccommodationApplicationDTO> args)
+    {
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _accommodationApplicationRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                if (args.Data.Status == "Rejected")
+                {
+                    AccommodationApplication = await _accommodationApplicationRepository.Get(args.Data.Id);
+                    AccommodationApplication.Status = args.Data.Status;
+                    showReasonDialog = true;
+                }
+                else if(args.Data.Status == "Approved")
+                {
+                    args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                    args.Data.ApprovedDate = DateTime.UtcNow.AddHours(8);
+                    await _accommodationApplicationRepository.Update(args.Data);
+                    StudentAccommodation.AccommodationId = AccommodationApplication.Id;
+                    StudentAccommodation.StudentId = AccommodationApplication.StudentId;
+                    showApproveDialog = true;
+                    await _jsRuntime.ToastrSuccess("Record updated successfully");
+                    
+                }
+
+            }
+        }
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<AccommodationApplicationDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("accommodation/application/" + args.RowData.Id);
+        }
+    }
+
+
+    public async void ActionCompleteHandler(ActionEventArgs<AccommodationApplicationDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                tableData = await _accommodationApplicationRepository.GetAll();                
+                SfTableGrid?.Refresh();
+            }
+            SfTableGrid?.Refresh();
+        }
+        StateHasChanged();
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("accommodation/create");
+    }
+
+    private async Task confirmApply()
+    {
+        AccommodationApplication.UpdatedDate = DateTime.UtcNow.AddHours(8);
+        await _accommodationApplicationRepository.Update(AccommodationApplication);
+        showReasonDialog = false;
+        await _jsRuntime.ToastrSuccess("Record updated successfully");
+
+        StateHasChanged();
+    }
+}

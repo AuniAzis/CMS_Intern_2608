@@ -1,0 +1,598 @@
+@page "/student/survey/{SemesterId:int}"
+@using CMS_Models
+@using CMS_Business.Services
+@using CMS_Business.Repository.IRepository
+@using Microsoft.AspNetCore.Identity
+@inject NavigationManager Navigation
+@inject ISemesterRepository SemesterRepository
+@inject ISSISurveyRepository SSISurveyRepository
+@inject ISSISurveyQuestionRepository SSISurveyQuestionRepository
+@inject ISSICategoryRepository SSICategoryRepository
+@inject ISSISurveyAnswerRepository SSISurveyAnswerRepository
+@inject IStudentRepository StudentRepository
+@inject IEnrollmentRepository EnrollmentRepository
+@inject IEnrollmentClassRepository EnrollmentClassRepository
+@inject IClassRepository ClassRepository
+@inject UserManager<IdentityUser> UserManager
+@inject IMoodleService MoodleService
+@inject IStudentSurveySuspensionRepository StudentSurveySuspensionRepository
+@inject IStudentFinanceSuspensionRepository StudentFinanceSuspensionRepository
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+
+<PageTitle>Student Survey</PageTitle>
+
+<h3>Student Survey for Semester @SemesterName</h3>
+
+<style>
+    /* Keep existing desktop UI, add a mobile-friendly stacked layout */
+    .ssi-option {
+        display: inline-flex;
+        align-items: center;
+        gap: .5rem;
+        padding: .35rem .6rem;
+        border: 1px solid rgba(0,0,0,.1);
+        border-radius: .5rem;
+        background: #fff;
+        cursor: pointer;
+        user-select: none;
+    }
+
+    .ssi-option input[type="checkbox"] {
+        transform: scale(1.1);
+    }
+
+    .ssi-option-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: .5rem;
+    }
+
+    @@media (min-width: 576px) {
+        .ssi-option-grid {
+            grid-template-columns: 1fr 1fr;
+        }
+    }
+
+    .go-top {
+        position: fixed;
+        right: 1rem;
+        bottom: 1rem;
+        z-index: 1000;
+    }
+
+    .unanswered {
+        border: 1px solid rgba(220, 53, 69, .35) !important; /* bootstrap danger */
+        background-color: rgba(255, 193, 7, .08); /* bootstrap warning tint */
+    }
+</style>
+
+@if (IsLoading)
+{
+    <p>Loading survey...</p>
+}
+else if (ActiveSurvey == null)
+{
+    <p>No survey available for this semester.</p>
+}
+else if (!IsSurveyActive)
+{
+    <div class="alert alert-warning">
+        @if (IsSurveyEnded)
+        {
+            <p><strong>Survey Closed:</strong> The survey period has ended on @ActiveSurvey.DateEnd.ToString("dd/MM/yyyy").</p>
+        }
+        else
+        {
+            <p><strong>Survey Not Started:</strong> The survey will be available from @ActiveSurvey.DateStart.ToString("dd/MM/yyyy").</p>
+        }
+        <button class="btn btn-secondary" type="button" @onclick="GoBack">Back</button>
+    </div>
+}
+else if (CurrentStudent == null || CurrentStudent.Id <= 0)
+{
+    <p>Unable to determine current student.</p>
+}
+else if (!SupportBlocks.Any())
+{
+    <p>No support survey questions configured.</p>
+}
+else
+{
+    <EditForm Model="FormModel" OnValidSubmit="HandleValidSubmit">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        @foreach (var block in SupportBlocks)
+        {
+            <div class="card mb-3">
+                <div class="card-body">
+                    <h6 class="card-title">@block.Header <span class="text-danger">*</span></h6>
+
+                    @* Desktop/tablet view (keep current UI) *@
+                    <div class="table-responsive d-none d-md-block">
+                        <table class="table table-borderless align-middle">
+                            <thead>
+                                <tr>
+                                    <th style="width:40%"></th>
+                                    @foreach (var opt in LikertOptions)
+                                    {
+                                        @if (opt.Value == 0 && block.Applicable)
+                                        {
+                                            // Skip "Not Applicable" header when Applicable is true
+                                        }
+                                        else
+                                        {
+                                            <th class="text-center" style="min-width:110px">@opt.Label</th>
+                                        }
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var q in block.Questions)
+                                {
+                                    <tr class="@(!AnsweredQuestionIds.Contains(q.Id) ? "unanswered" : string.Empty)">
+                                        <td>@q.Question</td>
+                                        @foreach (var opt in LikertOptions)
+                                        {
+                                            @if (opt.Value == 0 && block.Applicable)
+                                            {
+                                                // Skip "Not Applicable" option when Applicable is true
+                                            }
+                                            else
+                                            {
+                                                <td class="text-center">
+                                                    <input type="checkbox"
+                                                           checked="@(Answers.TryGetValue(q.Id, out var a) && a.Rank == opt.Value && (opt.Value != 0 || AnsweredQuestionIds.Contains(q.Id)))"
+                                                           @onclick="() => SetRank(q.Id, opt.Value)" />
+                                                </td>
+                                            }
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    @* Mobile view *@
+                    <div class="d-block d-md-none">
+                        @foreach (var q in block.Questions)
+                        {
+                            <div class="border rounded p-2 mb-2 @(!AnsweredQuestionIds.Contains(q.Id) ? "unanswered" : string.Empty)">
+                                <div class="fw-semibold mb-2">@q.Question</div>
+
+                                <div class="ssi-option-grid">
+                                    @foreach (var opt in LikertOptions)
+                                    {
+                                        @if (opt.Value == 0 && block.Applicable)
+                                        {
+                                            // Skip "Not Applicable" option when Applicable is true
+                                        }
+                                        else
+                                        {
+                                            var id = $"q_{q.Id}_{opt.Value}";
+                                            <label class="ssi-option" for="@id" @onclick:stopPropagation>
+                                                <input id="@id" type="checkbox"
+                                                       checked="@(Answers.TryGetValue(q.Id, out var a) && a.Rank == opt.Value && (opt.Value != 0 || AnsweredQuestionIds.Contains(q.Id)))"
+                                                       @onclick="() => SetRank(q.Id, opt.Value)" />
+                                                <span>@opt.Label</span>
+                                            </label>
+                                        }
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div class="d-flex gap-2 mb-3">
+            <button type="button" class="btn btn-secondary" @onclick="GoBack">Back</button>
+            <button class="btn btn-primary" type="submit" disabled="@(!CanSubmit || IsSubmitting)">Submit Survey</button>
+        </div>
+
+        @if (!CanSubmit)
+        {
+            <div class="alert alert-warning">Please answer all questions before submitting.</div>
+        }
+
+        @if (SubmitSuccess)
+        {
+            <div class="alert alert-success mt-3">Survey submitted successfully!</div>
+        }
+
+        <button type="button" class="btn btn-outline-secondary go-top" title="Go to top" @onclick="GoToTop">Top</button>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public int SemesterId { get; set; }
+
+    private bool IsLoading = true;
+    private bool IsSubmitting = false;
+    private bool SubmitSuccess = false;
+
+    private string SemesterName = string.Empty;
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private Guid _currentUserId;
+    private string _currentUserEmail = string.Empty;
+
+    private StudentDTO? CurrentStudent;
+
+    private SSISurveyDTO? ActiveSurvey;
+    private List<SSICategoryDTO> Categories = new();
+    private List<SSISurveyQuestionDTO> SurveyQuestions = new();
+
+    private Dictionary<int, SurveyAnswerInput> Answers = new();
+
+    // Survey date validation
+    private bool IsSurveyStarted;
+    private bool IsSurveyEnded;
+    private bool IsSurveyActive;
+
+    private static readonly List<LikertOption> LikertOptions = new()
+    {
+        new LikertOption(1, "Strongly Disagree"),
+        new LikertOption(2, "Disagree"),
+        new LikertOption(3, "Neither Agree nor Disagree"),
+        new LikertOption(4, "Agree"),
+        new LikertOption(5, "Strongly Agree"),
+        new LikertOption(0, "Not Applicable")
+    };
+
+    private List<SupportBlock> SupportBlocks = new();
+
+    // Dummy model to satisfy EditForm requirement (answers are tracked in Answers dictionary)
+    private SurveyFormModel FormModel = new();
+
+    private bool _alreadySubmitted;
+
+    // Student's enrolled class IDs for this semester (needed for academic survey check)
+    private HashSet<int> _studentEnrolledClassIds = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        await InitializeUserContext();
+
+        // Semester name
+        try
+        {
+            var sem = await SemesterRepository.Get(SemesterId);
+            SemesterName = sem?.Name ?? SemesterId.ToString();
+        }
+        catch
+        {
+            SemesterName = SemesterId.ToString();
+        }
+
+        // Resolve student record from logged-in email
+        if (!string.IsNullOrWhiteSpace(_currentUserEmail))
+        {
+            CurrentStudent = await StudentRepository.GetByStudentVitroxEmail(_currentUserEmail);
+        }
+
+        // Pick the survey for this semester - materialize the list first
+        var allSurveys = (await SSISurveyRepository.GetAll()).ToList();
+        ActiveSurvey = allSurveys.FirstOrDefault(s => s.SemId == SemesterId);
+        if (ActiveSurvey == null)
+        {
+            IsLoading = false;
+            return;
+        }
+
+        // Check survey date validity
+        var now = DateTime.UtcNow.AddHours(8); // Malaysia time
+        IsSurveyStarted = now >= ActiveSurvey.DateStart.Date;
+        IsSurveyEnded = now.Date > ActiveSurvey.DateEnd.Date;
+        IsSurveyActive = IsSurveyStarted && !IsSurveyEnded;
+
+        if (!IsSurveyActive)
+        {
+            IsLoading = false;
+            return;
+        }
+
+        // Load all data first, then process - avoid concurrent DbContext operations
+        Categories = (await SSICategoryRepository.GetAll()).ToList();
+        SurveyQuestions = (await SSISurveyQuestionRepository.GetBySurveyId(ActiveSurvey.Id)).ToList();
+
+        // Now process the loaded data (no more async calls during processing)
+        var supportCategoryIds = Categories.Where(c => c.Support).Select(c => c.Id).ToHashSet();
+        var supportQuestions = SurveyQuestions.Where(q => supportCategoryIds.Contains(q.SSICategoryId)).ToList();
+
+        SupportBlocks = supportQuestions
+            .GroupBy(q => q.SSICategoryId)
+            .Select(g =>
+            {
+                var category = Categories.FirstOrDefault(c => c.Id == g.Key);
+                return new SupportBlock
+                {
+                    CategoryId = g.Key,
+                    Header = category?.CategoryName ?? "Support",
+                    Applicable = category?.Applicable ?? false,
+                    Sequence = category?.Sequence,
+                    Questions = g.OrderBy(x => x.Id).ToList()
+                };
+            })
+            .OrderBy(b => b.Sequence == null) // Categories with sequence first
+            .ThenBy(b => b.Sequence)          // Then by sequence value
+            .ThenBy(b => b.Header)            // Then alphabetically for those without sequence
+            .ToList();
+
+        // Init answers default
+        foreach (var q in supportQuestions)
+        {
+            Answers[q.Id] = new SurveyAnswerInput { Rank = 0 };
+        }
+
+        // Load student's enrolled class IDs for this semester (needed for academic survey check)
+        if (CurrentStudent != null && CurrentStudent.Id > 0)
+        {
+            await LoadStudentEnrolledClassIds();
+        }
+
+        // Preload existing answers (if student resolved)
+        if (CurrentStudent != null && CurrentStudent.Id > 0)
+        {
+            var existing = (await SSISurveyAnswerRepository.GetBySurveyStudent(ActiveSurvey.Id, CurrentStudent.Id)).ToList();
+
+            if (existing.Any(a => a.ClassId == null || a.ClassId == 0))
+            {
+                _alreadySubmitted = true;
+            }
+
+            foreach (var a in existing)
+            {
+                Answers[a.SSIQuestionId] = new SurveyAnswerInput
+                {
+                    Rank = a.Rank,
+                    ExistingAnswerId = a.Id
+                };
+                AnsweredQuestionIds.Add(a.SSIQuestionId);
+            }
+        }
+
+        IsLoading = false;
+    }
+
+    private async Task LoadStudentEnrolledClassIds()
+    {
+        if (CurrentStudent == null || CurrentStudent.Id <= 0) return;
+
+        _studentEnrolledClassIds.Clear();
+
+        try
+        {
+            // Get all enrollment classes
+            var allEnrollmentClasses = (await EnrollmentClassRepository.GetAll()).ToList();
+
+            // Get class IDs for this semester
+            var semesterClassIds = new HashSet<int>();
+            var classIds = allEnrollmentClasses.Select(x => x.ClassId).Distinct().ToList();
+            foreach (var classId in classIds)
+            {
+                var cls = await ClassRepository.Get(classId);
+                if (cls != null && cls.SemesterId == SemesterId)
+                {
+                    semesterClassIds.Add(classId);
+                }
+            }
+
+            // Get student's enrollments and their class IDs for this semester
+            foreach (var ec in allEnrollmentClasses.Where(e => semesterClassIds.Contains(e.ClassId)))
+            {
+                var enrol = await EnrollmentRepository.Get(ec.EnrollmentId);
+                if (enrol == null || enrol.Id <= 0) continue;
+                if (!string.Equals(enrol.Status, "Active", StringComparison.OrdinalIgnoreCase)) continue;
+                if (enrol.StudentId != CurrentStudent.Id) continue;
+
+                _studentEnrolledClassIds.Add(ec.ClassId);
+            }
+        }
+        catch
+        {
+            // Silently fail - we'll check later if the set is empty
+        }
+    }
+
+    private async Task InitializeUserContext()
+    {
+        var principal = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(principal);
+        _currentUserId = new Guid(currentUser!.Id);
+        _currentUserEmail = currentUser.Email ?? string.Empty;
+    }
+
+    // Track whether user has explicitly answered each question. This allows Rank=0 (Not Applicable)
+    // to be treated as a valid selection.
+    private readonly HashSet<int> AnsweredQuestionIds = new();
+
+    private void SetRank(int questionId, int rank)
+    {
+        if (!Answers.TryGetValue(questionId, out var a))
+        {
+            a = new SurveyAnswerInput();
+            Answers[questionId] = a;
+        }
+        a.Rank = rank;
+        AnsweredQuestionIds.Add(questionId);
+    }
+
+    private bool CanSubmit => !_alreadySubmitted && SupportBlocks
+        .SelectMany(b => b.Questions)
+        .All(q => AnsweredQuestionIds.Contains(q.Id));
+
+    private async Task HandleValidSubmit()
+    {
+        if (ActiveSurvey == null || CurrentStudent == null || CurrentStudent.Id <= 0) return;
+        if (_alreadySubmitted) return;
+        if (!CanSubmit) return;
+
+        IsSubmitting = true;
+        SubmitSuccess = false;
+
+        foreach (var kvp in Answers)
+        {
+            var questionId = kvp.Key;
+            var input = kvp.Value;
+
+            var dto = new SSISurveyAnswerDTO
+            {
+                Id = input.ExistingAnswerId ?? 0,
+                SSISurveyId = ActiveSurvey.Id,
+                SSIQuestionId = questionId,
+                StudentId = CurrentStudent.Id,
+                Rank = input.Rank,
+                Comment = null,
+                CreatedByUserId = _currentUserId,
+                UpdatedByUserId = _currentUserId,
+                UpdatedDate = DateTime.UtcNow.AddHours(8)
+            };
+
+            if (dto.Id > 0)
+            {
+                continue;
+            }
+
+            await SSISurveyAnswerRepository.Create(dto);
+        }
+
+        // Check if both surveys are submitted before enabling Moodle access
+        var hasBothSurveysSubmitted = await CheckBothSurveysSubmitted();
+        if (hasBothSurveysSubmitted)
+        {
+            await EnableMoodleAccess();
+        }
+
+        SubmitSuccess = true;
+        IsSubmitting = false;
+
+        _alreadySubmitted = true;
+
+        // Return to survey list after successful submission
+        Navigation.NavigateTo("/student/surveys");
+    }
+
+    /// <summary>
+    /// Checks if the student has submitted both the Support Survey and the Academic Survey.
+    /// Support Survey: answers with ClassId == null or ClassId == 0 for support category questions
+    /// Academic Survey: answers with ClassId > 0 matching student's enrolled classes for non-support category questions
+    /// </summary>
+    private async Task<bool> CheckBothSurveysSubmitted()
+    {
+        if (ActiveSurvey == null || CurrentStudent == null || CurrentStudent.Id <= 0)
+            return false;
+
+        try
+        {
+            // Get all answers for this student and survey
+            var allAnswers = (await SSISurveyAnswerRepository.GetBySurveyStudent(ActiveSurvey.Id, CurrentStudent.Id)).ToList();
+
+            // Get category IDs
+            var supportCategoryIds = Categories.Where(c => c.Support).Select(c => c.Id).ToHashSet();
+            var nonSupportCategoryIds = Categories.Where(c => !c.Support).Select(c => c.Id).ToHashSet();
+
+            // Get question IDs by category type
+            var supportQuestionIds = SurveyQuestions
+                .Where(q => supportCategoryIds.Contains(q.SSICategoryId))
+                .Select(q => q.Id)
+                .ToHashSet();
+            var nonSupportQuestionIds = SurveyQuestions
+                .Where(q => nonSupportCategoryIds.Contains(q.SSICategoryId))
+                .Select(q => q.Id)
+                .ToHashSet();
+
+            // Check support survey submission (ClassId == null or ClassId == 0)
+            var hasSubmittedSupport = allAnswers.Any(a =>
+                (a.ClassId == null || a.ClassId == 0) &&
+                supportQuestionIds.Contains(a.SSIQuestionId));
+
+            // Check academic/non-support survey submission (ClassId matches student's enrolled classes)
+            var hasSubmittedAcademic = allAnswers.Any(a =>
+                a.ClassId != null &&
+                a.ClassId > 0 &&
+                _studentEnrolledClassIds.Contains(a.ClassId.Value) &&
+                nonSupportQuestionIds.Contains(a.SSIQuestionId));
+
+            // Student must submit BOTH surveys
+            return hasSubmittedSupport && hasSubmittedAcademic;
+        }
+        catch
+        {
+            // On error, return false to be safe (don't unsuspend)
+            return false;
+        }
+    }
+
+    private async Task EnableMoodleAccess()
+    {
+        if (CurrentStudent == null || string.IsNullOrEmpty(CurrentStudent.VitroxEmail) || ActiveSurvey == null)
+            return;
+
+        try
+        {
+            // Don't lift Moodle access if a finance suspension is still active for this student -
+            // Moodle only has a single suspended flag, so unsuspending here would incorrectly
+            // re-enable access despite unpaid fees.
+            var financeSuspensions = await StudentFinanceSuspensionRepository.GetByStudentId(CurrentStudent.Id);
+            var latestFinance = financeSuspensions.FirstOrDefault();
+            if (latestFinance != null && latestFinance.Action == "Suspended")
+            {
+                return;
+            }
+
+            var success = await MoodleService.UnsuspendUserAsync(CurrentStudent.VitroxEmail);
+
+            await StudentSurveySuspensionRepository.Create(new StudentSurveySuspensionDTO
+            {
+                StudentId = CurrentStudent.Id,
+                SSISurveyId = ActiveSurvey.Id,
+                Action = "Unsuspended",
+                MoodleActionSuccess = success,
+                Remarks = "Automatically unsuspended after student submitted the required SSI survey.",
+                ActionByUserId = _currentUserId
+            });
+        }
+        catch
+        {
+            // Silently fail - survey submission is more important than Moodle update
+        }
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo("/student/surveys");
+    }
+
+    private async Task GoToTop()
+    {
+        await JS.InvokeVoidAsync("window.scrollTo", new { top = 0, behavior = "smooth" });
+    }
+
+    private sealed record LikertOption(int Value, string Label);
+
+    private sealed class SupportBlock
+    {
+        public int CategoryId { get; set; }
+        public string Header { get; set; } = string.Empty;
+        public bool Applicable { get; set; }
+        public int? Sequence { get; set; }
+        public List<SSISurveyQuestionDTO> Questions { get; set; } = new();
+    }
+
+    private sealed class SurveyAnswerInput
+    {
+        public int Rank { get; set; }
+        public int? ExistingAnswerId { get; set; }
+    }
+
+    private sealed class SurveyFormModel
+    {
+        // Intentionally empty; could hold additional fields later.
+    }
+}

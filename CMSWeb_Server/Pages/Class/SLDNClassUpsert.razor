@@ -1,0 +1,167 @@
+﻿@page "/sldnclass/create"
+@page "/sldnclass/edit/{id:int}"
+
+@inject ISLDNClassRepository _SLDNClassRepository
+@inject IUserRepository _userRepository
+@inject ISLDNCompanyRepository _SLDNCompanyRepository
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin, SLDNRegistry, SLDNInstructor")]
+
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Edit Class : @SLDNClass.Name</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Class</h3>
+    }
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="SLDNClass" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Name" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@SLDNClass.Name">
+                        </SfTextBox>
+                    </div>
+                </div>
+
+
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfDropDownList Placeholder="Company*" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@SLDNClass.SLDNCompanyId"
+                                        ID="SLDNCompanyId" AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="companyLookupData" TItem="SLDNCompanyLookup"
+                                        TValue="int">
+                            <DropDownListFieldSettings Text="Name" Value="SLDNCompanyId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+
+                </div>
+                
+                <div class="row">
+                    <div class="col-md-6">
+
+                        <SfDropDownList Placeholder="Instructor*" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@SLDNClass.InstructorId"
+                                        ID="InstructorId" AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="UserIdEmailLookup" TItem="UserLookup"
+                                        TValue="Guid">
+                            <DropDownListFieldSettings Text="DerivedName" Value="InstructorId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+
+                </div>
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfCheckBox Label="Active" @bind-Checked="@SLDNClass.IsActive"></SfCheckBox>
+                    </div>
+                </div>
+
+                <div class="form-group py-2">
+                    <button class="btn btn-primary">@SaveOrUpdateCaption class</button>
+                    <NavLink href="sldnclass" class="btn btn-secondary">Back to class list</NavLink>
+                </div>
+
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    private bool IsLoading { get; set; } = true;
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+
+    private SLDNClassDTO SLDNClass = new SLDNClassDTO();
+    public IEnumerable<SLDNCompanyLookup> companyLookupData { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+        await LoadRecord();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        companyLookupData = await _SLDNCompanyRepository.GetLookUpCompanySLDN();
+        if (Id != 0) //editing a course record
+        {
+            SaveOrUpdateCaption = "Update";
+            SLDNClass = await _SLDNClassRepository.Get(Id);
+        }
+        StateHasChanged();
+    }
+
+    private async Task UpsertRecord()
+    {
+        IsLoading = true;
+        if (SLDNClass.Id == 0)
+        {
+            //create new record
+            SLDNClass = await _SLDNClassRepository.Create(SLDNClass);
+            Id = SLDNClass.Id;
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+            await LoadRecord();
+        }
+        else
+        {
+            //edit existing record
+            await _SLDNClassRepository.Update(SLDNClass);
+            await _jsRuntime.ToastrSuccess("Class record updated successfully");
+            await LoadRecord();
+            StateHasChanged();
+        }
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+    public IEnumerable<UserLookup> UserIdEmailLookup { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        UserIdEmailLookup = await _userRepository.GetAllInstructor();
+    }
+
+
+    #endregion USER MANAGEMENT
+}

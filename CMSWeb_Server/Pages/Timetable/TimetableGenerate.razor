@@ -1,0 +1,1407 @@
+@page "/timetable/generate"
+@layout FullScreenLayout
+
+@using CMS_Models
+@using CMS_Models.TimetableGeneration
+@using Syncfusion.Blazor
+@using Syncfusion.Blazor.Buttons
+@using Syncfusion.Blazor.DropDowns
+@using Syncfusion.Blazor.Grids
+@using Microsoft.AspNetCore.Components.Web
+@using Syncfusion.Blazor.Navigations
+@using Syncfusion.Blazor.Calendars
+
+@inject ISemesterRepository _semesterRepository
+@inject ICourseRepository _courseRepository
+@inject IIntakeRepository _intakeRepository
+@inject IRoomRepository _roomRepository
+@inject IStaffRepository _staffRepository
+@inject CMS_Business.Services.TimetableGeneration.ITimetableGeneratorService _generator
+@inject IUserRepository _userRepository
+@inject ISemesterCourseOfferedRepository _semesterCourseOfferedRepository
+@inject IClassRepository _classRepository
+@inject IProgrammePlanRepository _programmePlanRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IEnrollmentRepository _enrollmentRepository
+
+@attribute [Authorize(Roles = "Registry, SystemAdmin")]
+
+<h3>Timetable Generator (Weekly Template)</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center"><img src="/images/loading.gif" /></div>
+}
+else
+{
+    <div class="card p-3" style="max-width: 1400px; margin: 0 auto;">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <SfDropDownList TValue="int" TItem="SemesterLookup" DataSource="semesterLookup" Placeholder="Semester"
+                                @bind-Value="SelectedSemesterId" AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                    <DropDownListFieldSettings Text="Name" Value="SemesterId" />
+                    <DropDownListEvents TValue="int" TItem="SemesterLookup" ValueChange="OnSemesterChanged" />
+                </SfDropDownList>
+            </div>
+
+            <div class="col-md-8 text-end">
+                <SfButton CssClass="e-warning" Disabled="@(SelectedSemesterId == 0)" Content="Load from Offered Courses" OnClick="LoadFromOfferedCourses" />
+                <SfButton CssClass="e-primary" Disabled="@(SelectedSemesterId == 0)" Content="Add Course Plan" OnClick="AddRowClicked" />
+                <SfButton CssClass="e-flat" Disabled="@(SelectedSemesterId == 0 || !PlanRows.Any())" Content="? Sort by Priority" OnClick="SortByPriority" />
+                <SfButton CssClass="e-info" Disabled="@(SelectedSemesterId == 0 || !PlanRows.Any())" Content="Generate Preview" OnClick="GeneratePreview" />
+                <SfButton CssClass="e-success" Disabled="@(SelectedSemesterId == 0 || !PlanRows.Any())" Content="Commit" OnClick="Commit" />
+            </div>
+        </div>
+
+        <hr />
+
+        @if (!PlanRows.Any())
+        {
+            <div class="alert alert-info">
+                No course plan yet. Click <b>Add Course Plan</b> to start, or <b>Load from Offered Courses</b> to auto-populate.
+            </div>
+        }
+
+        <div class="alert alert-secondary" style="font-size: 13px;">
+            <b>Scheduling workflow:</b>
+            <ol class="mb-0">
+                <li>Click <b>Load from Offered Courses</b> to auto-populate from the HOP's offered courses for this semester.</li>
+                <li>Highlight subjects shared by multiple batches (e.g. MPU, Engineering Math). These are auto-detected where possible.</li>
+                <li>Mark subjects that require a <b>Lab</b> room using the checkbox.</li>
+                <li>Click <b>Sort by Priority</b> to reorder rows by scheduling priority:
+                    <b>Multi-batch ? MPU ? Lab-required ? Others</b>.</li>
+                <li>Select <b>Lecturer</b> and optionally a <b>Fixed Room</b>.</li>
+                <li>Click <b>Generate Preview</b> to see the proposed weekly template. Click <b>Commit</b> to save.</li>
+                <li>After committing, share the timetable with lecturers. Each lecturer should provide at least 4 hours of consultation (minimum 2 slots).</li>
+            </ol>
+        </div>
+
+        @* Priority legend *@
+        @if (PlanRows.Any())
+        {
+            <div class="d-flex flex-wrap gap-2 mb-2" style="font-size:12px;">
+                <span class="badge bg-danger text-white">Multi-Batch</span>
+                <span class="badge bg-warning text-dark">MPU</span>
+                <span class="badge bg-info text-white">Lab</span>
+                <span class="text-muted">| Rows are scheduled in this priority order when sorted.</span>
+            </div>
+        }
+
+        @* Search box for filtering plan rows *@
+        @if (PlanRows.Any())
+        {
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <input class="form-control form-control-sm" type="text" placeholder="?? Search course name or code..."
+                       style="max-width:350px;" @bind="PlanRowSearchText" @bind:event="oninput" />
+                @if (!string.IsNullOrWhiteSpace(PlanRowSearchText))
+                {
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="ClearPlanRowSearch">?</button>
+                    <span class="text-muted" style="font-size:12px;">@FilteredPlanRows.Count of @PlanRows.Count shown</span>
+                }
+            </div>
+        }
+
+        <SfGrid @ref="PlanGrid" TItem="PlanRow" DataSource="@FilteredPlanRows" AllowSorting="true" AllowPaging="true" Height="420">
+            <GridColumns>
+                <GridColumn HeaderText="#" Width="100">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <div>
+                            @(PlanRows.IndexOf(row) + 1)
+                            @{ var tags = GetRowPriorityTags(row); }
+                            @foreach (var tag in tags)
+                            {
+                                <span class="badge @tag.CssClass" style="font-size:9px; margin-left:2px;">@tag.Label</span>
+                            }
+                        </div>
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Course" Width="400">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <SfDropDownList TValue="int" TItem="CourseLookup" DataSource="courseLookup" Placeholder="Course"
+                                        Value="row.CourseId" AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        Enabled="@(!IsLoadedFromOffered)">
+                            <DropDownListFieldSettings Text="CodeName" Value="CourseId" />
+                            <DropDownListEvents TValue="int" TItem="CourseLookup" ValueChange="(args) => OnCourseChanged(args, row)" />
+                        </SfDropDownList>
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Intake(s)" Width="240">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <SfMultiSelect TValue="int[]" TItem="IntakeLookup" DataSource="intakeLookup" Placeholder="Select intake(s)"
+                                       @bind-Value="row.IntakeIds" AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                       Enabled="@(!IsLoadedFromOffered)">
+                            <MultiSelectFieldSettings Text="Code" Value="IntakeId" />
+                        </SfMultiSelect>
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Lecturer" Width="260">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <SfDropDownList Placeholder="Lecturer" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="row.LecturerId" ID="LecturerId" AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="UserIdEmailLookup" TItem="UserLookup"
+                                        TValue="Guid"
+                                        Enabled="@(!IsLoadedFromOffered)">
+                            <DropDownListFieldSettings Text="DerivedName" Value="LecturerId" />
+                        </SfDropDownList>
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="CH" Width="60" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <span class="fw-bold">@row.CreditHour</span>
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Lec" Width="65" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <input class="form-control form-control-sm" type="number" min="0" max="10" @bind="row.LectureSessions" style="width:50px;" />
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Tut" Width="65" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <input class="form-control form-control-sm" type="number" min="0" max="10" @bind="row.TutorialSessions" style="width:50px;" />
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Prac" Width="65" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <input class="form-control form-control-sm" type="number" min="0" max="10" @bind="row.PracticalSessions" style="width:50px;" />
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Students" Width="90">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <input class="form-control form-control-sm" type="number" min="0" @bind="row.NumStudents" style="width:70px;" disabled="@IsLoadedFromOffered" />
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Flags" Width="200">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <div class="d-flex flex-column" style="gap:6px;">
+                            <label class="form-check">
+                                <input class="form-check-input" type="checkbox" @bind="row.CombineLecTut" />
+                                <span class="form-check-label">Combine L&amp;T</span>
+                            </label>
+                            <label class="form-check">
+                                <input class="form-check-input" type="checkbox" @bind="row.RequiresLab" />
+                                <span class="form-check-label">Requires Lab</span>
+                            </label>
+                            <label class="form-check">
+                                <input class="form-check-input" type="checkbox" @bind="row.AllowFriday" />
+                                <span class="form-check-label">Allow Fri</span>
+                            </label>
+                            <label class="form-check">
+                                <input class="form-check-input" type="checkbox" @bind="row.OnlyFriday" />
+                                <span class="form-check-label">Only Fri</span>
+                            </label>
+                        </div>
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Fixed Room" Width="220">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <SfDropDownList TValue="int?" TItem="RoomLookup" DataSource="roomLookup" Placeholder="(optional)"
+                                        @bind-Value="row.FixedRoomId" AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                            <DropDownListFieldSettings Text="Name" Value="RoomId" />
+                        </SfDropDownList>
+                        <div class="text-muted" style="font-size:12px;">Leave empty to auto-assign any available room</div>
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Remark" Width="200">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <input class="form-control form-control-sm" type="text" @bind="row.Remark" placeholder="e.g. Electronics Lab, split groups" />
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Combine Group" Width="160">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <input class="form-control form-control-sm" type="text" @bind="row.CombineGroup" placeholder="e.g. GroupA" />
+                        <div class="text-muted" style="font-size:10px;">Same label = combined class</div>
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="" Width="90" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{ var row = (context as PlanRow)!; }
+                        <SfButton CssClass="e-danger" Content="Remove" OnClick="(args) => RemoveRowClicked(args, row)" />
+                    </Template>
+                </GridColumn>
+            </GridColumns>
+        </SfGrid>
+
+        @* Preview result as timetable layout *@
+        @if (PreviewResult != null)
+        {
+            <hr />
+            <h5>Preview Result (Timetable)</h5>
+
+            @if (!PreviewEvents.Any())
+            {
+                <div class="alert alert-info">No scheduled items in preview.</div>
+            }
+            else
+            {
+                <div class="card p-3" style="max-width:1350px; margin: 12px auto;">
+                    <div class="timetable-container">
+                        <div class="timetable-header">
+                            <div class="cell day-col">Day</div>
+                            @foreach (var slot in PreviewTimeSlots)
+                            {
+                                <div class="cell time-col">
+                                    <div class="time-top">@slot.Top</div>
+                                    <div class="time-bottom">@slot.Bottom</div>
+                                </div>
+                            }
+                        </div>
+                        @foreach (var day in PreviewDays)
+                        {
+                            <div class="timetable-row">
+                                <div class="cell day-col">@day</div>
+                                @foreach (var ev in PreviewEvents.Where(e => e.Day == day))
+                                {
+                                    var startIndex = GetPreviewSlotIndex(ev.StartTime);
+                                    var endIndex = GetPreviewSlotIndex(ev.EndTime);
+                                    var span = Math.Max(1, endIndex - startIndex);
+                                    <div class="event-block" style="grid-column:@(startIndex + 2) / span @(span); grid-row:@(ev.RowIndex); background-color:@ev.ColorHex;">
+                                        <div class="event-title">@ev.Subject</div>
+                                        @if (!string.IsNullOrWhiteSpace(ev.Lecturer))
+                                        {
+                                            <div class="event-lecturer">@ev.Lecturer</div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(ev.Intake))
+                                        {
+                                            <div class="event-intake">@ev.Intake</div>
+                                        }
+                                        @if (ev.NumStudents > 0)
+                                        {
+                                            <div class="event-students">Students: @ev.NumStudents</div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(ev.Room))
+                                        {
+                                            <div class="event-room">@ev.Room</div>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                @if (PreviewResult.Unscheduled != null && PreviewResult.Unscheduled.Any())
+                {
+                    <hr />
+                    <h6>Unscheduled (@PreviewResult.Unscheduled.Count items)</h6>
+                    <SfGrid TItem="UnscheduledItem" DataSource="PreviewResult.Unscheduled" AllowSorting="true" AllowPaging="true" Height="300">
+                        <GridColumns>
+                            <GridColumn HeaderText="Course" Width="280">
+                                <Template>
+                                    @{ var item = (context as UnscheduledItem)!; var c = courseLookup.FirstOrDefault(x => x.CourseId == item.CourseId); }
+                                    <span>@(c?.CodeName ?? $"Course #{item.CourseId}")</span>
+                                </Template>
+                            </GridColumn>
+                            <GridColumn HeaderText="Intake(s)" Width="180">
+                                <Template>
+                                    @{ var item = (context as UnscheduledItem)!; }
+                                    @if (item.IntakeIds != null && item.IntakeIds.Any())
+                                    {
+                                        <span>@string.Join(", ", item.IntakeIds.Select(id => intakeLookup.FirstOrDefault(i => i.IntakeId == id)?.Code ?? id.ToString()))</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">—</span>
+                                    }
+                                </Template>
+                            </GridColumn>
+                            <GridColumn HeaderText="Lecturer" Width="180">
+                                <Template>
+                                    @{
+
+                                        var item = (context as UnscheduledItem)!;
+                                        var planRow = PlanRows.FirstOrDefault(r => r.CourseId == item.CourseId
+                                            && r.IntakeIds != null && item.IntakeIds != null
+                                            && r.IntakeIds.Intersect(item.IntakeIds).Any());
+                                        if (planRow == null)
+                                            planRow = PlanRows.FirstOrDefault(r => r.CourseId == item.CourseId);
+                                        var lecName = planRow != null ? UserIdEmailLookup.FirstOrDefault(u => u.LecturerId == planRow.LecturerId)?.DerivedName : null;
+                                    }
+                                    <span>@(lecName ?? "—")</span>
+                                </Template>
+                            </GridColumn>
+                            <GridColumn Field=@nameof(UnscheduledItem.SessionIndex) HeaderText="#" Width="60" />
+                            <GridColumn Field=@nameof(UnscheduledItem.Reason) HeaderText="Reason" Width="500">
+                                <Template>
+                                    @{ var item = (context as UnscheduledItem)!; }
+                                    <div style="white-space: normal; word-break: break-word;">@item.Reason</div>
+                                </Template>
+                            </GridColumn>
+                        </GridColumns>
+                    </SfGrid>
+                }
+            }
+        }
+
+        @* Preview filters *@
+        @if (PreviewResult != null)
+        {
+            <div class="card p-2 mb-2" style="background:#fafafa; border:1px solid #eee;">
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-3">
+                        <SfDropDownList Placeholder="Filter: Programme" FloatLabelType="@FloatLabelType.Auto"
+                                        TValue="string" TItem="string" DataSource="ProgrammeFilterOptions"
+                                        AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        @bind-Value="FilterProgrammeCode">
+                        </SfDropDownList>
+                    </div>
+                    <div class="col-md-3">
+                        <SfDropDownList Placeholder="Filter: Intake" FloatLabelType="@FloatLabelType.Auto"
+                                        TValue="int?" TItem="IntakeLookup" DataSource="intakeLookup"
+                                        AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        @bind-Value="FilterIntakeId">
+                            <DropDownListFieldSettings Text="Code" Value="IntakeId" />
+                        </SfDropDownList>
+                    </div>
+                    <div class="col-md-3">
+                        <SfDropDownList Placeholder="Filter: Lecturer" FloatLabelType="@FloatLabelType.Auto"
+                                        TValue="Guid?" TItem="UserLookup" DataSource="UserIdEmailLookup"
+                                        AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        @bind-Value="FilterLecturerId">
+                            <DropDownListFieldSettings Text="DerivedName" Value="LecturerId" />
+                        </SfDropDownList>
+                    </div>
+                    <div class="col-md-2">
+                        <SfDropDownList Placeholder="Filter: Room" FloatLabelType="@FloatLabelType.Auto"
+                                        TValue="int?" TItem="RoomLookup" DataSource="roomLookup"
+                                        AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        @bind-Value="FilterRoomId">
+                            <DropDownListFieldSettings Text="Name" Value="RoomId" />
+                        </SfDropDownList>
+                    </div>
+                    <div class="col-md-1 text-end d-flex" style="gap:6px; justify-content:flex-end;">
+                        <SfButton CssClass="e-primary" Content="Apply" OnClick="ApplyPreviewFilters" />
+                        <SfButton CssClass="e-flat" Content="Clear" OnClick="ClearPreviewFilters" />
+                    </div>
+                </div>
+                <div class="text-muted" style="font-size:12px; margin-top:6px;">Filter by programme, intake, lecturer or room to view specific timetable subsets.</div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private bool IsLoading { get; set; } = true;
+
+    private List<SemesterLookup> semesterLookup = new();
+    private List<CourseLookup> courseLookup = new();
+    private List<IntakeLookup> intakeLookup = new();
+    private List<RoomLookup> roomLookup = new();
+    private List<StaffLookup> staffLookup = new();
+
+    private readonly Dictionary<int, Guid> staffIdToUserGuid = new();
+    private Dictionary<int, CourseDTO> courseDetailsMap = new();
+
+    private int SelectedSemesterId { get; set; }
+    private List<PlanRow> PlanRows { get; set; } = new();
+    private TimetableGenerateResult? PreviewResult { get; set; }
+    private bool IsLoadedFromOffered { get; set; } = false;
+
+    private SfGrid<PlanRow>? PlanGrid;
+
+    public IEnumerable<UserLookup> UserIdEmailLookup { get; set; } = Enumerable.Empty<UserLookup>();
+
+    private readonly Dictionary<int, string> _previewColorCache = new();
+    private int _previewColorIndex = 0;
+    private static readonly string[] _previewColors = new[]
+    {
+        "#FFE0B2", "#BBDEFB", "#C8E6C9", "#F8BBD0", "#D1C4E9",
+        "#B2EBF2", "#FFF9C4", "#FFCCBC", "#B2DFDB", "#E1BEE7",
+        "#DCEDC8", "#F0F4C3", "#B3E5FC", "#FFE0E0", "#C5CAE9",
+        "#FFE082", "#A5D6A7", "#EF9A9A", "#80DEEA", "#CE93D8",
+        "#FFAB91", "#80CBC4", "#FFF59D", "#90CAF9", "#F48FB1"
+    };
+
+    private List<string> PreviewDays { get; } = new() { "Mon", "Tue", "Wed", "Thu", "Fri" };
+    private List<TimeSlot> PreviewTimeSlots { get; set; } = new();
+    private List<PreviewEvent> PreviewEvents { get; set; } = new();
+
+    private DateTime _previewDayStart = DateTime.Today.AddHours(8.5); // 8:30
+    private DateTime _previewDayEnd = DateTime.Today.AddHours(18); // 18:00
+    private int _previewSlotMinutes = 30;
+
+    private Guid? FilterLecturerId { get; set; }
+    private int? FilterRoomId { get; set; }
+    private int? FilterIntakeId { get; set; }
+    private string FilterProgrammeCode { get; set; } = string.Empty;
+
+    private string PlanRowSearchText { get; set; } = string.Empty;
+    private List<PlanRow> FilteredPlanRows => string.IsNullOrWhiteSpace(PlanRowSearchText)
+        ? PlanRows
+        : PlanRows.Where(r =>
+        {
+            var course = courseLookup.FirstOrDefault(c => c.CourseId == r.CourseId);
+            var codeName = course?.CodeName ?? string.Empty;
+            return codeName.Contains(PlanRowSearchText, StringComparison.OrdinalIgnoreCase);
+        }).ToList();
+
+    private List<string> ProgrammeFilterOptions { get; set; } = new() { string.Empty };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        try
+        {
+            semesterLookup = (await _semesterRepository.GetLookup()).ToList();
+            courseLookup = (await _courseRepository.GetLookupCodeNameActiveProgramme()).ToList();
+            intakeLookup = (await _intakeRepository.GetLookup()).ToList();
+            roomLookup = (await _roomRepository.GetLookupActive()).ToList();
+
+            UserIdEmailLookup = await _userRepository.GetAllLecturerAsync();
+
+            // Build course details map for credit hours
+            var allCourses = (await _courseRepository.GetAll()).ToList();
+            courseDetailsMap = allCourses.ToDictionary(c => c.Id, c => c);
+
+            BuildPreviewTimeSlots();
+            BuildProgrammeFilterOptions();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void BuildPreviewTimeSlots()
+    {
+        PreviewTimeSlots.Clear();
+        var t = _previewDayStart;
+        while (t < _previewDayEnd)
+        {
+            PreviewTimeSlots.Add(new TimeSlot { Top = t.ToString("h:mm"), Bottom = t.ToString("tt") });
+            t = t.AddMinutes(_previewSlotMinutes);
+        }
+    }
+
+    private int GetPreviewSlotIndex(DateTime dt)
+    {
+        var baseDate = DateTime.Today;
+        var normalized = new DateTime(baseDate.Year, baseDate.Month, baseDate.Day, dt.Hour, dt.Minute, 0);
+        var start = new DateTime(baseDate.Year, baseDate.Month, baseDate.Day, _previewDayStart.Hour, _previewDayStart.Minute, 0);
+        var diff = normalized - start;
+        var index = (int)Math.Floor(diff.TotalMinutes / _previewSlotMinutes);
+        if (index < 0) index = 0;
+        if (index >= PreviewTimeSlots.Count) index = PreviewTimeSlots.Count - 1;
+        return index;
+    }
+
+    private string GetOrCreatePreviewColor(int key)
+    {
+        if (_previewColorCache.TryGetValue(key, out var hex)) return hex;
+        var color = _previewColors[_previewColorIndex % _previewColors.Length];
+        _previewColorIndex++;
+        _previewColorCache[key] = color;
+        return color;
+    }
+
+    private static string NormalizeDayLabel(string? day)
+    {
+        if (string.IsNullOrWhiteSpace(day)) return string.Empty;
+        var d = day.Trim().ToLowerInvariant();
+        return d.StartsWith("mon") ? "Mon" :
+               d.StartsWith("tue") ? "Tue" :
+               d.StartsWith("wed") ? "Wed" :
+               d.StartsWith("thu") ? "Thu" :
+               d.StartsWith("fri") ? "Fri" : string.Empty;
+    }
+
+    private string? GetProgrammeCodeFromCourseCodeName(string? codeName)
+    {
+        if (string.IsNullOrWhiteSpace(codeName)) return null;
+        var parts = codeName.Split("-", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length < 3) return null;
+        return parts[^1]; // last token is programme code based on repository format
+    }
+
+    private void BuildProgrammeFilterOptions()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        set.Add(string.Empty);
+        foreach (var c in courseLookup)
+        {
+            var code = GetProgrammeCodeFromCourseCodeName(c.CodeName);
+            if (!string.IsNullOrWhiteSpace(code)) set.Add(code);
+        }
+        ProgrammeFilterOptions = set.OrderBy(x => x).ToList();
+    }
+
+    /// <summary>
+    /// Determines if a course is an MPU course based on its CodeName.
+    /// </summary>
+    private bool IsMpuCourse(int courseId)
+    {
+        var course = courseLookup.FirstOrDefault(c => c.CourseId == courseId);
+        if (course == null) return false;
+        var codeName = course.CodeName ?? string.Empty;
+        // MPU courses typically have a code starting with "MPU"
+        return codeName.TrimStart().StartsWith("MPU", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Checks if this course appears in multiple PlanRows (shared by multiple batches/intakes).
+    /// </summary>
+    private bool IsMultiBatch(PlanRow row)
+    {
+        if (row.CourseId <= 0) return false;
+        // Multi-batch: this row has multiple intakes selected
+        var intakeCount = row.IntakeIds?.Length ?? 0;
+        if (intakeCount > 1) return true;
+        // Or the same courseId appears in more than one row AND at least one of them has intakes
+        if (PlanRows.Count(r => r.CourseId == row.CourseId) > 1)
+        {
+            return PlanRows.Where(r => r.CourseId == row.CourseId)
+                           .Any(r => r.IntakeIds != null && r.IntakeIds.Length > 0);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Returns the scheduling priority score for a row (lower = higher priority).
+    /// Priority: Multi-batch (0) ? MPU (1) ? Lab (2) ? Others (3)
+    /// </summary>
+    private int GetPriorityScore(PlanRow row)
+    {
+        if (IsMultiBatch(row)) return 0;
+        if (IsMpuCourse(row.CourseId)) return 1;
+        if (row.RequiresLab) return 2;
+        return 3;
+    }
+
+    private List<PriorityTag> GetRowPriorityTags(PlanRow row)
+    {
+        var tags = new List<PriorityTag>();
+        if (IsMultiBatch(row))
+            tags.Add(new PriorityTag { Label = "Multi", CssClass = "bg-danger text-white" });
+        if (IsMpuCourse(row.CourseId))
+            tags.Add(new PriorityTag { Label = "MPU", CssClass = "bg-warning text-dark" });
+        if (row.RequiresLab)
+            tags.Add(new PriorityTag { Label = "Lab", CssClass = "bg-info text-white" });
+        return tags;
+    }
+
+    private async Task SortByPriority(MouseEventArgs args)
+    {
+        PlanRows = PlanRows
+            .OrderBy(r => GetPriorityScore(r))
+            .ThenByDescending(r => r.IntakeIds?.Length ?? 0) // within multi-batch, more batches first
+            .ThenBy(r => courseLookup.FirstOrDefault(c => c.CourseId == r.CourseId)?.CodeName ?? "")
+            .ToList();
+
+        if (PlanGrid != null)
+            await PlanGrid.Refresh();
+        StateHasChanged();
+    }
+
+    private void BuildPreviewEvents()
+    {
+        PreviewEvents.Clear();
+        if (PreviewResult?.Rows == null) return;
+
+        foreach (var row in PreviewResult.Rows)
+        {
+            // Apply filters
+            if (FilterLecturerId.HasValue && FilterLecturerId.Value != Guid.Empty && row.LecturerId != FilterLecturerId.Value)
+                continue;
+
+            if (FilterRoomId.HasValue && row.RoomId != FilterRoomId.Value)
+                continue;
+
+            // Filter by intake
+            if (FilterIntakeId.HasValue && FilterIntakeId.Value > 0)
+            {
+                if (row.IntakeIds == null || !row.IntakeIds.Contains(FilterIntakeId.Value))
+                    continue;
+            }
+
+            var course = courseLookup.FirstOrDefault(c => c.CourseId == row.CourseId);
+            var programmeCode = GetProgrammeCodeFromCourseCodeName(course?.CodeName);
+            if (!string.IsNullOrWhiteSpace(FilterProgrammeCode) && !string.Equals(programmeCode, FilterProgrammeCode, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var dayLabel = NormalizeDayLabel(row.Day);
+            if (!PreviewDays.Contains(dayLabel)) continue;
+
+            var courseText = course?.CodeName ?? $"Course #{row.CourseId}";
+            var classTypeLabel = !string.IsNullOrWhiteSpace(row.ClassType) ? $" ({row.ClassType})" : "";
+            var start = DateTime.Today.Add(row.Start);
+            var end = DateTime.Today.Add(row.End);
+            var roomText = roomLookup.FirstOrDefault(r => r.RoomId == row.RoomId)?.Name ?? $"Room #{row.RoomId}";
+            var lecturerText = UserIdEmailLookup.FirstOrDefault(u => u.LecturerId == row.LecturerId)?.DerivedName ?? "";
+            var intakeText = row.IntakeIds != null && row.IntakeIds.Any()
+                ? string.Join(", ", row.IntakeIds.Select(id => intakeLookup.FirstOrDefault(i => i.IntakeId == id)?.Code ?? id.ToString()))
+                : "";
+
+            PreviewEvents.Add(new PreviewEvent
+            {
+                Key = row.ClassId,
+                Day = dayLabel,
+                StartTime = start,
+                EndTime = end,
+                Subject = courseText + classTypeLabel,
+                Room = roomText,
+                Lecturer = lecturerText,
+                Intake = intakeText,
+                NumStudents = row.NumStudents,
+                ColorHex = GetOrCreatePreviewColor(row.CourseId)
+            });
+        }
+
+        PreviewEvents = PreviewEvents.OrderBy(e => e.Day).ThenBy(e => e.StartTime).ToList();
+
+        // Compute RowIndex for overlapping events per day
+        foreach (var day in PreviewDays)
+        {
+            var dayEvents = PreviewEvents.Where(e => e.Day == day).OrderBy(e => e.StartTime).ToList();
+            foreach (var ev in dayEvents)
+            {
+                var rowIdx = 1;
+                while (dayEvents.Any(other => other != ev && other.RowIndex == rowIdx
+                    && other.StartTime < ev.EndTime && other.EndTime > ev.StartTime))
+                {
+                    rowIdx++;
+                }
+                ev.RowIndex = rowIdx;
+            }
+        }
+    }
+
+    private async Task GeneratePreview()
+    {
+        PreviewResult = null;
+        PreviewEvents.Clear();
+        if (SelectedSemesterId == 0) return;
+
+        var req = BuildRequest();
+        PreviewResult = await _generator.GenerateAsync(req, commit: false);
+
+        // build filter dropdown values on the fly as well (courses may have loaded earlier, but keep consistent)
+        BuildProgrammeFilterOptions();
+
+        BuildPreviewEvents();
+        StateHasChanged();
+    }
+
+    private async Task Commit()
+    {
+        PreviewResult = null;
+        PreviewEvents.Clear();
+        if (SelectedSemesterId == 0) return;
+
+        var req = BuildRequest();
+        PreviewResult = await _generator.GenerateAsync(req, commit: true);
+        BuildProgrammeFilterOptions();
+        BuildPreviewEvents();
+        StateHasChanged();
+    }
+
+    private TimetableGenerateRequest BuildRequest()
+    {
+        var items = new List<CoursePlanItem>();
+
+        // Separate rows into combined groups and standalone rows
+        var standalone = new List<PlanRow>();
+        var grouped = new Dictionary<string, List<PlanRow>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var r in PlanRows)
+        {
+            // Skip rows without lecturer or intake assigned
+            if (r.LecturerId == Guid.Empty) continue;
+            if (r.IntakeIds == null || r.IntakeIds.Length == 0) continue;
+
+            if (!string.IsNullOrWhiteSpace(r.CombineGroup))
+            {
+                var key = r.CombineGroup.Trim();
+                if (!grouped.ContainsKey(key))
+                    grouped[key] = new List<PlanRow>();
+                grouped[key].Add(r);
+            }
+            else
+            {
+                standalone.Add(r);
+            }
+        }
+
+        // Process standalone rows — expand into Lec/Tut/Prac CoursePlanItems
+        foreach (var r in standalone)
+        {
+            var allowedDays = new List<string>();
+            if (r.OnlyFriday)
+            {
+                allowedDays.Add("Fri");
+            }
+
+            // Parse day constraints from Remark (e.g. "Tue/Thu")
+            if (!allowedDays.Any())
+            {
+                var remarkDays = ParseDaysFromRemark(r.Remark);
+                if (remarkDays.Any())
+                    allowedDays = remarkDays;
+            }
+
+            var allowFriday = r.AllowFriday || r.OnlyFriday || allowedDays.Contains("Fri");
+
+            items.AddRange(ExpandRowToCoursePlanItems(r, allowedDays, allowFriday));
+        }
+
+        // Process combined groups — merge intakes and students into expanded CoursePlanItems
+        foreach (var kvp in grouped)
+        {
+            var groupRows = kvp.Value;
+            if (!groupRows.Any()) continue;
+
+            // Use the first row as the primary for course, lecturer, duration settings
+            var primary = groupRows.First();
+
+            // Merge all intakes from the group
+            var mergedIntakeIds = new HashSet<int>();
+            var totalStudents = 0;
+            foreach (var r in groupRows)
+            {
+                if (r.IntakeIds != null)
+                {
+                    foreach (var id in r.IntakeIds)
+                        mergedIntakeIds.Add(id);
+                }
+                totalStudents += r.NumStudents;
+            }
+
+            // Merge allowed room IDs
+            var mergedAllowedRoomIds = groupRows
+                .SelectMany(r => r.AllowedRoomIds ?? new List<int>())
+                .Distinct()
+                .ToList();
+
+            var allowFriday = groupRows.Any(r => r.AllowFriday || r.OnlyFriday);
+            var onlyFriday = groupRows.All(r => r.OnlyFriday);
+
+            var allowedDays = new List<string>();
+            if (onlyFriday)
+            {
+                allowedDays.Add("Fri");
+            }
+
+            // Parse day constraints from primary row's Remark (e.g. "Tue/Thu")
+            if (!allowedDays.Any())
+            {
+                var remarkDays = ParseDaysFromRemark(primary.Remark);
+                if (remarkDays.Any())
+                    allowedDays = remarkDays;
+            }
+
+            allowFriday = allowFriday || allowedDays.Contains("Fri");
+
+            // Build a merged virtual PlanRow for expansion
+            var mergedRow = new PlanRow
+            {
+                CourseId = primary.CourseId,
+                IntakeIds = mergedIntakeIds.ToArray(),
+                LecturerId = primary.LecturerId,
+                CreditHour = primary.CreditHour,
+                NumStudents = totalStudents,
+                LectureSessions = primary.LectureSessions,
+                TutorialSessions = primary.TutorialSessions,
+                PracticalSessions = primary.PracticalSessions,
+                CombineLecTut = primary.CombineLecTut,
+                RequiresLab = primary.RequiresLab,
+                FixedRoomId = primary.FixedRoomId,
+                AllowedRoomIds = mergedAllowedRoomIds,
+                AllowFriday = allowFriday,
+                OnlyFriday = onlyFriday,
+                Remark = primary.Remark
+            };
+
+            items.AddRange(ExpandRowToCoursePlanItems(mergedRow, allowedDays, allowFriday));
+        }
+
+        return new TimetableGenerateRequest
+        {
+            SemesterId = SelectedSemesterId,
+            Items = items
+        };
+    }
+
+    /// <summary>
+    /// Expands a single PlanRow into multiple CoursePlanItems based on Lec/Tut/Prac session counts.
+    /// If CombineLecTut is checked, Lecture and Tutorial hours are combined into a single "L&T" session.
+    /// Each session type is plotted as one contiguous block with duration = hours * 60 minutes.
+    /// e.g. Lec=2 ? one 2-hour block, Tut=1 ? one 1-hour block, Prac=2 ? one 2-hour block.
+    /// Practical sessions use the lab/fixed room if RequiresLab is set.
+    /// </summary>
+    private List<CoursePlanItem> ExpandRowToCoursePlanItems(PlanRow r, List<string> allowedDays, bool allowFriday)
+    {
+        var result = new List<CoursePlanItem>();
+
+        var intakeIds = r.IntakeIds?.ToList() ?? new List<int>();
+        int lecCount = Math.Max(0, r.LectureSessions);
+        int tutCount = Math.Max(0, r.TutorialSessions);
+        int pracCount = Math.Max(0, r.PracticalSessions);
+
+        if (r.CombineLecTut)
+        {
+            // Combine Lecture + Tutorial into single "L&T" session block
+            int combinedHours = lecCount + tutCount;
+            if (combinedHours > 0)
+            {
+                result.Add(new CoursePlanItem
+                {
+                    CourseId = r.CourseId,
+                    IntakeIds = intakeIds,
+                    LecturerId = r.LecturerId,
+                    SessionsPerWeek = 1,
+                    DurationMinutes = combinedHours * 60,
+                    FixedRoomId = r.RequiresLab ? null : r.FixedRoomId,
+                    AllowedRoomIds = r.RequiresLab ? new List<int>() : (r.AllowedRoomIds ?? new List<int>()),
+                    NumStudents = r.NumStudents,
+                    ClassType = "L&T",
+                    AllowFriday = allowFriday,
+                    AllowedDays = allowedDays,
+                    SpreadEvenlyAcrossDays = true
+                });
+            }
+        }
+        else
+        {
+            // Lecture — one contiguous block with full hours (e.g. Lec=2 ? one 2-hour block)
+            if (lecCount > 0)
+            {
+                result.Add(new CoursePlanItem
+                {
+                    CourseId = r.CourseId,
+                    IntakeIds = intakeIds,
+                    LecturerId = r.LecturerId,
+                    SessionsPerWeek = 1,
+                    DurationMinutes = lecCount * 60,
+                    FixedRoomId = r.RequiresLab ? null : r.FixedRoomId,
+                    AllowedRoomIds = r.RequiresLab ? new List<int>() : (r.AllowedRoomIds ?? new List<int>()),
+                    NumStudents = r.NumStudents,
+                    ClassType = "L",
+                    AllowFriday = allowFriday,
+                    AllowedDays = allowedDays,
+                    SpreadEvenlyAcrossDays = true
+                });
+            }
+
+            // Tutorial — one contiguous block with full hours (e.g. Tut=1 ? one 1-hour block)
+            if (tutCount > 0)
+            {
+                result.Add(new CoursePlanItem
+                {
+                    CourseId = r.CourseId,
+                    IntakeIds = intakeIds,
+                    LecturerId = r.LecturerId,
+                    SessionsPerWeek = 1,
+                    DurationMinutes = tutCount * 60,
+                    FixedRoomId = r.RequiresLab ? null : r.FixedRoomId,
+                    AllowedRoomIds = r.RequiresLab ? new List<int>() : (r.AllowedRoomIds ?? new List<int>()),
+                    NumStudents = r.NumStudents,
+                    ClassType = "T",
+                    AllowFriday = allowFriday,
+                    AllowedDays = allowedDays,
+                    SpreadEvenlyAcrossDays = true
+                });
+            }
+        }
+
+        // Practical — one contiguous block with full hours (e.g. Prac=2 ? one 2-hour block)
+        if (pracCount > 0)
+        {
+            result.Add(new CoursePlanItem
+            {
+                CourseId = r.CourseId,
+                IntakeIds = intakeIds,
+                LecturerId = r.LecturerId,
+                SessionsPerWeek = 1,
+                DurationMinutes = pracCount * 60,
+                FixedRoomId = r.RequiresLab ? r.FixedRoomId : null,
+                AllowedRoomIds = r.RequiresLab ? (r.AllowedRoomIds ?? new List<int>()) : new List<int>(),
+                NumStudents = r.NumStudents,
+                ClassType = "P",
+                AllowFriday = allowFriday,
+                AllowedDays = allowedDays,
+                SpreadEvenlyAcrossDays = true
+            });
+        }
+
+        // Fallback: if no Lec/Tut/Prac configured, create a single generic session (backward compat)
+        if (result.Count == 0)
+        {
+            result.Add(new CoursePlanItem
+            {
+                CourseId = r.CourseId,
+                IntakeIds = intakeIds,
+                LecturerId = r.LecturerId,
+                SessionsPerWeek = r.SessionsPerWeek > 0 ? r.SessionsPerWeek : 1,
+                DurationMinutes = r.DurationMinutes > 0 ? r.DurationMinutes : 120,
+                FixedRoomId = r.FixedRoomId,
+                AllowedRoomIds = r.AllowedRoomIds ?? new List<int>(),
+                NumStudents = r.NumStudents,
+                AllowFriday = allowFriday,
+                AllowedDays = allowedDays,
+                SpreadEvenlyAcrossDays = true
+            });
+        }
+
+        return result;
+    }
+
+    private void OnSemesterChanged(ChangeEventArgs<int, SemesterLookup> args)
+    {
+        PreviewResult = null;
+        PreviewEvents.Clear();
+        PlanRows.Clear();
+        IsLoadedFromOffered = false;
+        SelectedSemesterId = args?.Value ?? 0;
+
+        if (SelectedSemesterId != 0)
+        {
+            _ = AddRowInternal();
+        }
+
+        _ = PlanGrid?.Refresh();
+        StateHasChanged();
+    }
+
+    private Task AddRowClicked(MouseEventArgs args)
+    {
+        IsLoadedFromOffered = false;
+        return AddRowInternal();
+    }
+
+    private async Task RemoveRowClicked(MouseEventArgs args, PlanRow row)
+    {
+        PlanRows.Remove(row);
+        if (PlanGrid != null)
+            await PlanGrid.Refresh();
+        StateHasChanged();
+    }
+
+    private async Task AddRowInternal()
+    {
+        PlanRows.Add(new PlanRow
+        {
+            SessionsPerWeek = 1,
+            DurationMinutes = 120,
+            LectureSessions = 1,
+            TutorialSessions = 1,
+            PracticalSessions = 0
+        });
+
+        if (PlanGrid != null)
+            await PlanGrid.Refresh();
+
+        StateHasChanged();
+    }
+
+    private void OnCourseChanged(ChangeEventArgs<int, CourseLookup> args, PlanRow row)
+    {
+        row.CourseId = args.Value;
+        row.CreditHour = GetCreditHour(args.Value);
+    }
+
+    private void ClearPreviewFilters(MouseEventArgs args)
+    {
+        FilterLecturerId = null;
+        FilterRoomId = null;
+        FilterIntakeId = null;
+        FilterProgrammeCode = string.Empty;
+        BuildPreviewEvents();
+        StateHasChanged();
+    }
+
+    private void ApplyPreviewFilters(MouseEventArgs args)
+    {
+        BuildPreviewEvents();
+        StateHasChanged();
+    }
+
+    private async Task OnPlanRowSearchChanged()
+    {
+        if (PlanGrid != null)
+            await PlanGrid.Refresh();
+        StateHasChanged();
+    }
+
+    private async Task ClearPlanRowSearch()
+    {
+        PlanRowSearchText = string.Empty;
+        if (PlanGrid != null)
+            await PlanGrid.Refresh();
+        StateHasChanged();
+    }
+
+    private async Task LoadFromOfferedCourses(MouseEventArgs args)
+    {
+        if (SelectedSemesterId == 0) return;
+
+        IsLoading = true;
+        IsLoadedFromOffered = false;
+        StateHasChanged();
+
+        try
+        {
+            PlanRows.Clear();
+            PreviewResult = null;
+            PreviewEvents.Clear();
+
+            var offeredItems = (await _semesterCourseOfferedRepository.GetBySemester(SelectedSemesterId)).ToList();
+            var groupedByCourse = offeredItems.GroupBy(x => x.CourseId).ToList();
+            var allPlans = (await _programmePlanRepository.GetAll()).ToList();
+
+            var courseIntakeMap = new Dictionary<int, HashSet<int>>();
+            foreach (var offered in offeredItems)
+            {
+                if (!courseIntakeMap.ContainsKey(offered.CourseId))
+                    courseIntakeMap[offered.CourseId] = new HashSet<int>();
+
+                var matchingPlans = allPlans
+                    .Where(p => p.ProgrammeId == offered.ProgrammeId && p.CourseId == offered.CourseId);
+
+                foreach (var plan in matchingPlans)
+                {
+                    if (plan.IntakeId > 0)
+                        courseIntakeMap[offered.CourseId].Add(plan.IntakeId);
+                }
+            }
+
+            foreach (var group in groupedByCourse)
+            {
+                var courseId = group.Key;
+
+                var hopData = group.FirstOrDefault(o => o.LecturerId.HasValue && o.LecturerId.Value != Guid.Empty)
+                              ?? group.First();
+
+                var classes = (await _classRepository.GetAllByCourseSem(courseId, SelectedSemesterId)).ToList();
+
+                var planIntakeIds = courseIntakeMap.ContainsKey(courseId)
+                    ? courseIntakeMap[courseId].ToArray()
+                    : Array.Empty<int>();
+
+                var ch = GetCreditHour(courseId);
+
+                var lecturerId = hopData.LecturerId.HasValue && hopData.LecturerId.Value != Guid.Empty
+                    ? hopData.LecturerId.Value
+                    : Guid.Empty;
+                var numStudents = hopData.NumStudents;
+                var lecSessions = hopData.LectureSessions > 0 ? hopData.LectureSessions : (ch > 0 ? Math.Max(1, ch - 1) : 1);
+                var tutSessions = hopData.TutorialSessions > 0 ? hopData.TutorialSessions : 1;
+                var pracSessions = hopData.PracticalSessions;
+                var remark = hopData.Remark ?? string.Empty;
+
+                int? fixedRoomFromRemark = null;
+                var allowedRoomIdsFromRemark = new List<int>();
+                bool requiresLabFromRemark = false;
+                bool splitGroups = false;
+                if (!string.IsNullOrWhiteSpace(remark))
+                {
+                    var remarkLower = remark.ToLowerInvariant();
+
+                    if (remarkLower.Contains("split") && (remarkLower.Contains("two groups") || remarkLower.Contains("2 groups")))
+                    {
+                        splitGroups = true;
+                    }
+
+                    var matchingRooms = roomLookup
+                        .Where(r => !string.IsNullOrWhiteSpace(r.Name) &&
+                                    remarkLower.Contains(r.Name.ToLowerInvariant()))
+                        .OrderByDescending(r => r.Name.Length)
+                        .ToList();
+
+                    if (!matchingRooms.Any())
+                    {
+                        var remarkSegments = remarkLower
+                            .Split(new[] { ';', '(', ')' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                            .Where(s => s.Length > 2)
+                            .ToList();
+
+                        foreach (var segment in remarkSegments)
+                        {
+                            var segmentMatches = roomLookup
+                                .Where(r => !string.IsNullOrWhiteSpace(r.Name) &&
+                                            r.Name.ToLowerInvariant().Contains(segment.Trim()))
+                                .ToList();
+                            if (segmentMatches.Any())
+                            {
+                                matchingRooms.AddRange(segmentMatches);
+                            }
+                        }
+
+                        if (!matchingRooms.Any() && remarkLower.Contains("lab"))
+                        {
+                            var labKeywords = remarkLower
+                                .Split(new[] { ' ', ',', ';', '(', ')' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                                .Where(w => w.Length > 2 && w != "lab" && w != "split" && w != "into" && w != "two" && w != "groups" && w != "practical" && w != "the")
+                                .ToList();
+
+                            if (labKeywords.Any())
+                            {
+                                matchingRooms = roomLookup
+                                    .Where(r => !string.IsNullOrWhiteSpace(r.Name) &&
+                                                r.Name.ToLowerInvariant().Contains("lab") &&
+                                                labKeywords.Any(kw => r.Name.ToLowerInvariant().Contains(kw)))
+                                    .ToList();
+                            }
+                            else
+                            {
+                                matchingRooms = roomLookup
+                                    .Where(r => !string.IsNullOrWhiteSpace(r.Name) &&
+                                                r.Name.ToLowerInvariant().Contains("lab"))
+                                    .ToList();
+                            }
+
+                            requiresLabFromRemark = true;
+                        }
+                    }
+
+                    matchingRooms = matchingRooms
+                        .GroupBy(r => r.RoomId)
+                        .Select(g => g.First())
+                        .ToList();
+
+                    if (matchingRooms.Any())
+                        requiresLabFromRemark = matchingRooms.Any(r => r.Name.ToLowerInvariant().Contains("lab"));
+
+                    if (matchingRooms.Count == 1)
+                    {
+                        fixedRoomFromRemark = matchingRooms[0].RoomId;
+                    }
+                    else if (matchingRooms.Count > 1)
+                    {
+                        allowedRoomIdsFromRemark = matchingRooms.Select(r => r.RoomId).ToList();
+                    }
+                }
+
+                if (splitGroups && pracSessions > 0)
+                {
+                    pracSessions *= 2;
+                }
+
+                var hopIntakeIds = new HashSet<int>();
+                foreach (var offered in group)
+                {
+                    if (!string.IsNullOrWhiteSpace(offered.IntakeIds))
+                    {
+                        foreach (var part in offered.IntakeIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        {
+                            if (int.TryParse(part, out var iid))
+                                hopIntakeIds.Add(iid);
+                        }
+                    }
+                }
+
+                var finalIntakeIdsForCourse = hopIntakeIds.Count > 0
+                    ? hopIntakeIds.ToArray()
+                    : planIntakeIds;
+
+                var enrolledStudentCount = 0;
+                var programmeIdsForCourse = group.Select(o => o.ProgrammeId).Distinct().ToList();
+                if (finalIntakeIdsForCourse.Length > 0 && programmeIdsForCourse.Any())
+                {
+                    foreach (var progId in programmeIdsForCourse)
+                    {
+                        var programmeEnrollments = (await _enrollmentRepository.GetByProgrammeId(progId))
+                            .Where(e => e.Status == "Active" || e.Status == "Pending")
+                            .Where(e => e.IntakeId.HasValue && finalIntakeIdsForCourse.Contains(e.IntakeId.Value))
+                            .ToList();
+                        enrolledStudentCount += programmeEnrollments.Count;
+                    }
+                }
+
+                if (numStudents == 0 && enrolledStudentCount > 0)
+                    numStudents = enrolledStudentCount;
+                else if (enrolledStudentCount > numStudents)
+                    numStudents = enrolledStudentCount;
+
+                if (classes.Any())
+                {
+                    foreach (var cls in classes)
+                    {
+                        var classIntakeIds = ParseIntakeString(cls.Intake);
+                        var finalIntakeIds = classIntakeIds.Length > 0 ? classIntakeIds : finalIntakeIdsForCourse;
+                        var rowLecturerId = cls.LecturerId != Guid.Empty ? cls.LecturerId : lecturerId;
+
+                        PlanRows.Add(new PlanRow
+                        {
+                            CourseId = cls.CourseId,
+                            IntakeIds = finalIntakeIds.Length > 0 ? finalIntakeIds : null,
+                            LecturerId = rowLecturerId,
+                            CreditHour = ch,
+                            NumStudents = numStudents,
+                            SessionsPerWeek = 1,
+                            DurationMinutes = 120,
+                            LectureSessions = lecSessions,
+                            TutorialSessions = tutSessions,
+                            PracticalSessions = pracSessions,
+                            Remark = remark,
+                            FixedRoomId = fixedRoomFromRemark,
+                            AllowedRoomIds = allowedRoomIdsFromRemark,
+                            RequiresLab = requiresLabFromRemark
+                        });
+                    }
+                }
+                else
+                {
+                    PlanRows.Add(new PlanRow
+                    {
+                        CourseId = courseId,
+                        IntakeIds = finalIntakeIdsForCourse.Length > 0 ? finalIntakeIdsForCourse : null,
+                        LecturerId = lecturerId,
+                        CreditHour = ch,
+                        NumStudents = numStudents,
+                        SessionsPerWeek = 1,
+                        DurationMinutes = 120,
+                        LectureSessions = lecSessions,
+                        TutorialSessions = tutSessions,
+                        PracticalSessions = pracSessions,
+                        Remark = remark,
+                        FixedRoomId = fixedRoomFromRemark,
+                        AllowedRoomIds = allowedRoomIdsFromRemark,
+                        RequiresLab = requiresLabFromRemark
+                    });
+                }
+            }
+
+            if (PlanGrid != null)
+                await PlanGrid.Refresh();
+
+            IsLoadedFromOffered = true;
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private static int[] ParseIntakeString(string? intake)
+    {
+        if (string.IsNullOrWhiteSpace(intake)) return Array.Empty<int>();
+        var ids = new List<int>();
+        foreach (var part in intake.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (int.TryParse(part, out var id))
+                ids.Add(id);
+        }
+        return ids.ToArray();
+    }
+
+    private int GetCreditHour(int courseId)
+    {
+        return courseDetailsMap.TryGetValue(courseId, out var c) ? c.CreditHour : 0;
+    }
+
+    private sealed class PlanRow
+    {
+        public int CourseId { get; set; }
+        public int[]? IntakeIds { get; set; }
+        public Guid LecturerId { get; set; }
+        public int SessionsPerWeek { get; set; }
+        public int DurationMinutes { get; set; }
+        public int? FixedRoomId { get; set; }
+        public List<int> AllowedRoomIds { get; set; } = new();
+
+        public bool AllowFriday { get; set; }
+        public bool OnlyFriday { get; set; }
+        public bool RequiresLab { get; set; }
+        public bool CombineLecTut { get; set; }
+
+        public int CreditHour { get; set; }
+        public int NumStudents { get; set; }
+        public int LectureSessions { get; set; }
+        public int TutorialSessions { get; set; }
+        public int PracticalSessions { get; set; }
+        public string Remark { get; set; } = string.Empty;
+        public string CombineGroup { get; set; } = string.Empty;
+    }
+
+    private sealed class PreviewEvent
+    {
+        public int Key { get; set; }
+        public string Day { get; set; } = string.Empty;
+        public DateTime StartTime { get; set; }
+        public DateTime EndTime { get; set; }
+        public string Subject { get; set; } = string.Empty;
+        public string Room { get; set; } = string.Empty;
+        public string Lecturer { get; set; } = string.Empty;
+        public string Intake { get; set; } = string.Empty;
+        public int NumStudents { get; set; }
+        public string ColorHex { get; set; } = "#ececec";
+        public int RowIndex { get; set; } = 1;
+    }
+
+    private sealed class TimeSlot
+    {
+        public string Top { get; set; } = string.Empty;
+        public string Bottom { get; set; } = string.Empty;
+    }
+
+    private sealed class PriorityTag
+    {
+        public string Label { get; set; } = string.Empty;
+        public string CssClass { get; set; } = string.Empty;
+    }
+
+    private static readonly Dictionary<string, string> DayAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        { "mon", "Mon" }, { "monday", "Mon" },
+        { "tue", "Tue" }, { "tuesday", "Tue" },
+        { "wed", "Wed" }, { "wednesday", "Wed" },
+        { "thu", "Thu" }, { "thursday", "Thu" },
+        { "fri", "Fri" }, { "friday", "Fri" }
+    };
+
+    private static List<string> ParseDaysFromRemark(string? remark)
+    {
+        if (string.IsNullOrWhiteSpace(remark)) return new List<string>();
+        var days = new List<string>();
+        var tokens = remark.Split(new[] { '/', ',', ';', '&', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var token in tokens)
+        {
+            if (DayAliases.TryGetValue(token, out var normalized) && !days.Contains(normalized))
+            {
+                days.Add(normalized);
+            }
+        }
+        return days;
+    }
+}
+
+<style>
+    .timetable-container { display:grid; grid-template-rows:auto repeat(5,auto); gap:6px; width:100%; }
+    .timetable-header { display:grid; grid-template-columns:90px repeat(@(PreviewTimeSlots.Count),1fr); gap:4px; align-items:stretch; }
+    .timetable-row { display:grid; grid-template-columns:90px repeat(@(PreviewTimeSlots.Count),1fr); gap:6px; align-items:start; min-height:56px; border-bottom:1px solid #e0e0e0; padding:4px 0; }
+    .cell { border:1px solid #e0e0e0; border-radius:4px; padding:6px 4px; background:#fff; font-size:11px; text-align:center; box-sizing:border-box; }
+    .day-col { font-weight:600; background:#f8f9fa; width:90px; grid-row:1 / -1; align-self:center; }
+    .time-col { background:#f8f9fa; display:flex; flex-direction:column; justify-content:center; align-items:center; }
+    .time-top { line-height:1; }
+    .time-bottom { line-height:1; font-size:10px; color:#555; }
+    .event-block { margin-top:0; padding:8px; border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,0.08); color:#222; font-size:11px; overflow:hidden; text-overflow:ellipsis; border:1px solid rgba(0,0,0,0.06); }
+    .event-lecturer { font-size:10px; color:#444; font-style:italic; }
+    .event-intake { font-size:10px; color:#666; }
+    .event-students { font-size:10px; color:#888; }
+</style>

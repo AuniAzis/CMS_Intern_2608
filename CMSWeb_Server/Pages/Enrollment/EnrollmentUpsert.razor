@@ -1,0 +1,438 @@
+﻿@page "/enrollment/create"
+@page "/enrollment/edit/{id:int}"
+
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IStudentRepository _studentRepository
+@inject ISchoolRepository _schoolRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ISemesterRepository _semesterRepository
+@inject IIntakeRepository _intakeRepository
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.WebUtilities
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin, Registry")]
+
+<div class="row my-2">
+    @if(Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Edit Enrollment: @Student.FormalName</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Enrollment</h3>
+
+        <div class="col-md-6">
+            <SfTextBox Placeholder="Call data from student's email or IC number" @bind-Value="@Value">
+            </SfTextBox>
+        </div>
+        <div class="col-md-6">            
+            <SfButton Content="Call from student data" CssClass="e-primary" IconCss="e-icons e-plus" @onclick="CallStudentData"></SfButton>
+        </div>
+        
+    }
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="Enrollment" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator/>
+
+                @if(Id == 0)
+                {
+                    @* --- CREATE MODE --- *@
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Student Name" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Student.FormalName" Enabled="false"></SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Student Number" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Enrollment.StudentNumber" Enabled="false"></SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Programme" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Programme.Name" Enabled="false"></SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Enrollment Status" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Enrollment.Status" Enabled="false"></SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Semester" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@Semester.Name" Enabled="false"></SfTextBox>
+                        </div>
+                    </div>
+
+                    @if(Enrollment.Status == "Active")
+                    {
+                        <div class="row">
+                            <div class="form-group col-md-8">
+                                <SfDropDownList Placeholder="For Semester" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-Value="@Enrollment.SemesterId" ID="SemesterId"
+                                        DataSource="semesterLookupData" TItem="SemesterLookup"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        TValue="int?">
+                                    <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                                    </DropDownListFieldSettings>
+                                </SfDropDownList>
+                            </div>
+                        </div>
+                    }
+
+                    <br />
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfButton Content="Enroll and Verify" CssClass="e-primary" IconCss="e-icons e-plus"></SfButton>
+                            <NavLink href="enrollment" class="btn btn-secondary ms-3">Back to Enrollment List</NavLink>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    @* --- EDIT MODE: All data from Enrollment table, only Status & Graduated Date editable --- *@
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Student Name" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Student.FormalName" Enabled="false"></SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Student Number" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Enrollment.StudentNumber" Enabled="false"></SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Programme" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@ProgrammeName" Enabled="false"></SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Semester" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@SemesterName" Enabled="false"></SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Enrollment Type" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Enrollment.EnrollmentType" Enabled="false"></SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Mode of Study" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Enrollment.ModeOfStudy" Enabled="false"></SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfNumericTextBox Placeholder="Duration (years)" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@Enrollment.Duration" TValue="double?"
+                                    Format="N1" Enabled="false">
+                            </SfNumericTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Intake" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@IntakeName" Enabled="false"></SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfDatePicker Placeholder="Acceptance Date" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@Enrollment.AcceptanceDate" TValue="DateTime?"
+                                    Format="dd/MM/yyyy" Enabled="false">
+                            </SfDatePicker>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfDatePicker Placeholder="Offer Letter Date" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@Enrollment.OfferLetterDate" TValue="DateTime?"
+                                    Format="dd/MM/yyyy" Enabled="false">
+                            </SfDatePicker>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Remarks" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@Enrollment.Remarks" Enabled="false" Multiline="true">
+                            </SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfCheckBox Label="Hold Result" @bind-Checked="@Enrollment.HoldResult" Disabled="true"></SfCheckBox>
+                        </div>
+                    </div>
+
+                    <hr />
+                    <h5 class="text-primary">Editable Fields</h5>
+
+                    @* --- EDITABLE: Status --- *@
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfDropDownList DataSource="StatusList" TItem="string" TValue="string" AllowFiltering="true"
+                                    Placeholder="Status" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@Enrollment.Status"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                            </SfDropDownList>
+                        </div>
+                    </div>
+
+                    @* --- EDITABLE: Graduated Month Year --- *@
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfDatePicker Placeholder="Graduated Month Year" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@Enrollment.GraduatedDate" TValue="DateTime?"
+                                    Format="MM/yyyy" Start="CalendarView.Year" Depth="CalendarView.Year">
+                            </SfDatePicker>
+                        </div>
+                    </div>
+
+                    @* --- EDITABLE: Registration Date --- *@
+                    <div class="row">
+                        <div class="form-group col-md-8">
+                            <SfDatePicker Placeholder="Registration Date" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@Enrollment.RegistrationDate" TValue="DateTime?"
+                                    Format="dd/MM/yyyy">
+                            </SfDatePicker>
+                        </div>
+                    </div>
+
+                    @* --- EDITABLE: Serial No (Final Certificate) - only relevant once Graduated --- *@
+                    @if (Enrollment.Status == "Graduated")
+                    {
+                        <div class="row">
+                            <div class="form-group col-md-8">
+                                <SfTextBox Placeholder="Serial No (Final Certificate)" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-Value="@Enrollment.SerialNo"></SfTextBox>
+                            </div>
+                        </div>
+                    }
+
+                    <br />
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfButton Content="Update Enrollment" CssClass="e-primary" IconCss="e-icons e-save"></SfButton>
+                            <NavLink href="enrollment" class="btn btn-secondary ms-3">Back to Enrollment List</NavLink>
+                        </div>
+                    </div>
+                }
+               
+            </EditForm>
+            <br/>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    public bool IsLoading { get; set; }
+
+    private EnrollmentDTO Enrollment = new EnrollmentDTO();
+    private StudentDTO Student = new StudentDTO();
+    private SchoolDTO School = new SchoolDTO();
+    private ProgrammeDTO Programme = new ProgrammeDTO();
+    private SemesterDTO Semester = new SemesterDTO();
+    public IEnumerable<SemesterLookup> semesterLookupData { get; set; }
+    public IEnumerable<IntakeLookup> intakeLookupData { get; set; }
+
+    private string ProgrammeName { get; set; } = "";
+    private string SemesterName { get; set; } = "";
+    private string IntakeName { get; set; } = "";
+
+    private bool ShowCourseGrid = false;
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    private string Value { get; set; } = "";
+
+    IEnumerable<String> StatusList = new List<String>()
+    {
+        "Active","Withdraw","Deferment","Academic Leave","Change Program","Graduated","Terminated","Others",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await LoadRecord();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        semesterLookupData = await _semesterRepository.GetLookupActive();
+        intakeLookupData = await _intakeRepository.GetLookup();
+
+        if (Id != 0)
+        {
+            SaveOrUpdateCaption = "Update";
+            Enrollment = await _enrollmentRepository.Get(Id);
+            Student = await _studentRepository.Get(Enrollment.StudentId);
+
+            // Load Programme name from Enrollment.ProgrammeId
+            if (Enrollment.ProgrammeId.HasValue)
+            {
+                Programme = await _programmeRepository.Get(Enrollment.ProgrammeId.Value);
+                ProgrammeName = Programme?.Name ?? "";
+            }
+
+            // Load Semester name from Enrollment.SemesterId
+            if (Enrollment.SemesterId.HasValue)
+            {
+                Semester = await _semesterRepository.Get(Enrollment.SemesterId.Value);
+                SemesterName = Semester?.Name ?? "";
+            }
+
+            // Load Intake name from Enrollment.IntakeId
+            if (Enrollment.IntakeId.HasValue)
+            {
+                var intake = await _intakeRepository.GetById(Enrollment.IntakeId.Value);
+                IntakeName = intake?.Name ?? "";
+            }
+
+            if (Enrollment.Status == "Pending")
+            {
+                ShowCourseGrid = false;
+            }
+            else if (Enrollment.Status == "Active")
+            {
+                ShowCourseGrid = true;
+            }
+        }
+        else
+        {
+            ShowCourseGrid = false;
+        }
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (Enrollment.Id == 0)
+        {
+            Enrollment.ProgrammeId = Student.ProgrammeId;
+            Enrollment.StudentId = Student.Id;
+            Enrollment.SemesterId = Student.StartSemester;
+            Enrollment.Status = "Active";
+            Enrollment.AcceptanceDate = Semester.OrientationDate;
+            Enrollment = await _enrollmentRepository.Create(Enrollment);
+            Id = Enrollment.Id;
+            await _jsRuntime.ToastrSuccess("Enrollment created successfully.");
+            ShowCourseGrid = true;
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(Enrollment.SerialNo))
+            {
+                var existing = await _enrollmentRepository.GetBySerialNo(Enrollment.SerialNo.Trim());
+                if (existing != null && existing.Id != Enrollment.Id)
+                {
+                    await _jsRuntime.ToastrError($"Serial No '{Enrollment.SerialNo}' is already assigned to another student ({existing.StudentNumber}).");
+                    return;
+                }
+                Enrollment.SerialNo = Enrollment.SerialNo.Trim();
+            }
+
+            Enrollment.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            await _enrollmentRepository.Update(Enrollment);
+            await _jsRuntime.ToastrSuccess("Enrollment record updated successfully.");
+        }
+    }
+
+    private async void CallStudentData(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        try
+        {
+            if (Value.Contains("@vitrox"))
+            {
+                Student = await _studentRepository.GetByStudentVitroxEmail(Value);
+            }
+            else if (Value.Contains("@gmail") || Value.Contains("@hotmail"))
+            {
+                Student = await _studentRepository.GetByStudentPersonalEmail(Value);
+            }
+            else if (Value == "")
+            {
+                await _jsRuntime.ToastrError("Put any valid record to call data.");
+            }
+            else 
+            {
+                Student = await _studentRepository.GetByStudentNRIC(Value);
+            }
+            if (Student.Id != 0)
+            {
+                Enrollment = await _enrollmentRepository.GetByStudentID(Student.Id);
+                if (Student.ProgrammeId.HasValue)
+                {
+                    Programme = await _programmeRepository.Get(Student.ProgrammeId.Value);
+                }
+                if (Student.StartSemester.HasValue)
+                {
+                    Semester = await _semesterRepository.Get(Student.StartSemester.Value);
+                }
+            }
+        }
+        catch
+        {
+            //await _jsRuntime.ToastrError("Put any value to call data.");
+        }
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task EnrollVerify()
+    {
+        await UpsertRecord();
+    }
+}

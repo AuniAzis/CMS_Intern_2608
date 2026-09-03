@@ -1,0 +1,584 @@
+@page "/finance/feebreakdown"
+
+@inject IJSRuntime _jsRuntime
+@inject ITuitionFeeRepository _tuitionFeeRepository
+@inject ITuitionFeeBreakdownRepository _tuitionFeeBreakdownRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IIntakeRepository _intakeRepository
+
+@inject NavigationManager _navigationManager
+@using System.Linq
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Finance, Registry, SystemAdmin")]
+
+<h3>Tuition Fee Semester Breakdown</h3>
+<p class="text-muted">Manage semester breakdown by programme and intake</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+        <!-- Filter -->
+        <div class="row g-2 align-items-end mb-3">
+            <div class="col-md-4">
+                <SfDropDownList Placeholder="Filter by Programme" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@filterProgrammeId"
+                                DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                PopupWidth="auto"
+                                TValue="int?">
+                    <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId">
+                    </DropDownListFieldSettings>
+                    <DropDownListEvents TItem="ProgrammeLookup" TValue="int?" ValueChange="OnProgrammeFilterChanged"></DropDownListEvents>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2">
+                <SfButton Content="Reset" CssClass="e-secondary" IconCss="e-icons e-filter-clear" @onclick="OnResetFilter"></SfButton>
+            </div>
+        </div>
+
+        <!-- All Tuition Fee Breakdowns Listed -->
+        @if (!filteredTuitionFees.Any())
+        {
+            <div class="alert alert-info">No tuition fees found.</div>
+        }
+
+        @foreach (var fee in filteredTuitionFees)
+        {
+            var feeGroups = allBreakdownGroups.ContainsKey(fee.Id) ? allBreakdownGroups[fee.Id] : new List<IntakeBreakdownGroup>();
+
+            <div class="card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center bg-light">
+                    <div>
+                        <strong>@fee.ProgrammeCode - @fee.ProgrammeName</strong>
+                        <span class="text-muted ms-2">| @(fee.StartingSemesterName ?? fee.EffectiveDate?.ToString("dd/MM/yyyy") ?? "-")</span>
+                        <span class="ms-2 badge bg-primary">RM @fee.FeeAmount.ToString("N2")</span>
+                        @if (!fee.IsActive)
+                        {
+                            <span class="badge bg-secondary ms-1">Inactive</span>
+                        }
+                    </div>
+                    <button class="btn btn-sm btn-outline-primary" @onclick="() => OpenAddBreakdown(fee)">
+                        <span class="oi oi-plus me-1"></span> Add Intake
+                    </button>
+                </div>
+                <div class="card-body p-2">
+                    @if (feeGroups.Any())
+                    {
+                        @foreach (var group in feeGroups)
+                        {
+                            <div class="border rounded mb-2">
+                                <div class="d-flex justify-content-between align-items-center px-3 py-2 bg-white">
+                                    <strong class="text-primary">@group.IntakeName</strong>
+                                    <div>
+                                        <button class="btn btn-sm btn-outline-success me-1" @onclick="() => OpenDuplicateBreakdown(fee, group.IntakeId, group.IntakeName)">
+                                            <span class="oi oi-copywriting"></span> Duplicate
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => OpenEditBreakdown(fee, group.IntakeId)">
+                                            <span class="oi oi-pencil"></span> Edit
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => ConfirmDeleteIntakeBreakdown(fee.Id, group.IntakeId, group.IntakeName)">
+                                            <span class="oi oi-trash"></span>
+                                        </button>
+                                    </div>
+                                </div>
+                                <table class="table table-bordered table-sm mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Semester</th>
+                                            <th class="text-end">Tuition Fee (RM)</th>
+                                            <th class="text-end">MISC Fee (RM)</th>
+                                            <th class="text-end">Total (RM)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var b in group.Breakdowns)
+                                        {
+                                            <tr>
+                                                <td>Semester @b.SemesterNumber</td>
+                                                <td class="text-end">@b.SemesterTuitionFee.ToString("N2")</td>
+                                                <td class="text-end">@b.SemesterMiscFee.ToString("N2")</td>
+                                                <td class="text-end fw-bold">@b.SemesterTotal.ToString("N2")</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                    <tfoot class="table-light">
+                                        <tr>
+                                            <td class="fw-bold">Total</td>
+                                            <td class="fw-bold text-end">@group.Breakdowns.Sum(b => b.SemesterTuitionFee).ToString("N2")</td>
+                                            <td class="fw-bold text-end">@group.Breakdowns.Sum(b => b.SemesterMiscFee).ToString("N2")</td>
+                                            <td class="fw-bold text-end">@group.Breakdowns.Sum(b => b.SemesterTotal).ToString("N2")</td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <p class="text-muted fst-italic mb-0 p-2">No semester breakdowns yet.</p>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+}
+
+<!-- Add / Edit Breakdown Dialog -->
+<SfDialog @ref="EditDialog" Width="800px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>
+            <span class="e-icons e-edit me-2"></span>
+            @(isEditingBreakdown ? "Edit" : "Add") Breakdown — @editingTuitionFee?.ProgrammeCode (@editingTuitionFee?.StartingSemesterName)
+        </Header>
+        <Content>
+            <div class="row mb-3 g-2 align-items-end">
+                <div class="col-md-5">
+                    <SfDropDownList Placeholder="Select Intake" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@selectedIntakeId"
+                                    DataSource="intakeLookupData" TItem="IntakeLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int"
+                                    Enabled="@(!isEditingBreakdown)">
+                        <DropDownListFieldSettings Text="Name" Value="IntakeId">
+                        </DropDownListFieldSettings>
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-3">
+                    <SfNumericTextBox Placeholder="Number of Semesters" FloatLabelType="@FloatLabelType.Auto"
+                                      @bind-Value="@numberOfSemesters" Format="N0" Min="1" Max="10" ShowSpinButton="true">
+                    </SfNumericTextBox>
+                </div>
+                <div class="col-md-3">
+                    <SfButton Content="Set Semesters" CssClass="e-primary" @onclick="SetSemesterCount"></SfButton>
+                </div>
+            </div>
+
+            @if (breakdowns.Any())
+            {
+                <table class="table table-bordered table-sm">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width: 130px;">Semester</th>
+                            <th style="width: 200px;">Tuition Fee (RM)</th>
+                            <th style="width: 200px;">MISC Fee (RM)</th>
+                            <th style="width: 150px;">Total (RM)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (int i = 0; i < breakdowns.Count; i++)
+                        {
+                            var index = i;
+                            <tr>
+                                <td class="align-middle fw-bold">Semester @breakdowns[index].SemesterNumber</td>
+                                <td>
+                                    <SfNumericTextBox @bind-Value="@breakdowns[index].SemesterTuitionFee"
+                                                      Format="N2" Min="0" ShowSpinButton="false" CssClass="e-small">
+                                    </SfNumericTextBox>
+                                </td>
+                                <td>
+                                    <SfNumericTextBox @bind-Value="@breakdowns[index].SemesterMiscFee"
+                                                      Format="N2" Min="0" ShowSpinButton="false" CssClass="e-small">
+                                    </SfNumericTextBox>
+                                </td>
+                                <td class="align-middle text-end fw-bold">@breakdowns[index].SemesterTotal.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot class="table-light">
+                        <tr>
+                            <td class="fw-bold">Total</td>
+                            <td class="fw-bold text-end">@breakdowns.Sum(b => b.SemesterTuitionFee).ToString("N2")</td>
+                            <td class="fw-bold text-end">@breakdowns.Sum(b => b.SemesterMiscFee).ToString("N2")</td>
+                            <td class="fw-bold text-end">@breakdowns.Sum(b => b.SemesterTotal).ToString("N2")</td>
+                        </tr>
+                    </tfoot>
+                </table>
+
+                @if (editingTuitionFee != null && breakdowns.Any())
+                {
+                    var breakdownTotal = breakdowns.Sum(b => b.SemesterTotal);
+                    var difference = editingTuitionFee.FeeAmount - breakdownTotal;
+                    if (difference != 0)
+                    {
+                        <div class="alert alert-warning">
+                            <strong>Note:</strong> The breakdown total (RM @breakdownTotal.ToString("N2"))
+                            does not match the total fee amount (RM @editingTuitionFee.FeeAmount.ToString("N2")).
+                            Difference: RM @difference.ToString("N2")
+                        </div>
+                    }
+                }
+            }
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@SaveBreakdowns" Content="Save Breakdown" IsPrimary="true" CssClass="e-success" Disabled="@(!breakdowns.Any())"></DialogButton>
+        <DialogButton OnClick="@CloseEditDialog" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<!-- Duplicate Breakdown Dialog -->
+<SfDialog @ref="DuplicateDialog" Width="500px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>
+            <span class="oi oi-copywriting me-2"></span>
+            Duplicate Breakdown — @duplicateSourceTuitionFee?.ProgrammeCode
+        </Header>
+        <Content>
+            <div class="mb-3">
+                <p>Duplicating breakdown from <strong>@duplicateSourceIntakeName</strong> to another intake.</p>
+            </div>
+            <div class="mb-3">
+                <SfDropDownList Placeholder="Select Target Intake" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@duplicateTargetIntakeId"
+                                DataSource="intakeLookupData" TItem="IntakeLookup"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                TValue="int">
+                    <DropDownListFieldSettings Text="Name" Value="IntakeId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDuplicate" Content="Duplicate" IsPrimary="true" CssClass="e-success"></DialogButton>
+        <DialogButton OnClick="@CancelDuplicate" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<!-- Delete Confirmation Dialog -->
+<SfDialog @ref="DeleteConfirmDialog" Width="350px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>Confirm Delete</Header>
+        <Content>Are you sure you want to delete the breakdown for <strong>@deleteIntakeName</strong>?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDelete" Content="Delete" IsPrimary="true" CssClass="e-danger"></DialogButton>
+        <DialogButton OnClick="@CancelDelete" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    public bool IsLoading { get; set; }
+
+    // Lookups
+    public IEnumerable<ProgrammeLookup> programmeLookupData { get; set; } = new List<ProgrammeLookup>();
+    public IEnumerable<IntakeLookup> intakeLookupData { get; set; } = new List<IntakeLookup>();
+    private List<TuitionFeeDTO> allTuitionFees { get; set; } = new List<TuitionFeeDTO>();
+    private List<TuitionFeeDTO> filteredTuitionFees { get; set; } = new List<TuitionFeeDTO>();
+
+    // All breakdowns grouped by TuitionFeeId -> IntakeGroups
+    private Dictionary<int, List<IntakeBreakdownGroup>> allBreakdownGroups = new Dictionary<int, List<IntakeBreakdownGroup>>();
+
+    // Filter
+    private int? filterProgrammeId { get; set; }
+
+    // Editing state
+    private SfDialog? EditDialog { get; set; }
+    private TuitionFeeDTO? editingTuitionFee { get; set; }
+    private int selectedIntakeId;
+    private int numberOfSemesters = 5;
+    private bool isEditingBreakdown = false;
+    private List<TuitionFeeBreakdownDTO> breakdowns = new List<TuitionFeeBreakdownDTO>();
+
+    // Duplicate state
+    private SfDialog? DuplicateDialog { get; set; }
+    private TuitionFeeDTO? duplicateSourceTuitionFee { get; set; }
+    private int duplicateSourceIntakeId;
+    private string duplicateSourceIntakeName { get; set; } = "";
+    private int duplicateTargetIntakeId;
+
+    // Delete confirmation
+    private SfDialog? DeleteConfirmDialog { get; set; }
+    private int? deleteTuitionFeeId { get; set; }
+    private int? deleteIntakeId { get; set; }
+    private string deleteIntakeName { get; set; } = "";
+
+    private class IntakeBreakdownGroup
+    {
+        public int IntakeId { get; set; }
+        public string IntakeName { get; set; } = "";
+        public List<TuitionFeeBreakdownDTO> Breakdowns { get; set; } = new List<TuitionFeeBreakdownDTO>();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+        programmeLookupData = await _programmeRepository.GetLookup_IsActive();
+        intakeLookupData = await _intakeRepository.GetLookup();
+
+        var allFees = await _tuitionFeeRepository.GetAllActive();
+        allTuitionFees = allFees.Select(f => new TuitionFeeDTO
+        {
+            Id = f.Id,
+            ProgrammeId = f.ProgrammeId,
+            ProgrammeName = f.ProgrammeName,
+            ProgrammeCode = f.ProgrammeCode,
+            StartingSemesterId = f.StartingSemesterId,
+            StartingSemesterName = f.StartingSemesterName,
+            EffectiveDate = f.EffectiveDate,
+            FeeAmount = f.FeeAmount,
+            Description = f.Description,
+            IsActive = f.IsActive,
+            DisplayName = $"{f.ProgrammeCode} - {f.StartingSemesterName ?? f.EffectiveDate?.ToString("dd/MM/yyyy") ?? ""} (RM {f.FeeAmount:N2})"
+        }).ToList();
+
+        filteredTuitionFees = allTuitionFees;
+        await LoadAllBreakdowns();
+        IsLoading = false;
+    }
+
+    private async Task LoadAllBreakdowns()
+    {
+        allBreakdownGroups.Clear();
+        foreach (var fee in allTuitionFees)
+        {
+            var data = (await _tuitionFeeBreakdownRepository.GetByTuitionFeeId(fee.Id)).ToList();
+            if (data.Any())
+            {
+                allBreakdownGroups[fee.Id] = data
+                    .GroupBy(b => b.IntakeId)
+                    .Select(g => new IntakeBreakdownGroup
+                    {
+                        IntakeId = g.Key,
+                        IntakeName = g.First().IntakeName ?? intakeLookupData.FirstOrDefault(i => i.IntakeId == g.Key)?.Name ?? $"Intake {g.Key}",
+                        Breakdowns = g.OrderBy(b => b.SemesterNumber).ToList()
+                    })
+                    .OrderBy(g => g.IntakeId)
+                    .ToList();
+            }
+        }
+    }
+
+    private void OnProgrammeFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, ProgrammeLookup> args)
+    {
+        if (args.Value.HasValue && args.Value.Value > 0)
+        {
+            filteredTuitionFees = allTuitionFees.Where(f => f.ProgrammeId == args.Value.Value).ToList();
+        }
+        else
+        {
+            filteredTuitionFees = allTuitionFees;
+        }
+    }
+
+    private void OnResetFilter()
+    {
+        filterProgrammeId = null;
+        filteredTuitionFees = allTuitionFees;
+    }
+
+    // --- Add / Edit Breakdown ---
+    private async Task OpenAddBreakdown(TuitionFeeDTO fee)
+    {
+        editingTuitionFee = fee;
+        isEditingBreakdown = false;
+        selectedIntakeId = 0;
+        numberOfSemesters = 5;
+        breakdowns.Clear();
+        await EditDialog.ShowAsync();
+    }
+
+    private async Task OpenEditBreakdown(TuitionFeeDTO fee, int intakeId)
+    {
+        editingTuitionFee = fee;
+        isEditingBreakdown = true;
+        selectedIntakeId = intakeId;
+        var existing = await _tuitionFeeBreakdownRepository.GetByTuitionFeeIdAndIntakeId(fee.Id, intakeId);
+        breakdowns = existing.ToList();
+        if (breakdowns.Any())
+        {
+            numberOfSemesters = breakdowns.Max(b => b.SemesterNumber);
+        }
+        await EditDialog.ShowAsync();
+    }
+
+    private async Task CloseEditDialog()
+    {
+        await EditDialog.HideAsync();
+    }
+
+    private void SetSemesterCount()
+    {
+        if (editingTuitionFee == null) return;
+        var existingMap = breakdowns
+            .Where(b => b.IntakeId == selectedIntakeId || b.IntakeId == 0)
+            .ToDictionary(b => b.SemesterNumber);
+        var newList = new List<TuitionFeeBreakdownDTO>();
+
+        for (int i = 1; i <= numberOfSemesters; i++)
+        {
+            if (existingMap.ContainsKey(i))
+            {
+                newList.Add(existingMap[i]);
+            }
+            else
+            {
+                newList.Add(new TuitionFeeBreakdownDTO
+                {
+                    TuitionFeeId = editingTuitionFee.Id,
+                    IntakeId = selectedIntakeId,
+                    SemesterNumber = i
+                });
+            }
+        }
+        breakdowns = newList;
+    }
+
+    private async Task SaveBreakdowns()
+    {
+        if (editingTuitionFee == null) return;
+
+        if (selectedIntakeId <= 0)
+        {
+            await _jsRuntime.ToastrError("Please select an intake.");
+            return;
+        }
+
+        if (!isEditingBreakdown)
+        {
+            var existingIntakeIds = await _tuitionFeeBreakdownRepository.GetIntakeIdsByTuitionFeeId(editingTuitionFee.Id);
+            if (existingIntakeIds.Contains(selectedIntakeId))
+            {
+                await _jsRuntime.ToastrError("A breakdown for this intake already exists. Click Edit to modify it.");
+                return;
+            }
+        }
+
+        foreach (var b in breakdowns)
+        {
+            b.TuitionFeeId = editingTuitionFee.Id;
+            b.IntakeId = selectedIntakeId;
+        }
+
+        await _tuitionFeeBreakdownRepository.SaveBreakdowns(editingTuitionFee.Id, selectedIntakeId, breakdowns, currentUserId);
+        await _jsRuntime.ToastrSuccess("Semester breakdown saved successfully.");
+        await LoadAllBreakdowns();
+        await EditDialog.HideAsync();
+        StateHasChanged();
+    }
+
+    // --- Duplicate Breakdown ---
+    private async Task OpenDuplicateBreakdown(TuitionFeeDTO fee, int sourceIntakeId, string sourceIntakeName)
+    {
+        duplicateSourceTuitionFee = fee;
+        duplicateSourceIntakeId = sourceIntakeId;
+        duplicateSourceIntakeName = sourceIntakeName;
+        duplicateTargetIntakeId = 0;
+        await DuplicateDialog.ShowAsync();
+    }
+
+    private async Task ConfirmDuplicate()
+    {
+        if (duplicateSourceTuitionFee == null) return;
+
+        if (duplicateTargetIntakeId <= 0)
+        {
+            await _jsRuntime.ToastrError("Please select a target intake.");
+            return;
+        }
+
+        if (duplicateTargetIntakeId == duplicateSourceIntakeId)
+        {
+            await _jsRuntime.ToastrError("Target intake cannot be the same as the source intake.");
+            return;
+        }
+
+        // Check if target intake already has a breakdown
+        var existingIntakeIds = await _tuitionFeeBreakdownRepository.GetIntakeIdsByTuitionFeeId(duplicateSourceTuitionFee.Id);
+        if (existingIntakeIds.Contains(duplicateTargetIntakeId))
+        {
+            await _jsRuntime.ToastrError("A breakdown for the target intake already exists. Please delete it first or choose another intake.");
+            return;
+        }
+
+        // Get source breakdowns
+        var sourceBreakdowns = (await _tuitionFeeBreakdownRepository.GetByTuitionFeeIdAndIntakeId(duplicateSourceTuitionFee.Id, duplicateSourceIntakeId)).ToList();
+        if (!sourceBreakdowns.Any())
+        {
+            await _jsRuntime.ToastrError("No breakdown data found to duplicate.");
+            return;
+        }
+
+        // Create duplicated breakdowns for target intake
+        var duplicatedBreakdowns = sourceBreakdowns.Select(b => new TuitionFeeBreakdownDTO
+        {
+            TuitionFeeId = duplicateSourceTuitionFee.Id,
+            IntakeId = duplicateTargetIntakeId,
+            SemesterNumber = b.SemesterNumber,
+            SemesterTuitionFee = b.SemesterTuitionFee,
+            SemesterMiscFee = b.SemesterMiscFee
+        }).ToList();
+
+        await _tuitionFeeBreakdownRepository.SaveBreakdowns(duplicateSourceTuitionFee.Id, duplicateTargetIntakeId, duplicatedBreakdowns, currentUserId);
+        await _jsRuntime.ToastrSuccess("Breakdown duplicated successfully.");
+        await LoadAllBreakdowns();
+        await DuplicateDialog.HideAsync();
+        StateHasChanged();
+    }
+
+    private async Task CancelDuplicate()
+    {
+        duplicateTargetIntakeId = 0;
+        await DuplicateDialog.HideAsync();
+    }
+
+    // --- Delete ---
+    private async Task ConfirmDeleteIntakeBreakdown(int tuitionFeeId, int intakeId, string intakeName)
+    {
+        deleteTuitionFeeId = tuitionFeeId;
+        deleteIntakeId = intakeId;
+        deleteIntakeName = intakeName;
+        await DeleteConfirmDialog.ShowAsync();
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (deleteIntakeId.HasValue && deleteTuitionFeeId.HasValue)
+        {
+            await _tuitionFeeBreakdownRepository.SaveBreakdowns(deleteTuitionFeeId.Value, deleteIntakeId.Value, new List<TuitionFeeBreakdownDTO>(), currentUserId);
+            await _jsRuntime.ToastrSuccess("Intake breakdown deleted successfully.");
+            await LoadAllBreakdowns();
+            StateHasChanged();
+        }
+        await DeleteConfirmDialog.HideAsync();
+    }
+
+    private async Task CancelDelete()
+    {
+        deleteIntakeId = null;
+        deleteTuitionFeeId = null;
+        await DeleteConfirmDialog.HideAsync();
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        if (currentUser != null)
+        {
+            currentUserId = new Guid(currentUser.Id);
+            currentUserEmail = currentUser.Email;
+        }
+    }
+    #endregion USER MANAGEMENT
+}

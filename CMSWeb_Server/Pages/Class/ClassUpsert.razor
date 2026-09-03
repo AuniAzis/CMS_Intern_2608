@@ -1,0 +1,2086 @@
+﻿@page "/class/create"
+@page "/class/edit/{id:int}"
+
+@inject ICourseRepository _courseRepository
+@inject IClassRepository _classRepository
+@inject ISemesterRepository _semesterRepository
+@inject IAssessmentRepository _assessmentRepository
+@inject IAssessmentTypeRepository _assessmentTypeRepository
+@inject IAssessmentResultRepository _assessmentResultRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IAttendanceScheduleRepository _attendanceScheduleRepository
+@inject IRoomRepository _roomRepository
+@inject IUserRepository _userRepository
+@inject IClassTimetableRepository _classTimetableRepository
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject IPublicHolidayRepository _publicHolidayRepository
+@inject IPloTypeRepository _ploTypeRepository
+@inject ICloTypeRepository _cloTypeRepository
+@inject IIntakeRepository _intakeRepository
+@inject IStudentRepository _studentRepository
+
+@inject UserManager<IdentityUser> UserManager
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.WebUtilities
+@using Microsoft.AspNetCore.Identity
+@using Newtonsoft.Json
+@using System.Text.RegularExpressions
+@inject IJSRuntime _jsRuntime
+@using Microsoft.AspNetCore.Components.Web
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3>Edit Class: @Class.Name</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Class</h3>
+    }
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="Class" OnValidSubmit="HandleValidSubmit">
+                <DataAnnotationsValidator />
+
+                <div class="row">
+                    <div class="col-md-6">
+                        @if (EnableClass)
+                        {
+                            <SfDropDownList Placeholder="From Semester" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-Value="@Class.SemesterId" ID="SemesterId"
+                            DataSource="semesterLookupData" TItem="SemesterLookup"
+                            AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            TValue="int" Enabled=EnableClass>
+                                <ValidationMessage For="() => Class.SemesterId"></ValidationMessage>
+                                <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        }
+                        else
+                        {
+
+                            <SfTextBox FloatLabelType="@FloatLabelType.Auto"
+                            @bind-Value="@Semester.Name" Enabled=EnableClass>
+                            </SfTextBox>
+                        }
+                    </div>
+
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="From Course" FloatLabelType="@FloatLabelType.Auto"
+                        @bind-Value="@Class.CourseId" ID="CourseId"
+                        DataSource="courseLookupData" TItem="CourseLookup"
+                        AllowFiltering="true"
+                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                        TValue="int" Enabled=EnableClass>
+                            <ValidationMessage For="() => Class.CourseId"></ValidationMessage>
+                            <DropDownListFieldSettings Text="CodeName" Value="CourseId">
+                            </DropDownListFieldSettings>
+                            <DropDownListEvents TValue="int" TItem="CourseLookup" ValueChange="OnCourseChanged"></DropDownListEvents>
+                        </SfDropDownList>
+                    </div>
+
+                </div>
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfCheckBox Label="Favorite" @bind-Checked="@Class.IsFavorites" Disabled=EditOnly></SfCheckBox>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <SfCheckBox Label="Active" @bind-Checked="@Class.IsActive" Disabled=EditOnly></SfCheckBox>
+                    </div>
+                </div>
+
+
+                @if (ShowAllList) //admin @ registra
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Lecturer" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.LecturerId" ID="LecturerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid"
+                            Enabled=CurrentSem>
+                                <ValidationMessage For="() => Class.LecturerId"></ValidationMessage>
+                                <DropDownListFieldSettings Text="DerivedName" Value="LecturerId">
+                                </DropDownListFieldSettings>
+
+                            </SfDropDownList>
+                        </div>
+
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Second Lecturer" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.SecondLecturerId" ID="SecondLecturerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=CurrentSem ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="SecondLecturerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Second Marker" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.SecondMarkerId" ID="SecondMarkerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=CurrentSem ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="SecondMarkerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Coach" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.CoachId" ID="CoachId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=CurrentSem ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="CoachId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+                }
+
+                else if (Class.LecturerId == currentUserId)
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfTextBox Placeholder="Lecturer" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@currentUserName" Enabled=false></SfTextBox>
+                        </div>
+
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Second Lecturer" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.SecondLecturerId" ID="SecondLecturerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=CurrentSem ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="SecondLecturerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Second Marker" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.SecondMarkerId" ID="SecondMarkerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=CurrentSem ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="SecondMarkerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Coach" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.CoachId" ID="CoachId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=CurrentSem ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="CoachId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+                }
+
+                else if (Class.SecondLecturerId == currentUserId)
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Lecturer" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.LecturerId" ID="LecturerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid"
+                            Enabled=false>
+                                <DropDownListFieldSettings Text="DerivedName" Value="LecturerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+
+                        <div class="col-md-6">
+                            <SfTextBox Placeholder="Second Lecturer" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@currentUserName" Enabled=false></SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Second Marker" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.SecondMarkerId" ID="SecondMarkerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=CurrentSem ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="SecondMarkerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Coach" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.CoachId" ID="CoachId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=CurrentSem ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="CoachId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+                }
+
+                else if (Class.SecondMarkerId == currentUserId)
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Lecturer" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.LecturerId" ID="LecturerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid"
+                            Enabled=false>
+                                <DropDownListFieldSettings Text="DerivedName" Value="LecturerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Second Lecturer" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.SecondLecturerId" ID="SecondLecturerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=false ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="SecondLecturerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfTextBox Placeholder="Second Marker" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@currentUserName" Enabled=false></SfTextBox>
+
+                        </div>
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Coach" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.CoachId" ID="CoachId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=CurrentSem ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="CoachId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+                }
+
+                else if (Class.CoachId == currentUserId)
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Lecturer" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.LecturerId" ID="LecturerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid"
+                            Enabled=false>
+                                <DropDownListFieldSettings Text="DerivedName" Value="LecturerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Second Lecturer" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.SecondLecturerId" ID="SecondLecturerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=false ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="SecondLecturerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Second Marker" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.SecondMarkerId" ID="SecondMarkerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=false ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="SecondMarkerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+
+                        <div class="col-md-6">
+                            <SfTextBox Placeholder="Coach" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@currentUserName" Enabled=false></SfTextBox>
+                        </div>
+                    </div>
+                }
+
+                else if (Id == 0)
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfTextBox Placeholder="Lecturer" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@currentUserName" Enabled=false></SfTextBox>
+                        </div>
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Second Lecturer" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.SecondLecturerId" ID="SecondLecturerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=true ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="SecondLecturerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Second Marker" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.SecondMarkerId" ID="SecondMarkerId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=true ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="SecondMarkerId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Coach" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-value="@Class.CoachId" ID="CoachId" AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                            TValue="Guid?"
+                            Enabled=true ShowClearButton="true">
+                                <DropDownListFieldSettings Text="DerivedName" Value="CoachId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+                }
+
+                <div class="row" style="margin-top:12px" hidden="@(!IsIntakeVisible)">
+                    <div class="col-md-6">
+                        <label class="form-label">Select Intake</label>
+                        <div class="intake-grid intake-offset">
+                            @if (availableIntakeItems != null)
+                            {
+                                foreach (var item in availableIntakeItems)
+                                {
+                                    <div class="intake-item form-check">
+                                        <input class="form-check-input" type="checkbox" id="intake_@item.IntakeId" checked="@item.Selected" @onchange="(Microsoft.AspNetCore.Components.ChangeEventArgs e) => OnIntakeCheckboxChanged(item, e)" />
+                                        <label class="form-check-label" for="intake_@item.IntakeId">@item.Code</label>
+                                    </div>
+                                }
+                            }
+                            else
+                            {
+                                <p><i>No intakes available for this programme.</i></p>
+                            }
+                        </div>
+                        <p><i>All student from selected intake will be auto added. Please remove student who not enroll in your class.</i></p>
+                    </div>
+                    <div class="col-md-6" style="margin-top:24px">
+                        <SfButton Type="button" CssClass="e-primary" Content="Student List" Disabled="@(Class.Id == 0)" @onclick="OpenStudentSelectionDialog"></SfButton>
+                    </div>
+                </div>
+
+                <br>
+
+                <div class="form-group py-2">
+                    @if (CurrentSem)
+                    {
+                        <button id="updateBtn" class="btn btn-primary" type="button" @onclick="UpdateButtonClick">@SaveOrUpdateCaption class</button>
+
+                    }
+                    @if (Id != 0)
+                    {
+                        <button class="btn btn-success" type="button" @onclick="DuplicateClassData">Duplicate Class</button>
+                    }
+                    <NavLink href="class" class="btn btn-secondary">Back to class list</NavLink>
+                </div>
+
+            </EditForm>
+
+            @if (Id != 0)
+            {
+                <br />
+                <SfAccordion>
+                    <AccordionItems>
+                        <AccordionItem Header="Timetable">
+                            <ContentTemplate>
+                                @if (ViewOnly)
+                                {
+                                    <button class="btn btn-primary" @onclick="AddTimetable">Add Timetable</button>
+
+                                    <br />
+                                    <br />
+                                }
+                                @foreach (var attdendance in AttendanceScheduleData)
+                                {
+                                    <div class="form-row">
+                                        <div class="row">
+
+                                            <div class="col-md-2">
+                                                <SfDropDownList DataSource="TypeList" TItem="string" TValue="string" FloatLabelType="@FloatLabelType.Auto"
+                                                @bind-Value="@ClassTimetable.ClassType" Placeholder="Class Type">
+
+                                                </SfDropDownList>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <SfDropDownList Placeholder="Room" FloatLabelType="@FloatLabelType.Auto"
+                                                @bind-Value="@ClassTimetable.RoomId" ID="RoomId"
+                                                DataSource="roomLookupData" TItem="RoomLookup"
+                                                AllowFiltering="true"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                TValue="int?">
+                                                    <DropDownListFieldSettings Text="Name" Value="RoomId">
+                                                    </DropDownListFieldSettings>
+                                                </SfDropDownList>
+                                            </div>
+
+                                            <div class="col-md-2">
+                                                <Syncfusion.Blazor.DropDowns.SfDropDownList DataSource="ClassDayData" TItem="string" TValue="string" FloatLabelType="@FloatLabelType.Auto" Placeholder="Day" @bind-Value="@ClassTimetable.Day">
+                                                </Syncfusion.Blazor.DropDowns.SfDropDownList>
+                                            </div>
+
+                                            <div class="col-md-2">
+                                                <SfTimePicker TValue="DateTime"
+                                                Placeholder="Time Start" FloatLabelType="@FloatLabelType.Auto"
+                                                Format="hh:mm tt" Min=@minTime Max=@maxTime @bind-Value="@ClassTimetable.TimeStart"></SfTimePicker>
+                                                @* @bind-Value="@ClassTimetable.TimeStart"></SfTimePicker> *@
+
+                                            </div>
+
+                                            <div class="col-md-2">
+                                                <SfTimePicker TValue="DateTime"
+                                                Placeholder="Time End" FloatLabelType="@FloatLabelType.Auto"
+                                                Format="hh:mm tt" Min=@minTime Max=@maxTime @bind-Value="@ClassTimetable.TimeEnd"></SfTimePicker>
+                                            </div>
+
+                                            <div class="col-md-2">
+                                                <br />
+                                                <SfButton @onclick="GenerateSchedule">Create</SfButton>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                                <br />
+                                <SfGrid @ref="TimetableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                                DataSource="TimetableData" Toolbar="@timetabletoolbar">
+
+                                    <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="false" AllowEditing="true" AllowDeleting="true"></GridEditSettings>
+
+                                    <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                                    OnActionBegin="ActionBeginHandlerTimeTable"
+                                    OnActionComplete="ActionCompleteHandlerTimeTable"
+                                    TValue="ClassTimetableDTO">
+                                    </GridEvents>
+
+                                    <GridColumns>
+                                        <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(ClassTimetableDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                                        <GridColumn HeaderText="Class Type" Field="@nameof(ClassTimetableDTO.ClassType)">
+                                            <EditTemplate>
+                                                <SfDropDownList DataSource="TypeList"
+                                                TItem="string"
+                                                TValue="string"
+                                                AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                @bind-Value="((context as ClassTimetableDTO).ClassType)">
+                                                </SfDropDownList>
+                                            </EditTemplate>
+                                        </GridColumn>
+
+                                        <GridForeignColumn HeaderText="Room" TValue="RoomLookup"
+                                        Field="@nameof(RoomBookingDTO.RoomId)"
+                                        ForeignDataSource="roomLookupData"
+                                        ForeignKeyValue="Name" Width="280px">
+                                        </GridForeignColumn>
+                                        <GridColumn HeaderText="Day" Field="@nameof(ClassTimetableDTO.Day)">
+                                            <EditTemplate>
+                                                <SfDropDownList DataSource="ClassDayData"
+                                                TItem="string"
+                                                TValue="string"
+                                                AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                @bind-Value="((context as ClassTimetableDTO).Day)">
+                                                </SfDropDownList>
+                                            </EditTemplate>
+                                        </GridColumn>
+                                        <GridColumn HeaderText="Start" Field="@nameof(ClassTimetableDTO.TimeStart)" Format="hh:mm tt">
+                                            <EditTemplate>
+                                                <SfTimePicker TValue="DateTime"
+                                                FloatLabelType="@FloatLabelType.Auto"
+                                                Format="hh:mm tt" Min="@minTime" Max="@maxTime" @bind-Value="((context as ClassTimetableDTO).TimeStart)"></SfTimePicker>
+                                            </EditTemplate>
+                                        </GridColumn>
+                                        <GridColumn HeaderText="End" Field="@nameof(ClassTimetableDTO.TimeEnd)" Format="hh:mm tt">
+                                            <EditTemplate>
+                                                <SfTimePicker TValue="DateTime"
+                                                FloatLabelType="@FloatLabelType.Auto"
+                                                Format="hh:mm tt" Min="@minTime" Max="@maxTime" @bind-Value="((context as ClassTimetableDTO).TimeEnd)"></SfTimePicker>
+                                            </EditTemplate>
+                                        </GridColumn>
+                                        <GridColumn Width="110">
+                                            <GridCommandColumns>
+                                                <GridCommandColumn Type="CommandButtonType.Edit"
+                                                ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-edit",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                                                </GridCommandColumn>
+                                                <GridCommandColumn Type="CommandButtonType.Save"
+                                                ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-update",
+                                                CssClass = "e-flat"
+                                            })">
+                                                </GridCommandColumn>
+                                                <GridCommandColumn Type="CommandButtonType.Cancel"
+                                                ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-cancel-icon",
+                                                CssClass = "e-flat"
+                                            })">
+                                                </GridCommandColumn>
+                                            </GridCommandColumns>
+                                        </GridColumn>
+                                    </GridColumns>
+                                </SfGrid>
+                            </ContentTemplate>
+                        </AccordionItem>
+                        @if (ViewOnly)
+                        {
+                            <AccordionItem Header="Assessment">
+                                <ContentTemplate>
+                                    <SfGrid @ref="AssessmentGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                                    DataSource="AssessmentData" Toolbar="@assessmenttoolbar">
+                                        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"></GridEditSettings>
+                                        <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                                        OnActionBegin="ActionBeginHandler"
+                                        OnActionComplete="ActionCompleteHandler"
+                                        RowDataBound="RowBoundHandler"
+                                        TValue="AssessmentDTO">
+                                        </GridEvents>
+
+                                        <GridColumns>
+                                            <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(AssessmentDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+                                            <GridForeignColumn HeaderText="Assessment Type" TValue="AssessmentTypeLookup"
+                                            Field="@nameof(AssessmentDTO.AssessmentTypeId)"
+                                            ForeignDataSource="assessmentTypeData"
+                                            ForeignKeyValue="Name" Width="230px">
+                                                <EditTemplate>
+                                                    <SfDropDownList @bind-value="@((context as AssessmentDTO).AssessmentTypeId)"
+                                                    ID="AssessmentTypeId"
+                                                    DataSource="assessmentTypeData" TItem="AssessmentTypeLookup"
+                                                    AllowFiltering="true"
+                                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                    TValue="int">
+                                                        <DropDownListFieldSettings Text="Name" Value="AssessmentTypeId">
+                                                        </DropDownListFieldSettings>
+                                                    </SfDropDownList>
+                                                </EditTemplate>
+                                            </GridForeignColumn>
+                                            <GridColumn HeaderText="Score" Field="@nameof(AssessmentDTO.Score)"></GridColumn>
+                                            <GridColumn HeaderText="Weightage" Field="@nameof(AssessmentDTO.ScoreOf100)"></GridColumn>
+                                            <GridForeignColumn HeaderText="CLO Type" TValue="CloTypeLookup"
+                                            Field="@nameof(AssessmentDTO.CloTypeId)"
+                                            ForeignDataSource="cloTypeDataLookup"
+                                            ForeignKeyValue="Code" Width="150px">
+                                                <EditTemplate>
+                                                    <SfDropDownList @bind-value="@((context as AssessmentDTO).CloTypeId)"
+                                                    ID="CloTypeId"
+                                                    DataSource="cloTypeDataLookup" TItem="CloTypeLookup"
+                                                    AllowFiltering="true"
+                                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                    TValue="int?">
+                                                        <DropDownListFieldSettings Text="Code" Value="CloTypeId">
+                                                        </DropDownListFieldSettings>
+                                                    </SfDropDownList>
+                                                </EditTemplate>
+                                            </GridForeignColumn>
+                                            <GridForeignColumn HeaderText="PLO/PO Type" TValue="PloTypeLookup"
+                                            Field="@nameof(AssessmentDTO.PloTypeId)"
+                                            ForeignDataSource="ploTypeDataLookup"
+                                            ForeignKeyValue="Code" Width="150px">
+                                                <EditTemplate>
+                                                    <SfDropDownList @bind-value="@((context as AssessmentDTO).PloTypeId)"
+                                                    ID="PloTypeId"
+                                                    DataSource="ploTypeDataLookup" TItem="PloTypeLookup"
+                                                    AllowFiltering="true"
+                                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                    TValue="int?">
+                                                        <DropDownListFieldSettings Text="Code" Value="PloTypeId">
+                                                        </DropDownListFieldSettings>
+                                                    </SfDropDownList>
+                                                </EditTemplate>
+                                            </GridForeignColumn>
+                                            <GridColumn HeaderText="Is Final Exam" Field="@nameof(AssessmentDTO.IsFinalExam)"></GridColumn>
+                                            <GridColumn HeaderText="Allow Resit"Field="@nameof(AssessmentDTO.IsAllowResit)"></GridColumn>
+                                            <GridColumn HeaderText="Actions" Width="110">
+                                                <GridCommandColumns>
+                                                    @* <GridCommandColumn ButtonOption="@(
+                                                new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                                            </GridCommandColumn> *@
+                                                    <GridCommandColumn Type="CommandButtonType.Edit"
+                                                    ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                                                    </GridCommandColumn>
+                                                    <GridCommandColumn Type="CommandButtonType.Delete"
+                                                    ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-delete",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                                                    </GridCommandColumn>
+                                                    <GridCommandColumn Type="CommandButtonType.Save"
+                                                    ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-update",
+                                                CssClass = "e-flat"
+                                            })">
+                                                    </GridCommandColumn>
+                                                    <GridCommandColumn Type="CommandButtonType.Cancel"
+                                                    ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-cancel-icon",
+                                                CssClass = "e-flat"
+                                            })">
+                                                    </GridCommandColumn>
+                                                </GridCommandColumns>
+                                            </GridColumn>
+                                        </GridColumns>
+                                    </SfGrid>
+                                </ContentTemplate>
+                            </AccordionItem>
+                        }
+
+                    </AccordionItems>
+                </SfAccordion>
+
+                <br />
+                @*<NavLink href="@($"asssessmentresultlist/{Id}")" class="btn btn-secondary">Assessment Result list</NavLink>*@
+                <SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+                    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+                    <DialogTemplates>
+                        <Header> Delete Record</Header>
+                        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+                    </DialogTemplates>
+                    <DialogButtons>
+                        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+                        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+                    </DialogButtons>
+                </SfDialog>
+
+                <SfDialog ID="duplicateDialog" Width="500px" IsModal="true" ShowCloseIcon="true" @bind-Visible="showDuplicateDialog">
+                    <DialogTemplates>
+                        <Header>
+                            Duplicate for semester
+                        </Header>
+                        <Content>
+                            <SfDropDownList Placeholder="For Semester" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-Value="@DuplicateClass.SemesterId" ID="SemesterId"
+                            DataSource="semesterLookupData" TItem="SemesterLookup"
+                            AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            TValue="int" Enabled=ViewOnly>
+                                <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                            <DialogButtons>
+                                <DialogButton Content="Duplicate" @onclick="confirmDuplicate"></DialogButton>
+                            </DialogButtons>
+
+
+                        </Content>
+                    </DialogTemplates>
+                </SfDialog>
+
+                <!-- Student Selection Dialog -->
+                <SfDialog ID="studentSelectionDialog" Width="800px" Height="600px" IsModal="true" ShowCloseIcon="true" @bind-Visible="showStudentSelectDialog">
+                    <DialogTemplates>
+                        <Header>
+                            Select students to enroll
+                            @if (selectedStudentCount > 0)
+                            {
+                                <span class="badge bg-primary ms-2">@selectedStudentCount selected</span>
+                            }
+                        </Header>
+                        <Content>
+                            <div>
+                                <SfGrid @ref="StudentSelectionGrid" DataSource="studentDataCombine" AllowPaging="true" AllowSorting="true" AllowSelection="true" AllowFiltering="true" Toolbar="@(new List<object>{"Search"})">
+                                    <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                                    <Syncfusion.Blazor.Grids.GridEvents DataBound="OnStudentGridDataBound" RowSelected="OnStudentRowSelected" RowDeselected="OnStudentRowDeselected" TValue="StudentLookup"></Syncfusion.Blazor.Grids.GridEvents>
+                                    <Syncfusion.Blazor.Grids.GridPageSettings PageSize="10"></Syncfusion.Blazor.Grids.GridPageSettings>
+                                    <Syncfusion.Blazor.Grids.GridSelectionSettings Type="Syncfusion.Blazor.Grids.SelectionType.Multiple" CheckboxOnly="true" PersistSelection="true"></Syncfusion.Blazor.Grids.GridSelectionSettings>
+                                    <GridColumns>
+                                        <GridColumn Type="Syncfusion.Blazor.Grids.ColumnType.CheckBox" Width="60"></GridColumn>
+                                        <GridColumn IsPrimaryKey="true" HeaderText="Student Id" Field="@nameof(StudentLookup.StudentId)" Width="120"></GridColumn>
+                                        <GridColumn HeaderText="Student Name" Field="@nameof(StudentLookup.FormalName)" Width="220"></GridColumn>
+                                        <GridColumn HeaderText="Student Number" Field="@nameof(StudentLookup.StudentNumber)" Width="160"></GridColumn>
+                                    </GridColumns>
+                                </SfGrid>
+                            </div>
+                        </Content>
+                    </DialogTemplates>
+                    <DialogButtons>
+                        <DialogButton Content="@($"Enroll Selected ({selectedStudentCount})")" OnClick="@ConfirmEnrollSelectedStudents" IsPrimary="true"></DialogButton>
+                        <DialogButton Content="Cancel" OnClick="@CloseStudentSelectDialog"></DialogButton>
+                    </DialogButtons>
+                </SfDialog>
+            }
+
+        }
+
+    </div>
+</div>
+
+<style>
+    /* Responsive horizontal layout for intake checkboxes */
+    .intake-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 32px; /* horizontal gap between items */
+        align-items: center;
+    }
+    /* slight right offset */
+    .intake-offset { margin-left: 12px; }
+
+    .intake-item {
+        display: flex;
+        align-items: center;
+        padding: 4px 8px;
+        border-radius: 4px;
+        /* remove default bootstrap left padding of .form-check */
+        padding-left: 0;
+        margin-bottom: 4px;
+    }
+    /* tighten/standardize the spacing between the box and the label */
+    .intake-item .form-check-input {
+        margin-left: 0;     /* cancel bootstrap negative margin */
+        margin-right: 8px;  /* small space between checkbox and label */
+        margin-top: 0;      /* keep vertically centered */
+    }
+    .intake-item .form-check-label {
+        margin-bottom: 0;   /* align label nicely */
+        line-height: 1.2;
+    }
+
+    @@media (min-width: 576px) {
+        .intake-item { min-width: 100px; }
+    }
+    @@media (min-width: 768px) {
+        .intake-item { min-width: 120px; }
+    }
+    @@media (min-width: 992px) {
+        .intake-item { min-width: 140px; }
+    }
+</style>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    public IEnumerable<SemesterLookup> semesterLookupData { get; set; }
+    public IEnumerable<CourseLookup> courseLookupData { get; set; }
+    public IEnumerable<AssessmentTypeLookup> assessmentTypeData { get; set; }
+    public IEnumerable<CloTypeLookup> cloTypeDataLookup { get; set; }
+    public IEnumerable<PloTypeLookup> ploTypeDataLookup { get; set; }
+    public IEnumerable<IntakeLookup> intakeLookup { get; set; }
+    public IEnumerable<RoomLookup> roomLookupData { get; set; }
+    public IEnumerable<EnrollmentClassDTO> enrollmentclasslist { get; set; }
+    public IEnumerable<AttendanceScheduleDTO> AttendanceScheduleList { get; set; }
+    public List<AttendanceScheduleDTO> AttendanceScheduleData = new List<AttendanceScheduleDTO>();
+
+    // Intake checkbox UI items (only intakes with students in programme)
+    private List<IntakeItem> availableIntakeItems = new List<IntakeItem>();
+    private class IntakeItem
+    {
+        public int IntakeId { get; set; }
+        public string Code { get; set; }
+        public bool Selected { get; set; }
+    }
+
+    private CourseDTO Course = new CourseDTO();
+    private ClassDTO Class = new ClassDTO();
+    private AssessmentDTO DuplicateAssessment = new AssessmentDTO();
+    private AssessmentDTO Assessment = new AssessmentDTO();
+    private AssessmentResultDTO AssessmentResult = new AssessmentResultDTO();
+    private ClassDTO DuplicateClass = new ClassDTO();
+    private SemesterDTO Semester = new SemesterDTO();
+    private SemesterDTO semCurrent = new SemesterDTO();
+    private AttendanceScheduleDTO AttendanceSchedule = new AttendanceScheduleDTO();
+    private AttendanceScheduleDTO CurrentAttendanceSchedule = new AttendanceScheduleDTO();
+    private AttendanceScheduleDTO AttendanceData = new AttendanceScheduleDTO();
+    private ClassTimetableDTO ClassTimetable = new ClassTimetableDTO();
+    private AttendanceStudentDTO AttendanceStudent = new AttendanceStudentDTO();
+    private EnrollmentClassDTO EnrollmentClass = new EnrollmentClassDTO();
+    private EnrollmentDTO Enrollment = new EnrollmentDTO();
+
+    private WeekInfo WeekInfoDTO = new WeekInfo();
+    public IEnumerable<AssessmentResultDTO> AssessmentResultData { get; set; } = new List<AssessmentResultDTO>();
+    public IEnumerable<StudentLookup> studentIntakeList { get; set; }
+    public List<StudentLookup> studentDataCombine { get; set; } = new List<StudentLookup>();
+
+    public SfGrid<AssessmentDTO> AssessmentGrid;
+    public IEnumerable<AssessmentDTO> AssessmentData { get; set; } = new List<AssessmentDTO>();
+    public SfGrid<ClassTimetableDTO> TimetableGrid;
+    public IEnumerable<ClassTimetableDTO> TimetableData { get; set; } = new List<ClassTimetableDTO>();
+    public IEnumerable<AttendanceScheduleDTO> ClassScheduleDataUpdate { get; set; } = new List<AttendanceScheduleDTO>();
+    public IEnumerable<PublicHolidayDTO> PublicHolidayData { get; set; } = new List<PublicHolidayDTO>();
+
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+    private bool ViewOnly { get; set; } = true;
+    private bool EditOnly { get; set; } = false;
+    private bool EnableClass { get; set; } = true;
+    private bool CurrentSem { get; set; } = true;
+    DateTime minTime = DateTime.Parse("08:00 AM");
+    DateTime maxTime = DateTime.Parse("06:00 PM");
+    private DateTime selectedTimeStart { get; set; } = DateTime.UtcNow.AddHours(8);
+    private DateTime selectedTimeEnd { get; set; } = DateTime.UtcNow.AddHours(8);
+    private string selectedDay { get; set; }
+    private string selectedType { get; set; }
+    // private int selectedRoom { get; set; }
+    private bool showDuplicateDialog = false;
+    private bool ShowAllList = false;
+    private string[] intakeArray;
+    private int[] intakeArray2;
+    private string SelectedIntake;
+    private bool isDayChanged;
+    private bool isTimeChanged;
+
+    private List<string> generatedDates = new List<string>();
+
+    private List<object> timetabletoolbar = new List<object>
+    {
+        "ExcelExport", "PdfExport"
+    };
+
+    private List<object> assessmenttoolbar = new List<object>
+    {
+        "Add", "ExcelExport", "PdfExport"
+    };
+
+    IEnumerable<String> ClassDayData = new List<String>()
+    {
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday"
+    };
+
+    IEnumerable<String> TypeList = new List<String>()
+    {
+        "Lecture (L)",
+        "Tutorial (T)",
+        "Practical (P)",
+        "Lecture & Tutorial (L&T)",
+        "Lecture & Practical (L&P)"
+    };
+
+    // Student selection dialog for enrollment
+    private bool showStudentSelectDialog = false;
+    private SfGrid<StudentLookup> StudentSelectionGrid;
+    private HashSet<int> alreadyEnrolledStudentIds = new HashSet<int>();
+    private HashSet<int> initialSelectionAppliedIds = new HashSet<int>();
+    private int selectedStudentCount = 0;
+    private bool isApplyingInitialSelection = false;
+
+    // Enroll selected students from dialog
+    private async Task ConfirmEnrollSelectedStudents(MouseEventArgs args)
+    {
+        try
+        {
+            if (StudentSelectionGrid == null)
+            {
+                showStudentSelectDialog = false;
+                return;
+            }
+
+            var selected = await StudentSelectionGrid.GetSelectedRecordsAsync();
+            var selectedIds = selected?.Select(s => s.StudentId).ToHashSet() ?? new HashSet<int>();
+            if (selectedIds.Count == 0)
+            {
+                await _jsRuntime.ToastrError("No students selected.");
+                return;
+            }
+
+            // Current enrollments in this class
+            var currentEnrollments = await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id);
+            var currentlyEnrolledByStudentId = currentEnrollments.ToDictionary(e => e.StudentId, e => e);
+
+            // Enroll newly selected students not already enrolled
+            foreach (var stu in selected)
+            {
+                if (!currentlyEnrolledByStudentId.ContainsKey(stu.StudentId))
+                {
+                    // Get Active/Pending enrollment for the student
+                    var enrol = await _enrollmentRepository.GetByStudentIDActivePending(stu.StudentId);
+                    if (enrol == null || enrol.Id == 0)
+                    {
+                        continue;
+                    }
+
+                    var newEnrollClass = new EnrollmentClassDTO
+                    {
+                        EnrollmentId = enrol.Id,
+                        ClassId = Id,
+                        StudentId = stu.StudentId,
+                        CreatedDate = DateTime.UtcNow.AddHours(8)
+                    };
+                    await _enrollmentClassRepository.Create(newEnrollClass);
+                }
+            }
+
+            // Unenroll students that are currently enrolled but were unselected
+            foreach (var kvp in currentlyEnrolledByStudentId)
+            {
+                var studentId = kvp.Key;
+                var enrollClass = kvp.Value;
+                if (!selectedIds.Contains(studentId))
+                {
+                    await _enrollmentClassRepository.Delete(enrollClass.Id);
+                }
+            }
+
+            await _jsRuntime.ToastrSuccess("Enrollment updated.");
+        }
+        finally
+        {
+            showStudentSelectDialog = false;
+            StateHasChanged();
+        }
+    }
+
+    private Task CloseStudentSelectDialog(MouseEventArgs args)
+    {
+        showStudentSelectDialog = false;
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    // Preselect rows for already enrolled students
+    private async Task OnStudentGridDataBound()
+    {
+        if (StudentSelectionGrid == null || studentDataCombine == null)
+            return;
+
+        isApplyingInitialSelection = true;
+        try
+        {
+            var currentViewRecords = await StudentSelectionGrid.GetCurrentViewRecordsAsync();
+            if (currentViewRecords == null)
+                return;
+
+            for (int i = 0; i < currentViewRecords.Count; i++)
+            {
+                var stuId = currentViewRecords[i].StudentId;
+                if (alreadyEnrolledStudentIds.Contains(stuId) && !initialSelectionAppliedIds.Contains(stuId))
+                {
+                    await StudentSelectionGrid.SelectRowAsync(i, true);
+                    initialSelectionAppliedIds.Add(stuId);
+                }
+            }
+        }
+        finally
+        {
+            isApplyingInitialSelection = false;
+        }
+    }
+
+    private async Task UpdateSelectedCount()
+    {
+        if (StudentSelectionGrid != null)
+        {
+            var records = await StudentSelectionGrid.GetSelectedRecordsAsync();
+            var gridCount = records?.Count ?? 0;
+            // Add enrolled students on pages not yet visited (not yet programmatically selected)
+            var unvisitedCount = alreadyEnrolledStudentIds.Count(id => !initialSelectionAppliedIds.Contains(id));
+            selectedStudentCount = gridCount + unvisitedCount;
+        }
+    }
+
+    private async Task OnStudentRowSelected(RowSelectEventArgs<StudentLookup> args)
+    {
+        if (isApplyingInitialSelection)
+            return;
+        await UpdateSelectedCount();
+    }
+
+    private async Task OnStudentRowDeselected(RowDeselectEventArgs<StudentLookup> args)
+    {
+        if (isApplyingInitialSelection)
+            return;
+        await UpdateSelectedCount();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await GetAllUsers();
+        await GetCurrentUser();
+        await LoadRecord();
+        await LoadAssessmentList();
+        await LoadTimetableList();
+        // Build intake checkbox list with filter (only intakes having students in programme)
+        await BuildAvailableIntakesAsync();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        semCurrent = await _semesterRepository.GetCurrentSem();
+        semesterLookupData = await _semesterRepository.GetLookupCurrent();
+        courseLookupData = await _courseRepository.GetLookupCodeNameActiveProgramme();
+        roomLookupData = await _roomRepository.GetLookup();
+        ploTypeDataLookup = await _ploTypeRepository.GetLookup();
+        cloTypeDataLookup = await _cloTypeRepository.GetLookup();
+        intakeLookup = await _intakeRepository.GetLookup();
+
+        if (Id != 0) //editing a course record
+        {
+            EnableClass = false;
+            SaveOrUpdateCaption = "Update";
+            Class = await _classRepository.Get(Id);
+
+            // Ensure intake section visible when editing
+            IsIntakeVisible = true;
+
+            if (!string.IsNullOrWhiteSpace(Class.Intake))
+            {
+                // Retrieve the stored array value from the database
+                string storedArrayValue = Class.Intake;
+
+                // Remove the brackets and split the array value
+                string[] retrievedArray = storedArrayValue.Trim('[', ']').Split(',');
+                
+                // Filter out empty entries before parsing
+                var validEntries = retrievedArray
+                    .Where(s => !string.IsNullOrWhiteSpace(s))
+                    .ToArray();
+
+                if (validEntries.Length > 0)
+                {
+                    int[] retrievedArrayInt = validEntries.Select(int.Parse).ToArray();
+
+                    intakeArray = validEntries;
+                    // Create a new list to store the intake
+                    List<string> intakeNames = new List<string>();
+
+                    // Map the array values to day names
+                    foreach (string value in validEntries)
+                    {
+                        if (int.TryParse(value, out int intakeId))
+                        {
+                            IntakeLookup intakeCode = intakeLookup.FirstOrDefault(d => d.IntakeId == intakeId);
+                            if (intakeCode != null)
+                            {
+                                intakeNames.Add(intakeCode.Code);
+                            }
+                        }
+                    }
+
+                    // Convert the day names list to an array
+                    string[] intakeCodeArray = intakeNames.ToArray();
+
+                    SelectedIntake = string.Join(", ", intakeCodeArray);
+                    intakeArray2 = retrievedArrayInt;
+                }
+            }
+
+            Semester = await _semesterRepository.Get(Class.SemesterId);
+            if (semCurrent.Id > Semester.Id)
+            {
+                CurrentSem = false;
+            }
+            else if (Id == 0)
+            {
+                CurrentSem = true;
+            }
+        }
+
+        // Rebuild available intake items whenever record loads
+        await BuildAvailableIntakesAsync();
+
+        IsLoading = false;
+        await GetUserAccess();
+        StateHasChanged();
+    }
+
+    private async Task UpsertRecord()
+    {
+        IsLoading = true;
+        if (Class.Id == 0)
+        {
+            EditOnly = false;
+            if (intakeArray2 == null)
+            {
+                await _jsRuntime.ToastrError("Please select intake");
+            }
+            else
+            {
+                string serializedCheckboxValues = JsonConvert.SerializeObject(intakeArray);
+                string serializedCheckboxValuesint = JsonConvert.SerializeObject(intakeArray2);
+                // string intakeOutput = Regex.Replace(serializedCheckboxValues, "\"", "");
+                string intakeOutput = Regex.Replace(serializedCheckboxValuesint, "\"", "");
+
+                Class.Intake = intakeOutput;
+                if (ShowAllList)
+                {
+
+                }
+                else
+                {
+                    Class.LecturerId = currentUserId;
+                }
+
+                //create new record
+                Class = await _classRepository.Create(Class);
+                Id = Class.Id;
+
+                Course = await _courseRepository.Get(Class.CourseId);
+
+                // Build combined student list from programme and selected intakes
+                studentDataCombine.Clear();
+                for (int i = 0; i < intakeArray2.Length; i++)
+                {
+                    studentIntakeList = await _studentRepository.GetLookupByIntake(Course.ProgrammeId, intakeArray2[i]);
+                    if (studentIntakeList.Any()) // Ensure there's data before adding
+                    {
+                        studentDataCombine.AddRange(studentIntakeList); // Add the results to the list
+                    }
+                }
+
+                // Override StudentNumber with the value from the latest Active enrollment
+                await PopulateStudentNumbersFromEnrollment();
+
+                // Build set of already enrolled students for preselection
+                alreadyEnrolledStudentIds.Clear();
+                var existingEnrollments = await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id);
+                foreach (var ec in existingEnrollments)
+                {
+                    alreadyEnrolledStudentIds.Add(ec.StudentId);
+                }
+                initialSelectionAppliedIds.Clear();
+                selectedStudentCount = 0;
+                selectedStudentCount = alreadyEnrolledStudentIds.Count;
+
+                // Show selection dialog instead of auto-enroll
+                showStudentSelectDialog = true;
+                await _jsRuntime.ToastrSuccess("Class created. Select students to enroll.");
+                await LoadAssessmentList();
+                await LoadRecord();
+            }
+
+        }
+        else
+        {
+            // For update, do not auto open dialog anymore
+            if (SelectedIntake == "" && intakeArray2 == null)
+            {
+                await _jsRuntime.ToastrError("Please select intake");
+            }
+            else
+            {
+
+                // Retrieve the stored array value from the database
+                string storedArrayValue = Class.Intake;
+
+                // Remove the brackets and split the array value
+                string[] retrievedArray = storedArrayValue.Trim('[', ']').Split(',');
+
+                // Create a new list to store the intake
+                List<string> intakeNames = new List<string>();
+
+
+                string serializedCheckboxValuesint = JsonConvert.SerializeObject(intakeArray2);
+                string intakeOutput = Regex.Replace(serializedCheckboxValuesint, "\"", "");
+                Class.Intake = intakeOutput;
+                if (!string.IsNullOrEmpty(intakeOutput))
+                {
+                    //edit existing record
+                    await _classRepository.Update(Class);
+                    await _jsRuntime.ToastrSuccess("Class record updated successfully");
+
+                    // Rebuild student list based on new intakes and open selection dialog to enroll
+                    Course = await _courseRepository.Get(Class.CourseId);
+                    studentDataCombine.Clear();
+                    if (intakeArray2 != null && intakeArray2.Length > 0)
+                    {
+                        for (int i = 0; i < intakeArray2.Length; i++)
+                        {
+                            studentIntakeList = await _studentRepository.GetLookupByIntake(Course.ProgrammeId, intakeArray2[i]);
+                            if (studentIntakeList.Any())
+                            {
+                                studentDataCombine.AddRange(studentIntakeList);
+                            }
+                        }
+
+                        // Override StudentNumber with the value from the latest Active enrollment
+                        await PopulateStudentNumbersFromEnrollment();
+
+                        // Build set of already enrolled students for preselection
+                        alreadyEnrolledStudentIds.Clear();
+                        initialSelectionAppliedIds.Clear();
+                        selectedStudentCount = 0;
+                        var existingEnrollments = await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id);
+                        foreach (var ec in existingEnrollments)
+                        {
+                            alreadyEnrolledStudentIds.Add(ec.StudentId);
+                        }
+                        selectedStudentCount = alreadyEnrolledStudentIds.Count;
+
+                        showStudentSelectDialog = true;
+                    }
+
+                    await LoadAssessmentList();
+                    await LoadRecord();
+                    StateHasChanged();
+                }
+            }
+        }
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+
+    public async Task LoadAssessmentList()
+    {
+        IsLoading = true;
+
+        if (Id != 0)
+        {
+            AssessmentData = await _assessmentRepository.GetAllByClassId(Id);
+            assessmentTypeData = await _assessmentTypeRepository.GetLookup();
+        }
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task LoadTimetableList()
+    {
+        if (Id != 0)
+        {
+            TimetableData = await _classTimetableRepository.GetAllByClassId(Id);
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<AssessmentDTO> args)
+    {
+        IsLoading = true;
+
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                IsLoading = true;
+
+                args.Data.ClassId = Id;
+                args.Data.CourseId = Class.CourseId;
+                args.Data.CreatedByUserId = currentUserId;
+                if (args.Data.Score == null)
+                {
+                    args.Data.Score = 100;
+                }
+                Assessment = await _assessmentRepository.Create(args.Data);
+                enrollmentclasslist = await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id);
+                foreach (var item in enrollmentclasslist)
+                {
+                    AssessmentResult.StudentId = item.StudentId;
+                    AssessmentResult.AssessementId = Assessment.Id;
+                    AssessmentResult.ClassId = Id;
+                    await _assessmentResultRepository.Create(AssessmentResult);
+                }
+                IsLoading = false;
+            }
+            else if (args.Action == "Edit")
+            {
+                await _assessmentRepository.Update(args.Data);
+                AssessmentResultData = await _assessmentResultRepository.GetAllByClassAssessmentId(Id, args.Data.Id);
+                if (AssessmentResultData.Count() == 0)
+                {
+                    enrollmentclasslist = await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id);
+                    foreach (var item in enrollmentclasslist)
+                    {
+                        AssessmentResult.StudentId = item.StudentId;
+                        AssessmentResult.AssessementId = args.Data.Id;
+                        AssessmentResult.ClassId = Id;
+                        await _assessmentResultRepository.Create(AssessmentResult);
+                    }
+                }
+
+            }
+        }
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<AssessmentDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            if (Id != 0)
+            {
+                _navigationManager.NavigateTo("assessmentbyid/edit/" + Id + "/" + args.RowData.Id);
+            }
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<AssessmentDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                IsLoading = true;
+                await LoadAssessmentList();
+                AssessmentGrid?.Refresh();
+                IsLoading = false;
+
+            }
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await AssessmentGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await AssessmentGrid.ExportToPdfAsync();
+        }
+    }
+
+    private async Task DuplicateClassData()
+    {
+        showDuplicateDialog = true;
+        // DuplicateClass.SemesterId = Class.SemesterId;
+
+    }
+    private async Task confirmDuplicate()
+    {
+        DuplicateClass.CourseId = Class.CourseId;
+        DuplicateClass.LecturerId = Class.LecturerId;
+        DuplicateClass.SecondMarkerId = Class.SecondMarkerId;
+        DuplicateClass.CoachId = Class.CoachId;
+        DuplicateClass.Intake = Class.Intake;
+        Class = await _classRepository.Create(DuplicateClass);
+        if (AssessmentData.Count() > 0)
+        {
+            foreach (var item in AssessmentData)
+            {
+                DuplicateAssessment.ClassId = Class.Id;
+                DuplicateAssessment.AssessmentTypeId = item.AssessmentTypeId;
+                DuplicateAssessment.CourseId = item.CourseId;
+                DuplicateAssessment.Score = item.Score;
+                DuplicateAssessment.ScoreOf100 = item.ScoreOf100;
+                DuplicateAssessment.CloTypeId = item.CloTypeId;
+                DuplicateAssessment.PloTypeId = item.PloTypeId;
+                DuplicateAssessment.CreatedByUserId = currentUserId;
+                await _assessmentRepository.Create(DuplicateAssessment);
+            }
+        }
+        showDuplicateDialog = false;
+        await _jsRuntime.ToastrSuccess("Class record duplicate successfully");
+        _navigationManager.NavigateTo("class/edit/" + Class.Id);
+        await LoadRecord();
+        await LoadAssessmentList();
+
+        StateHasChanged();
+    }
+
+    #region ClassTimeTable
+    public async Task AddTimetable()
+    {
+        AttendanceScheduleData.Add(new AttendanceScheduleDTO());
+    }
+
+    private void HandleStartTimeChange(DateTime value)
+    {
+        // Ensure end time is later than start time
+        if (ClassTimetable.TimeEnd <= value)
+        {
+            ClassTimetable.TimeEnd = value.AddMinutes(30); // Set end time to be 15 minutes later than start time, adjust as needed
+        }
+    }
+
+    private void HandleEndTimeChange(DateTime value)
+    {
+        // Ensure end time is later than start time
+        if (value <= ClassTimetable.TimeStart)
+        {
+            ClassTimetable.TimeEnd = ClassTimetable.TimeStart.AddMinutes(30); // Set end time to be 15 minutes later than start time, adjust as needed
+        }
+    }
+
+    private async void GenerateSchedule()
+    {
+        IsLoading = true;
+
+        DateTime startDate = Semester.StartDate;
+        DateTime endDate = Semester.EndDate;
+
+        var errorMessage = "";
+        if (ClassTimetable.ClassType == null)
+        {
+            errorMessage += "Please select class type. <br/>";
+        }
+        if (ClassTimetable.RoomId == 0)
+        {
+            errorMessage += "Please select room. <br/>";
+        }
+        if (ClassTimetable.Day == null)
+        {
+            errorMessage += "Please select day. <br/>";
+        }
+        if (!string.IsNullOrEmpty(errorMessage))
+        {
+            await _jsRuntime.ToastrError(errorMessage);
+        }
+        else
+        {
+            TimeSpan selectedTime2SpanStart = ClassTimetable.TimeStart.TimeOfDay;
+            TimeSpan selectedTimeSpanStart = selectedTimeStart.TimeOfDay;
+            TimeSpan selectedTimeSpanEnd = selectedTimeEnd.TimeOfDay;
+            TimeSpan selectedTime2SpanEnd = ClassTimetable.TimeEnd.TimeOfDay;
+
+            ClassTimetable.ClassId = Id;
+            ClassTimetable.CreatedByUserId = currentUserId;
+            ClassTimetable = await _classTimetableRepository.Create(ClassTimetable);
+
+            PublicHolidayData = await _publicHolidayRepository.GetPublicHolidays(startDate, endDate);
+
+            var weeklySchedule = GenerateWeeklySchedule(startDate, endDate);
+
+
+
+            for (DateTime date = startDate; date <= endDate; date = date.AddDays(7))
+            {
+                DateTime generatedDate = date;
+
+                // Find the selected day of the week within the specified date range
+                // while (generatedDate.DayOfWeek.ToString() != ClassTimetable.Day || generatedDate > endDate)
+
+                // while (PublicHolidayData.Any(ph => ph.Date.Date == generatedDate.Date) || generatedDate.DayOfWeek.ToString() != ClassTimetable.Day || generatedDate > endDate)
+
+                while (generatedDate.DayOfWeek.ToString() != ClassTimetable.Day || generatedDate > endDate)
+                {
+                    generatedDate = generatedDate.AddDays(1);
+
+                    // Break out of the loop if the generated date exceeds the end date
+                    if (generatedDate > endDate)
+                    {
+                        break;
+                    }
+                }
+                date = generatedDate;
+                // Combine the selected time with the generated date
+                DateTime combinedDateTime = generatedDate.Add(selectedTimeSpanStart);
+                DateTime combined2DateTime = generatedDate.Add(selectedTime2SpanStart);
+
+                // Check if the combined date is within the specified date range
+                if (combined2DateTime <= endDate)
+                {
+                    generatedDates.Add(combined2DateTime.ToString("yyyy-MM-dd HH:mm"));
+
+                    // Inline GetWeekNumberForDate logic
+                    int weekNumber = -1;
+                    foreach (var weekInfo in weeklySchedule)
+                    {
+                        var dates = weekInfo.DateRange.Split(" - ");
+                        var weekStartDate = DateTime.ParseExact(dates[0], "dd-MM-yyyy", null);
+                        var weekEndDate = DateTime.ParseExact(dates[1], "dd-MM-yyyy", null);
+
+                        if (generatedDate >= weekStartDate && generatedDate <= weekEndDate)
+                        {
+                            weekNumber = weekInfo.WeekNumber;
+                            break;
+                        }
+                    }
+                    if (Semester.LongShort == "L")
+                    {
+                        if (intakeArray2.Contains(8) || intakeArray2.Contains(9) || intakeArray2.Contains(10))
+                        {
+                            if (weekNumber == 1 || weekNumber == 2 || weekNumber == 13 || weekNumber >= 14)
+                            {
+                                AttendanceSchedule.CalculateAttendance = false;
+                            }
+                            else
+                            {
+                                AttendanceSchedule.CalculateAttendance = true;
+                            }
+                        }
+                        else
+                        {
+                            if (weekNumber == 13 || weekNumber >= 14)
+                            {
+                                AttendanceSchedule.CalculateAttendance = false;
+                            }
+                            else
+                            {
+                                AttendanceSchedule.CalculateAttendance = true;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        if (intakeArray2.Contains(8) || intakeArray2.Contains(9) || intakeArray2.Contains(10))
+                        {
+                            if (weekNumber == 1 || weekNumber >= 6)
+                            {
+                                AttendanceSchedule.CalculateAttendance = false;
+                            }
+                            else
+                            {
+                                AttendanceSchedule.CalculateAttendance = true;
+                            }
+                        }
+                        else
+                        {
+                            if (weekNumber >= 6)
+                            {
+                                AttendanceSchedule.CalculateAttendance = false;
+                            }
+                            else
+                            {
+                                AttendanceSchedule.CalculateAttendance = true;
+                            }
+                        }
+                    }
+
+
+                    AttendanceSchedule.ClassId = Id;
+                    AttendanceSchedule.AttendanceDate = generatedDate;
+                    AttendanceSchedule.TimeStart = ClassTimetable.TimeStart;
+                    AttendanceSchedule.TimeEnd = ClassTimetable.TimeEnd;
+                    AttendanceSchedule.ClassType = ClassTimetable.ClassType;
+                    AttendanceSchedule.RoomId = ClassTimetable.RoomId;
+                    AttendanceSchedule.ClassTimetableId = ClassTimetable.Id;
+                    AttendanceSchedule.CreatedByUserId = currentUserId;
+
+                    AttendanceData = await _attendanceScheduleRepository.Create(AttendanceSchedule);
+
+                    enrollmentclasslist = await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id);
+
+                    AttendanceStudent.AttendanceScheduleId = AttendanceData.Id;
+                    AttendanceStudent.CreatedByUserId = currentUserId;
+                    AttendanceStudent.UpdatedByUserId = currentUserId;
+                    foreach (var item in enrollmentclasslist)
+                    {
+                        AttendanceStudent.StudentId = item.StudentId;
+                        await _attendanceStudentRepository.Create(AttendanceStudent);
+                        //await Task.Delay(TimeSpan.FromSeconds(2));
+
+                    }
+                }
+            }
+
+            AttendanceScheduleData.Clear();
+            ClassTimetable.ClassType = "";
+            ClassTimetable.RoomId = 0;
+            ClassTimetable.Day = "";
+            ClassTimetable.Id = 0;
+            ClassTimetable.TimeStart = DateTime.UtcNow.AddHours(8);
+            ClassTimetable.TimeEnd = DateTime.UtcNow.AddHours(8);
+
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+            await LoadTimetableList();
+            StateHasChanged();
+        }
+        IsLoading = false;
+        StateHasChanged();
+
+    }
+
+    private List<WeekInfo> GenerateWeeklySchedule(DateTime startDate, DateTime endDate)
+    {
+        var weeklySchedule = new List<WeekInfo>();
+        int weekNumber = 1;
+
+        DateTime currentStartDate = startDate;
+        while (currentStartDate <= endDate)
+        {
+            DateTime currentEndDate = currentStartDate.AddDays(4);
+
+            // Ensure the end date does not exceed the specified end date
+            if (currentEndDate > endDate)
+            {
+                currentEndDate = endDate;
+            }
+
+            // Format the date range string
+            string dateRange = $"{currentStartDate:dd-MM-yyyy} - {currentEndDate:dd-MM-yyyy}";
+
+            // Add the week info to the list
+            weeklySchedule.Add(new WeekInfo
+                {
+                    DateRange = dateRange,
+                    WeekNumber = weekNumber
+                });
+
+            // Move to the next week
+            currentStartDate = currentStartDate.AddDays(7);
+            weekNumber++;
+        }
+
+        return weeklySchedule;
+    }
+
+    public async void ActionBeginHandlerTimeTable(ActionEventArgs<ClassTimetableDTO> args)
+    {
+
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Edit")
+            {
+                IsLoading = true;
+                // Fetch the existing timetable and attendance schedules associated with it
+                ClassScheduleDataUpdate = await _attendanceScheduleRepository.GetClassTimetableUpdate(Id, args.Data.Id);
+
+                foreach (var item in ClassScheduleDataUpdate)
+                {
+                    CurrentAttendanceSchedule = await _attendanceScheduleRepository.Get(item.Id);
+
+                    // Check if the day or time has been changed
+                    isDayChanged = ClassTimetable.Day != args.Data.Day;
+                    isTimeChanged = CurrentAttendanceSchedule.TimeStart != args.Data.TimeStart || CurrentAttendanceSchedule.TimeEnd != args.Data.TimeEnd;
+
+                    if (isDayChanged || isTimeChanged)
+                    {
+                        // Delete the old schedule if the day has changed
+                        if (isDayChanged)
+                        {
+                            await _attendanceScheduleRepository.Delete(CurrentAttendanceSchedule.Id);
+                            await _attendanceStudentRepository.DeleteByAttendanceScheduleId(CurrentAttendanceSchedule.Id);
+                        }
+
+                        // Set new values for AttendanceSchedule
+                        AttendanceSchedule.RoomId = args.Data.RoomId;
+                        AttendanceSchedule.TimeStart = args.Data.TimeStart;
+                        AttendanceSchedule.TimeEnd = args.Data.TimeEnd;
+                        AttendanceSchedule.ClassType = args.Data.ClassType;
+
+                        // If the day has changed, calculate the new date based on the selected day
+                        // if (isDayChanged)
+                        // {
+                        //     DateTime newDate = CalculateNextDateBasedOnDay(args.Data.Day, Semester.StartDate, Semester.EndDate);
+                        //     AttendanceSchedule.AttendanceDate = newDate;
+                        // }
+
+
+                    }
+                    else
+                    {
+                        // If the day and time are the same, just update the rest of the fields
+                        AttendanceSchedule.RoomId = args.Data.RoomId;
+                        AttendanceSchedule.ClassType = args.Data.ClassType;
+                        await _attendanceScheduleRepository.Update(AttendanceSchedule);
+                    }
+                }
+
+                // Update or create new attendance schedule depending on the changes
+                if (isDayChanged)
+                {
+                    for (DateTime date = DateTime.Now; date <= Semester.EndDate; date = date.AddDays(7))
+                    {
+                        DateTime generatedDate = date;
+                        var weeklySchedule = GenerateWeeklySchedule(DateTime.Now, Semester.EndDate);
+
+                        // Find the selected day of the week within the specified date range
+                        while (PublicHolidayData.Any(ph => generatedDate.Date >= ph.StartDate.Date && generatedDate.Date <= ph.EndDate.Date) || generatedDate.DayOfWeek.ToString() != args.Data.Day || generatedDate >= Semester.EndDate)
+                        {
+                            generatedDate = generatedDate.AddDays(1);
+
+                            // Break out of the loop if the generated date exceeds the end date
+                            if (generatedDate >= Semester.EndDate)
+                            {
+                                break;
+                            }
+                        }
+                        date = generatedDate;
+                        // Combine the selected time with the generated date
+                        DateTime combined2DateTime = generatedDate.Add(args.Data.TimeStart.TimeOfDay);
+
+                        // Check if the combined date is within the specified date range
+                        if (combined2DateTime <= Semester.EndDate)
+                        {
+                            generatedDates.Add(combined2DateTime.ToString("yyyy-MM-dd HH:mm"));
+
+                            // Inline GetWeekNumberForDate logic
+                            int weekNumber = -1;
+                            foreach (var weekInfo in weeklySchedule)
+                            {
+                                var dates = weekInfo.DateRange.Split(" - ");
+                                var weekStartDate = DateTime.ParseExact(dates[0], "dd-MM-yyyy", null);
+                                var weekEndDate = DateTime.ParseExact(dates[1], "dd-MM-yyyy", null);
+
+                                if (generatedDate >= weekStartDate && generatedDate <= weekEndDate)
+                                {
+                                    weekNumber = weekInfo.WeekNumber;
+                                    break;
+                                }
+                            }
+                            if (Semester.LongShort == "L")
+                            {
+                                if (weekNumber == 1 || weekNumber == 2 || weekNumber == 13 || weekNumber >= 14)
+                                {
+                                    AttendanceSchedule.CalculateAttendance = false;
+                                }
+                                else
+                                {
+                                    AttendanceSchedule.CalculateAttendance = true;
+                                }
+                            }
+                            else
+                            {
+                                if (weekNumber == 1 || weekNumber >= 6)
+                                {
+                                    AttendanceSchedule.CalculateAttendance = false;
+                                }
+                                else
+                                {
+                                    AttendanceSchedule.CalculateAttendance = true;
+                                }
+                            }
+
+
+                            AttendanceSchedule.ClassId = Id;
+                            AttendanceSchedule.AttendanceDate = generatedDate;
+                            AttendanceSchedule.TimeStart = args.Data.TimeStart;
+                            AttendanceSchedule.TimeEnd = args.Data.TimeEnd;
+                            AttendanceSchedule.ClassType = args.Data.ClassType;
+                            AttendanceSchedule.RoomId = args.Data.RoomId;
+                            AttendanceSchedule.ClassTimetableId = args.Data.Id;
+                            AttendanceSchedule.CreatedByUserId = currentUserId;
+
+                            AttendanceData = await _attendanceScheduleRepository.Create(AttendanceSchedule);
+
+                            enrollmentclasslist = await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id);
+
+                            AttendanceStudent.AttendanceScheduleId = AttendanceData.Id;
+                            AttendanceStudent.CreatedByUserId = currentUserId;
+                            AttendanceStudent.UpdatedByUserId = currentUserId;
+                            foreach (var item2 in enrollmentclasslist)
+                            {
+                                AttendanceStudent.StudentId = item2.StudentId;
+                                await _attendanceStudentRepository.Create(AttendanceStudent);
+                                //await Task.Delay(TimeSpan.FromSeconds(2));
+
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    await _attendanceScheduleRepository.Update(AttendanceSchedule);
+                }
+
+                // Update the ClassTimetable record itself
+                await _classTimetableRepository.Update(args.Data);
+
+                // Display a success message
+                await _jsRuntime.ToastrSuccess("Record updated successfully.");
+                IsLoading = false;
+            }
+        }
+        StateHasChanged();
+
+    }
+
+    public async void ActionCompleteHandlerTimeTable(ActionEventArgs<ClassTimetableDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await LoadTimetableList();
+                TimetableGrid?.Refresh();
+            }
+        }
+    }
+
+
+
+    #endregion ClassTimeTable
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<FileStorageDTO> Args)
+    {
+        selectedRowData = Args.Data.FileName;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _assessmentRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadAssessmentList();
+        AssessmentGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+
+    public void RowBoundHandler(RowDataBoundEventArgs<AssessmentDTO> Args)
+    {
+        if (!CurrentSem)
+        {
+            Args.Row.AddClass(new string[] { "e-removeEditcommand e-removeDeletecommand" });
+        }
+
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+    private string currentUserName = "";
+
+
+    //private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+    public IEnumerable<UserLookup> UserIdEmailLookup { get; set; }
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+        currentUserName = await _userRepository.GetDerivedName(currentUserId);
+    }
+
+    private async Task GetAllUsers()
+    {
+        UserIdEmailLookup = await _userRepository.GetAllLecturerAsync();
+
+        var authState = await AuthenticationState; //Check if the user is System Admin
+        if (authState.User.IsInRole("SystemAdmin") || authState.User.IsInRole("Registry"))
+        {
+            ShowAllList = true;
+        }
+        else
+        {
+            ShowAllList = false;
+        }
+        //UserIdEmailLookup = _userRepository.GetAllUsers();
+        //UserIdEmailLookup = await _userRepository.GetAll();
+
+    }
+
+    private async Task GetUserAccess()
+    {
+        var authState = await AuthenticationState; //Check if the user is student
+        if (authState.User.IsInRole("Student"))
+        {
+            ViewOnly = false;
+            EditOnly = true;
+        }
+
+    }
+    #endregion USER MANAGEMENT
+
+    // Student selection dialog content and handlers
+
+    private async Task OpenStudentSelectionDialog(MouseEventArgs args)
+    {
+        // Ensure class exists
+        if (Class.Id == 0)
+        {
+            await _jsRuntime.ToastrError("Please save the class first.");
+            return;
+        }
+
+        // Validate intake selection
+        if (intakeArray2 == null || intakeArray2.Length == 0)
+        {
+            await _jsRuntime.ToastrError("Please select intake(s) first.");
+            return;
+        }
+
+        // Build student list by programme and selected intakes
+        Course = await _courseRepository.Get(Class.CourseId);
+        studentDataCombine.Clear();
+        for (int i = 0; i < intakeArray2.Length; i++)
+        {
+            var list = await _studentRepository.GetLookupByIntake(Course.ProgrammeId, intakeArray2[i]);
+            if (list.Any()) studentDataCombine.AddRange(list);
+        }
+
+        // Override StudentNumber with the value from the latest Active enrollment
+        await PopulateStudentNumbersFromEnrollment();
+
+        // Preload already enrolled for preselection
+        alreadyEnrolledStudentIds.Clear();
+        initialSelectionAppliedIds.Clear();
+        selectedStudentCount = 0;
+        var existingEnrollments = await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id);
+        foreach (var ec in existingEnrollments)
+        {
+            alreadyEnrolledStudentIds.Add(ec.StudentId);
+        }
+        selectedStudentCount = alreadyEnrolledStudentIds.Count;
+
+        showStudentSelectDialog = true;
+        StateHasChanged();
+    }
+
+    private bool UpdateButtonClicked = false;
+
+    private async Task UpdateButtonClick()
+    {
+        UpdateButtonClicked = true;
+        await UpsertRecord();
+        UpdateButtonClicked = false;
+    }
+
+    private async Task BuildAvailableIntakesAsync()
+    {
+        availableIntakeItems = new List<IntakeItem>();
+        if (intakeLookup == null || intakeLookup.Any() == false)
+        {
+            return;
+        }
+        // Ensure Course is loaded to get ProgrammeId
+        if (Class != null && Class.CourseId != 0)
+        {
+            Course = await _courseRepository.Get(Class.CourseId);
+        }
+        if (Course == null || Course.ProgrammeId == 0)
+        {
+            return;
+        }
+        foreach (var intake in intakeLookup)
+        {
+            var students = await _studentRepository.GetLookupByIntake(Course.ProgrammeId, intake.IntakeId);
+            if (students != null && students.Any())
+            {
+                availableIntakeItems.Add(new IntakeItem
+                {
+                    IntakeId = intake.IntakeId,
+                    Code = intake.Code,
+                    Selected = intakeArray2 != null && intakeArray2.Contains(intake.IntakeId)
+                });
+            }
+        }
+    }
+
+    private void SyncIntakeArrayFromItems()
+    {
+        intakeArray2 = availableIntakeItems?.Where(i => i.Selected).Select(i => i.IntakeId).ToArray() ?? Array.Empty<int>();
+        SelectedIntake = (intakeArray2.Length > 0)
+            ? string.Join(", ", intakeArray2.Select(id => intakeLookup?.FirstOrDefault(i => i.IntakeId == id)?.Code).Where(c => !string.IsNullOrWhiteSpace(c)))
+            : string.Empty;
+    }
+
+    private void OnIntakeCheckboxChanged(IntakeItem item, Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        var isChecked = false;
+        if (bool.TryParse(e.Value?.ToString(), out var parsed))
+        {
+            isChecked = parsed;
+        }
+        else
+        {
+            // Fallback: toggle
+            isChecked = !item.Selected;
+        }
+        item.Selected = isChecked;
+        SyncIntakeArrayFromItems();
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        await UpsertRecord();
+    }
+
+    // Intake visibility when creating class
+    private bool IsIntakeVisible { get; set; } = false;
+
+    private async Task OnCourseChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int, CourseLookup> args)
+    {
+        if (args != null)
+        {
+            Class.CourseId = args.Value;
+            if (Class.Id == 0)
+            {
+                this.IsIntakeVisible = true;
+            }
+            await BuildAvailableIntakesAsync();
+            StateHasChanged();
+        }
+    }
+
+    // Helper to populate StudentNumber from enrollment records (Student table may not have it)
+    private async Task PopulateStudentNumbersFromEnrollment()
+    {
+        foreach (var student in studentDataCombine)
+        {
+            var activeEnrollment = await _enrollmentRepository.GetByStudentIDActivePending(student.StudentId);
+            if (activeEnrollment != null && activeEnrollment.Id != 0 && !string.IsNullOrEmpty(activeEnrollment.StudentNumber))
+            {
+                student.StudentNumber = activeEnrollment.StudentNumber;
+            }
+        }
+    }
+}

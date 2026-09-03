@@ -1,0 +1,161 @@
+@page "/enrollmentreport"
+
+@using Syncfusion.Blazor.Charts
+@using CMS_Models
+@inject CMS_Business.Repository.IRepository.IEnrollmentRepository _enrollmentRepository
+@inject CMS_Business.Repository.IRepository.IIntakeRepository _intakeRepository
+
+<h3 class="card-title mb-3 ml-3">Enrollment Status Counts</h3>
+<hr />
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="container-fluid" style="max-width:1000px;">
+        @if (StatusCounts.Any())
+        {
+            <SfChart Title="Students by Enrollment Status">
+                <ChartPrimaryXAxis Title="Status" ValueType="Syncfusion.Blazor.Charts.ValueType.Category"></ChartPrimaryXAxis>
+                <ChartPrimaryYAxis Title="Count"></ChartPrimaryYAxis>
+                <ChartTooltipSettings Enable="true"></ChartTooltipSettings>
+                <ChartLegendSettings Visible="false"></ChartLegendSettings>
+                <ChartSeriesCollection>
+                    <ChartSeries DataSource="@StatusCounts"
+                                 Type="Syncfusion.Blazor.Charts.ChartSeriesType.Column"
+                                 XName="Status"
+                                 YName="Count"
+                                 Name="Students">
+                        <ChartMarker>
+                            <ChartDataLabel Visible="true" Position="Syncfusion.Blazor.Charts.LabelPosition.Middle"></ChartDataLabel>
+                        </ChartMarker>
+                    </ChartSeries>
+                </ChartSeriesCollection>
+            </SfChart>
+        }
+        else
+        {
+            <div class="container" style="text-align: center;">
+                <div style="color:#1f1d1d;">
+                    <h6 style="margin:10px;">Enrollment Status</h6>
+                </div>
+                <h5 style="margin:50px; background-color: #44d4b4">No Data Available</h5>
+            </div>
+        }
+    </div>
+
+    <br />
+
+    <div class="container-fluid" style="max-width:1000px;">
+        @if (IntakeStatusSeries.Any())
+        {
+            <SfChart Title="Enrollment Status by Intake">
+                <ChartPrimaryXAxis Title="Intake" ValueType="Syncfusion.Blazor.Charts.ValueType.Category"></ChartPrimaryXAxis>
+                <ChartPrimaryYAxis Title="Total Students"></ChartPrimaryYAxis>
+                <ChartTooltipSettings Enable="true"></ChartTooltipSettings>
+                <ChartLegendSettings Visible="true"></ChartLegendSettings>
+                <ChartSeriesCollection>
+                    @foreach (var status in UniqueStatuses)
+                    {
+                        <ChartSeries DataSource="@IntakeStatusSeries[status]"
+                                     Type="Syncfusion.Blazor.Charts.ChartSeriesType.StackingColumn"
+                                     XName="IntakeName"
+                                     YName="Count"
+                                     Name="@status">
+                            <ChartMarker>
+                                <ChartDataLabel Visible="true" Position="Syncfusion.Blazor.Charts.LabelPosition.Middle"></ChartDataLabel>
+                            </ChartMarker>
+                        </ChartSeries>
+                    }
+                </ChartSeriesCollection>
+            </SfChart>
+        }
+        else
+        {
+            <div class="container" style="text-align: center;">
+                <div style="color:#1f1d1d;">
+                    <h6 style="margin:10px;">Enrollment Status by Intake</h6>
+                </div>
+                <h5 style="margin:50px; background-color: #44d4b4">No Data Available</h5>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private bool IsLoading { get; set; } = true;
+
+    private IEnumerable<StatusCountModel> StatusCounts { get; set; } = new List<StatusCountModel>();
+
+    // Intake vs Status stacked data
+    private Dictionary<string, List<IntakeStatusCountModel>> IntakeStatusSeries { get; set; } = new();
+    private List<string> UniqueStatuses { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        try
+        {
+            var enrollments = await _enrollmentRepository.GetAll();
+
+            // Chart 1: status-only totals
+            StatusCounts = enrollments
+                .GroupBy(e => string.IsNullOrWhiteSpace(e.Status) ? "Unknown" : e.Status)
+                .Select(g => new StatusCountModel { Status = g.Key, Count = g.Count() })
+                .OrderByDescending(x => x.Count)
+                .ToList();
+
+            // Chart 2: intake vs status
+            var intakes = await _intakeRepository.GetAll();
+            var intakeNames = intakes.ToDictionary(i => i.Id, i => string.IsNullOrWhiteSpace(i.Code) ? i.Name : i.Code);
+
+            // all intakes present in enrollments
+            var enrollmentsWithIntake = enrollments
+                .Where(e => e.IntakeId.HasValue)
+                .Select(e => new
+                {
+                    IntakeId = e.IntakeId!.Value,
+                    IntakeName = intakeNames.TryGetValue(e.IntakeId!.Value, out var nm) ? nm : $"Intake {e.IntakeId}",
+                    Status = string.IsNullOrWhiteSpace(e.Status) ? "Unknown" : e.Status
+                })
+                .ToList();
+
+            UniqueStatuses = enrollmentsWithIntake.Select(x => x.Status).Distinct().OrderBy(x => x).ToList();
+            var uniqueIntakeNames = enrollmentsWithIntake.Select(x => x.IntakeName).Distinct().OrderBy(x => x).ToList();
+
+            // prepare series per status with an entry for each intake (missing -> 0)
+            IntakeStatusSeries = new Dictionary<string, List<IntakeStatusCountModel>>();
+            foreach (var status in UniqueStatuses)
+            {
+                var list = new List<IntakeStatusCountModel>();
+                foreach (var intakeName in uniqueIntakeNames)
+                {
+                    var count = enrollmentsWithIntake.Count(x => x.IntakeName == intakeName && x.Status == status);
+                    list.Add(new IntakeStatusCountModel { IntakeName = intakeName, Status = status, Count = count });
+                }
+                IntakeStatusSeries[status] = list;
+            }
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private class StatusCountModel
+    {
+        public string Status { get; set; }
+        public int Count { get; set; }
+    }
+
+    private class IntakeStatusCountModel
+    {
+        public string IntakeName { get; set; }
+        public string Status { get; set; }
+        public int Count { get; set; }
+    }
+}

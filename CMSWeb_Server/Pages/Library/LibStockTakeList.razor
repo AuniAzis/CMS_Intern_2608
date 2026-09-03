@@ -1,0 +1,262 @@
+@page "/libstocktakelist"
+@using Microsoft.AspNetCore.Identity
+@attribute [Authorize(Roles = "Librarian, SystemAdmin")]
+
+@inject ILibStockTakeSessionRepository _sessionRepository
+@inject ILibStockTakeScanRepository _scanRepository
+@inject ILibItemRepository _libItemRepository
+@inject ILibBorrowRepository _libBorrowRepository
+@inject IUserRepository _userRepository
+@inject UserManager<IdentityUser> UserManager
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _navigationManager
+
+<h3>Stock Take Records</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center"><img src="/images/loading.gif" /></div>
+}
+else
+{
+    <div class="mb-3">
+        <SfButton CssClass="e-primary" Content="Go to Stock Take" @onclick='() => _navigationManager.NavigateTo("/libstocktake")' />
+    </div>
+
+    <SfGrid DataSource="Sessions" AllowSorting AllowFiltering AllowPaging>
+        <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+        <GridPageSettings PageSize="15"></GridPageSettings>
+        <GridColumns>
+            <GridColumn HeaderText="#" Width="60" TextAlign="TextAlign.Center">
+                <Template>
+                    @{ var idx = Sessions.IndexOf(context as SessionRow) + 1; } @idx
+                </Template>
+            </GridColumn>
+            <GridColumn Field="@nameof(SessionRow.StartedAt)" HeaderText="Started" Width="180" Format="dd MMM yyyy HH:mm" />
+            <GridColumn Field="@nameof(SessionRow.EndedAt)" HeaderText="Ended" Width="180" Format="dd MMM yyyy HH:mm" />
+            <GridColumn Field="@nameof(SessionRow.Status)" HeaderText="Status" Width="100" />
+            <GridColumn Field="@nameof(SessionRow.StartedByName)" HeaderText="Started By" Width="180" />
+            <GridColumn Field="@nameof(SessionRow.TotalScans)" HeaderText="Total Scans" Width="110" TextAlign="TextAlign.Center" />
+            <GridColumn HeaderText="Action" Width="200" TextAlign="TextAlign.Center">
+                <Template>
+                    @{
+                        var row = context as SessionRow;
+                    }
+                    <SfButton CssClass="e-info e-small" Content="View" @onclick="() => ViewSession(row)" />
+                    @if (row.Status == "Closed")
+                    {
+                        <SfButton CssClass="e-success e-small ms-1" Content="Resume" @onclick="() => ResumeSession(row)" />
+                    }
+                </Template>
+            </GridColumn>
+        </GridColumns>
+    </SfGrid>
+
+    @if (ShowDetail && SelectedSession != null)
+    {
+        <hr />
+        <h4>Session Detail — @SelectedSession.StartedAt.ToString("dd MMM yyyy HH:mm") (@SelectedSession.Status)</h4>
+
+        <div class="mb-2 d-flex gap-2">
+            <SfButton CssClass="@(DetailFilter == "All" ? "e-primary e-small" : "e-outline e-small")" Content="All" @onclick='() => ApplyDetailFilter("All")' />
+            <SfButton CssClass="@(DetailFilter == "NotScanned" ? "e-danger e-small" : "e-outline e-small")" Content="Not Scanned" @onclick='() => ApplyDetailFilter("NotScanned")' />
+            <SfButton CssClass="@(DetailFilter == "Partial" ? "e-warning e-small" : "e-outline e-small")" Content="Partial" @onclick='() => ApplyDetailFilter("Partial")' />
+            <SfButton CssClass="@(DetailFilter == "Complete" ? "e-success e-small" : "e-outline e-small")" Content="Complete" @onclick='() => ApplyDetailFilter("Complete")' />
+        </div>
+
+        @if (IsLoadingDetail)
+        {
+            <div class="text-center"><img src="/images/loading.gif" /></div>
+        }
+        else
+        {
+            <SfGrid DataSource="FilteredDetailRows" AllowSorting AllowFiltering AllowExcelExport AllowPdfExport AllowPaging @ref="DetailGrid" Toolbar="@toolbar">
+                <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                <GridPageSettings PageSize="20"></GridPageSettings>
+                <GridColumns>
+                    <GridColumn HeaderText="#" Width="60" TextAlign="TextAlign.Center">
+                        <Template>
+                            @{ var idx = FilteredDetailRows.IndexOf(context as DetailRow) + 1; } @idx
+                        </Template>
+                    </GridColumn>
+                    <GridColumn Field="@nameof(DetailRow.Title)" HeaderText="Title" Width="250" />
+                    <GridColumn Field="@nameof(DetailRow.ISBN)" HeaderText="ISBN" Width="150" />
+                    <GridColumn Field="@nameof(DetailRow.ExpectedQty)" HeaderText="Expected" Width="100" TextAlign="TextAlign.Center" />
+                    <GridColumn Field="@nameof(DetailRow.ScannedQty)" HeaderText="Scanned" Width="100" TextAlign="TextAlign.Center" />
+                    <GridColumn Field="@nameof(DetailRow.Difference)" HeaderText="Diff" Width="80" TextAlign="TextAlign.Center" />
+                    <GridColumn Field="@nameof(DetailRow.ScanStatus)" HeaderText="Status" Width="120" TextAlign="TextAlign.Center">
+                        <Template>
+                            @{
+                                var r = context as DetailRow;
+                                var badgeClass = r.ScanStatus == "Complete" ? "bg-success" : r.ScanStatus == "Not Scanned" ? "bg-danger" : "bg-warning text-dark";
+                            }
+                            <span class="badge @badgeClass">@r.ScanStatus</span>
+                        </Template>
+                    </GridColumn>
+                    <GridColumn Field="@nameof(DetailRow.Borrowers)" HeaderText="Borrowers (if missing)" Width="300" />
+                </GridColumns>
+                <GridEvents OnToolbarClick="OnDetailToolbarClick" TValue="DetailRow" />
+            </SfGrid>
+        }
+    }
+}
+
+@code {
+    private bool IsLoading = true;
+    private bool IsLoadingDetail = false;
+    private bool ShowDetail = false;
+
+    private List<SessionRow> Sessions = new();
+    private SessionRow? SelectedSession;
+    private List<DetailRow> DetailRows = new();
+    private List<DetailRow> FilteredDetailRows = new();
+    private SfGrid<DetailRow>? DetailGrid;
+    private string DetailFilter = "All";
+
+    private List<object> toolbar = new List<object> { "Search", "ExcelExport", "PdfExport" };
+
+    class SessionRow
+    {
+        public int Id { get; set; }
+        public DateTime StartedAt { get; set; }
+        public DateTime? EndedAt { get; set; }
+        public string Status { get; set; } = string.Empty;
+        public string StartedByName { get; set; } = string.Empty;
+        public int TotalScans { get; set; }
+    }
+
+    class DetailRow
+    {
+        public int LibItemId { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string ISBN { get; set; } = string.Empty;
+        public int ExpectedQty { get; set; }
+        public int ScannedQty { get; set; }
+        public int Difference => ScannedQty - ExpectedQty;
+        public string ScanStatus => ScannedQty == 0 ? "Not Scanned" : ScannedQty >= ExpectedQty ? "Complete" : "Partial";
+        public string Borrowers { get; set; } = string.Empty;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadSessions();
+        IsLoading = false;
+    }
+
+    private async Task LoadSessions()
+    {
+        var all = (await _sessionRepository.GetAll()).ToList();
+        Sessions.Clear();
+        foreach (var s in all)
+        {
+            var startedByName = await _userRepository.GetDerivedName(s.StartedByUserId);
+            var scans = await _scanRepository.GetBySession(s.Id);
+            Sessions.Add(new SessionRow
+            {
+                Id = s.Id,
+                StartedAt = s.StartedAt,
+                EndedAt = s.EndedAt,
+                Status = s.Status,
+                StartedByName = startedByName ?? string.Empty,
+                TotalScans = scans.Count()
+            });
+        }
+    }
+
+    private async Task ViewSession(SessionRow row)
+    {
+        if (row.Status == "Active")
+        {
+            _navigationManager.NavigateTo("/libstocktake");
+            return;
+        }
+
+        SelectedSession = row;
+        ShowDetail = true;
+        IsLoadingDetail = true;
+        DetailFilter = "All";
+        StateHasChanged();
+
+        DetailRows.Clear();
+        var scans = (await _scanRepository.GetBySession(row.Id)).ToList();
+        var scanGroups = scans.GroupBy(s => s.LibItemId).ToDictionary(g => g.Key, g => g.Count());
+
+        // Get ALL library items to show unscanned books too
+        var allItems = (await _libItemRepository.GetAll()).ToList();
+
+        foreach (var item in allItems)
+        {
+            var expected = item.TotalQuantity ?? 0;
+            var scanned = scanGroups.ContainsKey(item.Id) ? scanGroups[item.Id] : 0;
+            string borrowers = string.Empty;
+            if (scanned < expected)
+            {
+                var currentBorrowers = await _libBorrowRepository.GetCurrentBorrowersByLibItem(item.Id);
+                var names = await LoadBorrowerNames(currentBorrowers);
+                borrowers = string.Join(", ", names);
+            }
+            DetailRows.Add(new DetailRow
+            {
+                LibItemId = item.Id,
+                Title = item.Title,
+                ISBN = item.ISBN ?? string.Empty,
+                ExpectedQty = expected,
+                ScannedQty = scanned,
+                Borrowers = borrowers
+            });
+        }
+
+        ApplyDetailFilter(DetailFilter);
+        IsLoadingDetail = false;
+        StateHasChanged();
+    }
+
+    private void ApplyDetailFilter(string filter)
+    {
+        DetailFilter = filter;
+        FilteredDetailRows = filter switch
+        {
+            "NotScanned" => DetailRows.Where(d => d.ScannedQty == 0 && d.ExpectedQty > 0).ToList(),
+            "Partial" => DetailRows.Where(d => d.ScannedQty > 0 && d.ScannedQty < d.ExpectedQty).ToList(),
+            "Complete" => DetailRows.Where(d => d.ScannedQty >= d.ExpectedQty && d.ExpectedQty > 0).ToList(),
+            _ => DetailRows.ToList()
+        };
+    }
+
+    private async Task ResumeSession(SessionRow row)
+    {
+        // Check if there's already an active session
+        var active = await _sessionRepository.GetActive();
+        if (active != null)
+        {
+            await _jsRuntime.ToastrError("Another session is already active. Please close it first.");
+            return;
+        }
+
+        await _sessionRepository.Reopen(row.Id);
+        await _jsRuntime.ToastrSuccess("Session resumed. Redirecting to Stock Take...");
+        _navigationManager.NavigateTo("/libstocktake");
+    }
+
+    private async Task<List<string>> LoadBorrowerNames(IEnumerable<LibBorrowDTO> borrows)
+    {
+        var tasks = borrows
+            .Where(b => b.UserId.HasValue)
+            .Select(b => _userRepository.GetDerivedName(b.UserId.Value));
+        var names = await Task.WhenAll(tasks);
+        return names.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().ToList();
+    }
+
+    private async void OnDetailToolbarClick(ClickEventArgs args)
+    {
+        if (DetailGrid == null) return;
+        if (args.Item.Id.Contains("excel"))
+        {
+            await DetailGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("pdf"))
+        {
+            await DetailGrid.ExportToPdfAsync();
+        }
+    }
+}

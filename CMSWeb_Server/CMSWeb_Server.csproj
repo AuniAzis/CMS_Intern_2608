@@ -1,0 +1,76 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>18671869-2ee5-4a3b-b7aa-76a5fda607db</UserSecretsId>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="StudentDataAdaptor.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Remove="Pages\Library\TestPage.razor" />
+    <Content Remove="Pages\Order\OrderDetails.razor" />
+    <Content Remove="Pages\Order\OrderList.razor" />
+    <Content Remove="Pages\Report\ReportEnrollStudent.razor" />
+    <Content Remove="Pages\SLDNAttendance\SLDNClassAttandanceStudent.razor" />
+    <Content Remove="Pages\User\UserRoleList.razor" />
+	  <Content Remove="Pages\PLO\PloResultStudentUpsert.razor" />
+	  <Content Remove="Pages\Report\ReportEnrollStudent.razor" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AutoMapper.Extensions.Microsoft.DependencyInjection" Version="11.0.0" />
+    <PackageReference Include="Azure.Storage.Blobs" Version="12.14.1" />
+    <PackageReference Include="ClosedXML" Version="0.102.0" />
+    <PackageReference Include="MailKit" Version="3.4.3" />
+    <PackageReference Include="Microcharts" Version="0.9.5.9" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="6.0.8" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="6.0.8" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.UI" Version="6.0.8" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="6.0.8">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="6.0.8" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="6.0.8">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.VisualStudio.Web.CodeGeneration.Design" Version="6.0.8" />
+    <PackageReference Include="QuestPDF" Version="2024.12.1" />
+    <PackageReference Include="RestSharp" Version="110.2.0" />
+    <PackageReference Include="SendGrid" Version="9.28.1" />
+    <PackageReference Include="SkiaSharp" Version="2.88.8" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.8" />
+    <PackageReference Include="Syncfusion.Blazor" Version="32.1.24" />
+    <PackageReference Include="Syncfusion.Blazor.BarcodeGenerator" Version="25.2.7" />
+    <PackageReference Include="Syncfusion.Blazor.Buttons" Version="25.2.7" />
+    <PackageReference Include="Syncfusion.Blazor.Charts" Version="25.2.7" />
+    <PackageReference Include="Syncfusion.Blazor.Grid" Version="25.2.7" />
+    <PackageReference Include="Syncfusion.Blazor.Layouts" Version="25.2.7" />
+    <PackageReference Include="Syncfusion.Blazor.PdfViewerServer.Windows" Version="25.2.7" />
+    <PackageReference Include="Syncfusion.Blazor.PivotTable" Version="25.2.7" />
+    <PackageReference Include="Syncfusion.Blazor.RichTextEditor" Version="25.2.7" />
+    <PackageReference Include="Syncfusion.Blazor.Themes" Version="25.2.7" />
+    <PackageReference Include="Syncfusion.DocIO.Net.Core" Version="25.2.7" />
+    <PackageReference Include="Syncfusion.DocIORenderer.Net.Core" Version="25.2.7" />
+    <PackageReference Include="Syncfusion.Pdf.Net.Core" Version="25.2.7" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CMS_Business\CMS_Business.csproj" />
+    <ProjectReference Include="..\CMS_DataAccess\CMS_DataAccess.csproj" />
+    <ProjectReference Include="..\CMS_Models\CMS_Models.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Pages\Order\" />
+    <Folder Include="wwwroot\images\product\" />
+  </ItemGroup>
+
+</Project>

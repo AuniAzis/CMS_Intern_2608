@@ -1,0 +1,544 @@
+﻿@page "/admin/announcements"
+
+@using System.Linq
+@using Microsoft.AspNetCore.Identity;
+@using Microsoft.AspNetCore.Identity.UI.Services;
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@inject IJSRuntime _jsRuntime
+@inject Microsoft.JSInterop.IJSRuntime JS
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+
+@inject IUserRepository _userRepository
+@inject IAnnouncementRepository _announcementRepository
+@attribute [Authorize(Roles = "SystemAdmin, Registry")]
+
+<h3>Annoucements</h3>
+<hr />
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+
+else
+{
+    <SfGrid @ref="SfAnnouncementGrid" DataSource="GridData"
+            Toolbar="@toolbarItems"
+            AllowSorting="true"
+            AllowPaging="true"
+            EnableStickyHeader="false"
+            AllowTextWrap="true"
+            GridLines="GridLine.Both">
+
+        <GridPageSettings PageCount="20" PageSizes="true"></GridPageSettings>
+
+        <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    RowSelected="RowSelectHandler"
+                    TValue="AnnouncementDTO">
+        </GridEvents>
+
+        <GridSortSettings AllowUnsort="false">
+            <GridSortColumns>
+                <GridSortColumn Field="DateCreated" Direction="SortDirection.Descending"></GridSortColumn>
+            </GridSortColumns>
+        </GridSortSettings>
+
+        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Dialog"
+                          AllowAdding="true"
+                          AllowEditing="true"
+                          AllowDeleting="true">
+            <HeaderTemplate>
+                <span style="font-size:18px;">@(GetEditDialogHeaderText(context as AnnouncementDTO))</span>
+            </HeaderTemplate>
+
+            <FooterTemplate>
+                <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                <SfButton OnClick="@Cancel">Cancel</SfButton>
+            </FooterTemplate>
+
+            <Template>
+                @{
+                    var announcement = (context as AnnouncementDTO);
+                    <div class="d-flex flex-column gap-3 mb-3 mt-1">
+                        <div class="mb-3">
+                            <label class="form-label" style="color:Dimgrey; font-weight:600;">Title:</label>
+                            <SfTextBox @bind-Value="@((context as AnnouncementDTO).Title)" Placeholder="Give it a meaningful title..." Width="200" Multiline="true"></SfTextBox>
+                        </div>
+
+                        <div class ="mb-3"style="flex-grow: 1;" >
+                            <label class="form-label" style="color:Dimgrey; font-weight:600;">Description:</label>
+                            <SfRichTextEditor ID="Description"
+                                              @bind-Value="@((context as AnnouncementDTO).Description)"
+                                              Placeholder="*Tip: Drag the bottom-right corner to resize text window"
+                                              EnableResize="true"
+                                              ShowCharCount="true"
+                                              Width="100%">
+                                <RichTextEditorToolbarSettings Items="@sfRichTextToolbar" Type="ToolbarType.Expand" EnableFloating="false">
+                                </RichTextEditorToolbarSettings>
+                            </SfRichTextEditor>
+                        </div>
+                       
+                        <div class="row mb-3">
+                            <div class="col-md-5">
+                                <label class="form-label" style="color:Dimgrey; font-weight:600;">Has an expiry date?</label>
+                                <SfDatePicker @bind-Value="@((context as AnnouncementDTO).ExpiryDate)"
+                                              TValue="DateTime?"
+                                              Placeholder="Expiry Date"
+                                              FloatLabelType="@FloatLabelType.Never"
+                                              Format="dd-MM-yyyy"
+                                              Start="@CalendarView.Year">
+                                </SfDatePicker>
+                                <small class="form-text text-muted">Hint: Default expiry date is 3 months.</small> <!-- Hint text -->
+                            </div>
+                            <div class="col-md-1"></div>
+                            <div class="col-md-6 mt-5 mt-md-0">
+                                <label class="form-label" style="color:Dimgrey; font-weight:600;">Is this a Public Announcement?</label>
+                                <br>
+                                <SfCheckBox @bind-Checked="@((context as AnnouncementDTO).IsPublicAnnouncement)">Yes</SfCheckBox>
+                                <br>
+                                <small class="form-text text-muted">Hint: Public Announcements can be viewed without log in.</small> <!-- Hint text -->
+                            </div>
+                        </div>
+     
+                        <hr style="height: 1px; border: none; background-color: darkgrey;">
+                        <div>
+                            <label class="form-label" style="color:Dimgrey; font-weight:600;">Mark this announcement as Expired?</label>
+                            <br>
+                            <SfCheckBox @bind-Checked="@((context as AnnouncementDTO).IsExpired)">Yes</SfCheckBox>
+                        </div>
+                    </div>
+
+                }
+
+            </Template>
+
+        </GridEditSettings>
+
+        
+        <GridTemplates>
+            <DetailTemplate>
+                @{
+                    var announcement = (context as AnnouncementDTO);
+                    <table class="detailtable" width="100%">
+
+                        <colgroup>
+                            <col width="100%">
+                        </colgroup>
+                        <tbody>
+                            <tr>
+                                <td>
+                                    <span style="font-weight: 600; font-size: 14px">Description: </span>
+                                    <hr>
+                                    @{
+                                        var description = (context as AnnouncementDTO).Description;
+                                    }
+                                    <div style="white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word;">
+                                        @((MarkupString)description)
+                                    </div>
+                            
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                }
+            </DetailTemplate>
+        </GridTemplates>
+
+        <GridColumns>
+            <GridColumn Field=@nameof(AnnouncementDTO.Id) Visible="false" IsPrimaryKey="true" AllowAdding="false" HeaderText="ID"></GridColumn>
+        
+            <GridColumn Field=@nameof(AnnouncementDTO.Title) HeaderText="Title" Width="150"></GridColumn>
+       
+            <GridColumn HeaderText="Created Date" Field=@nameof(AnnouncementDTO.DateCreated)
+                        Width="50" Format="dd-MM-yyyy" Visible="true">
+                <EditTemplate>
+                    <SfDatePicker TValue="DateTime"
+                                  Placeholder="Date"
+                                  FloatLabelType="@FloatLabelType.Auto"
+                                  Format="dd-MM-yyyy"
+                                  Start="@CalendarView.Year"
+                    @bind-Value="@((context as AnnouncementDTO).DateCreated)">
+                    </SfDatePicker>
+                    <ValidationMessage For="() => (context as AnnouncementDTO).DateCreated"></ValidationMessage>
+                </EditTemplate>
+            </GridColumn>
+
+            <GridColumn HeaderText="Expiry Date" Field=@nameof(AnnouncementDTO.ExpiryDate)
+                        Width="50" Format="dd-MM-yyyy" Visible="true">
+                <EditTemplate>
+                    <SfDatePicker TValue="DateTime?"
+                                  Placeholder="Date"
+                                  FloatLabelType="@FloatLabelType.Never"
+                                  Format="dd-MM-yyyy"
+                                  Start="@CalendarView.Year"
+                    @bind-Value="@((context as AnnouncementDTO).ExpiryDate)">
+                    </SfDatePicker>
+                    <ValidationMessage For="() => (context as AnnouncementDTO).ExpiryDate"></ValidationMessage>
+                </EditTemplate>
+            </GridColumn>
+
+            <GridColumn HeaderText="Expired?"
+                        Field="@nameof(AnnouncementDTO.IsExpired)"
+                        DisplayAsCheckBox="true"
+                        Width="50"
+                        TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+            </GridColumn>
+
+            <GridColumn HeaderText="For Public?"
+                        Field="@nameof(AnnouncementDTO.IsPublicAnnouncement)"
+                        DisplayAsCheckBox="true"
+                        Width="50" 
+                        TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+            </GridColumn>
+
+            <GridColumn HeaderText="Quick Actions" Width="60" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                <GridCommandColumns>
+                    <GridCommandColumn Type="CommandButtonType.Edit"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                                        IconCss = "e-icons e-edit",
+                                                                        CssClass ="e-flat"
+                                                                    })">
+                    </GridCommandColumn>
+                    <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                                        IconCss = "e-icons e-delete",
+                                                                        CssClass ="e-flat"
+                                                                    })">
+                    </GridCommandColumn>
+                    <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                                        IconCss = "e-icons e-update",
+                                                                        CssClass ="e-flat"
+                                                                    })">
+                    </GridCommandColumn>
+                    <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                                        IconCss = "e-icons e-cancel-icon",
+                                                                        CssClass ="e-flat"
+                                                                    })">
+                    </GridCommandColumn>
+                </GridCommandColumns>
+            </GridColumn>
+        </GridColumns>
+        <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+    </SfGrid>
+
+    <SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+        <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+        <DialogTemplates>
+            <Header> Delete this Annoucement?</Header>
+            <Content> You are about to Delete a Record @selectedRowData ?</Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+            <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+}
+<br />
+<br />
+
+<head>
+    <style type="text/css" class="cssStyles">
+        .detailtable td {
+            font-size: 14px;
+            padding: 4px;
+            /* Removed max-width, overflow, text-overflow, and white-space properties */
+        }
+
+    </style>
+</head>
+
+
+@code {
+    #region ======= DECLARATIONS ===========
+    // Page
+    public bool IsLoading { get; set; } = true;
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+
+    //Validation
+    private bool validationFailed = false;
+
+    // Grid
+    private SfGrid<AnnouncementDTO>? SfAnnouncementGrid { get; set; }
+    private IEnumerable<AnnouncementDTO> GridData { get; set; }
+    private AnnouncementDTO Announcements = new AnnouncementDTO();
+
+    #endregion ======= DECLARATIONS ===========
+
+
+    #region ========== GRID CRUD LOGIC ===============
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        toolbarItems = await GetToolbarItems();
+        await LoadAnnouncementsGridData();
+
+        VisibleProp = false;
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+
+    public async Task LoadAnnouncementsGridData()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        IEnumerable<AnnouncementDTO> unorderedAnnData;
+        unorderedAnnData = await _announcementRepository.GetAll_Annoucement();
+
+        GridData = unorderedAnnData.OrderByDescending(o => o.DateCreated).ToList();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<AnnouncementDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach (AnnouncementDTO obj in addedRecords)
+        {
+            await _announcementRepository.Create_Announcement(obj);
+        }
+        foreach (AnnouncementDTO obj in updatedRecords)
+        {
+            await _announcementRepository.Update_Announcement(obj);
+        }
+        foreach (AnnouncementDTO obj in deletedRecords)
+        {
+            await _announcementRepository.Delete_Announcement(obj.Id);
+        }
+
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<AnnouncementDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.ToString() == "Add") // set default values when user add a new record.
+        {
+            args.Data.CreatedByUserId = currentUserId; // default to current user
+            args.Data.DateCreated = DateTime.UtcNow.AddHours(8);
+
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            // Input Validations
+            Announcements = args.Data; 
+            await SubmitValidation();
+
+            // Check if any validation failed
+            if (validationFailed)
+            {
+                args.Cancel = true;
+                return;
+            }
+
+            // default values
+            args.Data.DateUpdated = DateTime.UtcNow.AddHours(8);
+
+            if (args.Action == "Add")
+            {
+                await _announcementRepository.Create_Announcement(args.Data);
+                await _jsRuntime.ToastrSuccess("New data added succesfully!");
+                StateHasChanged();
+            }
+            else if (args.Action == "Edit")
+            {
+                await _announcementRepository.Update_Announcement(args.Data);
+                await _jsRuntime.ToastrSuccess("Data edited successfully!");
+                StateHasChanged();
+            }
+
+            //GridData = GridData.Append(args.Data).ToList(); // Update GridData list
+            await LoadAnnouncementsGridData();
+            StateHasChanged();
+            SfAnnouncementGrid?.Refresh(); // Refresh SfGrid
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<AnnouncementDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save)
+            || args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Refresh))
+        {
+            if ((args.Action == "Add") || (args.Action == "Edit"))
+            {
+                await LoadAnnouncementsGridData();
+                SfAnnouncementGrid?.Refresh();
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task SubmitValidation()
+    {
+        validationFailed = false; // Reset the flag at the beginning of the validation
+
+        if (string.IsNullOrWhiteSpace(Announcements.Title))
+        {
+            await _jsRuntime.ToastrError("Please enter a Title for the announcement!");
+            validationFailed = true;
+        }
+
+        if (string.IsNullOrWhiteSpace(Announcements.Description))
+        {
+            await _jsRuntime.ToastrError("Please enter a Description for the announcement!");
+            validationFailed = true;
+        }
+    }
+
+    #endregion ========== GRID CRUD LOGIC ===============
+
+
+    #region ========== GRID TOOLS =============
+    private List<object> toolbarItems = new List<object>();
+    private async Task<List<object>> GetToolbarItems()
+    {
+        var toolbarItems = new List<object>();
+
+        toolbarItems.Add("Add");
+        toolbarItems.Add("Search");
+
+        return toolbarItems;
+    }
+
+    public List<ToolbarItemModel> sfRichTextToolbar { get; set; } = new List<ToolbarItemModel>()
+    {
+        new ToolbarItemModel() { Command = ToolbarCommand.Bold },
+        new ToolbarItemModel() { Command = ToolbarCommand.Italic },
+        new ToolbarItemModel() { Command = ToolbarCommand.Underline },
+        new ToolbarItemModel() { Command = ToolbarCommand.Formats },
+        new ToolbarItemModel() { Command = ToolbarCommand.NumberFormatList},
+        new ToolbarItemModel() { Command = ToolbarCommand.BulletFormatList },
+        new ToolbarItemModel() { Command = ToolbarCommand.CreateTable },
+        new ToolbarItemModel() { Command = ToolbarCommand.CreateLink },
+        new ToolbarItemModel() { Command = ToolbarCommand.FullScreen }
+    };
+
+    private string GetEditDialogHeaderText(AnnouncementDTO obj)
+    {
+        if (obj.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add a new announcement:";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {obj.Title}";
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfAnnouncementGrid.CloseEditAsync();
+    }
+
+    private async Task Save()
+    {
+        await SfAnnouncementGrid.EndEditAsync();
+    }
+ 
+    #endregion ========== GRID TOOLS =============
+
+
+    #region ========== USER MANAGEMENT ============
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail;
+    //private
+    //private string currentUserEmail = String.Empty;
+
+    //class UserLookup
+    //{
+    //    public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+    //    public string Email { get; set; }
+    //    public string Name { get; set; }
+    //}
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users
+        List<UserLookup> userListUnsorted = new List<UserLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserLookup userData = new UserLookup();
+            userData.AssignedToUserId = new Guid(u.Id);
+            userData.Email = u.Email;
+            userListUnsorted.Add(userData);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+    #endregion ========== USER MANAGEMENT ============
+
+
+    #region ====== DELETE_CONFIRMATION =======
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+
+    public void RowSelectHandler(RowSelectEventArgs<AnnouncementDTO> Args)
+    {
+        selectedRowData = Args.Data.Title;
+    }
+
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _announcementRepository.Delete_Announcement((int)selectedRowId);   // delete from appropriate repository
+        await _jsRuntime.ToastrSuccess("Record deleted!");
+        await confirmDeleteDialog.HideAsync();
+        await LoadAnnouncementsGridData();                              // reload data for the SfGrid
+        SfAnnouncementGrid?.Refresh();
+        StateHasChanged();
+        enableDeleteConfirmation = true;
+
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+}
+
+

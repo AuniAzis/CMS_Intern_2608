@@ -1,0 +1,222 @@
+@page "/resultslipdata-gpa-update"
+
+@inject IResultSlipDataRepository _resultSlipDataRepository
+@inject ISemesterRepository _semesterRepository
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IJSRuntime _jsRuntime
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin")]
+
+<h3><span class="oi oi-pencil me-2"></span>Update GPA / CGPA (Result Slip Data)</h3>
+<p class="text-muted mb-3">Search by semester, then edit GPA and CGPA values for students.</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1200px">
+        <div class="row mb-3">
+            <div class="col-md-4">
+                <SfDropDownList Placeholder="Select Semester" FloatLabelType="@FloatLabelType.Auto"
+                    @bind-Value="@filterSemesterId" ID="SemesterId"
+                    DataSource="semesterLookupData" TItem="SemesterLookup"
+                    AllowFiltering="true"
+                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                    TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="SemesterId"></DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2" style="margin-top:24px">
+                <SfButton Content="Load" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="OnLoadData"></SfButton>
+            </div>
+        </div>
+
+        @if (HasLoadedData)
+        {
+            <SfGrid @ref="SfTableGrid" DataSource="@tableData" AllowSorting="true" AllowFiltering="true"
+                    AllowExcelExport="true" AllowPdfExport="true" Toolbar="@toolbar">
+                <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Excel"></GridFilterSettings>
+                <GridEvents OnToolbarClick="ToolbarClickHandler" TValue="ResultSlipDataRow"></GridEvents>
+                <GridColumns>
+                    <GridColumn Field="@nameof(ResultSlipDataRow.Id)" HeaderText="ID" Width="70" IsPrimaryKey="true" Visible="false"></GridColumn>
+                    <GridColumn Field="@nameof(ResultSlipDataRow.StudentId)" HeaderText="Student ID" Width="100"></GridColumn>
+                    <GridColumn Field="@nameof(ResultSlipDataRow.StudentNumber)" HeaderText="Student No." Width="130"></GridColumn>
+                    <GridColumn Field="@nameof(ResultSlipDataRow.StudentName)" HeaderText="Student Name" Width="200"></GridColumn>
+                    <GridColumn Field="@nameof(ResultSlipDataRow.GPA)" HeaderText="GPA" Width="100" Format="N2"></GridColumn>
+                    <GridColumn Field="@nameof(ResultSlipDataRow.CGPA)" HeaderText="CGPA" Width="100" Format="N2"></GridColumn>
+                    <GridColumn HeaderText="Action" Width="120">
+                        <Template>
+                            @{
+                                var row = (context as ResultSlipDataRow);
+                                <button class="btn btn-sm btn-primary" @onclick="() => OpenEditDialog(row)">
+                                    <span class="oi oi-pencil"></span> Edit
+                                </button>
+                            }
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+            </SfGrid>
+        }
+    </div>
+
+    @* Edit Dialog *@
+    <SfDialog Width="400px" IsModal="true" @bind-Visible="@ShowEditDialog" ShowCloseIcon="true" Header="Update GPA / CGPA">
+        <DialogTemplates>
+            <Content>
+                @if (editingRow != null)
+                {
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Student: @editingRow.StudentName (@editingRow.StudentNumber)</label>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">GPA</label>
+                        <SfNumericTextBox TValue="double" @bind-Value="@editGPA" Min="0" Max="4" Step="0.01" Format="N2"></SfNumericTextBox>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">CGPA</label>
+                        <SfNumericTextBox TValue="double?" @bind-Value="@editCGPA" Min="0" Max="4" Step="0.01" Format="N2"></SfNumericTextBox>
+                    </div>
+                }
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Save" IsPrimary="true" OnClick="SaveEdit"></DialogButton>
+            <DialogButton Content="Cancel" OnClick="() => ShowEditDialog = false"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+
+    @if (!string.IsNullOrEmpty(statusMessage))
+    {
+        <div class="alert @statusCss mt-3" role="alert">@statusMessage</div>
+    }
+}
+
+@code {
+    private SfGrid<ResultSlipDataRow> SfTableGrid;
+    private List<ResultSlipDataRow> tableData = new();
+    private IEnumerable<SemesterLookup> semesterLookupData = Enumerable.Empty<SemesterLookup>();
+
+    private int? filterSemesterId;
+    private bool IsLoading = true;
+    private bool HasLoadedData = false;
+    private bool ShowEditDialog = false;
+
+    private ResultSlipDataRow editingRow;
+    private double editGPA;
+    private double? editCGPA;
+
+    private string statusMessage = "";
+    private string statusCss = "alert-success";
+
+    private List<object> toolbar = new List<object> { "Search", "ExcelExport", "PdfExport" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        semesterLookupData = await _semesterRepository.GetLookup();
+        IsLoading = false;
+    }
+
+    private async Task OnLoadData()
+    {
+        if (filterSemesterId == null) return;
+
+        IsLoading = true;
+        HasLoadedData = false;
+        statusMessage = "";
+        StateHasChanged();
+
+        var resultSlipData = await _resultSlipDataRepository.GetAllBySemester((int)filterSemesterId);
+        tableData = new List<ResultSlipDataRow>();
+
+        foreach (var item in resultSlipData)
+        {
+            var student = await _studentRepository.Get(item.StudentId);
+            var enrollment = await _enrollmentRepository.GetLatestEnrollmentByStudentID(item.StudentId);
+
+            tableData.Add(new ResultSlipDataRow
+            {
+                Id = item.Id,
+                StudentId = item.StudentId,
+                SemesterId = item.SemesterId,
+                StudentNumber = enrollment?.StudentNumber ?? student?.StudentNumber ?? "-",
+                StudentName = student?.FormalName ?? "Unknown",
+                GPA = item.GPA,
+                CGPA = item.CGPA
+            });
+        }
+
+        tableData = tableData.OrderBy(x => x.StudentName).ToList();
+        HasLoadedData = true;
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private void OpenEditDialog(ResultSlipDataRow row)
+    {
+        editingRow = row;
+        editGPA = row.GPA;
+        editCGPA = row.CGPA;
+        ShowEditDialog = true;
+    }
+
+    private async Task SaveEdit()
+    {
+        if (editingRow == null) return;
+
+        try
+        {
+            var dto = new ResultSlipDataDTO
+            {
+                Id = editingRow.Id,
+                StudentId = editingRow.StudentId,
+                SemesterId = editingRow.SemesterId,
+                GPA = editGPA,
+                CGPA = editCGPA
+            };
+
+            await _resultSlipDataRepository.Update(dto);
+
+            editingRow.GPA = editGPA;
+            editingRow.CGPA = editCGPA;
+
+            statusMessage = $"GPA/CGPA updated successfully for {editingRow.StudentName}.";
+            statusCss = "alert-success";
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Error updating: {ex.Message}";
+            statusCss = "alert-danger";
+        }
+
+        ShowEditDialog = false;
+        StateHasChanged();
+    }
+
+    private async Task ToolbarClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (SfTableGrid == null) return;
+        if (args.Item.Id.Contains("excelexport", StringComparison.OrdinalIgnoreCase))
+            await SfTableGrid.ExportToExcelAsync();
+        else if (args.Item.Id.Contains("pdfexport", StringComparison.OrdinalIgnoreCase))
+            await SfTableGrid.ExportToPdfAsync();
+    }
+
+    public class ResultSlipDataRow
+    {
+        public int Id { get; set; }
+        public int StudentId { get; set; }
+        public int SemesterId { get; set; }
+        public string StudentNumber { get; set; } = "";
+        public string StudentName { get; set; } = "";
+        public double GPA { get; set; }
+        public double? CGPA { get; set; }
+    }
+}

@@ -1,0 +1,725 @@
+﻿@page "/reportsleads"
+
+@inject ICrmLeadsReportRepository _reportRepository
+@inject NavigationManager _navigationManager
+
+@using CMS_Common
+@using System.Linq
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin, Marketing, Counseling")]
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="container-fluid" style="width:1250px;">
+        <h3 class="card-title mb-3 ml-3">Leads Reports By Created Date</h3> @*The page title*@
+        <hr />
+        <SfDashboardLayout Columns="3">
+            <DashboardLayoutPanels>
+                @*--- For Lead/Year ---*@
+                <DashboardLayoutPanel Row="0" Column="0" SizeX="3">
+                    <HeaderTemplate>
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b> Select Year (YYYY): </b></span>
+                        <SfDatePicker TValue="DateTime?"
+                                  @bind-Value="@dateInDateTimeLeadCountYear"
+                                  Format="yyyy"
+                                  Start="@CalendarView.Decade"
+                                  Depth="@CalendarView.Decade"
+                                  Enabled=true
+                                  StrictMode="true"
+                                  Width="50%">
+                            <DatePickerEvents TValue="DateTime?"
+                                          ValueChange="@onLeadsByYearChange">
+                            </DatePickerEvents>
+                        </SfDatePicker>
+                        <SfButton CssClass="e-primary">Search</SfButton>
+                    </HeaderTemplate>
+                    <ContentTemplate>
+                        @if (LeadsCountYearChartData.Count() != 0)
+                        {
+                            <SfChart Title="@customLeadChartTitle" @ref="LeadsCountYearChart">
+                                <ChartPrimaryXAxis Title="@customLeadChartXAxisTitle"
+                                           ValueType="Syncfusion.Blazor.Charts.ValueType.Category"
+                                           EdgeLabelPlacement="EdgeLabelPlacement.Shift"
+                                           RangePadding="ChartRangePadding.None">
+                                </ChartPrimaryXAxis>
+                                <ChartPrimaryYAxis Title="Count"></ChartPrimaryYAxis>
+                                <ChartTooltipSettings Header="Leads Count"
+                                              Enable="true">
+                                </ChartTooltipSettings>
+                                <ChartSeriesCollection>
+                                    <ChartSeries DataSource="@LeadsCountYearChartData"
+                                         Type="Syncfusion.Blazor.Charts.ChartSeriesType.Column"
+                                         XName="MMM"
+                                         YName="Count"
+                                         Name="Leads">
+                                        <ChartMarker>
+                                            <ChartDataLabel Visible="true"
+                                                    Position="Syncfusion.Blazor.Charts.LabelPosition.Middle">
+                                            </ChartDataLabel>
+                                        </ChartMarker>
+                                    </ChartSeries>
+                                </ChartSeriesCollection>
+                                <ChartLegendSettings Visible="true"></ChartLegendSettings>
+                            </SfChart>
+                        }
+                        else
+                        {
+                            <div class="container" style="text-align: center;">
+                                <div style="color:#1f1d1d;">
+                                    <h6 style="margin:10px;">
+                                        Leads By Year
+                                    </h6>
+                                </div>
+                                <h5 style="margin:50px; background-color: #44d4b4">
+                                    No Data Available For The Selected Date
+                                </h5>
+                            </div>
+                        }
+                    </ContentTemplate>
+                </DashboardLayoutPanel>
+            </DashboardLayoutPanels>
+        </SfDashboardLayout>
+        <br>
+        <h3 class="card-title mb-3 ml-3">Leads Reports By Event Date</h3> @*The page title*@
+        <hr />
+        <SfDashboardLayout Columns="3">
+            <DashboardLayoutPanels>
+                @*--- For Lead/Year/Event ---*@
+                <DashboardLayoutPanel Row="0" Column="0" SizeX="3">
+                    <HeaderTemplate>
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b> Select Year (YYYY): </b></span>
+                        <SfDatePicker TValue="DateTime?"
+                                  @bind-Value="@dateInDateTimeLeadCountYearByEvent"
+                                  Format="yyyy"
+                                  Start="@CalendarView.Decade"
+                                  Depth="@CalendarView.Decade"
+                                  Enabled=true
+                                  StrictMode="true"
+                                  Width="50%">
+                            <DatePickerEvents TValue="DateTime?"
+                                          ValueChange="@onLeadsByYearEventChange">
+                            </DatePickerEvents>
+                        </SfDatePicker>
+                        <SfButton CssClass="e-primary">Search</SfButton>
+                    </HeaderTemplate>
+                    <ContentTemplate>
+                        @if (LeadsCountYearEventChartData.Count() != 0)
+                        {
+                            <SfChart Title="@customLeadByEventChartTitle" @ref="LeadsCountYearEventChart">
+                                <ChartPrimaryXAxis Title="@customLeadByEventChartXAxisTitle"
+                                           ValueType="Syncfusion.Blazor.Charts.ValueType.Category"
+                                           EdgeLabelPlacement="EdgeLabelPlacement.Shift"
+                                           RangePadding="ChartRangePadding.None">
+                                </ChartPrimaryXAxis>
+                                <ChartPrimaryYAxis Title="Count"></ChartPrimaryYAxis>
+                                <ChartTooltipSettings Header="Leads Count"
+                                              Enable="true">
+                                </ChartTooltipSettings>
+                                <ChartSeriesCollection>
+                                    <ChartSeries DataSource="@LeadsCountYearEventChartData"
+                                         Type="Syncfusion.Blazor.Charts.ChartSeriesType.Column"
+                                         XName="MMM"
+                                         YName="Count"
+                                         Name="Leads">
+                                        <ChartMarker>
+                                            <ChartDataLabel Visible="true"
+                                                    Position="Syncfusion.Blazor.Charts.LabelPosition.Middle">
+                                            </ChartDataLabel>
+                                        </ChartMarker>
+                                    </ChartSeries>
+                                </ChartSeriesCollection>
+                                <ChartLegendSettings Visible="true"></ChartLegendSettings>
+                            </SfChart>
+                        }
+                        else
+                        {
+                            <div class="container" style="text-align: center;">
+                                <div style="color:#1f1d1d;">
+                                    <h6 style="margin:10px;">
+                                        Leads By Year
+                                    </h6>
+                                </div>
+                                <h5 style="margin:50px; background-color: #44d4b4">
+                                    No Data Available For The Selected Date
+                                </h5>
+                            </div>
+                        }
+                    </ContentTemplate>
+                </DashboardLayoutPanel>
+            </DashboardLayoutPanels>
+        </SfDashboardLayout>
+        <br>
+        <h3 class="card-title mb-3 ml-3">Leads Reports By Lead Category</h3> @*The page title*@
+        <hr />
+        <SfDashboardLayout Columns="3">
+            <DashboardLayoutPanels>
+                @*--- For Lead/Year/Event ---*@
+                <DashboardLayoutPanel Row="0" Column="0" SizeX="3">
+                    <HeaderTemplate>
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b> Select Year (YYYY): </b></span>
+                        <SfDatePicker TValue="DateTime?"
+                                  @bind-Value="@dateInDateTimeLeadCountYearByLeadCategory"
+                                  Format="yyyy"
+                                  Start="@CalendarView.Decade"
+                                  Depth="@CalendarView.Decade"
+                                  Enabled=true
+                                  StrictMode="true"
+                                  Width="50%">
+                            <DatePickerEvents TValue="DateTime?"
+                                          ValueChange="@onLeadsByYearLeadCategoryChange">
+                            </DatePickerEvents>
+                        </SfDatePicker>
+                        <SfButton CssClass="e-primary">Search</SfButton>
+                    </HeaderTemplate>
+                    <ContentTemplate>
+                        @if (LeadsCountYearEventChartData.Count() != 0)
+                        {
+                            <SfChart Title="@customLeadByLeadCategoryChartTitle"  @ref="LeadsCountYearLeadCategoryChart">
+                                <ChartPrimaryXAxis Title="@customLeadByLeadCategoryChartXAxisTitle" 
+                                    ValueType="Syncfusion.Blazor.Charts.ValueType.Category"></ChartPrimaryXAxis>
+                                <ChartTooltipSettings Header="Count"
+                                                      Enable="true">
+                                </ChartTooltipSettings>
+                                <ChartSeriesCollection>
+                                    <ChartSeries DataSource="@LeadCountByLeadCategoryData" XName="MMM" YName="CountStudent" Name="Leads" Type="Syncfusion.Blazor.Charts.ChartSeriesType.StackingColumn">
+                                        <ChartMarker>
+                                            <ChartDataLabel Visible="true"
+                                                    Position="Syncfusion.Blazor.Charts.LabelPosition.Middle">
+                                            </ChartDataLabel>
+                                        </ChartMarker>
+                                    </ChartSeries>
+                                    <ChartSeries DataSource="@LeadCountByLeadCategoryData" XName="MMM" YName="CountTeacher" Name="Teacher" Type="Syncfusion.Blazor.Charts.ChartSeriesType.StackingColumn">
+                                        <ChartMarker>
+                                            <ChartDataLabel Visible="true"
+                                                    Position="Syncfusion.Blazor.Charts.LabelPosition.Middle">
+                                            </ChartDataLabel>
+                                        </ChartMarker>
+                                    </ChartSeries>
+                                    <ChartSeries DataSource="@LeadCountByLeadCategoryData" XName="MMM" YName="CountAdult" Name="Walk-in Adult/Parent" Type="Syncfusion.Blazor.Charts.ChartSeriesType.StackingColumn">
+                                        <ChartMarker>
+                                            <ChartDataLabel Visible="true"
+                                                    Position="Syncfusion.Blazor.Charts.LabelPosition.Middle">
+                                            </ChartDataLabel>
+                                        </ChartMarker>
+                                    </ChartSeries>
+                                </ChartSeriesCollection>
+                                <ChartLegendSettings Visible="true"></ChartLegendSettings>
+                            </SfChart>
+                        }
+                        else
+                        {
+                            <div class="container" style="text-align: center;">
+                                <div style="color:#1f1d1d;">
+                                    <h6 style="margin:10px;">
+                                        Leads By Year
+                                    </h6>
+                                </div>
+                                <h5 style="margin:50px; background-color: #44d4b4">
+                                    No Data Available For The Selected Date
+                                </h5>
+                            </div>
+                        }
+                    </ContentTemplate>
+                </DashboardLayoutPanel>
+            </DashboardLayoutPanels>
+        </SfDashboardLayout>
+        <br>
+        <h3 class="card-title mb-3 ml-3">Leads Reports By Open Day</h3> @*The page title*@
+        <hr />
+        <SfDashboardLayout Columns="3">
+            <DashboardLayoutPanels>
+                @*--- For Lead/Year/Event ---*@
+                <DashboardLayoutPanel Row="0" Column="0" SizeX="3">
+                    <HeaderTemplate>
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b> Select Year (YYYY): </b></span>
+
+                        <SfDatePicker TValue="DateTime?"
+                                  @bind-Value="@dateInDateTimeLeadCountYearByEvent"
+                                  Format="yyyy"
+                                  Start="@CalendarView.Decade"
+                                  Depth="@CalendarView.Decade"
+                                  Enabled=true
+                                  StrictMode="true"
+                                  Width="50%">
+                            <DatePickerEvents TValue="DateTime?"
+                                          ValueChange="@onLeadsByYearEventLeadCategoryChange">
+                            </DatePickerEvents>
+                        </SfDatePicker>
+                        <SfButton CssClass="e-primary">Search</SfButton>
+                    </HeaderTemplate>
+                    <ContentTemplate>
+                        @if (LeadCountByEventLeadCategoryData.Count() != 0)
+                        {
+                            <SfChart @ref="LeadsCountYearEventLeadCategoryChart">
+                                <ChartPrimaryXAxis Title="Month"
+                                           ValueType="Syncfusion.Blazor.Charts.ValueType.Category"
+                                           EdgeLabelPlacement="EdgeLabelPlacement.Shift"
+                                           RangePadding="ChartRangePadding.None"
+                                >
+                                </ChartPrimaryXAxis>
+                                <ChartPrimaryYAxis Title="Count"></ChartPrimaryYAxis>
+                                
+                                <ChartSeriesCollection>
+                                    <ChartSeries DataSource="@LeadCountByEventLeadCategoryData" XName="MMM" YName="CountStudent" Name="Student"
+                                         Type="Syncfusion.Blazor.Charts.ChartSeriesType.StackingColumn">
+                                        <ChartMarker>
+                                            <ChartDataLabel Visible="true"
+                                                    Position="Syncfusion.Blazor.Charts.LabelPosition.Middle">
+                                            </ChartDataLabel>
+                                        </ChartMarker>
+                                    </ChartSeries>
+                                    <ChartSeries DataSource="@LeadCountByEventLeadCategoryData" XName="MMM" YName="CountTeacher" Name="Teacher"
+                                         Type="Syncfusion.Blazor.Charts.ChartSeriesType.StackingColumn">
+                                        <ChartMarker>
+                                            <ChartDataLabel Visible="true"
+                                                    Position="Syncfusion.Blazor.Charts.LabelPosition.Middle">
+                                            </ChartDataLabel>
+                                        </ChartMarker>
+                                    </ChartSeries>
+                                    <ChartSeries DataSource="@LeadCountByEventLeadCategoryData" XName="MMM" YName="CountAdult" Name="Walkin Adult"
+                                         Type="Syncfusion.Blazor.Charts.ChartSeriesType.StackingColumn">
+                                        <ChartMarker>
+                                            <ChartDataLabel Visible="true"
+                                                    Position="Syncfusion.Blazor.Charts.LabelPosition.Middle">
+                                            </ChartDataLabel>
+                                        </ChartMarker>
+                                    </ChartSeries>
+                                </ChartSeriesCollection>
+                                <ChartTooltipSettings Enable="true"> </ChartTooltipSettings>
+                                <ChartLegendSettings Visible="true"></ChartLegendSettings>
+                            </SfChart>
+                        }
+                        else
+                        {
+                            <div class="container" style="text-align: center;">
+                                <div style="color:#1f1d1d;">
+                                    <h6 style="margin:10px;">
+                                        Leads By Year
+                                    </h6>
+                                </div>
+                                <h5 style="margin:50px; background-color: #44d4b4">
+                                    No Data Available For The Selected Date
+                                </h5>
+                            </div>
+                        }
+                    </ContentTemplate>
+                </DashboardLayoutPanel>
+            </DashboardLayoutPanels>
+        </SfDashboardLayout>
+        
+        <br />
+       
+        <SfDashboardLayout Columns="4">
+            <DashboardLayoutPanels>
+                @*--- For Lead/Year/Event ---*@
+                <DashboardLayoutPanel Row="1" Column="0" SizeX="2">
+                    <ContentTemplate>
+                        @if (HotLeadCount2023Data.Count() != 0)
+                        {
+                            <SfAccumulationChart Title="Hot Lead Reports by Event Category (2023)" @ref="HotLeadCount2023Chart">
+                                <AccumulationChartEvents OnPointClick="HandleChartPointClick"></AccumulationChartEvents>
+                                <AccumulationChartSeriesCollection>
+                                    <AccumulationChartSeries DataSource="@HotLeadCount2023Data"
+                                                             XName="EventCategoryName"
+                                                             YName="CountAge19"
+                                                             Name="EventCategoryName"
+                                                             Type="AccumulationType.Pie"
+                                                             InnerRadius="40%">
+                                        <AccumulationDataLabelSettings Visible="true"
+                                                                       Position="AccumulationLabelPosition.Outside">
+                                        </AccumulationDataLabelSettings>
+                                    </AccumulationChartSeries>
+                                </AccumulationChartSeriesCollection>
+                                <AccumulationChartTooltipSettings Enable="true"></AccumulationChartTooltipSettings>
+                                <AccumulationChartLegendSettings Visible="true"></AccumulationChartLegendSettings>
+                            </SfAccumulationChart>
+                        }
+                        
+                    </ContentTemplate>
+                </DashboardLayoutPanel>
+                @*--- For Lead/Year/Event ---*@
+                <DashboardLayoutPanel Row="1" Column="3" SizeX="2">
+                    <ContentTemplate>
+                        @if (HotLeadCount2024Data.Count() != 0)
+                        {
+                            <SfAccumulationChart Title="Hot Lead Reports by Event Category (2024)" @ref="HotLeadCount2024Chart">
+                                <AccumulationChartSeriesCollection>
+                                    <AccumulationChartSeries DataSource="@HotLeadCount2024Data"
+                                                             XName="EventCategoryName"
+                                                             YName="CountAge18"
+                                                             Name="EventCategoryName"
+                                                             Type="AccumulationType.Pie"
+                                                             InnerRadius="40%">
+                                        <AccumulationDataLabelSettings Visible="true"
+                                                                       Position="AccumulationLabelPosition.Outside">
+                                        </AccumulationDataLabelSettings>
+                                    </AccumulationChartSeries>
+                                </AccumulationChartSeriesCollection>
+                                <AccumulationChartTooltipSettings Enable="true"></AccumulationChartTooltipSettings>
+                                <AccumulationChartLegendSettings Visible="true"></AccumulationChartLegendSettings>
+                            </SfAccumulationChart>
+                        }
+
+                    </ContentTemplate>
+                </DashboardLayoutPanel>
+            </DashboardLayoutPanels>
+        </SfDashboardLayout>
+        
+        <br>
+        @*------Pie chart--------*@
+        <SfDashboardLayout Columns="4">
+            <DashboardLayoutPanels>
+                @*--- For Lead/Category ---*@
+                <DashboardLayoutPanel Row="1" Column="0" SizeX="2">
+                    <HeaderTemplate>
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b> Select Date (MMM YYYY): </b></span>
+                        <SfDatePicker TValue="DateTime?"
+                                  @bind-Value="@dateInDateTimeLeadCountCategory"
+                                  Format="MMM yyyy"
+                                  Start="@CalendarView.Decade"
+                                  Depth="@CalendarView.Year"
+                                  Enabled=true
+                                  StrictMode="true"
+                                  Width="50%">
+                            <DatePickerEvents TValue="DateTime?"
+                                          ValueChange="@onLeadsByCategoryChange">
+                            </DatePickerEvents>
+                        </SfDatePicker>
+                        <SfButton CssClass="e-primary">Search</SfButton>
+                    </HeaderTemplate>
+                    <ContentTemplate>
+                        @if (LeadsCountCategoryChartData.Count() != 0)
+                        {
+                            <SfAccumulationChart Title="Leads By Event Category" @ref="LeadsCountCategoryChart">
+                                <AccumulationChartSeriesCollection>
+                                    <AccumulationChartSeries DataSource="@LeadsCountCategoryChartData"
+                                                     XName="Name"
+                                                     YName="Count"
+                                                     Name="Name"
+                                                     Type="AccumulationType.Pie"
+                                                     InnerRadius="40%">
+                                        <AccumulationDataLabelSettings Visible="true"
+                                                               Position="AccumulationLabelPosition.Outside">
+                                        </AccumulationDataLabelSettings>
+                                    </AccumulationChartSeries>
+                                </AccumulationChartSeriesCollection>
+                                <AccumulationChartTooltipSettings Enable="true"></AccumulationChartTooltipSettings>
+                                <AccumulationChartLegendSettings Visible="true"></AccumulationChartLegendSettings>
+                            </SfAccumulationChart>
+                        }
+                        else
+                        {
+                            <div class="container" style="text-align: center;">
+                                <div style="color:#1f1d1d;">
+                                    <h6 style="margin:10px;">
+                                        Leads By Category
+                                    </h6>
+                                </div>
+                                <h5 style="margin:50px; background-color: #44d4b4">
+                                    No Data Available For The Selected Date
+                                </h5>
+                            </div>
+                        }
+                    </ContentTemplate>
+                </DashboardLayoutPanel>
+                @*--- For Lead/Status ---*@
+                <DashboardLayoutPanel Row="1" Column="3" SizeX="2">
+                    <HeaderTemplate>
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b> Select Date (MMM YYYY): </b></span>
+                        <SfDatePicker TValue="DateTime?"
+                                  @bind-Value="@dateInDateTimeLeadCountStatus"
+                                  Format="MMM yyyy"
+                                  Start="@CalendarView.Decade"
+                                  Depth="@CalendarView.Year"
+                                  Enabled=true
+                                  StrictMode="true"
+                                  Width="50%">
+                            <DatePickerEvents TValue="DateTime?"
+                                          ValueChange="@onLeadsByStatusChange">
+                            </DatePickerEvents>
+                        </SfDatePicker>
+                        <SfButton CssClass="e-primary">Search</SfButton>
+                    </HeaderTemplate>
+                    <ContentTemplate>
+                        @if (LeadsCountStatusChartData.Count() != 0)
+                        {
+                            <SfAccumulationChart Title="Leads By Status" @ref="LeadsCountStatusChart">
+                                <AccumulationChartSeriesCollection>
+                                    <AccumulationChartSeries DataSource="@LeadsCountStatusChartData"
+                                                     XName="Status"
+                                                     YName="Count"
+                                                     Name="Status"
+                                                     Type="AccumulationType.Pie"
+                                                     InnerRadius="40%">
+                                        <AccumulationDataLabelSettings Visible="true"
+                                                               Position="AccumulationLabelPosition.Outside">
+                                        </AccumulationDataLabelSettings>
+                                    </AccumulationChartSeries>
+                                </AccumulationChartSeriesCollection>
+                                <AccumulationChartTooltipSettings Enable="true"></AccumulationChartTooltipSettings>
+                                <AccumulationChartLegendSettings Visible="true"></AccumulationChartLegendSettings>
+                            </SfAccumulationChart>
+                        }
+                        else
+                        {
+                            <div class="container" style="text-align: center;">
+                                <div style="color:#1f1d1d;">
+                                    <h6 style="margin:10px;">
+                                        Leads By Status
+                                    </h6>
+                                </div>
+                                <h5 style="margin:50px; background-color: #44d4b4">
+                                    No Data Available For The Selected Date
+                                </h5>
+                            </div>
+                        }
+                    </ContentTemplate>
+                </DashboardLayoutPanel>
+
+            </DashboardLayoutPanels>
+        </SfDashboardLayout>
+        <br>
+    </div>
+}
+
+<style>
+    .e-dashboardlayout.e-control .e-panel .e-panel-container .e-panel-header {
+        height: 50px;
+        color: #754131;
+        background-color: #c9e2f7;
+        text-align: center;
+    }
+
+    /*.e-dashboardlayout.e-control .e-panel .e-panel-container .e-panel-content {
+                height: 200px;
+            }*/
+</style>
+
+@code {
+    public bool IsLoading { get; set; } = true;
+    private bool VisibleProp { get; set; } = false;
+
+    // #####--- Sf Chart @ref ---######
+    // --- For Leads ---
+    SfChart? LeadsCountYearChart;
+    SfChart? LeadsCountYearEventChart;
+    SfChart? LeadsCountYearLeadCategoryChart;
+    SfChart? LeadsCountYearEventLeadCategoryChart;
+    SfAccumulationChart? HotLeadCount2023Chart;
+    SfAccumulationChart? HotLeadCount2024Chart;
+    SfAccumulationChart? LeadsCountCategoryChart;
+    SfAccumulationChart? LeadsCountStatusChart;
+
+    // #####--- Data Source ---######
+    // --- For Leads ---
+    public IEnumerable<CountByDateModel> LeadsCountYearChartData { get; set; }
+    public IEnumerable<CountByDateModel> LeadsCountYearEventChartData { get; set; }
+    public IEnumerable<CountByCategoryID> LeadsCountCategoryChartData { get; set; }
+    public IEnumerable<CountByHotList> HotLeadCount2023Data { get; set; }
+    public IEnumerable<CountByHotList> HotLeadCount2024Data { get; set; }
+    public IEnumerable<CountByStatus> LeadsCountStatusChartData { get; set; }
+
+    public IEnumerable<CountDataCategory> LeadCountByLeadCategoryData { get; set; }
+    public IEnumerable<CountDataEventLeadCategory> LeadCountByEventLeadCategoryData { get; set; }
+
+
+    // #####--- Initital Dates in Int ---#####
+    // ----- For Leads -----
+    //  --- By Year ---
+    private int initialYearLeadsCountYear = DateTime.Now.Year;
+    //  --- By Category ---
+    private int initialYearLeadsCountCategory = DateTime.Now.Year;
+    private int initialMonthLeadsCountCategory = DateTime.Now.Month;
+    //  --- By Status ---
+    private int initialYearLeadsCountStatus = DateTime.Now.Year;
+    private int initialMonthLeadsCountStatus = DateTime.Now.Month;
+    //  --- By Lead Category ---
+    private int initialYearLeadsCountLeadCategory = DateTime.Now.Year;
+    //  --- By Lead Event ---
+    private int initialYearLeadsEventCountYear = DateTime.Now.Year;
+    //  --- By Event Lead Category ---
+    private int initialYearLeadsCountEventLeadCategory = DateTime.Now.Year;
+
+    private string initialCategory = "Open Day";
+
+    // #####--- Dates In DateTime---#####
+    //--- For Leads ---
+    private DateTime? dateInDateTimeLeadCountYear = DateTime.Now;
+    private DateTime? dateInDateTimeLeadCountYearByEvent = DateTime.Now;
+    private DateTime? dateInDateTimeLeadCountCategory = DateTime.Now;
+    private DateTime? dateInDateTimeLeadCountStatus = DateTime.Now;
+    private DateTime? dateInDateTimeLeadCountYearByLeadCategory = DateTime.Now;
+    private DateTime? dateInDateTimeLeadCountEventLeadCategory = DateTime.Now;
+
+    // #####--- Chart Titles ---#####
+    //--- For Leads ---
+    public string customLeadChartTitle; //Chart Title
+    public string customLeadChartXAxisTitle; //X-Axis Title
+    public string customLeadByEventChartTitle;
+    public string customLeadByEventChartXAxisTitle;
+    public string customLeadByLeadCategoryChartTitle;
+    public string customLeadByLeadCategoryChartXAxisTitle;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        await LoadData();
+
+        IsLoading = false;
+        VisibleProp = false;
+
+    }
+
+    public async Task LoadData()
+    {
+        //----- Chart Title -----
+        //  --- For Leads ---
+        customLeadChartTitle = "Leads by Month ( " + initialYearLeadsCountYear.ToString() + " )";
+        customLeadChartXAxisTitle = "Month ( " + initialYearLeadsCountYear.ToString() + " )";
+        customLeadByEventChartTitle = "Leads by Month ( " + initialYearLeadsEventCountYear.ToString() + " )";
+        customLeadByEventChartXAxisTitle = "Month ( " + initialYearLeadsEventCountYear.ToString() + " )";
+        customLeadByLeadCategoryChartTitle = "Leads by Month ( " + initialYearLeadsCountLeadCategory.ToString() + " )";
+        customLeadByLeadCategoryChartXAxisTitle = "Month ( " + initialYearLeadsCountLeadCategory.ToString() + " )";
+
+        //----- LOAD DATA -----
+        //  --- For Leads ---
+        LeadsCountYearChartData = await _reportRepository.GetCrmLeadsCountFromYear((int)initialYearLeadsCountYear); //Leads
+        LeadsCountYearEventChartData = await _reportRepository.GetCrmLeadsCountFromYearEvent((int)initialYearLeadsEventCountYear); //Leads
+        LeadsCountCategoryChartData = await _reportRepository.GetCrmLeadsCountByCategory((int)initialYearLeadsCountCategory, (int)initialMonthLeadsCountCategory);
+        HotLeadCount2023Data = await _reportRepository.GetCrmLeadsCountByStatusYear(2023);
+        HotLeadCount2024Data = await _reportRepository.GetCrmLeadsCountByStatusYear(2024);
+        LeadsCountStatusChartData = await _reportRepository.GetCrmLeadsCountByStatus((int)initialYearLeadsCountStatus, (int)initialMonthLeadsCountStatus);
+        LeadCountByLeadCategoryData = await _reportRepository.GetCategoryCrmLeadsCount((int)initialYearLeadsCountLeadCategory);
+        LeadCountByEventLeadCategoryData = await _reportRepository.GetCrmLeadsCountByEventLeadCategory((int)initialYearLeadsCountEventLeadCategory, (string)initialCategory);
+    }
+
+    private async Task onLeadsByYearChange(ChangedEventArgs<DateTime?> args)
+    {
+        //IsLoading = true;
+        //StateHasChanged();
+
+        dateInDateTimeLeadCountYear = args.Value;
+        initialYearLeadsCountYear = dateInDateTimeLeadCountYear.Value.Year;
+
+
+        await LoadData();
+
+        await LeadsCountYearChart.RefreshAsync();
+        //IsLoading = false;
+
+        StateHasChanged();
+
+    }
+
+    private async Task onLeadsByYearEventChange(ChangedEventArgs<DateTime?> args)
+    {
+        //IsLoading = true;
+        //StateHasChanged();
+
+
+        dateInDateTimeLeadCountYearByEvent = args.Value;
+        initialYearLeadsEventCountYear = dateInDateTimeLeadCountYearByEvent.Value.Year;
+
+
+        await LoadData();
+
+        await LeadsCountYearEventChart.RefreshAsync();
+        //IsLoading = false;
+
+        StateHasChanged();
+
+    }
+
+    private async Task onLeadsByYearLeadCategoryChange(ChangedEventArgs<DateTime?> args)
+    {
+        //IsLoading = true;
+        //StateHasChanged();
+
+        dateInDateTimeLeadCountYearByLeadCategory = args.Value;
+        initialYearLeadsCountLeadCategory = dateInDateTimeLeadCountYearByLeadCategory.Value.Year;
+
+
+        await LoadData();
+
+        await LeadsCountYearLeadCategoryChart.RefreshAsync();
+        //IsLoading = false;
+
+        StateHasChanged();
+
+    }
+
+    private async Task onLeadsByCategoryChange(ChangedEventArgs<DateTime?> args)
+    {
+        //IsLoading = true;
+        //StateHasChanged();
+
+        dateInDateTimeLeadCountCategory = args.Value;
+        initialYearLeadsCountCategory = dateInDateTimeLeadCountCategory.Value.Year;
+        initialMonthLeadsCountCategory = dateInDateTimeLeadCountCategory.Value.Month;
+
+        await LoadData();
+
+        LeadsCountCategoryChart.Refresh();
+        //IsLoading = false;
+
+        StateHasChanged();
+
+    }
+
+    private async Task onLeadsByStatusChange(ChangedEventArgs<DateTime?> args)
+    {
+        //IsLoading = true;
+        //StateHasChanged();
+
+        dateInDateTimeLeadCountStatus = args.Value;
+        initialYearLeadsCountStatus = dateInDateTimeLeadCountStatus.Value.Year;
+        initialMonthLeadsCountStatus = dateInDateTimeLeadCountStatus.Value.Month;
+
+        await LoadData();
+
+        LeadsCountStatusChart.Refresh();
+        //IsLoading = false;
+
+        StateHasChanged();
+
+    }
+
+    private async Task onLeadsByYearEventLeadCategoryChange(ChangedEventArgs<DateTime?> args)
+    {
+        dateInDateTimeLeadCountEventLeadCategory = args.Value;
+        initialYearLeadsCountEventLeadCategory = dateInDateTimeLeadCountEventLeadCategory.Value.Year;
+        initialCategory = "Open Day";
+
+        await LoadData();
+
+        LeadsCountStatusChart.Refresh();
+        //IsLoading = false;
+
+        StateHasChanged();
+
+    }
+
+    private void HandleChartPointClick(AccumulationPointEventArgs args)
+    {
+        
+        // Extract the clicked data point
+        var dataPoint = args.Point.X;
+
+        // Extract the category name from the clicked data point
+        //string categoryName = dataPoint. as string;
+
+        // Navigate to another page passing the category name as parameter
+        _navigationManager.NavigateTo("crmlead");
+    }
+
+}

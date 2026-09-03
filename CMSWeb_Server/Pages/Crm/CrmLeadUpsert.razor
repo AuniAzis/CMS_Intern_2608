@@ -1,0 +1,1007 @@
+﻿@page "/crmlead/create"
+@page "/crmlead/edit/{id:int}"
+@inject ICrmLeadRepository _crmLeadRepository
+@inject ICrmIssueRepository _crmIssueRepository
+@inject ICrmSchoolRepository _crmSchoolRepository
+@inject ICrmEventRepository _crmEventRepository
+@inject ICrmEventCategoryRepository _crmEventCategoryRepository
+@inject IStudentRepository _studentRepository
+@inject IEmailSender _emailSender
+@inject IProgrammeRepository _programmeRepository
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.Identity.UI.Services
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject IUserRepository _userRepository
+
+@inject IJSRuntime _jsRuntime
+@using CMS_Common
+@using Newtonsoft.Json
+@using System.Text.RegularExpressions
+
+@attribute [Authorize(Roles = "Marketing, Counseling, SLDNRegistry")]
+
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Edit Lead: @Lead.FormalName</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Lead</h3>
+    }
+
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="Lead" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+
+                @*Borrowed from https://www.syncfusion.com/blogs/post/spice-up-your-blazor-editform-with-syncfusion-blazor-components.aspx*@
+
+                <div class="row">
+                    <div class="form-group col-md-4">
+                        @*<label class="col-form-label">First Name :</label>*@
+                        <SfTextBox @ref="txtCard" Placeholder="Formal Name" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Lead.FormalName" Created="onCreated"></SfTextBox>
+                        <ValidationMessage For="() => Lead.FormalName"></ValidationMessage>
+                    </div>
+                    @*                    <div class="form-group col-md-4">
+                <SfTextBox Placeholder="Last Name" FloatLabelType="@FloatLabelType.Auto"
+                @bind-Value="@Lead.LastName"></SfTextBox>
+                <ValidationMessage For="() => Lead.LastName"></ValidationMessage>
+                </div>*@
+                    <div class="col-md-4">
+                        <SfTextBox Placeholder="Nickname" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Lead.NickName"></SfTextBox>
+                        <ValidationMessage For="() => Lead.NickName"></ValidationMessage>
+                    </div>
+
+                    <div class="col-md-4">
+                        <SfDropDownList Placeholder="Gender" DataSource="GenderList" TItem="string" TValue="string" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@Lead.Gender">
+                        </SfDropDownList>
+                        <ValidationMessage For="() => Lead.Gender"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="NRIC" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Lead.NRIC"></SfTextBox>
+                        <ValidationMessage For="() => Lead.NRIC"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Mobile" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Lead.Mobile"></SfTextBox>
+                        <ValidationMessage For="() => Lead.Mobile"></ValidationMessage>
+                    </div>
+                </div>
+
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Email" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Lead.Email"></SfTextBox>
+                        <ValidationMessage For="() => Lead.Email"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        @*<label class="col-form-label">DOB :</label>*@
+                        <SfDatePicker TValue="DateTime?"
+                                      Placeholder="Date of birth" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="d/M/yyyy"
+                                      Start="@CalendarView.Decade"
+                                      @bind-Value="@Lead.DOB"></SfDatePicker>
+                        <ValidationMessage For="() => Lead.DOB"></ValidationMessage>
+                    </div>
+                </div>
+
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Nationality" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Lead.Nationality"></SfTextBox>
+                        <ValidationMessage For="() => Lead.Nationality"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Passport" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Lead.Passport"></SfTextBox>
+                        <ValidationMessage For="() => Lead.Passport"></ValidationMessage>
+                    </div>
+                </div>
+
+
+                <div class="row">
+                    <div class="col-md-4">
+                        <SfDropDownList Placeholder="From school" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@Lead.CrmSchoolId" ID="CrmSchoolId"
+                                        DataSource="crmSchoolLookupData" TItem="CrmSchoolLookup"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        TValue="int?">
+                            <DropDownListFieldSettings Text="Name" Value="CrmSchoolId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+
+                    <div class="col-md-2" style="text-align: right; margin-top: 20px;">
+                        <SfButton Type="button" style="background-color: green;" @onclick="@OpenDialogSchool">Add New School</SfButton>
+
+                        <SfDialog Width="250px" ShowCloseIcon="true" IsModal="true" @bind-Visible="@IsVisible">
+                            <DialogTemplates>
+                                <Header> Add New School </Header>
+                                <Content>
+                                    <div class="row">
+                                        <div class="col-md-12">
+                                            <SfTextBox Placeholder="School Name" FloatLabelType="@FloatLabelType.Auto"
+                                                       @bind-Value="@CrmSchool.Name"></SfTextBox>
+                                        </div>
+                                    </div>
+
+                                    <div class="row" style="margin-top: 10px;">
+                                        <div class="col-md-12">
+                                            <Syncfusion.Blazor.DropDowns.SfDropDownList DataSource="StateList" TItem="string" TValue="string" AllowFiltering="true"
+                                                                                        Placeholder="State"
+                                                                                        @bind-value="@CrmSchool.State"
+                                                                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                                                        bind-Value="((context as CrmSchoolDTO).State)">
+                                            </Syncfusion.Blazor.DropDowns.SfDropDownList>
+                                        </div>
+                                    </div>
+                                </Content>
+                            </DialogTemplates>
+                            <DialogButtons>
+                                <DialogButton Content="Add" IsPrimary="true" OnClick="@AddSchool" />
+                                <DialogButton Content="Cancel" OnClick="@CancelClick" />
+                            </DialogButtons>
+                        </SfDialog>
+                    </div>
+                    <div class="col-md-4">
+                        <SfDropDownList Placeholder="From event" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@Lead.CrmEventId" ID="CrmEventId"
+                                        DataSource="crmEventLookupData" TItem="CrmEventLookup"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        TValue="int?">
+                            <DropDownListFieldSettings Text="Name" Value="CrmEventId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+
+                    <div class="col-md-2" style="text-align: right; margin-top: 20px;">
+                        <SfButton Type="button" style="background-color: green;" @onclick="@OpenDialogEvent">Add New Event</SfButton>
+
+                        <SfDialog Width="250px" ShowCloseIcon="true" IsModal="true" @bind-Visible="@IsVisibleEvent">
+                            <DialogTemplates>
+                                <Header> Add New Event </Header>
+                                <Content>
+                                    <div class="row">
+                                        <div class="col-md-12">
+                                            <SfDropDownList DataSourse="crmEventCategoryLookupData" Placeholder="Event Category"
+                                                            @bind-value="@CrmEvent.CrmEventCategoryId"
+                                                            ID="CrmEventCategoryId" AllowFiltering="true"
+                                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                            DataSource="crmEventCategoryLookupData" TItem="CrmEventCategoryLookup"
+                                                            TValue="int">
+                                                <DropDownListFieldSettings Text="Name" Value="CrmEventCategoryId">
+                                                </DropDownListFieldSettings>
+                                            </SfDropDownList>
+                                        </div>
+                                    </div>
+
+                                    <div class="row">
+                                        <div class="col-md-12">
+                                            <SfTextBox Placeholder="Event Name" FloatLabelType="@FloatLabelType.Auto"
+                                                       @bind-Value="@CrmEvent.Name"></SfTextBox>
+                                        </div>
+                                    </div>
+
+                                    <div class="row">
+                                        <div class="col-md-12">
+                                            <SfDatePicker TValue="DateTime?"
+                                                          Placeholder="Date" FloatLabelType="@FloatLabelType.Auto"
+                                                          Format="d/M/yyyy"
+                                                          Start="@CalendarView.Month"
+                                                          @bind-Value="@CrmEvent.EventDate">
+                                            </SfDatePicker>
+                                        </div>
+                                    </div>
+                                </Content>
+                            </DialogTemplates>
+                            <DialogButtons>
+                                <DialogButton Content="Add" IsPrimary="true" OnClick="@AddEvent" />
+                                <DialogButton Content="Cancel" OnClick="@CancelClick" />
+                            </DialogButtons>
+                        </SfDialog>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-6">
+                        @*<SfTextBox Placeholder="Status" FloatLabelType="@FloatLabelType.Auto"
+                    @bind-Value="@Lead.Nationality"></SfTextBox>
+                    <ValidationMessage For="() => Lead.Nationality"></ValidationMessage>*@
+                        <SfDropDownList DataSource="StatusList" TItem="string" TValue="string" AllowFiltering="true"
+                                        Placeholder="Status" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@Lead.Status"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        bind-Value="((context as CrmLeadDTO).Status)">
+                        </SfDropDownList>
+                        <ValidationMessage For="() => Lead.Status"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Category" DataSource="CategoryList" TItem="string" TValue="string" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@Lead.Category">
+                        </SfDropDownList>
+                        <ValidationMessage For="() => Lead.Category"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                       @*  <SfMultiSelect TItem="ProgrammeLookup" TValue="string[]" Placeholder="Area of Interests" Mode="VisualMode.CheckBox" DataSource="programmelookUpData" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@AreaofInterestArray">
+                            <MultiSelectFieldSettings Value="ProgrammeId" Text="Code"></MultiSelectFieldSettings>
+                        </SfMultiSelect> *@
+                        <SfMultiSelect TValue="int[]" TItem="ProgrammeLookup" Placeholder="Select Area of Interests" FloatLabelType="@FloatLabelType.Auto" DataSource="@programmelookUpData" @bind-Value="@AreaofInterestArrayInt">
+                            <MultiSelectFieldSettings Value="ProgrammeId" Text="Code"></MultiSelectFieldSettings>
+                        </SfMultiSelect>
+                        @* <p>Selected area of interest : @SelectedArea</p> *@
+                    </div>
+                    <div class="col-md-6">
+                        <SfDropDownList DataSource="MarketList" TItem="string" TValue="string" AllowFiltering="true"
+                                        Placeholder="How you know about Vitrox College?" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@Lead.Market"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        bind-Value="((context as CrmLeadDTO).Market)">
+                        </SfDropDownList>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Guardian's Name" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Lead.ParentsName"></SfTextBox>
+                        <ValidationMessage For="() => Lead.ParentsName"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Guardian's Contact" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Lead.ParentsContact"></SfTextBox>
+                        <ValidationMessage For="() => Lead.ParentsContact"></ValidationMessage>
+                    </div>
+                </div>
+                <div class="row">
+                    @*<div class="col-md-6">
+                <SfCheckBox Label="Active" @bind-Checked="@Lead.IsActive"></SfCheckBox>
+                </div>*@
+                    @*<div class="col-md-">
+                <SfCheckBox Label="Closed" @bind-Checked="@Lead.IsClosed"></SfCheckBox>
+                </div>*@
+                </div>
+
+                <br>
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfRichTextEditor Placeholder="Academic Achievements" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-value="@Lead.AcademicAchievements"></SfRichTextEditor>
+                    </div>
+                    <div class="col-md-6">
+                        <SfRichTextEditor Placeholder="Remarks" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-value="@Lead.Remarks"></SfRichTextEditor>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group col-md-4">
+                        <p>Created by: @CreatedByUserDerivedName</p>
+                    </div>
+         
+                    
+                </div>
+
+                <div class="form-group py-2">
+                    <button class="btn btn-primary">@SaveOrUpdateCaption lead</button>
+                    <NavLink href="crmlead" class="btn btn-secondary">Back to lead list</NavLink>
+                    <SfButton Type="button" style="background-color: green; float:right" @onclick="@AddStudent">Enroll as ViTrox's Student</SfButton>
+                </div>
+
+                <div class="form-group py-2">
+                </div>
+            </EditForm>
+            <p></p>
+
+            @* GRID: Put list of CrmIssues that are linked to this CrmLead ==================================== *@
+            @if (ShowIssueGrid)
+            {
+                @* Put list of CrmIssues that are linked to this Lead*@
+                <h3>Issues:</h3>
+                <SfGrid @ref="SfIssueGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                        DataSource="issueData" Toolbar="@toolbar">
+
+                    <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true">
+                        <HeaderTemplate>
+                            <span>@(GetDialogHeaderText(context as CrmIssueDTO))</span>
+                        </HeaderTemplate>
+                        <FooterTemplate>
+                            <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                                <SfButton OnClick="@Cancel">Cancel</SfButton>
+                            </FooterTemplate>
+                        </GridEditSettings>
+
+                        <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                                    CommandClicked="OnCommandClicked"
+                                    OnToolbarClick="ToolbarBtnClickHandler"
+                                    OnActionBegin="ActionBeginHandler"
+                                    OnActionComplete="ActionCompleteHandler"
+                                    RowSelected="RowSelectHandler"
+                                    TValue="CrmIssueDTO">
+                        </GridEvents>
+
+                        <GridColumns>
+                            <GridColumn IsPrimaryKey="true" Visible="false" AllowAdding="false" Field=@nameof(CrmIssueDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+                            <GridColumn HeaderText="Priority" Field="@nameof(CrmIssueDTO.Priority)" Width="120"></GridColumn>
+                            <GridColumn HeaderText="Title" Field="@nameof(CrmIssueDTO.Title)"></GridColumn>
+                            @*                    <GridColumn HeaderText="Description" Field="@nameof(CrmIssueDTO.Description)"></GridColumn>
+                <GridColumn HeaderText="Next action on" Field="@nameof(CrmIssueDTO.DateOfNextAction)" Format="d/M/yyyy h:mm tt"></GridColumn>
+                *@
+
+                            <GridForeignColumn HeaderText="Assigned To*" TValue="UserDropdownLookup"
+                                               Field="@nameof(CrmIssueDTO.AssignedToUserId)"
+                                               ForeignDataSource="UserIdEmailLookup" ForeignKeyValue="Email" Width="200px">
+                                <EditTemplate>
+                                    <SfDropDownList @bind-value="@((context as CrmIssueDTO).AssignedToUserId)"
+                                                    ID="AssignedToUserId" AllowFiltering="true"
+                                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                    DataSource="UserIdEmailLookup" TItem="UserDropdownLookup"
+                                                    TValue="Guid?">
+                                        <DropDownListFieldSettings Text="Email" Value="AssignedToUserId">
+                                        </DropDownListFieldSettings>
+                                    </SfDropDownList>
+                                </EditTemplate>
+                            </GridForeignColumn>
+
+                            <GridColumn HeaderText="Status" Field="@nameof(CrmIssueDTO.Status)"></GridColumn>
+                            <GridColumn HeaderText="Closed" Field="@nameof(CrmIssueDTO.IsClosed)" Width="80"></GridColumn>
+                            @*                  <GridColumn HeaderText="Remarks" Field="@nameof(CrmIssueDTO.Remarks)"></GridColumn>
+                <GridColumn HeaderText="Updated on" Field="@nameof(CrmIssueDTO.UpdatedDate)"></GridColumn>
+                *@
+
+                            <GridColumn HeaderText="Details">
+                                <Template>
+                                    @{
+                                    var obj = (context as CrmIssueDTO);
+                                    <div>
+                                        <a href="@($"/crmissue/edit/{obj.Id}")">Follow up...</a>
+                                    </div>
+                                }
+                            </Template>
+                        </GridColumn>
+
+                        <GridColumn HeaderText="Quick Actions" Width="110">
+                            <GridCommandColumns>
+                                <GridCommandColumn Type="CommandButtonType.Edit"
+                                                   ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-edit",
+                                                            CssClass ="e-flat"
+                                                        })">
+
+                                </GridCommandColumn>
+                                <GridCommandColumn Type="CommandButtonType.Delete"
+                                                   ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-delete",
+                                                            CssClass ="e-flat"
+                                                        })">
+
+                                </GridCommandColumn>
+                                <GridCommandColumn Type="CommandButtonType.Save"
+                                                   ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-update",
+                                                            CssClass ="e-flat"
+                                                        })">
+
+                                </GridCommandColumn>
+                                <GridCommandColumn Type="CommandButtonType.Cancel"
+                                                   ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-cancel-icon",
+                                                            CssClass ="e-flat"
+                                                        })">
+
+                                </GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn>
+
+                    </GridColumns>
+                    <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+                </SfGrid>
+            }
+
+
+        }
+    </div>
+
+</div>
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+
+    [Parameter]
+    public int Id { get; set; }
+
+    //public IEnumerable<CrmEventLookup> crmEventLookupData { get; set; }
+    public IEnumerable<CrmSchoolLookup> crmSchoolLookupData { get; set; }
+    public IEnumerable<CrmEventLookup> crmEventLookupData { get; set; }
+    public IEnumerable<StudentDTO> StudentData { get; set; }
+    public IEnumerable<CrmLeadDTO> LeadData { get; set; }
+    public IEnumerable<ProgrammeLookup> programmelookUpData { get; set; }
+
+    private CrmLeadDTO Lead = new CrmLeadDTO();
+    private CrmSchoolDTO CrmSchool = new CrmSchoolDTO();
+    private CrmEventDTO CrmEvent = new CrmEventDTO();
+    private StudentDTO Student = new StudentDTO();
+    private UserDTO User = new UserDTO();
+
+    private bool ShowIssueGrid = false;
+    bool ShowConfirmationModal = false;
+    bool invalidNRIC = false;
+    private string CreatedByUserDerivedName = "";
+
+    //private IEnumerable<CategoryDTO> Categories { get; set; } = new List<CategoryDTO>();
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+    private string CMSLink = "https://vacms.azurewebsites.net/";
+    private string[] AreaofInterestArray;
+    private string SelectedArea;
+    private int[] AreaofInterestArrayInt;
+
+    SfTextBox txtCard;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        StateHasChanged();
+
+        await GetCurrentAndAllUsers();
+        await GetUserBasedOnRole();
+        Console.WriteLine("--------------------" + ListUserRole.Count());
+        await LoadRecord();
+
+        VisibleProp = false;
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        crmSchoolLookupData = await _crmSchoolRepository.GetLookup();
+        crmEventLookupData = await _crmEventRepository.GetLookup();
+        crmEventCategoryLookupData = await _crmEventCategoryRepository.GetLookup();
+        programmelookUpData = await _programmeRepository.GetLookupCode();
+        StudentData = await _studentRepository.GetAll();
+        LeadData = await _crmLeadRepository.GetAll();
+        if (Id != 0) // editing a lead record
+        {
+
+            SaveOrUpdateCaption = "Update";
+            Lead = await _crmLeadRepository.Get(Id);
+            if (Lead.AreaOfInterest != "null" && Lead.AreaOfInterest != null)
+            {
+                // Retrieve the stored array value from the database
+                string storedArrayValue = Lead.AreaOfInterest;
+
+                // Remove the brackets and split the array value
+                string[] retrievedArray = storedArrayValue.Trim('[', ']').Split(',');
+                int[] retrievedArrayInt = retrievedArray.Select(int.Parse).ToArray();
+
+                AreaofInterestArray = retrievedArray;
+                Console.WriteLine(AreaofInterestArray);
+                // Create a new list to store the day names
+                List<string> areaNames = new List<string>();
+
+                // Map the array values to day names
+                foreach (string value in retrievedArray)
+                {
+                    if (int.TryParse(value, out int programmeId))
+                    {
+                        ProgrammeLookup areaCode = programmelookUpData.FirstOrDefault(d => d.ProgrammeId == programmeId);
+                        if (areaCode != null)
+                        {
+                            areaNames.Add(areaCode.Code);
+                        }
+                    }
+                }
+                // Convert the day names list to an array
+                string[] areaCodeArray = areaNames.ToArray();
+
+                SelectedArea = string.Join(", ", areaCodeArray);
+                AreaofInterestArrayInt = retrievedArrayInt;
+            }
+            ShowIssueGrid = true;
+            CreatedByUserDerivedName = await _userRepository.GetDerivedName(Lead.CreatedByUserId.Value);
+
+        }
+        else // creating a new lead record
+        {
+            ShowIssueGrid = false;
+        }
+
+        await LoadIssueGridData();
+        // SfIssueGrid?.Refresh();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    IEnumerable<String> GenderList = new List<String>()
+    {
+        "M",
+        "F"
+    };
+
+    IEnumerable<String> CategoryList = new List<String>()
+    {
+        "Student",
+        "Teacher",
+        "Walkin Adult"
+    };
+
+    IEnumerable<String> MarketList = new List<String>()
+    {
+        "Road Bunting",
+        "Vitrox College's Website",
+        "Facebook",
+        "Instagram",
+        "Teacher's Recommendation",
+        "Family & Friend's Recommendation",
+        "Education Fair",
+        "Mall Roadshow",
+        "School Visitation",
+        "Workshop/Activities",
+        "Others"
+    };
+
+
+
+    public async void onCreated(Object args)
+    {
+        await txtCard.FocusAsync();
+    }
+
+    private async Task UpsertRecord()
+    {
+        //string serializedCheckboxValues = JsonConvert.SerializeObject(AreaofInterestArray);
+        string serializedCheckboxValues = JsonConvert.SerializeObject(AreaofInterestArrayInt);
+        string areaOutput = Regex.Replace(serializedCheckboxValues, "\"", "");
+
+        Lead.AreaOfInterest = areaOutput;
+
+        if (Lead.Id == 0)
+        {
+            //create new record
+            // Lead = await _crmLeadRepository.Create(Lead);
+            // Id = Lead.Id;
+            // await _jsRuntime.ToastrSuccess("Record created successfully.");
+            // ShowIssueGrid = true;
+
+            string input = Lead.NRIC;
+            if (!string.IsNullOrEmpty(input) && input.Contains(" "))
+            {
+                await _jsRuntime.ToastrError("NRIC cannot contain spaces or letters");
+                return;
+            }
+
+            if (string.IsNullOrEmpty(Lead.NRIC) && string.IsNullOrEmpty(Lead.Passport))
+            {
+                await _jsRuntime.ToastrError("Please fill in either NRIC or passport.");
+                return;
+            }
+
+            else
+            {
+                //create new record
+                Lead = await _crmLeadRepository.Create(Lead);
+                Id = Lead.Id;
+                await _jsRuntime.ToastrSuccess("Record created successfully.");
+                ShowIssueGrid = true;
+            }
+        }
+        else // edit existing record
+        {
+            Lead.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            
+            await _crmLeadRepository.Update(Lead);
+           
+            await _jsRuntime.ToastrSuccess("Lead record updated successfully.");
+        }
+    }
+
+
+    #region "FOR CrmIssue Grid =============================================== "
+    // For CrmIssue grid
+    private SfGrid<CrmIssueDTO>? SfIssueGrid { get; set; }
+
+    public IEnumerable<CrmIssueDTO> issueData { get; set; }
+
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "Add", "Update", "Cancel", "Search","ExcelExport","PdfExport"
+        //, new ItemModel(){ Text = "XML Export", TooltipText ="Export Data to XML", PrefixIcon = "e-click", Id = "XmlExport" }
+    };
+
+
+    public async Task LoadIssueGridData()
+    {
+        if (Id != 0)
+        {
+            IEnumerable<CrmIssueDTO> unorderedIssueData = await _crmIssueRepository.GetAllWithCrmLeadId(Id);
+            issueData = unorderedIssueData.OrderByDescending(o => o.UpdatedDate).ToList();
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<CrmIssueDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.ToString() == "Add") // set default values when user add a new record.
+        {
+            args.Data.CreatedByUserId = currentUserId; // default to current user
+            args.Data.AssignedToUserId = currentUserId; // default to current user
+            args.Data.OwnedByUserId = currentUserId; // default to current user
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+
+                // default values
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                args.Data.CreatedDate = DateTime.UtcNow.AddHours(8);
+
+                if (args.Data.CrmLeadId == null && Id != 0)
+                {
+                    args.Data.CrmLeadId = Id;
+                }
+                if (args.Data.AssignedToUserId != args.Data.CreatedByUserId)
+                {
+                    User.Email = await _userRepository.GetEmail(args.Data.AssignedToUserId.Value);
+                    await _emailSender.SendEmailAsync(User.Email, "[CMS] New Lead Issue", "New lead issue for <b>" + Lead.FormalName + "</b> have assigned to you.<br><br> Please login to  <a href=" + CMSLink + "> CMS</a> to follow up it. <br><br><i> This is an auto generated email. Please do not reply to this email.</i>");
+                }
+                await _crmIssueRepository.Create(args.Data);
+
+            }
+            else if (args.Action == "Edit")
+            {
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                await _crmIssueRepository.Update(args.Data);
+            }
+
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<CrmIssueDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save)
+            || args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Refresh))
+        {
+            if (args.Action == "Add")
+            {
+                await LoadIssueGridData();
+                SfIssueGrid?.Refresh();
+            }
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfIssueGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfIssueGrid.ExportToPdfAsync();
+        }
+        //else if (args.Item.Id == "XmlExport")
+        //{
+        //    Console.Write("Export to Xml functionality");
+        //}
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<CrmIssueDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "O1")
+        {
+            Console.Write("Custom Operation 1");
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private string GetDialogHeaderText(CrmIssueDTO obj)
+    {
+        if (obj.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Issue";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {obj.Title}";
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfIssueGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfIssueGrid.EndEditAsync();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<CrmIssueDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach (CrmIssueDTO obj in addedRecords)
+        {
+            await _crmIssueRepository.Create(obj);
+        }
+        foreach (CrmIssueDTO obj in updatedRecords)
+        {
+            await _crmIssueRepository.Update(obj);
+        }
+        foreach (CrmIssueDTO obj in deletedRecords)
+        {
+            await _crmIssueRepository.Delete(obj.Id);
+        }
+
+    }
+    #endregion
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<CrmIssueDTO> Args)
+    {
+        selectedRowData = Args.Data.Title;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _crmIssueRepository.Delete((int)selectedRowId);   // delete from appropriate repository
+        await confirmDeleteDialog.HideAsync();
+        await LoadIssueGridData();                              // reload data for the SfGrid
+        SfIssueGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    class UserDropdownLookup
+    {
+        public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+        public string Email { get; set; }
+        public string Name { get; set; }
+    }
+
+    private List<UserDropdownLookup> UserIdEmailLookup = new List<UserDropdownLookup>();
+    private List<string> ListUserRole = new List<string>();
+
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users
+        List<UserDropdownLookup> userListUnsorted = new List<UserDropdownLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserDropdownLookup ulk = new UserDropdownLookup();
+            ulk.AssignedToUserId = new Guid(u.Id);
+            ulk.Email = u.Email;
+            userListUnsorted.Add(ulk);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+        
+
+    }
+
+    private async Task GetUserBasedOnRole()
+    {
+        var finance = await UserManager.GetUsersInRoleAsync("Finance");
+        foreach (var item in finance)
+        {
+            ListUserRole.Add(item.Email);
+        }
+
+        var registry = await UserManager.GetUsersInRoleAsync("Registry");
+        foreach (var item in registry)
+        {
+            if (!ListUserRole.Contains(item.Email.ToString()))
+            {
+                //Console.WriteLine("********************************");
+                ListUserRole.Add(item.Email);
+
+            }
+        }
+    }
+    #endregion USER MANAGEMENT
+
+
+    protected virtual void Dispose(bool disposing)
+    {
+
+    }
+
+    private bool IsVisible { get; set; } = false;
+    private bool IsVisibleEvent { get; set; } = false;
+    private IEnumerable<CrmEventCategoryLookup> crmEventCategoryLookupData { get; set; }
+
+    IEnumerable<String> StatusList = new List<String>()
+    {
+        "Hot",
+        "Warm",
+        "Cold",
+        "Obsolete",
+        "Closed",
+        "Follow Up"
+    };
+
+    IEnumerable<String> StateList = new List<String>()
+    {
+        "Pulau Pinang",
+        "Kedah",
+        "Perlis",
+        "Perak",
+        "Selangor",
+        "Kelantan",
+        "Terengganu",
+        "Pahang",
+        "Negeri Sembilan",
+        "Johor",
+        "Sabah",
+        "Sarawak",
+        "Labuan",
+        "Kuala Lumpur WP",
+        "Melaka"
+    };
+
+    private void OpenDialogSchool()
+    {
+        this.IsVisible = true;
+    }
+
+    private void OpenDialogEvent()
+    {
+        this.IsVisibleEvent = true;
+    }
+
+    private void CancelClick()
+    {
+        this.IsVisible = false;
+        this.IsVisibleEvent = false;
+    }
+    private async Task AddSchool()
+    {
+        int IsAvailable = crmSchoolLookupData.Where(e => e.Name.ToLower() == CrmSchool.Name.ToLower()).Count();
+
+        if (IsAvailable == 0)
+        {
+            CrmSchool.CreatedByUserId = currentUserId;
+            await _crmSchoolRepository.Create(CrmSchool);
+            crmSchoolLookupData = await _crmSchoolRepository.GetLookup();
+            await _jsRuntime.ToastrSuccess("School created successfully.");
+            this.IsVisible = false;
+        }
+        else
+        {
+            await _jsRuntime.ToastrError("Failed, duplicate record.");
+        }
+
+    }
+
+    private async Task AddEvent()
+    {
+        await _crmEventRepository.Create(CrmEvent);
+        crmEventLookupData = await _crmEventRepository.GetLookup();
+        await _jsRuntime.ToastrSuccess("Event created successfully.");
+        this.IsVisibleEvent = false;
+    }
+
+    private async Task AddStudent()
+    {
+
+        Student.FormalName = Lead.FormalName;
+        Student.DOB = Lead.DOB;
+        Student.PersonalEmail = Lead.Email;
+        Student.IsActive = Lead.IsActive;
+        Student.NRIC = Lead.NRIC;
+        Student.Mobile = Lead.Mobile;
+        Student.CreatedByUserId = currentUserId;
+        Student.CrmLeadId = Id;
+        Student.Gender = Lead.Gender;
+
+        int IsAvailable = StudentData.Where(e => e.FormalName == Student.FormalName).Count();
+        Console.WriteLine(Student.NRIC);
+        if (IsAvailable == 0)
+        {
+            Student = await _studentRepository.InsertStudent(Student);
+            Lead.StudentId = Student.Id;
+            Lead = await _crmLeadRepository.Update(Lead);
+            Id = Lead.Id;
+            await _jsRuntime.ToastrSuccess("Record created to student data successfully.");
+            foreach (var roleemail in ListUserRole)
+            {
+                await _emailSender.SendEmailAsync(roleemail, "Verify Student", "New student from lead list <b>(" + Lead.FormalName + ")</b> added by " + currentUserEmail + ", please verify their document with the PIC.<br><br><i> This is an auto generated email. Please do not reply to this email.</i>");
+            }
+        }
+        else
+        {
+            await _jsRuntime.ToastrError("Failed, duplicate record.");
+        }
+
+    }
+}

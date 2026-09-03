@@ -1,0 +1,517 @@
+﻿@page "/attendance/view/{scheduleid:int}"
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin ,TeachingAsistant")]
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject IAttendanceScheduleRepository _attendanceScheduleRepository
+@inject IClassRepository _classRepository
+@inject IRoomRepository _roomRepository
+@inject IStudentRepository _studentRepository
+@inject IJSRuntime _jsRuntime
+
+<h3>Student Attendance</h3>
+
+<div style="max-width:1200px">
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif" />
+            <div class="mt-2">
+                <div class="progress" style="max-width:300px; margin:0 auto;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated"
+                         role="progressbar"
+                         style="width: @(LoadingProgress)%;"
+                         aria-valuenow="@LoadingProgress" aria-valuemin="0" aria-valuemax="100">
+                        @(LoadingProgress)%
+                    </div>
+                </div>
+                <p class="text-muted mt-1 mb-0" style="font-size:0.85em;">@LoadingStatus</p>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div>
+            <div class="col-md-12">
+                <div class="row"><h5>Class Name : @Class.Name</h5></div>
+                <div class="row"><h5>Date : @AttendanceSchedule.AttendanceDate.ToString("dd MMMM yyyy")</h5></div>
+                <div class="row"><h5>Start : @AttendanceSchedule.TimeStart.ToString("hh:mm tt")</h5></div>
+                <div class="row"><h5>End : @AttendanceSchedule.TimeEnd.ToString("hh:mm tt")</h5></div>
+                <div class="row"><h5>Room : @Room.Name</h5></div>
+                @if (!string.IsNullOrWhiteSpace(AttendanceSchedule.SubGroup))
+                {
+                    <div class="row"><h5>Sub-Group : <span class="badge bg-info text-dark" style="font-size:0.9em;">@AttendanceSchedule.SubGroup</span></h5></div>
+                }
+
+                <div class="row">
+                    <EditForm Model="ScanModel" OnValidSubmit="UpsertRecord">
+                        <div class="form-group col-md-4">
+                            <SfTextBox @ref="txtCard" Placeholder="Scanner" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="ScanModel.BadgeInput" Created="onCreated"></SfTextBox>
+                        </div>
+                    </EditForm>
+                </div>
+                @if (!string.IsNullOrEmpty(LastScanMessage))
+                {
+                    <div class="row mt-1">
+                        <div class="col-md-6">
+                            <span class="badge @LastScanBadgeClass" style="font-size: 0.9em; padding: 6px 12px;">
+                                @LastScanMessage
+                            </span>
+                        </div>
+                    </div>
+                }
+                <br />
+                <div class="row">
+                    <div class="form-group col-md-6 d-flex gap-2 flex-wrap">
+                        <SfButton Type="button" style="background-color:forestgreen;" @onclick="markAll">Mark All Present</SfButton>
+                        <SfButton Type="button" style="background-color:darkorange;" @onclick="OpenReasonDialog">Mark All Absent With Reason</SfButton>
+                    </div>
+                </div>
+            </div>
+            <br />
+            <h5>Student List</h5>
+
+            <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" DataSource="attendancestudentdata" Toolbar="@toolbar">
+                <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" />
+                <GridEvents OnToolbarClick="ToolbarBtnClickHandler" OnActionBegin="ActionBeginHandler" OnActionComplete="ActionCompleteHandler" TValue="AttendanceStudentDTO" />
+                <GridColumns>
+                    <GridColumn HeaderText="No." Width="60" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                        <Template>
+                            @(attendancestudentdata.IndexOf(context as AttendanceStudentDTO) + 1)
+                        </Template>
+                    </GridColumn>
+                    <GridColumn IsPrimaryKey="true" Visible="false" Field=@nameof(AttendanceStudentDTO.Id) />
+                    <GridForeignColumn HeaderText="Student" TValue="StudentLookup" Field="@nameof(AttendanceStudentDTO.StudentId)" ForeignDataSource="studentData" ForeignKeyValue="FormalName" AllowEditing=false AutoFit="true" />
+                    <GridColumn HeaderText="Student No." Field="@nameof(AttendanceStudentDTO.StudentNumber)" />
+                    <GridColumn HeaderText="Status" Field="@nameof(AttendanceStudentDTO.Status)">
+                        <EditTemplate>
+                            <SfDropDownList DataSource="StatusList" TItem="string" TValue="string" AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains" @bind-Value="((context as AttendanceStudentDTO).Status)" />
+                        </EditTemplate>
+                    </GridColumn>
+                    <GridColumn HeaderText="Comment" Field="@nameof(AttendanceStudentDTO.Comment)" />
+                    <GridColumn HeaderText="% Present" Field="@nameof(AttendanceStudentDTO.PercentagePresent)" Format="N2" AllowEditing=false />
+                    <GridColumn HeaderText="% Absent" Field="@nameof(AttendanceStudentDTO.PercentageAbsent)" Format="N2" AllowEditing=false />
+                    <GridColumn HeaderText="View All">
+                        <Template>
+                            @{
+                                var row = context as AttendanceStudentDTO;
+                            }
+                            <a href="/attendstudent/@row!.StudentId/@classId">@row.PercentagePresent</a>
+                        </Template>
+                    </GridColumn>
+                    <GridColumn HeaderText="Actions">
+                        <GridCommandColumns>
+                            <GridCommandColumn Type="CommandButtonType.Edit"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-update",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-cancel-icon",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                </GridColumns>
+                <SfSpinner @bind-Visible="VisibleProp" />
+            </SfGrid>
+        </div>
+        <br />
+        <button type="button" class="btn btn-secondary" onclick="history.back()">Back</button>
+    }
+</div>
+
+@if (showReasonDialog)
+{
+    <SfDialog Width="400px" IsModal="true" ShowCloseIcon="true" Visible="true" @ref="reasonDialog">
+        <DialogTemplates>
+            <Header>Mark All Absent With Reason</Header>
+            <Content>
+                <div class="mb-2">
+                    <SfTextBox Placeholder="Enter reason" Multiline="true" Rows="4" @bind-Value="ReasonForAbsence"></SfTextBox>
+                </div>
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Apply" IsPrimary="true" OnClick="@ApplyAbsentWithReason"></DialogButton>
+            <DialogButton Content="Cancel" OnClick="@CloseReasonDialog"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+}
+
+@code {
+    [Parameter] public int ScheduleId { get; set; }
+
+    public List<AttendanceStudentDTO> attendancestudentdata { get; set; } = new();
+    public IEnumerable<EnrollmentClassDTO> enrollmentclasslist { get; set; } = Enumerable.Empty<EnrollmentClassDTO>();
+    public IEnumerable<StudentLookup> studentData { get; set; } = Enumerable.Empty<StudentLookup>();
+
+    private SfGrid<AttendanceStudentDTO>? SfTableGrid { get; set; }
+
+    private AttendanceScheduleDTO AttendanceSchedule = new();
+    private ClassDTO Class = new();
+    private RoomDTO Room = new();
+
+    private int classId;
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; }
+    private int LoadingProgress { get; set; }
+    private string LoadingStatus { get; set; } = string.Empty;
+
+    SfTextBox txtCard;
+
+    private readonly List<object> toolbar = new() { "Search", "ExcelExport", "PdfExport" };
+    private readonly string[] StatusList = { "Present", "Absent", "Absent with reason" };
+    
+    // Scanner model - decoupled from StudentDTO to avoid binding issues
+    private ScanInputModel ScanModel = new();
+    private bool _isProcessingScan;
+    private string LastScanMessage = string.Empty;
+    private string LastScanBadgeClass = string.Empty;
+
+    // New dialog state
+    private bool showReasonDialog;
+    private string ReasonForAbsence = string.Empty;
+    SfDialog reasonDialog;
+
+    public class ScanInputModel
+    {
+        public string BadgeInput { get; set; } = string.Empty;
+    }
+
+    /// <summary>
+    /// Sanitize badge input: trim whitespace, strip control characters (CR, LF, tab, etc.) and spaces.
+    /// </summary>
+    private static string SanitizeBadgeInput(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return string.Empty;
+
+        // Remove all control characters, whitespace, and spaces
+        var cleaned = new string(raw.Where(c => !char.IsControl(c) && !char.IsWhiteSpace(c)).ToArray());
+        return cleaned;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        LoadingProgress = 0;
+        LoadingStatus = "Loading schedule...";
+        StateHasChanged();
+
+        // Load schedule first (needed for subsequent calls)
+        AttendanceSchedule = await _attendanceScheduleRepository.Get(ScheduleId);
+        classId = AttendanceSchedule.ClassId;
+
+        LoadingProgress = 20;
+        LoadingStatus = "Loading class info...";
+        StateHasChanged();
+
+        // Parallel: load ALL independent data simultaneously (including user auth)
+        var studentDataTask = _studentRepository.GetLookupByClassId(classId);
+        var classTask = _classRepository.Get(AttendanceSchedule.ClassId);
+        var roomTask = AttendanceSchedule.RoomId.HasValue
+            ? _roomRepository.Get(AttendanceSchedule.RoomId.Value)
+            : Task.FromResult(new RoomDTO());
+        var userTask = GetCurrentUser();
+
+        await Task.WhenAll(studentDataTask, classTask, roomTask, userTask);
+
+        studentData = studentDataTask.Result;
+        Class = classTask.Result;
+        Room = roomTask.Result;
+
+        LoadingProgress = 50;
+        LoadingStatus = "Loading attendance data...";
+        StateHasChanged();
+
+        await RefreshDataAsync(includeAutoEnroll: true);
+
+        LoadingProgress = 100;
+        LoadingStatus = "Done";
+        StateHasChanged();
+
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    private async Task RefreshDataAsync(bool includeAutoEnroll)
+    {
+        LoadingProgress = 60;
+        LoadingStatus = "Loading enrollment & attendance...";
+        StateHasChanged();
+
+        // Load enrollment list and attendance data in parallel
+        var enrollmentTask = _enrollmentClassRepository.GetAllEnrollmentByClassId(AttendanceSchedule.ClassId);
+        var attendanceTask = _attendanceStudentRepository.GetAllByAttendanceSchedule(AttendanceSchedule.ClassId, ScheduleId);
+
+        await Task.WhenAll(enrollmentTask, attendanceTask);
+
+        var allEnrollments = enrollmentTask.Result;
+        attendancestudentdata = attendanceTask.Result.ToList();
+
+        // If this session has a SubGroup, only include students assigned to that group
+        if (!string.IsNullOrWhiteSpace(AttendanceSchedule.SubGroup))
+        {
+            enrollmentclasslist = allEnrollments
+                .Where(e => string.Equals(e.SubGroup, AttendanceSchedule.SubGroup, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+        else
+        {
+            // No SubGroup on session → include all students (full class)
+            enrollmentclasslist = allEnrollments;
+        }
+
+        if (includeAutoEnroll)
+        {
+            // Count of enrolled students (for this group) that don't have an attendance record yet
+            var enrolledStudentIds = enrollmentclasslist.Select(e => e.StudentId).ToHashSet();
+            var missingCount = enrolledStudentIds.Count(sid => !attendancestudentdata.Any(a => a.StudentId == sid));
+
+            if (missingCount > 0)
+            {
+                LoadingProgress = 80;
+                LoadingStatus = "Auto-enrolling students...";
+                StateHasChanged();
+
+                await AutoEnrollStudent();
+            }
+        }
+
+        LoadingProgress = 90;
+        LoadingStatus = "Preparing list...";
+        StateHasChanged();
+
+        // If session has a SubGroup, filter the displayed attendance to only group students
+        if (!string.IsNullOrWhiteSpace(AttendanceSchedule.SubGroup))
+        {
+            var groupStudentIds = enrollmentclasslist.Select(e => e.StudentId).ToHashSet();
+            attendancestudentdata = attendancestudentdata
+                .Where(a => groupStudentIds.Contains(a.StudentId))
+                .ToList();
+        }
+
+        // Sort by StudentNumber
+        attendancestudentdata = attendancestudentdata.OrderBy(s => s.StudentNumber ?? "").ToList();
+
+        SfTableGrid?.Refresh();
+        StateHasChanged();
+    }
+
+    public async Task ActionBeginHandler(ActionEventArgs<AttendanceStudentDTO> args)
+    {
+        if (!args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save)) return;
+        if (args.Action == "Add")
+        {
+            args.Data.CreatedByUserId = currentUserId;
+            args.Data.AttendanceScheduleId = ScheduleId;
+            await _attendanceStudentRepository.Create(args.Data);
+        }
+        else if (args.Action == "Edit")
+        {
+            args.Data.UpdatedByUserId = currentUserId;
+            await _attendanceStudentRepository.Update(args.Data);
+            await _jsRuntime.ToastrSuccess("Record updated successfully.");
+        }
+    }
+
+    public async Task ActionCompleteHandler(ActionEventArgs<AttendanceStudentDTO> args)
+    {
+        if (!args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save)) return;
+        if (args.Action == "Add")
+        {
+            SfTableGrid?.Refresh();
+        }
+        else
+        {
+            await RefreshDataAsync(includeAutoEnroll: false);
+        }
+    }
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async Task onCreated(object args) => await txtCard.FocusAsync();
+
+    private async Task UpsertRecord()
+    {
+        // Guard against concurrent scans
+        if (_isProcessingScan)
+            return;
+
+        _isProcessingScan = true;
+        try
+        {
+            var inputBadge = SanitizeBadgeInput(ScanModel.BadgeInput);
+            if (string.IsNullOrEmpty(inputBadge))
+            {
+                LastScanMessage = "Scan a badge";
+                LastScanBadgeClass = "bg-warning text-dark";
+                await _jsRuntime.ToastrError("Scan a badge");
+                return;
+            }
+
+            var scannedStudent = await _studentRepository.GetByStudentBadgeId(inputBadge);
+            if (scannedStudent?.BadgeId == null)
+            {
+                LastScanMessage = $"Badge not found: {inputBadge}";
+                LastScanBadgeClass = "bg-danger";
+                await _jsRuntime.ToastrError("Not available");
+            }
+            else
+            {
+                var attendanceStudent = await _attendanceStudentRepository.GetIdByStudentAttendanceId(scannedStudent.Id, ScheduleId);
+                if (attendanceStudent.Id != 0)
+                {
+                    attendanceStudent.UpdatedByUserId = currentUserId;
+                    attendanceStudent.Status = "Present";
+                    await _attendanceStudentRepository.Update(attendanceStudent);
+
+                    // Update local list immediately for fast UI feedback
+                    var localRecord = attendancestudentdata.FirstOrDefault(a => a.StudentId == scannedStudent.Id);
+                    if (localRecord != null)
+                    {
+                        localRecord.Status = "Present";
+                    }
+
+                    LastScanMessage = $"✓ {scannedStudent.FormalName} - Present";
+                    LastScanBadgeClass = "bg-success";
+                    await _jsRuntime.ToastrSuccess(scannedStudent.FormalName);
+                }
+                else
+                {
+                    LastScanMessage = $"✗ {scannedStudent.FormalName} - Not in this class";
+                    LastScanBadgeClass = "bg-danger";
+                    await _jsRuntime.ToastrError("This student not in this class");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            LastScanMessage = "Scan error - please try again";
+            LastScanBadgeClass = "bg-danger";
+            await _jsRuntime.ToastrError($"Scan failed: {ex.Message}");
+        }
+        finally
+        {
+            // Always clear input and restore focus for next scan
+            ScanModel.BadgeInput = string.Empty;
+            _isProcessingScan = false;
+            StateHasChanged();
+
+            // Re-focus the scanner input so next badge scan is captured
+            try
+            {
+                await Task.Yield(); // Allow UI to update before focusing
+                await txtCard.FocusAsync();
+            }
+            catch
+            {
+                // Focus may fail if component is disposing; ignore
+            }
+        }
+    }
+
+    private async Task AutoEnrollStudent()
+    {
+        var missing = enrollmentclasslist.Where(e => !attendancestudentdata.Any(a => a.StudentId == e.StudentId)).ToList();
+        if (missing.Any())
+        {
+            // Batch create all missing records in a single DB round-trip
+            await _attendanceStudentRepository.CreateBatch(
+                missing.Select(m => new AttendanceStudentDTO
+                {
+                    AttendanceScheduleId = ScheduleId,
+                    StudentId = m.StudentId,
+                    CreatedByUserId = currentUserId
+                })
+            );
+            attendancestudentdata = (await _attendanceStudentRepository.GetAllByAttendanceSchedule(AttendanceSchedule.ClassId, ScheduleId)).ToList();
+        }
+    }
+
+    private async Task markAll()
+    {
+        IsLoading = true;
+        foreach (var student in attendancestudentdata)
+        {
+            student.Status = "Present";
+            student.UpdatedByUserId = currentUserId;
+            await _attendanceStudentRepository.Update(student);
+        }
+        IsLoading = false;
+        await RefreshDataAsync(includeAutoEnroll: false);
+    }
+
+    private void OpenReasonDialog()
+    {
+        ReasonForAbsence = string.Empty;
+        showReasonDialog = true;
+    }
+
+    private void CloseReasonDialog()
+    {
+        showReasonDialog = false;
+    }
+
+    private async Task ApplyAbsentWithReason()
+    {
+        if (string.IsNullOrWhiteSpace(ReasonForAbsence))
+        {
+            await _jsRuntime.ToastrError("Enter a reason");
+            return;
+        }
+        IsLoading = true;
+        foreach (var student in attendancestudentdata)
+        {
+            student.Status = "Absent with reason";
+            student.Comment = ReasonForAbsence;
+            student.UpdatedByUserId = currentUserId;
+            await _attendanceStudentRepository.Update(student);
+        }
+        IsLoading = false;
+        showReasonDialog = false;
+        await RefreshDataAsync(includeAutoEnroll: false);
+        await _jsRuntime.ToastrSuccess("All students marked absent with reason");
+        StateHasChanged();
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = string.Empty;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+    #endregion USER MANAGEMENT
+}

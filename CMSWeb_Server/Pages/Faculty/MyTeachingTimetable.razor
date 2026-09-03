@@ -1,0 +1,322 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+@using CMS_Models
+@attribute [Authorize(Roles = "Faculty, Registry, Admin")] 
+
+@inject IClassRepository _classRepository
+@inject IClassTimetableRepository _classTimetableRepository
+@inject ISemesterRepository _semesterRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager NavigationManager
+
+<div class="timetable-card">
+    <div class="timetable-card-header">
+        <span class="bi bi-calendar-week"></span>
+        <h4>My Teaching Timetable</h4>
+        <span class="timetable-week-badge">@headerWeekText</span>
+    </div>
+    <div class="timetable-desktop-view">
+        <div class="timetable-container">
+            <div class="timetable-header">
+                <div class="cell day-col">Day</div>
+                @foreach (var slot in TimeSlots)
+                {
+                    <div class="cell time-col">
+                        <div class="time-top">@slot.Top</div>
+                        <div class="time-bottom">@slot.Bottom</div>
+                    </div>
+                }
+            </div>
+            @foreach (var day in Days)
+            {
+                <div class="timetable-row @(day == currentDayLabel ? "is-today" : "")">
+                    <div class="cell day-col">@day</div>
+                    @foreach (var ev in TimetableEvents.Where(e => e.Day == day))
+                    {
+                        var startIndex = GetSlotIndex(ev.StartTime);
+                        var endIndex = GetSlotIndex(ev.EndTime);
+                        var span = Math.Max(1, endIndex - startIndex);
+                        <div class="event-block" style="grid-column:@(startIndex + 2) / span @(span); background-color:@ev.ColorHex;" @onclick="() => GoToAttendance(ev.ClassId)" title="View attendance for this class">
+                            <div class="event-title">@ev.Subject</div>
+                            @if (!string.IsNullOrWhiteSpace(ev.Room))
+                            {
+                                <div class="event-room">@ev.Room</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(ev.Remark))
+                            {
+                                <div class="event-remark">@ev.Remark</div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+    <div class="timetable-mobile-view">
+        @foreach (var day in Days)
+        {
+            var dayEvents = TimetableEvents.Where(e => e.Day == day).ToList();
+            <div class="agenda-day @(day == currentDayLabel ? "is-today" : "")">
+                <div class="agenda-day-header">
+                    @GetFullDayName(day)
+                    @if (day == currentDayLabel)
+                    {
+                        <span class="agenda-today-badge">Today</span>
+                    }
+                </div>
+                @if (!dayEvents.Any())
+                {
+                    <div class="agenda-empty">No classes scheduled</div>
+                }
+                else
+                {
+                    @foreach (var ev in dayEvents)
+                    {
+                        <div class="agenda-event" style="background-color:@ev.ColorHex;" @onclick="() => GoToAttendance(ev.ClassId)" title="View attendance for this class">
+                            <div class="agenda-event-time">@ev.StartTime.ToString("h:mm tt") - @ev.EndTime.ToString("h:mm tt")</div>
+                            <div class="agenda-event-subject">@ev.Subject</div>
+                            @if (!string.IsNullOrWhiteSpace(ev.Room))
+                            {
+                                <div class="agenda-event-room">@ev.Room</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(ev.Remark))
+                            {
+                                <div class="agenda-event-remark">@ev.Remark</div>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+        }
+    </div>
+    <div class="timetable-footnote">*This timetable is subject to change at the discretion of the administration.</div>
+</div>
+
+@code {
+    private string headerWeekText = "Current Week";
+    private string currentDayLabel = string.Empty;
+    public List<TimetableEvent> TimetableEvents { get; set; } = new();
+    public List<string> Days { get; set; } = new() { "Mon", "Tue", "Wed", "Thu", "Fri" };
+    public List<TimeSlot> TimeSlots { get; set; } = new();
+    private DateTime dayStart = DateTime.Today.AddHours(8.5); // 8:30 AM
+    private DateTime dayEnd = DateTime.Today.AddHours(18); // 6:00 PM
+    private int slotMinutes = 30; // 30-min slots
+
+    private readonly Dictionary<int, string> classColorCache = new();
+    private readonly Random _rand = new();
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+    private AuthenticationState? _authState;
+    private Guid currentUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        BuildTimeSlots();
+        SetCurrentDayLabel();
+        await InitializeLecturerContext();
+        await LoadHeaderWeekAsync();
+        await BuildEventsForLecturerAsync();
+    }
+
+    private void SetCurrentDayLabel()
+    {
+        currentDayLabel = DateTime.UtcNow.AddHours(8).DayOfWeek switch
+        {
+            DayOfWeek.Monday => "Mon",
+            DayOfWeek.Tuesday => "Tue",
+            DayOfWeek.Wednesday => "Wed",
+            DayOfWeek.Thursday => "Thu",
+            DayOfWeek.Friday => "Fri",
+            _ => string.Empty
+        };
+    }
+
+    private void BuildTimeSlots()
+    {
+        TimeSlots.Clear();
+        var t = dayStart;
+        while (t < dayEnd)
+        {
+            TimeSlots.Add(new TimeSlot { Top = t.ToString("h:mm"), Bottom = t.ToString("tt") });
+            t = t.AddMinutes(slotMinutes);
+        }
+    }
+
+    private async Task InitializeLecturerContext()
+    {
+        _authState = await AuthenticationState;
+        var principal = _authState.User;
+        var userId = UserManager.GetUserId(principal);
+        currentUserId = new Guid(userId!);
+    }
+
+    private async Task LoadHeaderWeekAsync()
+    {
+        try
+        {
+            var sem = await _semesterRepository.GetCurrentSem();
+            if (sem != null)
+            {
+                var today = DateTime.UtcNow.AddHours(8).Date;
+                var weekNum = (int)Math.Floor((today - sem.StartDate.Date).TotalDays / 7) + 1;
+                if (weekNum < 1) weekNum = 1;
+                headerWeekText = $"Week {weekNum} ({sem.StartDate:dd/MM} - {sem.EndDate:dd/MM})";
+            }
+        }
+        catch { }
+    }
+
+    private async Task BuildEventsForLecturerAsync()
+    {
+        TimetableEvents.Clear();
+        var currentSem = await _semesterRepository.GetCurrentSem();
+        var currentSemId = currentSem?.Id ?? 0;
+        var classes = await _classRepository.GetAllClassLecturer(currentUserId);
+        foreach (var cls in classes.Where(c => c.SemesterId == currentSemId))
+        {
+            var remark = GetLecturerRoleRemark(cls);
+            var tts = await _classTimetableRepository.GetAllByClassId(cls.Id);
+            foreach (var tt in tts)
+            {
+                var dayLabel = NormalizeDayLabel(tt.Day);
+                if (!Days.Contains(dayLabel)) continue;
+                var start = new DateTime(DateTime.Today.Year, DateTime.Today.Month, DateTime.Today.Day, tt.TimeStart.Hour, tt.TimeStart.Minute, 0);
+                var end = new DateTime(DateTime.Today.Year, DateTime.Today.Month, DateTime.Today.Day, tt.TimeEnd.Hour, tt.TimeEnd.Minute, 0);
+                TimetableEvents.Add(new TimetableEvent
+                {
+                    ClassId = cls.Id,
+                    Subject = $"{cls.Name} {FormatClassType(tt.ClassType)}",
+                    Room = string.Empty,
+                    Remark = remark,
+                    Day = dayLabel,
+                    StartTime = start,
+                    EndTime = end,
+                    ColorHex = GetOrCreateClassColor(cls.Id)
+                });
+            }
+        }
+        TimetableEvents = TimetableEvents.OrderBy(e => e.Day).ThenBy(e => e.StartTime).ToList();
+    }
+
+    private string GetOrCreateClassColor(int classId)
+    {
+        if (classColorCache.TryGetValue(classId, out var hex)) return hex;
+        int r = _rand.Next(210, 256);
+        int g = _rand.Next(210, 256);
+        int b = _rand.Next(210, 256);
+        int channel = _rand.Next(0, 3);
+        if (channel == 0) r = _rand.Next(200, 235);
+        else if (channel == 1) g = _rand.Next(200, 235);
+        else b = _rand.Next(200, 235);
+        var color = $"#{r:X2}{g:X2}{b:X2}";
+        classColorCache[classId] = color;
+        return color;
+    }
+
+    private static string NormalizeDayLabel(string? day)
+    {
+        if (string.IsNullOrWhiteSpace(day)) return string.Empty;
+        var d = day.Trim().ToLowerInvariant();
+        return d.StartsWith("mon") ? "Mon" :
+               d.StartsWith("tue") ? "Tue" :
+               d.StartsWith("wed") ? "Wed" :
+               d.StartsWith("thu") ? "Thu" :
+               d.StartsWith("fri") ? "Fri" : string.Empty;
+    }
+
+    private static string FormatClassType(string? type) => string.IsNullOrWhiteSpace(type) ? string.Empty : $"({type})";
+
+    private static string GetFullDayName(string day) => day switch
+    {
+        "Mon" => "Monday",
+        "Tue" => "Tuesday",
+        "Wed" => "Wednesday",
+        "Thu" => "Thursday",
+        "Fri" => "Friday",
+        _ => day
+    };
+
+    private string GetLecturerRoleRemark(ClassDTO cls)
+    {
+        var roles = new List<string>();
+        if (cls.SecondLecturerId == currentUserId) roles.Add("2nd Lecturer");
+        if (cls.SecondMarkerId == currentUserId) roles.Add("2nd Marker");
+        return string.Join(" / ", roles);
+    }
+
+    private void GoToAttendance(int classId)
+    {
+        NavigationManager.NavigateTo($"/attendance/{classId}");
+    }
+
+    private int GetSlotIndex(DateTime dt)
+    {
+        var baseDate = DateTime.Today;
+        var normalized = new DateTime(baseDate.Year, baseDate.Month, baseDate.Day, dt.Hour, dt.Minute, 0);
+        var start = new DateTime(baseDate.Year, baseDate.Month, baseDate.Day, dayStart.Hour, dayStart.Minute, 0);
+        var diff = normalized - start;
+        var index = (int)Math.Floor(diff.TotalMinutes / slotMinutes);
+        if (index < 0) index = 0;
+        if (index >= TimeSlots.Count) index = TimeSlots.Count - 1;
+        return index;
+    }
+
+    public class TimetableEvent
+    {
+        public int ClassId { get; set; }
+        public string Subject { get; set; } = string.Empty;
+        public string Room { get; set; } = string.Empty;
+        public string Remark { get; set; } = string.Empty;
+        public string Day { get; set; } = string.Empty;
+        public DateTime StartTime { get; set; }
+        public DateTime EndTime { get; set; }
+        public string ColorHex { get; set; } = "#ececec";
+    }
+
+    public class TimeSlot { public string Top { get; set; } = string.Empty; public string Bottom { get; set; } = string.Empty; }
+}
+
+<style>
+    .timetable-card { max-width:1350px; margin:12px auto; background:#fff; border-radius:10px; box-shadow:0 2px 10px rgba(0,0,0,0.06); border:1px solid #eceef1; padding:1.25rem 1.5rem 1.5rem; }
+    .timetable-card-header { display:flex; align-items:center; gap:0.5rem; padding-bottom:0.85rem; margin-bottom:1rem; border-bottom:1px solid #eceef1; }
+    .timetable-card-header .bi { font-size:1.15rem; color:#4e91f0; }
+    .timetable-card-header h4 { margin:0; font-size:1.15rem; font-weight:600; color:#212529; }
+    .timetable-week-badge { margin-left:auto; font-size:0.8rem; font-weight:600; color:#4e91f0; background:#eaf2fe; padding:0.3rem 0.7rem; border-radius:999px; white-space:nowrap; }
+    .timetable-container { display:grid; grid-template-rows:auto repeat(5,auto); gap:6px; width:100%; }
+    .timetable-header { display:grid; grid-template-columns:90px repeat(@(TimeSlots.Count),1fr); gap:4px; align-items:stretch; }
+    .timetable-row { display:grid; grid-template-columns:90px repeat(@(TimeSlots.Count),1fr); gap:6px; align-items:center; min-height:56px; border-bottom:1px solid #e0e0e0; padding:4px 0; }
+    .cell { border:1px solid #e0e0e0; border-radius:4px; padding:6px 4px; background:#fff; font-size:11px; text-align:center; box-sizing:border-box; }
+    .day-col { font-weight:600; background:#f8f9fa; width:90px; }
+    .timetable-row.is-today { background:#eaf2fe; border-radius:6px; }
+    .timetable-row.is-today .day-col { background:#4e91f0; color:#fff; }
+    .time-col { background:#f8f9fa; display:flex; flex-direction:column; justify-content:center; align-items:center; }
+    .time-top { line-height:1; }
+    .time-bottom { line-height:1; font-size:10px; color:#555; }
+    .event-block { margin-top:0; padding:8px; border-radius:6px; box-shadow:0 2px 8px rgba(0,0,0,0.08); color:#222; font-size:11px; overflow:hidden; text-overflow:ellipsis; border:1px solid rgba(0,0,0,0.06); cursor:pointer; transition:box-shadow 0.15s ease, transform 0.15s ease; }
+    .event-block:hover { box-shadow:0 4px 12px rgba(0,0,0,0.18); transform:translateY(-1px); }
+    .event-remark { margin-top:3px; font-size:10px; font-weight:700; color:#9a3412; background:#fff2e0; display:inline-block; padding:1px 6px; border-radius:4px; }
+    .timetable-footnote { margin-top:0.75rem; font-size:11px; color:#868e96; }
+
+    .timetable-mobile-view { display:none; }
+
+    .agenda-day { margin-bottom:14px; }
+    .agenda-day:last-child { margin-bottom:0; }
+    .agenda-day-header { display:flex; align-items:center; gap:0.5rem; font-size:0.78rem; font-weight:700; color:#4e91f0; text-transform:uppercase; letter-spacing:0.04em; padding:4px 2px; border-bottom:2px solid #eaf2fe; margin-bottom:8px; }
+    .agenda-day.is-today { background:#eaf2fe; border-radius:10px; padding:8px 8px 4px; margin:0 -8px 14px; }
+    .agenda-day.is-today .agenda-day-header { border-bottom-color:#c3dcfb; }
+    .agenda-today-badge { font-size:0.65rem; font-weight:700; letter-spacing:0.02em; color:#fff; background:#4e91f0; padding:1px 8px; border-radius:999px; }
+    .agenda-empty { font-size:0.85rem; color:#adb5bd; padding:2px 2px 4px; font-style:italic; }
+    .agenda-event { padding:10px 12px; margin-bottom:8px; border-radius:8px; border:1px solid rgba(0,0,0,0.06); box-shadow:0 1px 4px rgba(0,0,0,0.08); color:#222; cursor:pointer; transition:box-shadow 0.15s ease; }
+    .agenda-event:hover { box-shadow:0 3px 10px rgba(0,0,0,0.15); }
+    .agenda-event:last-child { margin-bottom:0; }
+    .agenda-event-time { font-size:0.72rem; font-weight:700; color:#495057; text-transform:uppercase; letter-spacing:0.02em; }
+    .agenda-event-subject { font-size:0.92rem; font-weight:700; color:#212529; margin-top:3px; }
+    .agenda-event-room { font-size:0.8rem; color:#495057; margin-top:2px; }
+    .agenda-event-remark { margin-top:5px; display:inline-block; font-size:0.7rem; font-weight:700; color:#9a3412; background:#fff2e0; padding:2px 8px; border-radius:4px; }
+
+    @@media (max-width: 768px) {
+        .timetable-card { padding:1rem; margin:8px auto; border-radius:8px; }
+        .timetable-desktop-view { display:none; }
+        .timetable-mobile-view { display:block; }
+    }
+</style>

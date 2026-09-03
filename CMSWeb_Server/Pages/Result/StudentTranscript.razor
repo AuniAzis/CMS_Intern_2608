@@ -1,0 +1,563 @@
+﻿@page "/studenttranscript/{id:int}"
+
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IStudentRepository _studentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ISemesterRepository _semesterRepository
+@inject ISchoolRepository _schoolRepository
+@inject IIntakeRepository _intakeRepository
+
+@inject NavigationManager _navigationManager
+@inject IJSRuntime JS
+
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+
+<h3>Student Transcript</h3>
+
+@if (!IsLoading && Student is not null && Enrollment is not null)
+{
+    <div class="mb-3">
+        <span class="font-semibold">Name:</span> @Student.FormalName<br />
+        <span class="font-semibold">Student No:</span> @Enrollment.StudentNumber
+    </div>
+}
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif" alt="Loading..." />
+    </div>
+}
+else
+{
+    <div class="grid grid-cols-2 gap-4">
+        @for (int i = 0; i < Math.Max(firstHalf.Count, secondHalf.Count); i++)
+        {
+            <div class="row mb-4">
+                <div class="col-6" style="width: 50%;">
+                    @if (i < firstHalf.Count)
+                    {
+                        var group = firstHalf[i];
+                        <div class="border p-4 rounded shadow h-100">
+                            <h5 class="font-semibold mb-2">Semester @semesterMapping[group.Key]</h5>
+                            <table class="table w-full border-collapse text-sm" style="table-layout: fixed;">
+                                <thead>
+                                <tr class="border-b font-semibold">
+                                    <th class="text-left py-1" style="width: 50%;">Course Name</th>
+                                    <th class="text-left py-1" style="width: 25%;">Course Code</th>
+                                    <th class="text-left py-1" style="width: 25%;">Credit Hour</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                @foreach (var course in group)
+                                {
+                                    <tr class="border-t">
+                                        <td class="py-1">@course.CourseName</td>
+                                        <td class="py-1">@course.CourseCode</td>
+                                        <td class="py-1">@course.CreditHour</td>
+                                    </tr>
+                                }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+
+                <div class="col-6" style="width: 50%;">
+                    @if (i < secondHalf.Count)
+                    {
+                        var group = secondHalf[i];
+                        <div class="border p-4 rounded shadow h-100">
+                            <h5 class="font-semibold mb-2">Semester @semesterMapping[group.Key]</h5>
+                            <table class="table w-full border-collapse text-sm" style="table-layout: fixed;">
+                                <thead>
+                                <tr class="border-b font-semibold">
+                                    <th class="text-left py-1" style="width: 50%;">Course Name</th>
+                                    <th class="text-left py-1" style="width: 25%;">Course Code</th>
+                                    <th class="text-left py-1" style="width: 25%;">Credit Hour</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                @foreach (var course in group)
+                                {
+                                    <tr class="border-t">
+                                        <td class="py-1" style="width: 50%;">@course.CourseName</td>
+                                        <td class="py-1" style="width: 25%;">@course.CourseCode</td>
+                                        <td class="py-1" style="width: 25%;">@course.CreditHour</td>
+                                    </tr>
+                                }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="mt-6 w-64 border p-3 rounded shadow">
+        <h5 class="font-semibold mb-1">Total Credit Hour</h5>
+        <p class="text-xl">@TotalCreditHoursDistinct</p>
+    </div>
+
+    <div class="mt-3">
+        <button class="btn btn-secondary" @onclick="GoBack">Back</button>
+        <button class="btn btn-primary" @onclick="GeneratePdf">Print PDF</button>
+    </div>
+}
+
+<style>
+    table {
+        min-w-full border border-gray-300
+    }
+</style>
+
+@code {
+    [Parameter]
+    public int Id { get; set; } //enrolmentid
+
+    public IEnumerable<EnrollmentDTO> EnrollmentData { get; set; } = new List<EnrollmentDTO>();
+    public List<IGrouping<int, EnrollmentDTO>> CoursesBySemester { get; set; }
+
+    // New property for distinct total credit hours (latest attempt per CourseCode)
+    public int TotalCreditHoursDistinct { get; set; }
+
+    public EnrollmentDTO Enrollment = new EnrollmentDTO();
+    public StudentDTO Student = new StudentDTO();
+    public SemesterDTO Semester = new SemesterDTO();
+    public ProgrammeDTO Programme = new ProgrammeDTO();
+    public SchoolDTO School = new SchoolDTO();
+    public IntakeDTO Intake = new IntakeDTO();
+
+    public bool IsLoading { get; set; }
+    Dictionary<int, int> semesterMapping = new();
+    int displaySemesterNumber = 1;
+
+    int midPoint;
+    List<IGrouping<int, EnrollmentDTO>> firstHalf = new();
+    List<IGrouping<int, EnrollmentDTO>> secondHalf = new();
+
+    // Helper method to check if a semester only contains Industrial Training course
+    private bool IsIndustrialTrainingOnlySemester(IGrouping<int, EnrollmentDTO> semesterGroup)
+    {
+        return semesterGroup.All(c => c.CourseName == "Industrial Training");
+    }
+
+    private void GoBack()
+    {
+        _navigationManager.NavigateTo("studenttranscriptlist");
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await LoadData();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task LoadData()
+    {
+        if (Id != 0)
+        {
+            Enrollment = await _enrollmentRepository.Get(Id);
+            Student = await _studentRepository.Get(Enrollment.StudentId);
+            Semester = await _semesterRepository.Get(Enrollment.SemesterId.Value);
+            EnrollmentData = await _enrollmentRepository.GetListCourseEnrolledByEnrollment(Id);
+            // Compute distinct credit hours: for duplicate CourseCode keep the latest (by UpdatedDate, then CreatedDate, then Id)
+            var distinct = EnrollmentData
+                .Where(e => !string.IsNullOrWhiteSpace(e.CourseCode))
+                .GroupBy(e => e.CourseCode!)
+                .Select(g => g
+                    .OrderByDescending(x => x.UpdatedDate ?? DateTime.MinValue)
+                    .ThenByDescending(x => x.CreatedDate ?? DateTime.MinValue)
+                    .ThenByDescending(x => x.Id)
+                    .First());
+            // Include any entries without CourseCode once (no grouping possible)
+            var withoutCode = EnrollmentData.Where(e => string.IsNullOrWhiteSpace(e.CourseCode));
+            TotalCreditHoursDistinct = distinct.Sum(c => c.CreditHour) + withoutCode.Sum(c => c.CreditHour);
+
+            Programme = await _programmeRepository.Get(Enrollment.ProgrammeId.Value);
+            School = await _schoolRepository.Get(Programme.SchoolId.Value);
+            Intake = await _intakeRepository.GetById(Enrollment.IntakeId.Value);
+
+            CoursesBySemester = EnrollmentData
+                .Where(c => c.SemesterId.HasValue)
+                .GroupBy(c => c.SemesterId!.Value)
+                .OrderBy(g => g.Key)
+                .ToList();
+
+            foreach (var group in CoursesBySemester)
+            {
+                semesterMapping[group.Key] = displaySemesterNumber++;
+            }
+
+            midPoint = (int)Math.Ceiling(CoursesBySemester.Count / 2.0);
+            firstHalf = CoursesBySemester.Take(midPoint).ToList();
+            secondHalf = CoursesBySemester.Skip(midPoint).ToList();
+        }
+    }
+
+    private async Task GeneratePdf()
+    {
+        using var document = new PdfDocument();
+        var page = document.Pages.Add();
+
+        const float reservedTop = 120f;      // initial header allocation
+        const float reservedBottom = 115f;   // summary + footer/signature area
+
+        // --- HEADER TEMPLATE ---
+        RectangleF headerBounds = new(0, 0, page.GetClientSize().Width, reservedTop);
+        PdfPageTemplateElement header = new(headerBounds);
+        document.Template.Top = header;
+
+        string logoFile = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "1vclg_logo.png");
+        try
+        {
+            if (File.Exists(logoFile))
+            {
+                using FileStream logoStream = new(logoFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+                PdfBitmap logo = new PdfBitmap(logoStream);
+
+                // Calculate draw size at 300 DPI for print quality
+                // Points = pixels / targetDPI * 72 (PDF points per inch)
+                float targetDpi = 300f;
+                float logoWidthPt = (logo.Width / targetDpi) * 72f;
+                float logoHeightPt = (logo.Height / targetDpi) * 72f;
+
+                // Constrain to max header area while maintaining aspect ratio
+                float maxLogoW = 110f;
+                float maxLogoH = 80f;
+                float logoScale = Math.Min(1f, Math.Min(maxLogoW / logoWidthPt, maxLogoH / logoHeightPt));
+                float drawW = logoWidthPt * logoScale;
+                float drawH = logoHeightPt * logoScale;
+
+                header.Graphics.DrawImage(logo, new PointF(headerBounds.Width / 2 - drawW / 2, 0), new SizeF(drawW, drawH));
+            }
+        }
+        catch { }
+
+        // Unified font size 8
+        var font = new PdfStandardFont(PdfFontFamily.Helvetica, 8);
+        var fontBold = new PdfStandardFont(PdfFontFamily.Helvetica, 8, PdfFontStyle.Bold);
+        var font10Bold = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+
+        string headerText = "ACADEMIC TRANSCRIPT";
+        var titleFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center };
+        header.Graphics.DrawString(headerText, font10Bold, PdfBrushes.Black,
+            new RectangleF(0, 90, headerBounds.Width, 25), titleFormat);
+
+        // Student info grid (font 8)
+        float headerContentBottom = 0f;
+        if (Student != null)
+        {
+            PdfGrid infoGrid = new();
+            infoGrid.Columns.Add(4);
+            infoGrid.Columns[0].Width = 85;
+            infoGrid.Columns[1].Width = 210;
+            infoGrid.Columns[2].Width = 120;
+            infoGrid.Columns[3].Width = 100;
+
+            PdfGridCellStyle infoStyle = new()
+            {
+                Borders = new PdfBorders { All = PdfPens.Transparent },
+                Font = font,
+                TextBrush = PdfBrushes.Black
+            };
+
+            PdfGridRow r1 = infoGrid.Rows.Add();
+            r1.Cells[0].Value = " Name"; r1.Cells[1].Value = ": " + (Student.FormalName ?? "");
+            r1.Cells[2].Value = " Identity Card No"; r1.Cells[3].Value = ": " + (Student.NRIC ?? "");
+
+            PdfGridRow r2 = infoGrid.Rows.Add();
+            r2.Cells[0].Value = " School"; r2.Cells[1].Value = ": " + (School.Name ?? "");
+            r2.Cells[2].Value = " Intake"; r2.Cells[3].Value = ": " + (Intake.Name ?? "");
+
+            PdfGridRow r3 = infoGrid.Rows.Add();
+            r3.Cells[0].Value = " Programme"; r3.Cells[1].Value = ": " + (Programme.Name ?? "");
+            r3.Cells[2].Value = " Date of Completion"; r3.Cells[3].Value = ": " + (Enrollment.GraduatedDate?.ToString("MMMM yyyy") ?? "");
+
+            foreach (PdfGridRow row in infoGrid.Rows)
+            {
+                row.Height = 10f; // row height for font size 8
+                foreach (PdfGridCell cell in row.Cells)
+                    cell.Style = infoStyle;
+            }
+
+            var headerResult = infoGrid.Draw(page, new RectangleF(0, 0, page.GetClientSize().Width, reservedTop));
+            headerContentBottom = headerResult.Bounds.Bottom;
+        }
+
+        // Content area just below student info
+        float contentTop = headerContentBottom + 4f;
+        float availableHeight = page.GetClientSize().Height - reservedBottom - contentTop;
+        if (availableHeight < 50) availableHeight = 50;
+
+        float columnGap = 8f;
+        float colWidth = (page.GetClientSize().Width - columnGap) / 2f;
+
+        float EstimateSemesterBlockHeight(IGrouping<int, EnrollmentDTO> g)
+        {
+            // If industrial training only, don't include GPA row in height calculation
+            bool isIndustrialOnly = IsIndustrialTrainingOnlySemester(g);
+            int rows = g.Count() + 1 + (isIndustrialOnly ? 0 : 1); // header + GPA row (if not industrial only)
+            return 10f + rows * 10f + 4f; // row height 10f for font size 8
+        }
+
+        float totalLeftNeeded = firstHalf.Sum(EstimateSemesterBlockHeight);
+        float totalRightNeeded = secondHalf.Sum(EstimateSemesterBlockHeight);
+        float neededHeight = Math.Max(totalLeftNeeded, totalRightNeeded);
+        float scale = neededHeight > availableHeight ? availableHeight / neededHeight : 1f;
+        if (scale < 0.5f) scale = 0.5f;
+
+        PdfGraphicsState saved = page.Graphics.Save();
+        page.Graphics.TranslateTransform(0, contentTop);
+        if (scale != 1f) page.Graphics.ScaleTransform(scale, scale);
+
+        float leftY = 0f;
+        float rightY = 0f;
+        int maxCount = Math.Max(firstHalf.Count, secondHalf.Count);
+        for (int i = 0; i < maxCount; i++)
+        {
+            if (i < firstHalf.Count)
+            {
+                var group = firstHalf[i];
+                bool isIndustrialOnly = IsIndustrialTrainingOnlySemester(group);
+                page.Graphics.DrawString($"Semester {semesterMapping[group.Key]}", fontBold, PdfBrushes.Black, new PointF(0, leftY));
+                leftY += 10f;
+
+                var dt = new System.Data.DataTable();
+                dt.Columns.Add("Code");
+                dt.Columns.Add("Course Name");
+                dt.Columns.Add("Credit");
+                dt.Columns.Add("Grade");
+                // add course rows
+                foreach (var c in group) dt.Rows.Add(c.CourseCode, c.CourseName, c.CreditHour.ToString(), c.Grade);
+                
+                var fc = group.FirstOrDefault();
+                string? cgpa = semesterMapping[group.Key] == 1 ? null : fc?.CGPA.ToString("0.00"); // hide CGPA for first semester
+                
+                // spacer row for gap before GPA/CGPA
+                dt.Rows.Add("", "", "", "");
+                
+                if (isIndustrialOnly)
+                {
+                    // Industrial Training only: show GPA as 0.00 and CGPA on the right side (if not first semester)
+                    if (cgpa != null)
+                    {
+                        dt.Rows.Add("GPA", "0.00", "CGPA", cgpa);
+                    }
+                    else
+                    {
+                        dt.Rows.Add("GPA", "0.00", "", "");
+                    }
+                }
+                else
+                {
+                    // Normal semester: show GPA and CGPA
+                    string gpa = fc?.GPA.ToString("0.00") ?? "-";
+                    if (cgpa == null)
+                    {
+                        dt.Rows.Add("GPA", gpa, "", "");
+                    }
+                    else
+                    {
+                        dt.Rows.Add("GPA", gpa, "CGPA", cgpa);
+                    }
+                }
+
+                PdfGrid grid = new() { DataSource = dt };
+                float totalWidth = colWidth;
+                grid.Columns[0].Width = totalWidth * 0.22f; // code (unchanged widened)
+                grid.Columns[1].Width = totalWidth * 0.58f; // course name restored/enlarged
+                grid.Columns[2].Width = totalWidth * 0.10f; // credit reduced
+                grid.Columns[3].Width = totalWidth * 0.10f; // grade reduced
+                foreach (PdfGridCell cell in grid.Headers[0].Cells)
+                {
+                    cell.Style.Font = fontBold; cell.Style.Borders.All = PdfPens.White;
+                    cell.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center, LineAlignment = PdfVerticalAlignment.Middle };
+                }
+                foreach (PdfGridRow row in grid.Rows)
+                {
+                    // remove fixed row height to allow wrapping
+                    foreach (PdfGridCell cell in row.Cells)
+                    {
+                        cell.Style.Font = font; cell.Style.Borders.All = PdfPens.White;
+                        int ci = row.Cells.IndexOf(cell);
+                        cell.StringFormat = new PdfStringFormat
+                        {
+                            Alignment = (ci <= 1) ? PdfTextAlignment.Left : PdfTextAlignment.Center,
+                            LineAlignment = PdfVerticalAlignment.Middle,
+                            WordWrap = ci == 1 ? PdfWordWrapType.Word : PdfWordWrapType.None
+                        };
+                    }
+                }
+                var r = grid.Draw(page, new RectangleF(0, leftY, colWidth, 10000));
+                leftY = r.Bounds.Bottom + 8f; // increased gap between semesters
+            }
+
+            if (i < secondHalf.Count)
+            {
+                var group = secondHalf[i];
+                bool isIndustrialOnly = IsIndustrialTrainingOnlySemester(group);
+                page.Graphics.DrawString($"Semester {semesterMapping[group.Key]}", fontBold, PdfBrushes.Black, new PointF(colWidth + columnGap / scale, rightY));
+                rightY += 10f;
+
+                var dt = new System.Data.DataTable();
+                dt.Columns.Add("Code");
+                dt.Columns.Add("Course Name");
+                dt.Columns.Add("Credit");
+                dt.Columns.Add("Grade");
+                foreach (var c in group) dt.Rows.Add(c.CourseCode, c.CourseName, c.CreditHour.ToString(), c.Grade);
+                
+                var fc = group.FirstOrDefault();
+                string? cgpa = semesterMapping[group.Key] == 1 ? null : fc?.CGPA.ToString("0.00"); // hide CGPA for first semester
+                
+                // spacer row for gap before GPA/CGPA
+                dt.Rows.Add("", "", "", "");
+                
+                if (isIndustrialOnly)
+                {
+                    // Industrial Training only: show GPA as 0.00 and CGPA on the right side (if not first semester)
+                    if (cgpa != null)
+                    {
+                        dt.Rows.Add("GPA", "0.00", "CGPA", cgpa);
+                    }
+                    else
+                    {
+                        dt.Rows.Add("GPA", "0.00", "", "");
+                    }
+                }
+                else
+                {
+                    // Normal semester: show GPA and CGPA
+                    string gpa = fc?.GPA.ToString("0.00") ?? "-";
+                    if (cgpa == null)
+                    {
+                        dt.Rows.Add("GPA", gpa, "", "");
+                    }
+                    else
+                    {
+                        dt.Rows.Add("GPA", gpa, "CGPA", cgpa);
+                    }
+                }
+
+                PdfGrid grid = new() { DataSource = dt };
+                float totalWidth = colWidth;
+                grid.Columns[0].Width = totalWidth * 0.22f; // code
+                grid.Columns[1].Width = totalWidth * 0.58f; // course name
+                grid.Columns[2].Width = totalWidth * 0.10f; // credit
+                grid.Columns[3].Width = totalWidth * 0.10f; // grade
+                foreach (PdfGridCell cell in grid.Headers[0].Cells)
+                {
+                    cell.Style.Font = fontBold; cell.Style.Borders.All = PdfPens.White;
+                    cell.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center, LineAlignment = PdfVerticalAlignment.Middle };
+                }
+                foreach (PdfGridRow row in grid.Rows)
+                {
+                    foreach (PdfGridCell cell in row.Cells)
+                    {
+                        cell.Style.Font = font; cell.Style.Borders.All = PdfPens.White;
+                        int ci = row.Cells.IndexOf(cell);
+                        cell.StringFormat = new PdfStringFormat
+                        {
+                            Alignment = (ci <= 1) ? PdfTextAlignment.Left : PdfTextAlignment.Center,
+                            LineAlignment = PdfVerticalAlignment.Middle,
+                            WordWrap = ci == 1 ? PdfWordWrapType.Word : PdfWordWrapType.None
+                        };
+                    }
+                }
+                var r = grid.Draw(page, new RectangleF(colWidth + columnGap / scale, rightY, colWidth, 10000));
+                rightY = r.Bounds.Bottom + 8f; // increased gap between semesters
+            }
+        }
+
+        page.Graphics.Restore(saved);
+
+        // --- SUMMARY TABLE (font size 8) placed right after semester content with a gap ---
+        // Distinct latest course per CourseCode for credit calculations (same as UI TotalCreditHoursDistinct)
+        var distinctForCredits = EnrollmentData
+            .Where(e => !string.IsNullOrWhiteSpace(e.CourseCode))
+            .GroupBy(e => e.CourseCode!)
+            .Select(g => g
+                .OrderByDescending(x => x.UpdatedDate ?? DateTime.MinValue)
+                .ThenByDescending(x => x.CreatedDate ?? DateTime.MinValue)
+                .ThenByDescending(x => x.Id)
+                .First());
+        int totalEarned = distinctForCredits.Sum(c => c.CreditHour) + EnrollmentData.Where(e => string.IsNullOrWhiteSpace(e.CourseCode)).Sum(c => c.CreditHour);
+        int totalExempted = 0; // unchanged
+        int totalCredits = totalEarned; // total credit hour equals credit earned
+
+        // Compute content bottom (account for scaling)
+        float contentBottomOnPage = contentTop + (Math.Max(leftY, rightY) * scale);
+        float summaryGap = 8f; // small gap after semesters
+        float summaryStartY = contentBottomOnPage + summaryGap;
+
+        PdfGrid summaryGrid = new();
+        summaryGrid.Columns.Add(2);
+        summaryGrid.Columns[0].Width = 150; summaryGrid.Columns[1].Width = 100;
+        summaryGrid.Rows.Add().Cells[0].Value = "CREDIT EARNED"; summaryGrid.Rows[0].Cells[1].Value = totalEarned.ToString();
+        summaryGrid.Rows.Add().Cells[0].Value = "CREDIT TRANSFERED"; summaryGrid.Rows[1].Cells[1].Value = totalExempted.ToString();
+        summaryGrid.Rows.Add().Cells[0].Value = "TOTAL CREDIT"; summaryGrid.Rows[2].Cells[1].Value = totalCredits.ToString();
+        foreach (PdfGridRow row in summaryGrid.Rows)
+            foreach (PdfGridCell cell in row.Cells)
+            {
+                cell.Style.Borders.All = PdfPens.White;
+                cell.Style.Font = font;
+                cell.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Left, LineAlignment = PdfVerticalAlignment.Middle };
+            }
+
+        // Avoid overlapping footer: if too close, push summary up slightly (simple safeguard)
+        float footerBaseY = page.GetClientSize().Height - 25;
+        if (summaryStartY + (summaryGrid.Rows.Count * 10f + 5f) > footerBaseY - 100)
+        {
+            summaryStartY = footerBaseY - 100 - (summaryGrid.Rows.Count * 10f + 5f);
+            if (summaryStartY < contentBottomOnPage + 2f) summaryStartY = contentBottomOnPage + 2f;
+        }
+
+        summaryGrid.Draw(page, new PointF(0, summaryStartY));
+
+        // --- FOOTER / SIGNATURE (font 8) ---
+        DateTime completionDate = Enrollment.GraduatedDate.HasValue
+            ? Enrollment.GraduatedDate.Value
+            : (Semester.EndDate != default ? Semester.EndDate : Semester.CompleteDate);
+        DateTime footerDate = new DateTime(completionDate.Year, completionDate.Month, 1).AddMonths(1);
+        string NameText = "LEE SHAO WAN";
+        string nameText = "LEE SHAO WAN";
+        string registrarText = "REGISTRAR";
+        string dateText = "DATE: " + footerDate.ToString("dd MMMM yyyy").ToUpper();
+
+        float pageWidth = page.GetClientSize().Width;
+        SizeF nameSize = font.MeasureString(nameText);
+        SizeF registrarSize = font.MeasureString(registrarText);
+        SizeF dateSize = font.MeasureString(dateText);
+        float marginRight = 40f;
+        float nameY = footerBaseY - (nameSize.Height + registrarSize.Height + 5);
+
+        string sigFile = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "Lee_Shao_Wan_signature.png");
+        if (File.Exists(sigFile))
+        {
+            using FileStream sigStream = new(sigFile, FileMode.Open, FileAccess.Read);
+            PdfImage sig = new PdfBitmap(sigStream);
+            float sigWidth = 50f, sigHeight = 50f;
+            float sigX = pageWidth - nameSize.Width - marginRight + (nameSize.Width - sigWidth) / 2;
+            float sigY = nameY - sigHeight + 5;
+            page.Graphics.DrawImage(sig, new RectangleF(sigX, sigY, sigWidth, sigHeight));
+        }
+
+        page.Graphics.DrawString(nameText, font, PdfBrushes.Black, new PointF(pageWidth - nameSize.Width - marginRight, nameY));
+        float registrarY = nameY + nameSize.Height + 2;
+        page.Graphics.DrawString(registrarText, font, PdfBrushes.Black, new PointF(pageWidth - registrarSize.Width - marginRight, registrarY));
+        float dateY = registrarY + registrarSize.Height + 2;
+        page.Graphics.DrawString(dateText, font, PdfBrushes.Black, new PointF(pageWidth - dateSize.Width - marginRight, dateY));
+
+        using MemoryStream memoryStream = new();
+        document.Save(memoryStream);
+        JS.SaveAs(Student.FormalName + " " + Enrollment.StudentNumber + ".pdf", memoryStream.ToArray());
+    }
+}
+

@@ -1,0 +1,158 @@
+﻿@page "/testEmail"
+@using Microsoft.AspNetCore.Identity.UI.Services
+@inject IExtendedEmailSender EmailSender
+
+<h3>Test Email</h3>
+
+<button @onclick="SendCCEmail">Send Email</button>
+
+<br/>
+<br/>
+
+<h3>Redundancy Data Generator</h3>
+
+<div>
+    <label>Date Range:</label>
+    <input type="date" @bind="startDate" />
+    <label>to</label>
+    <input type="date" @bind="endDate" />
+</div>
+
+<div>
+    <label>Select Day:</label>
+    <select @bind="selectedDay">
+        <option value="0">Sunday</option>
+        <option value="1">Monday</option>
+        <option value="2">Tuesday</option>
+        <option value="3">Wednesday</option>
+        <option value="4">Thursday</option>
+        <option value="5">Friday</option>
+        <option value="6">Saturday</option>
+    </select>
+</div>
+
+<button @onclick="GenerateRedundancyData">Generate Redundancy Data</button>
+
+@if (redundancyDates != null && redundancyDates.Any())
+{
+    <div>
+        <h4>Generated Redundancy Dates:</h4>
+        <ul>
+            @foreach (var date in redundancyDates)
+            {
+                <li>@date.ToShortDateString()</li>
+            }
+        </ul>
+    </div>
+}
+
+<br/>
+
+<SfAccordion>
+    <AccordionItems>
+        <AccordionItem>
+            <HeaderTemplate>
+                <div>
+                    <h2>Accordion Item 1</h2>
+                    
+                </div>
+            </HeaderTemplate>
+            <ContentTemplate>
+                <!-- Your content for Accordion Item 1 -->
+                <select @bind="selectedDay">
+                    <option value="0">Sunday</option>
+                    <option value="1">Monday</option>
+                    <option value="2">Tuesday</option>
+                    <option value="3">Wednesday</option>
+                    <option value="4">Thursday</option>
+                    <option value="5">Friday</option>
+                    <option value="6">Saturday</option>
+                </select>
+            </ContentTemplate>
+        </AccordionItem>
+        <AccordionItem>
+            <HeaderTemplate>
+                <div>
+                    <h2>Accordion Item 2</h2>
+                    <select @bind="selectedDay">
+                        <option value="0">Sunday</option>
+                        <option value="1">Monday</option>
+                        <option value="2">Tuesday</option>
+                        <option value="3">Wednesday</option>
+                        <option value="4">Thursday</option>
+                        <option value="5">Friday</option>
+                        <option value="6">Saturday</option>
+                    </select>
+                </div>
+            </HeaderTemplate>
+            <ContentTemplate>
+                <!-- Your content for Accordion Item 2 -->
+            </ContentTemplate>
+        </AccordionItem>
+        <!-- Add more AccordionItems as needed -->
+    </AccordionItems>
+</SfAccordion>
+
+@code {
+    private async Task SendCCEmail()
+    {
+        try
+        {
+            // You might want to customize these values
+            string toEmail = "nurulauniazis@gmail.com";
+            string subject = "Test CC Email";
+            string htmlMessage = "Test CC email to everyone";
+                string ccEmail = "nurulauniazis@gmail.com";
+
+            await EmailSender.SendEmailAsync(toEmail, subject, htmlMessage, ccEmail);
+            Console.WriteLine("Email sent successfully.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error sending email: {ex.Message}");
+        }
+    }
+
+    private DateTime startDate = DateTime.Today;
+    private DateTime endDate = DateTime.Today;
+    private int selectedDay = 0; // 0 is Sunday, 1 is Monday, ..., 6 is Saturday
+    private List<DateTime> redundancyDates;
+
+    private void GenerateRedundancyData()
+    {
+        redundancyDates = new List<DateTime>();
+
+        for (DateTime date = startDate; date <= endDate; date = date.AddDays(1))
+        {
+            if ((int)date.DayOfWeek == selectedDay)
+            {
+                redundancyDates.Add(date);
+            }
+        }
+    }
+
+    // Dropdown 1
+    private List<DropdownItem> dropdown1Items = new List<DropdownItem>
+    {
+        new DropdownItem { Value = "value1", Text = "Option 1" },
+        new DropdownItem { Value = "value2", Text = "Option 2" },
+        // Add more options as needed
+    };
+
+    private string dropdown1SelectedValue;
+
+    // Dropdown 2
+    private List<DropdownItem> dropdown2Items = new List<DropdownItem>
+    {
+        new DropdownItem { Value = "valueA", Text = "Option A" },
+        new DropdownItem { Value = "valueB", Text = "Option B" },
+        // Add more options as needed
+    };
+    private string dropdown2SelectedValue;
+
+    public class DropdownItem
+    {
+        public string Value { get; set; }
+        public string Text { get; set; }
+    }
+}

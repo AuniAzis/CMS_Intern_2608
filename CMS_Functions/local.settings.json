@@ -1,0 +1,28 @@
+﻿{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "dotnet",
+    "ASPNETCORE_ENVIRONMENT": "Development",
+    "SqlConnectionString": "Data Source=vacms.database.windows.net;Initial Catalog=CMS-0-4;User ID=vacmsadmin;Password=FKaRC$nnVse9xcL;Encrypt=True;TrustServerCertificate=False;ApplicationIntent=ReadWrite;MultiSubnetFailover=False"
+      //-------Live--------
+
+    //"SqlConnectionString": "Data Source=20231190102DC;Initial Catalog=CMS-0-4-20250902;Integrated Security=True;Encrypt=True;TrustServerCertificate=True;ApplicationIntent=ReadWrite;MultiSubnetFailover=False"
+    //"SqlConnectionString": "Data Source=20231190102DC;Initial Catalog=CMS-0-4-20251022_2;Integrated Security=True;Encrypt=True;TrustServerCertificate=True;ApplicationIntent=ReadWrite;MultiSubnetFailover=False"
+    //"SqlConnectionString": "Data Source=20231190102DC;Initial Catalog=CMS-0-4-20260119_1;Integrated Security=True;Encrypt=True;TrustServerCertificate=True;ApplicationIntent=ReadWrite;MultiSubnetFailover=False"
+
+
+  },
+  "SendGrid": {
+    "SecretKey": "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",
+    "SendFromEmail": "academy@vitrox.com",
+    "SendFromName": "ViTrox Academy"
+  }
+}
+
+// Add this to your user secret, change Data Source
+//{
+//  "SqlConnectionString": "Data Source=2023019018976\\SQLEXPRESS2016;Initial Catalog=CMS 0-4 240604;User ID=sa;Password=DontEvenTry0$;Encrypt=True;TrustServerCertificate=True;ApplicationIntent=ReadWrite;MultiSubnetFailover=False"
+//}
+
+

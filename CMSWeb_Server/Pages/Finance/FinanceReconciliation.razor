@@ -1,0 +1,118 @@
+@page "/finance/reconciliation"
+
+@inject IFinDocsRepository _finDocsRepository
+@inject NavigationManager _navigationManager
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Finance, Registry, SystemAdmin, Bursary")]
+
+<h3>Finance Reconciliation</h3>
+<p class="text-muted">
+    Compares each Billing document (FinDocsList) against its linked semester fee record (StudentSemesterFee).
+    Rows flagged <strong>Mismatched</strong> disagree on payment status; rows flagged <strong>Not Linked</strong>
+    have no matching semester fee record and should be resolved manually via the Billings or Student Semester
+    Fee screens. This report is read-only - no data is changed here.
+</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="row mb-2">
+        <div class="col-md-3">
+            <span class="badge bg-danger">Mismatched: @tableData.Count(d => d.IsMismatched)</span>
+        </div>
+        <div class="col-md-3">
+            <span class="badge bg-warning text-dark">Not Linked: @tableData.Count(d => !d.IsLinked)</span>
+        </div>
+        <div class="col-md-3">
+            <span class="badge bg-success">OK: @tableData.Count(d => d.IsLinked && !d.IsMismatched)</span>
+        </div>
+    </div>
+
+    <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+            DataSource="tableData" Toolbar="@toolbar" AllowPaging="true">
+
+        <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+        <GridPageSettings PageSize="20"></GridPageSettings>
+
+        <GridEvents CommandClicked="OnCommandClicked" OnToolbarClick="ToolbarBtnClickHandler" TValue="FinanceReconciliationDTO"></GridEvents>
+
+        <GridColumns>
+            <GridColumn IsPrimaryKey="true" AllowFiltering="false" Field=@nameof(FinanceReconciliationDTO.FinDocsListId) HeaderText="Doc ID" Width="70"></GridColumn>
+            <GridColumn HeaderText="File Name" Field="@nameof(FinanceReconciliationDTO.FileName)" Width="180" FilterSettings="FilterSettings"></GridColumn>
+            <GridColumn HeaderText="Bill Ref No." Field="@nameof(FinanceReconciliationDTO.BillRefNo)" Width="120" FilterSettings="FilterSettings"></GridColumn>
+            <GridColumn HeaderText="Student" Field="@nameof(FinanceReconciliationDTO.StudentName)" Width="180" FilterSettings="FilterSettings"></GridColumn>
+            <GridColumn HeaderText="Student No." Field="@nameof(FinanceReconciliationDTO.StudentNumber)" Width="120" FilterSettings="FilterSettings"></GridColumn>
+            <GridColumn HeaderText="Semester" Field="@nameof(FinanceReconciliationDTO.SemesterName)" Width="140" FilterSettings="FilterSettings"></GridColumn>
+            <GridColumn HeaderText="Billing Status" Field="@nameof(FinanceReconciliationDTO.FinDocsPaymentStatus)" Width="120" FilterSettings="FilterSettings"></GridColumn>
+            <GridColumn HeaderText="Linked Fee ID" Field="@nameof(FinanceReconciliationDTO.StudentSemesterFeeId)" Width="110"></GridColumn>
+            <GridColumn HeaderText="Linked Fee Status" Field="@nameof(FinanceReconciliationDTO.LinkedFeeStatus)" Width="140" FilterSettings="FilterSettings"></GridColumn>
+            <GridColumn HeaderText="Linked?" Field="@nameof(FinanceReconciliationDTO.IsLinked)" Width="90" DisplayAsCheckBox="true"></GridColumn>
+            <GridColumn HeaderText="Mismatched?" Field="@nameof(FinanceReconciliationDTO.IsMismatched)" Width="110" DisplayAsCheckBox="true"></GridColumn>
+
+            <GridColumn HeaderText="Resolve" Width="100">
+                <GridCommandColumns>
+                    <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Open Fee", IconCss = "e-icons e-open-link", CssClass = "e-flat" })">
+                    </GridCommandColumn>
+                </GridCommandColumns>
+            </GridColumn>
+        </GridColumns>
+        <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+    </SfGrid>
+}
+
+@code {
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; } = false;
+
+    private SfGrid<FinanceReconciliationDTO>? SfTableGrid { get; set; }
+
+    public List<FinanceReconciliationDTO> tableData { get; set; } = new();
+
+    private List<object> toolbar = new List<object> { "ExcelExport", "PdfExport", "Search" };
+
+    FilterSettings FilterSettings = new FilterSettings { Operator = Syncfusion.Blazor.Operator.Contains };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        tableData = await _finDocsRepository.GetReconciliationReport();
+
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public void OnCommandClicked(CommandClickEventArgs<FinanceReconciliationDTO> args)
+    {
+        if (args.RowData.StudentId.HasValue)
+        {
+            _navigationManager.NavigateTo("finance/studentsemesterfee/" + args.RowData.StudentId);
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+    #endregion USER MANAGEMENT
+}

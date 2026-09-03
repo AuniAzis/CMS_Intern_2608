@@ -1,0 +1,257 @@
+﻿@page "/inventorylist"
+
+@inject IJSRuntime _jsRuntime
+@inject IInventoryRepository _inventoryRepository
+@inject NavigationManager _navigationManager
+@using System.Linq
+
+<h3>Inventory List</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+
+    <div class="row">
+        <div class="col-md-2">
+            <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+        </div>
+    </div>
+    <br>
+    <div style="max-width:1200px">
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="tableData" Toolbar="@toolbar" AllowPaging="@dataGridPagingAllow">
+            <GridPageSettings PageSize="@dataGridPagingRowCount"></GridPageSettings>
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowEditing="true" AllowDeleting="true"></GridEditSettings>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                        OnActionBegin="ActionBeginHandler"
+                        CommandClicked="OnCommandClicked"
+                        OnActionComplete="ActionCompleteHandler"
+                        TValue="InventoryDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(RoomDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                <GridColumn HeaderText="Item" Field="@nameof(InventoryDTO.Item)"></GridColumn>
+
+                <GridColumn HeaderText="Current Quantity" Field="@nameof(InventoryDTO.CurrentQuantity)" Width="150"></GridColumn>
+
+                <GridColumn HeaderText="Manage Records" Width="180px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Manage Records", CssClass = "e-flat"})">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+
+                <GridColumn HeaderText="View Receipt" Width="140">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = " ", IconCss = "e-icons e-eye", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                <GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-delete",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-cancel-icon",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+
+
+@code {
+    public bool IsLoading { get; set; }
+    private SfGrid<InventoryDTO>? SfTableGrid { get; set; }
+    public IEnumerable<InventoryDTO> tableData { get; set; }
+    private bool VisibleProp { get; set; }
+
+    private List<object> toolbar = new List<object>
+    {
+      "ExcelExport", "PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+    public async Task LoadMainData()
+    {
+        tableData = await _inventoryRepository.GetAll();
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<InventoryDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    tableData = await _inventoryRepository.GetAll();
+                }
+                catch (Exception)
+                {
+                }
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<InventoryDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _inventoryRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                await _inventoryRepository.Update(args.Data);
+            }
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<InventoryDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == " ")
+        {
+            _navigationManager.NavigateTo("inventory/view/" + args.RowData.Id);
+        }
+        if (args.CommandColumn.ButtonOption.Content == "Manage Records")
+
+        {
+            _navigationManager.NavigateTo("inventoryrecord/edit/" + args.RowData.Id);
+        }
+
+    }
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("inventory/create");
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<InventoryDTO> Args)
+    {
+        selectedRowData = Args.Data.Id;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _inventoryRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+
+    #region PAGING ROW COUNT OPTIONS ===============================================================
+    // paging row count
+    private bool dataGridPagingAllow = true;
+    private int dataGridPagingRowCount = 20;
+
+    private class DataGridPageSizeOption
+    {
+        public int RowCount { get; set; }
+        public string Text { get; set; }
+    }
+    List<DataGridPageSizeOption> pagingSizeOptionData = new List<DataGridPageSizeOption> {
+        new DataGridPageSizeOption() { RowCount = 20, Text= "Show 20 records" },
+        new DataGridPageSizeOption() { RowCount = 50, Text= "Show 50 rows" },
+        new DataGridPageSizeOption() { RowCount = 100, Text= "Show 100 rows" },
+        new DataGridPageSizeOption() { RowCount = 0, Text= "Show all (slow)" },
+    };
+
+    private void pagingValueChangeHandler(ChangeEventArgs<int, DataGridPageSizeOption> args)
+    {
+        if (args.ItemData.RowCount == 0) // show all
+        {
+            dataGridPagingAllow = false;
+            StateHasChanged();
+        }
+        else
+        {
+            dataGridPagingAllow = true;
+            dataGridPagingRowCount = args.ItemData.RowCount;
+            StateHasChanged();
+        }
+    }
+    #endregion PAGING ROW COUNT OPTIONS
+}

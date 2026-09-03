@@ -1,0 +1,232 @@
+﻿@page "/fin/bulkupload"
+
+@using System.Linq
+@using Microsoft.AspNetCore.Identity;
+@using Microsoft.AspNetCore.Identity.UI.Services;
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+@using ClosedXML.Excel;
+
+@inject IJSRuntime _jsRuntime
+@inject Microsoft.JSInterop.IJSRuntime JS
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@attribute [Authorize(Roles = "SystemAdmin, Finance, ExtFinance, Bursary")]
+
+@inject IEmailSender _emailSender
+@inject IUserRepository _userRepository
+@inject ISemesterRepository _semesterRepository
+@inject IStudentRepository _studentRepository
+@inject IFileStorageRepository _fileStorageRepository
+@inject IFinDocsCategoryRepository _finDocsCategoryRepository
+@inject IFinDocsRepository _finDocsRepository
+
+@inject UserManager<IdentityUser> UserManager
+
+@inject IJSRuntime _jsRuntime
+
+<h3> Bulk Upload </h3>
+<div class="row">
+    <div class="col-md-2">
+        <label for="file-upload" class="custom-file-upload">
+            <i class="fa fa-cloud-upload"></i> Import Excel File (.xlxs, .xls)
+        </label>
+        <InputFile id="file-upload" accept=".xlsx, .xls" OnChange="HandleFileChange" style="display: none;" />
+    </div>
+    <div class="col-md-4">
+        <h6 style="margin:10px;">@selectedFileName</h6>
+    </div>
+    <div class="col-md-6">
+        <a href="@leadExcelTemplateUrl" target="_blank">
+            <button class="btn btn-primary" style="float: right;">Download Excel Template</button>
+        </a>
+    </div>
+</div>
+<hr />
+
+@if (importedDataList != null && importedDataList.Count > 0)
+{
+    <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+            DataSource="importedDataList">
+
+        <GridColumns>
+            <GridColumn Field=@nameof(FinDocsListDTO.FileName) HeaderText="File"></GridColumn>
+            <GridColumn Field=@nameof(FinDocsListDTO.BillRefNo) HeaderText="Ref No."></GridColumn>
+            <GridColumn Field=@nameof(FinDocsListDTO.PaymentStatus) HeaderText="Status"></GridColumn>
+            <GridColumn Field=@nameof(FinDocsListDTO.AmountDue) HeaderText="Due (RM)" Format="C2"></GridColumn>
+            <GridColumn Field=@nameof(FinDocsListDTO.FinDocsCategoryId) HeaderText="Type"></GridColumn>
+            <GridColumn Field=@nameof(FinDocsListDTO.SemesterId) HeaderText="Semester ID"></GridColumn>
+            <GridColumn Field=@nameof(FinDocsListDTO.StudentId) HeaderText="Student ID"></GridColumn>
+            <GridColumn Field=@nameof(FinDocsListDTO.DocumentDueDate) HeaderText="Due Date" Format="dd/MM/yyyy"></GridColumn>
+            <GridColumn Field=@nameof(FinDocsListDTO.InstallmentMode) HeaderText="Installment Mode"></GridColumn>
+            @*<GridColumn Field=@nameof(FinDocsListDTO.EmailReminderToStudent) HeaderText="Email Reminder"></GridColumn>*@
+        </GridColumns>
+        <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+    </SfGrid>
+
+    <button class="btn btn-success" @onclick="ImportExcel">Import</button>
+    <button class="btn btn-danger" @onclick="ClearList">Clear List</button>
+}
+
+
+
+<style>
+    .custom-file-upload {
+        border: 1px solid #ccc;
+        display: inline-block;
+        padding: 6px 12px;
+        cursor: pointer;
+    }
+</style>
+
+@code {
+
+    #region Declarations
+    private SfGrid<FinDocsListDTO>? SfTableGrid { get; set; }
+
+    private List<FinDocsListDTO> importedDataList = new List<FinDocsListDTO>();
+
+    public FinDocsListDTO importedData = new FinDocsListDTO();
+    public FinDocsCategoryDTO category = new FinDocsCategoryDTO();
+
+    private string selectedFileName = "No Selected file";
+    private string? leadExcelTemplateUrl;
+    private string LeadExcelTemplate { get; set; } = "";
+
+    private bool VisibleProp { get; set; }
+    #endregion Declarations
+
+    protected override async Task OnInitializedAsync()
+    {
+        await GetCurrentAndAllUsers();
+        GenerateExcelTemplate();        
+    }
+
+    #region Upload
+    private async Task HandleFileChange(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        var memoryStream = new MemoryStream();
+        await file.OpenReadStream().CopyToAsync(memoryStream);
+
+        using var workBook = new XLWorkbook(memoryStream);
+        var workSheet = workBook.Worksheet(1);
+
+        bool isFirstRow = true;
+
+        var fileName = e.GetMultipleFiles().FirstOrDefault();
+        if (fileName != null)
+        {
+            selectedFileName = fileName.Name;
+        }
+        else
+        {
+            selectedFileName = "";
+        }
+
+        foreach (IXLRow row in workSheet.Rows())
+        {
+            if (!isFirstRow)
+            {
+                if (IsRowEmpty(row))
+                {
+                    continue;
+                }
+
+                importedData = new FinDocsListDTO
+                    {
+                        FileName = row.Cell(1).Value.ToString(),
+                        BillRefNo = row.Cell(2).Value.ToString(),
+                        AmountDue = float.TryParse(row.Cell(3).Value.ToString(), out float amount) ? amount : 0,
+                        PaymentStatus = row.Cell(4).Value.ToString(),
+                        //EmailReminderToStudent = bool.TryParse(row.Cell(5).Value.ToString(), out bool emailReminder) ? emailReminder : false,
+                        InstallmentMode = bool.TryParse(row.Cell(5).Value.ToString(), out bool installment) ? installment : false,
+                        DocumentDueDate = DateTime.TryParse(row.Cell(6).Value.ToString(), out DateTime dueDate) ? dueDate : (DateTime?)null,
+                        FinDocsCategoryId = int.TryParse(row.Cell(7).Value.ToString(), out int finDocsCategoryId) ? finDocsCategoryId : (int?)null,
+                        SemesterId = int.TryParse(row.Cell(8).Value.ToString(), out int semesterId) ? semesterId : (int?)null,
+                        StudentId = int.TryParse(row.Cell(9).Value.ToString(), out int studentId) ? studentId : (int?)null
+                    };
+
+
+                importedDataList.Add(importedData);
+            }
+            else
+            {
+                isFirstRow = false;
+            }
+        }
+        StateHasChanged();
+    }
+
+    private bool IsRowEmpty(IXLRow row)
+    {
+        foreach (var cell in row.CellsUsed())
+        {
+            if (!string.IsNullOrWhiteSpace(cell.GetValue<string>()))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+    #endregion Upload
+
+    #region Template & Display
+    private void GenerateExcelTemplate()
+    {
+        LeadExcelTemplate = _fileStorageRepository.ShowUrlAzure("Lead Template.xlsx");
+
+        leadExcelTemplateUrl = LeadExcelTemplate.Replace(" ", "%20");
+    }
+
+    private async Task ImportExcel()
+    {
+        
+    }
+
+    private async Task ClearList()
+    {
+        importedDataList.Clear();
+        selectedFileName = "No Selected file";
+        StateHasChanged();
+    }
+
+    #endregion Template & Display
+
+    #region User Management
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    class UserDropdownLookup
+    {
+        public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+        public string Email { get; set; }
+        public string Name { get; set; }
+    }
+
+    private List<UserDropdownLookup> UserIdEmailLookup = new List<UserDropdownLookup>();
+    private List<string> ListUserRole = new List<string>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users
+        List<UserDropdownLookup> userListUnsorted = new List<UserDropdownLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserDropdownLookup ulk = new UserDropdownLookup();
+            ulk.AssignedToUserId = new Guid(u.Id);
+            ulk.Email = u.Email;
+            userListUnsorted.Add(ulk);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+    }
+    #endregion User Management
+}

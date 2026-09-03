@@ -1,0 +1,215 @@
+﻿@page "/fileupload"
+@inject IFileUploadRepository _fileUploadRepository
+@inject IStudentRepository _studentRepository
+@using Azure.Storage.Blobs
+@using Azure.Storage.Blobs.Models
+@using Microsoft.AspNetCore.Http;
+@using Syncfusion.Blazor.PdfViewerServer
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _navigationManager
+
+
+<h3>File</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <SfGrid @ref="studentGrid" TValue="StudentDTO" DataSource="@Students" AllowPaging="true" AllowFiltering="true" AllowSorting="true" AllowGrouping="true"
+        Toolbar="@(new List<string>{"Add","Edit","Update","Delete","Cancel", "Search"})">
+            <GridEditSettings AllowAdding="true" AllowEditing="true" ShowDeleteConfirmDialog="true" AllowDeleting="true"></GridEditSettings>
+
+        <GridEvents 
+                CommandClicked="OnCommandClicked"
+                TValue="StudentDTO">
+        </GridEvents>
+
+@*         <GridEvents OnActionBegin="StudentActionHandler" TValue="StudentDTO"></GridEvents>*@
+           <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu" ></GridFilterSettings>
+           <GridSortSettings AllowUnsort="false">
+               <GridSortColumns>
+                   <GridSortColumn Field="FirstName" Direction="SortDirection.Ascending"></GridSortColumn>
+               </GridSortColumns>
+           </GridSortSettings>
+         <GridPageSettings PageSize="5" PageCount="5" PageSizes="true"></GridPageSettings>
+
+         @* DetailTemplate taken from https://blazor.syncfusion.com/documentation/datagrid/detail-template *@
+        @*<GridTemplates>
+            <DetailTemplate>
+                @{
+                    var student = (context as StudentDTO);
+                    <table class="detailtable" width="100%">
+                    </table>
+                }
+                <colgroup>
+                    <col width="55%">
+                    <col width="45%">
+                </colgroup>
+                <tbody>
+                    <tr>
+                        <td>
+                            <span style="font-weight: 500;">Email: </span> @student.Email
+                        </td>
+                        <td>
+                            <span style="font-weight: 500;">Mobile: </span> @student.Mobile
+                        </td>
+                    </tr>
+                    <tr>
+                        <td>
+                            <span style="font-weight: 500;">Nick: </span> @student.NickName
+                        </td>
+                        <td>
+                            <span style="font-weight: 500;">Remarks: </span> @student.Remarks
+                        </td>
+                    </tr>
+                </tbody>
+            </DetailTemplate>
+        </GridTemplates>*@
+        <GridColumns>
+            <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(StudentDTO.Id) HeaderText="ID" ></GridColumn>
+            <GridColumn Field=@nameof(StudentDTO.FormalName) HeaderText="Name" ></GridColumn>
+            <GridColumn Field=@nameof(StudentDTO.SocialMediaIDs) HeaderText="File" ></GridColumn>
+            <GridColumn HeaderText="Edit" Width="160">
+                <GridCommandColumns>
+                    <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                    </GridCommandColumn>
+                </GridCommandColumns>
+                
+                
+            </GridColumn>""
+            
+            <GridColumn HeaderText="View" Width="160">
+                
+                
+                <GridCommandColumns>
+                    <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "view", IconCss = "e-icons e-eye", CssClass = "e-flat" })">
+                    </GridCommandColumn>
+                </GridCommandColumns>
+            </GridColumn>
+
+            <GridColumn HeaderText="Manage Records" Width="150">
+                <GridCommandColumns>
+                    <GridCommandColumn Type="CommandButtonType.Edit" ButtonOption="@(new CommandButtonOptions() { IconCss = "e-icons e-edit", CssClass = "e-flat" })"></GridCommandColumn>
+                    <GridCommandColumn Type="CommandButtonType.Delete" ButtonOption="@(new CommandButtonOptions() { IconCss = "e-icons e-delete", CssClass = "e-flat" })"></GridCommandColumn>
+                    <GridCommandColumn Type="CommandButtonType.Save" ButtonOption="@(new CommandButtonOptions() { IconCss = "e-icons e-update", CssClass = "e-flat" })"></GridCommandColumn>
+                    <GridCommandColumn Type="CommandButtonType.Cancel" ButtonOption="@(new CommandButtonOptions() { IconCss = "e-icons e-cancel-icon", CssClass = "e-flat" })"></GridCommandColumn>
+                </GridCommandColumns>
+            </GridColumn>
+        </GridColumns>
+    </SfGrid>
+}
+
+<a href=@PdfURL target="_blank">Open</a>
+<InputFile OnChange="LoadFiles"></InputFile>
+@*<button onclick="@callfile()">Call</button>*@
+
+<SfPdfViewerServer DocumentPath="@DocumentPath" Width="1060px" Height="500px" />
+
+
+
+@*<SfPdfViewerServer DocumentPath="test" Height="700px" Width="1060px"></SfPdfViewerServer>*@
+
+@*<iframe src="https://vacms.blob.core.windows.net/vacmsdb/Export.pdf" height="600" width="800"></iframe>*@
+
+@*<SfUploader AutoUpload="false" Multiple="false" ID="UploadFiles" MaxFileSize="5000000" @onchange="@LoadFiles">
+    <UploaderEvents ValueChange="@Uploadfiles"></UploaderEvents>
+    @*<UploaderAsyncSettings SaveUrl="Upload"></UploaderAsyncSettings>
+</SfUploader>*@
+
+@code {
+    //public string Path { get; set; } = @"C:\Users\nurul-auni.azis\Downloads\Export.pdf";
+
+    //public string testpath = "";
+
+    private IEnumerable<StudentDTO> Students { get; set; } = new List<StudentDTO>();
+    private bool IsLoading { get; set; } = true;
+    public SfGrid<StudentDTO> studentGrid;
+    public string DocumentPath { get; set; }
+    public string Filename { get; set; } = "";
+    public string PdfURL { get; set; } = "";
+
+    //protected override void OnInitialized()
+    //{
+    //    //string Url = "https://s3.amazonaws.com/files2.syncfusion.com/dtsupport/directtrac/general/pd/HTTP_Succinctly-1719682472.pdf";
+    //    string Url = "https://vacms.blob.core.windows.net/vacmsdb/Export.pdf";
+    //    System.Net.WebClient webClient = new System.Net.WebClient();
+    //    byte[] byteArray = webClient.DownloadData(Url);
+    //    DocumentPath = "data:application/pdf;base64," + Convert.ToBase64String(byteArray);
+    //}
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadStudents();
+    }
+
+    private async Task LoadStudents()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        Students = await _studentRepository.GetAll();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadFiles(InputFileChangeEventArgs e)
+    {
+        foreach (var file in e.GetMultipleFiles())
+        {
+            System.IO.FileInfo fileInfo = new System.IO.FileInfo(file.Name);
+
+            var filename = fileInfo;
+            Console.WriteLine(filename);
+            //Filename = file.Name;
+            await _fileUploadRepository.Upload(file);
+            //await _jsRuntime.ToastrSuccess("File uploaded");
+
+        }
+    }
+
+    private string callfile(string filenamee)
+    {
+        //Azure.Storage.Sas.BlobSasBuilder BB = new Azure.Storage.Sas.BlobSasBuilder()
+        //{
+        //        BlobContainerName = "vacmsdb",
+        //        BlobName = filenamee,
+        //        ExpiresOn = DateTime.UtcNow.AddMinutes(10),
+        //};
+
+        //BB.SetPermissions(Azure.Storage.Sas.BlobAccountSasPermissions.Read);
+        //var sasToken = BB.ToSasQueryParameters(new Azure.Storage.StorageSharedKeyCredential("vacms", "C+9aoWsuxQrNK2qjqjMFzBxty3kCreV5y4SGX5EVrX85TmetI2VbSLoDxvQpWf9T3USPzo0fzwEr+AStKmjs1w==")).ToString();
+        ////var sasToken = BB.ToSasQueryParameters(new Azure.Storage.StorageSharedKeyCredential("vacms", "C+9aoWsuxQrNK2qjqjMFzBxty3kCreV5y4SGX5EVrX85TmetI2VbSLoDxvQpWf9T3USPzo0fzwEr+AStKmjs1w==")).ToString();
+        //Filename = filenamee;
+        //string Url = "https://vacms.blob.core.windows.net/vacmsdb/"+Filename;
+        //PdfURL = Url + "?" + sasToken;
+        ////string Url = "https://vacms.blob.core.windows.net/vacmsdb/Export.pdf";
+        //System.Net.WebClient webClient = new System.Net.WebClient();
+        ////byte[] byteArray = webClient.DownloadData(Url);
+        //byte[] byteArray = webClient.DownloadData(PdfURL);
+
+        byte[] byteArray = _fileUploadRepository.Show(filenamee);
+        DocumentPath = "data:application/pdf;base64," + Convert.ToBase64String(byteArray);
+        return filenamee;
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<StudentDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("file/upload/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "view")
+        {
+            var name = args.RowData.SocialMediaIDs;
+            //callfile(name);
+            PdfURL = _fileUploadRepository.ShowUrl(name);
+            await _jsRuntime.InvokeVoidAsync("open", PdfURL, "_blank");
+
+        }
+    }    
+}

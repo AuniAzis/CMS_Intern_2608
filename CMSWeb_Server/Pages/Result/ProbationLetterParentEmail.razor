@@ -1,0 +1,316 @@
+﻿@page "/result/probation-letter-parent"
+@using CMS_Common
+
+@inject IResultSlipDataRepository _resultSlipDataRepository
+@inject ISemesterRepository _semesterRepository
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IUserRepository _userRepository
+@inject IExtendedEmailSender _emailSender
+@inject IJSRuntime JS
+
+@attribute [Authorize(Roles = "SystemAdmin, Registry")]
+
+<h3 class="mb-3">📄 Probation Letter — Download for Parent</h3>
+<p class="text-muted mb-3">List of all students on academic probation. Download the probation letter PDF to send to parent's email.</p>
+
+@* ===== SEMESTER FILTER ===== *@
+<div class="card mb-3">
+    <div class="card-body py-3">
+        <div class="row align-items-end g-3">
+            <div class="col-md-4">
+                <label class="form-label fw-semibold text-muted small mb-1">Semester</label>
+                <select class="form-select" @bind="_selectedSemesterId">
+                    <option value="0">-- Select Semester --</option>
+                    @if (_semesterLookup != null)
+                    {
+                        @foreach (var sem in _semesterLookup)
+                        {
+                            <option value="@sem.SemesterId">@sem.Name</option>
+                        }
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-primary" @onclick="LoadData" disabled="@_loading">
+                    🔍 Load Students
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="mt-2">Loading probation data...</p>
+    </div>
+}
+else if (_selectedSemesterId == 0)
+{
+    <div class="alert alert-secondary">Please select a semester and click <strong>Load Students</strong>.</div>
+}
+else if (_semester == null)
+{
+    <div class="alert alert-warning">Semester not found.</div>
+}
+else
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <strong>Semester:</strong> @_semester.Name &nbsp;|&nbsp;
+            <strong>GPA Threshold:</strong> &lt; 2.00 &nbsp;|&nbsp;
+            <strong>Total Students:</strong> @_rows.Count &nbsp;|&nbsp;
+            <span class="text-success"><strong>With Parent Email:</strong> @_rows.Count(r => !string.IsNullOrWhiteSpace(r.ParentEmail))</span> &nbsp;|&nbsp;
+            <span class="text-danger"><strong>Missing Parent Email:</strong> @_rows.Count(r => string.IsNullOrWhiteSpace(r.ParentEmail))</span>
+        </div>
+    </div>
+
+    @if (!_rows.Any())
+    {
+        <div class="alert alert-info">No students found on academic probation for this semester.</div>
+    }
+    else
+    {
+        <div class="mb-3">
+            <button class="btn btn-primary me-2" @onclick="LoadData" disabled="@_loading">
+                🔄 Refresh
+            </button>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_statusMessage))
+        {
+            <div class="alert @(_statusIsError ? "alert-danger" : "alert-success") alert-dismissible fade show">
+                @_statusMessage
+                <button type="button" class="btn-close" @onclick="() => _statusMessage = null"></button>
+            </div>
+        }
+
+        <div class="table-responsive">
+            <table class="table table-bordered table-sm table-hover align-middle" style="font-size: 0.85rem;">
+                <thead class="table-dark">
+                    <tr>
+                        <th>#</th>
+                        <th>Student Name</th>
+                        <th>Student No</th>
+                        <th>Programme</th>
+                        <th>GPA</th>
+                        <th>CGPA</th>
+                        <th>Student Email</th>
+                        <th>Parent Email</th>
+                        <th>Letter Sent Date</th>
+                        <th style="width:140px;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var (row, idx) in _rows.Select((r, i) => (r, i)))
+                    {
+                        <tr>
+                            <td>@(idx + 1)</td>
+                            <td>@row.StudentName</td>
+                            <td>@row.StudentNumber</td>
+                            <td>@row.ProgrammeName</td>
+                            <td class="text-danger fw-bold">@row.GPA.ToString("N2")</td>
+                            <td>@((row.CGPA ?? 0).ToString("N2"))</td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(row.StudentEmail))
+                                {
+                                    @row.StudentEmail
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(row.ParentEmail))
+                                {
+                                    @row.ParentEmail
+                                }
+                                else
+                                {
+                                    <span class="text-danger">Not set</span>
+                                }
+                            </td>
+                            <td>
+                                @if (row.LetterSentDate.HasValue)
+                                {
+                                    <span class="badge bg-success">@row.LetterSentDate.Value.ToString("dd MMM yyyy")</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                            <td>
+                                <button class="btn btn-sm btn-outline-primary"
+                                        @onclick="() => DownloadLetter(row)"
+                                        disabled="@(row.IsDownloading)">
+                                    @if (row.IsDownloading)
+                                    {
+                                        <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                                    }
+                                    else
+                                    {
+                                        <span>📥</span>
+                                    }
+                                    Download PDF
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private bool _loading = false;
+    private string _statusMessage;
+    private bool _statusIsError;
+    private SemesterDTO _semester;
+    private List<ProbationRow> _rows = new();
+    private IEnumerable<SemesterLookup> _semesterLookup;
+    private int _selectedSemesterId = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _semesterLookup = await _semesterRepository.GetLookup();
+    }
+
+    private async Task LoadData()
+    {
+        if (_selectedSemesterId == 0) return;
+
+        _loading = true;
+        _rows.Clear();
+        _statusMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            _semester = await _semesterRepository.Get(_selectedSemesterId);
+            if (_semester == null || _semester.Id == 0)
+            {
+                _semester = null;
+                return;
+            }
+
+            // Get ALL result slips for this semester and filter by GPA <= 2.00
+            // This includes students whose letter was already sent
+            var allResults = await _resultSlipDataRepository.GetAllBySemester(_semester.Id);
+            var studentsForProbation = allResults
+                .Where(r => r.GPA < 2.00 && r.GPA > 0)
+                .ToList();
+
+            if (!studentsForProbation.Any())
+                return;
+
+            foreach (var resultSlip in studentsForProbation)
+            {
+                var row = new ProbationRow
+                {
+                    StudentId = resultSlip.StudentId,
+                    SemesterId = resultSlip.SemesterId,
+                    GPA = resultSlip.GPA,
+                    CGPA = resultSlip.CGPA,
+                    LetterSentDate = resultSlip.ProbationLetterSentDate
+                };
+
+                var student = await _studentRepository.Get(resultSlip.StudentId);
+                if (student != null)
+                {
+                    row.StudentName = student.FormalName ?? "Unknown";
+                    row.StudentEmail = student.VitroxEmail;
+                    row.ParentEmail = student.ParentEmail;
+                    row.Student = student;
+                }
+                else
+                {
+                    row.StudentName = $"Student #{resultSlip.StudentId}";
+                }
+
+                var enrollment = await _enrollmentRepository.GetByStudentIDActivePending(resultSlip.StudentId);
+                if (enrollment != null)
+                {
+                    row.StudentNumber = enrollment.StudentNumber;
+                    row.Enrollment = enrollment;
+
+                    if (enrollment.ProgrammeId.HasValue)
+                    {
+                        var programme = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+                        if (programme != null)
+                        {
+                            row.ProgrammeName = programme.Name;
+                            row.Programme = programme;
+                        }
+                    }
+                }
+
+                _rows.Add(row);
+            }
+        }
+        catch (Exception ex)
+        {
+            _statusMessage = $"Error loading data: {ex.Message}";
+            _statusIsError = true;
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task DownloadLetter(ProbationRow row)
+    {
+        if (row.Student == null) return;
+
+        row.IsDownloading = true;
+        StateHasChanged();
+
+        try
+        {
+            var pdfBytes = await _emailSender.GenerateProbationLetterPdfAsync(
+                row.Student, row.Enrollment, row.Programme, _semester, row.GPA, row.CGPA ?? 0);
+
+            var fileName = $"Probation_Letter_{row.StudentName?.Replace(" ", "_")}_{_semester?.Name?.Replace(" ", "_")}.pdf";
+            await JS.SaveAs(fileName, pdfBytes);
+
+            _statusMessage = $"✅ Downloaded probation letter for {row.StudentName}.";
+            _statusIsError = false;
+        }
+        catch (Exception ex)
+        {
+            _statusMessage = $"❌ Error downloading letter for {row.StudentName}: {ex.Message}";
+            _statusIsError = true;
+        }
+        finally
+        {
+            row.IsDownloading = false;
+            StateHasChanged();
+        }
+    }
+
+    private class ProbationRow
+    {
+        public int StudentId { get; set; }
+        public int SemesterId { get; set; }
+        public string StudentName { get; set; } = "";
+        public string StudentNumber { get; set; } = "";
+        public string ProgrammeName { get; set; } = "";
+        public double GPA { get; set; }
+        public double? CGPA { get; set; }
+        public string StudentEmail { get; set; }
+        public string ParentEmail { get; set; }
+        public DateTime? LetterSentDate { get; set; }
+        public bool IsDownloading { get; set; }
+
+        public StudentDTO Student { get; set; }
+        public EnrollmentDTO Enrollment { get; set; }
+        public ProgrammeDTO Programme { get; set; }
+    }
+}

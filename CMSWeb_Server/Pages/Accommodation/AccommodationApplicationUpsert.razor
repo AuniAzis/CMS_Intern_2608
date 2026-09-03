@@ -1,0 +1,1364 @@
+@page "/accommodation/application/{id:int}"
+
+@using CMS_Common
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@using Syncfusion.Pdf.Parsing
+@using Syncfusion.Pdf.Tables
+@inject Microsoft.JSInterop.IJSRuntime JS
+@inject IJSRuntime _jsRuntime
+
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IStudentRepository _studentRepository
+@inject IAccommodationRepository _accommodationRepository
+@inject IAccommodationApplicationRepository _accommodationApplicationRepository
+@inject IProgrammeRepository _programmeRepository
+
+<h3>Accomodation Application</h3>
+<br />
+<h4>@Student.FormalName</h4>
+<h4>@Programme.Name</h4>
+<h4>@Enrollment.StudentNumber</h4>
+
+<div class="row my-2">
+    <div class="col-md-12">
+        <div class="col-md-6">
+            <SfDropDownList Placeholder="Accommodation" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-Value="@StudentAccommodation.AccommodationId" ID="AccommodationId"
+                            DataSource="accommodationData" TItem="AccommodationLookup"
+                            AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            TValue="int">
+                <DropDownListFieldSettings Text="BuildingUnit" Value="AccommodationId">
+                </DropDownListFieldSettings>
+                <DropDownListEvents ValueChange="ValueChange" TItem="AccommodationLookup" TValue="int"></DropDownListEvents>
+            </SfDropDownList>
+        </div>       
+
+        <br />
+        <p>Select any room to see the details</p>
+        @if (Accommodation.Id != 0)
+        {
+            <div class="col-md-6">
+                <b>Price: RM @Accommodation.Price per month</b>
+            </div>
+            <div class="col-md-6">
+                <b>Room Capacity: @Accommodation.RoomCapacity person</b>
+            </div>
+            <div class="col-md-6">
+                <b>Deposit: RM @Accommodation.Deposit</b>
+            </div>
+            <div class="col-md-6">
+                <b>Monthly Rental: RM @Accommodation.Price</b>
+            </div>
+
+            <div class="col-md-6">
+                <b>Price included: </b>
+            </div>
+            <div class="col-md-6">
+                <SfRichTextEditor @bind-value="@Accommodation.Facility" Readonly=true>
+                    <RichTextEditorToolbarSettings Items="@Tools" />
+                </SfRichTextEditor>
+            </div>
+            @*<SfButton style="background-color: orange;" @onclick="@GetTermnCondition">Generate Term and Condition</SfButton>
+            <div class="col-md-6">
+                 <SfCheckBox Label="I will bring own vehicle" @bind-Checked="@StudentAccommodation.HaveVechicle" @onchange="@OnChangeCheckBox"></SfCheckBox> 
+
+            </div>*@
+            <br />
+            @if(showVehicle)
+            {
+                <div class="col-md-6">
+                    <SfTextBox Placeholder="Number plate" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@StudentAccommodation.VehiclePlate"></SfTextBox>
+                </div>
+            }
+            <br />
+            <SfButton Content="Apply this room" CssClass="e-primary" Disabled="@btnDisable" @onclick="applyThisRoomClick"></SfButton>
+            <SfDialog ID="TermDialog" Width="500px" IsModal="true" ShowCloseIcon="true" @bind-Visible="showTermsDialog">
+                <DialogTemplates>
+                    <Header>
+                        Terms and Condition
+                    </Header>
+                    <Content>
+
+                        <ol>
+                            <li>All applications are subject to room availability.</li>
+                            <li>The allocation of accommodation and room is at the discretion of ViTrox College.</li>
+                            <li>ViTrox College reserves the right to reject any incomplete application form.</li>
+                            <li>Students shall abide by the “Check-in and Check-out” procedures during their stay in the rooms.</li>
+                            <li>
+                                Accommodation fee will be charged for one semester, and there will be <b>no refund</b> for early check-out or halfway through the duration. Duration of stay begins from the first day of the contract date until the day of the contract date. An extra accommodation fee will be charged for the stay beyond the duration mentioned above.
+                            </li>
+                            <li>
+                                Payment must be made within 14 days from the date of the invoice. Late payment will result in a penalty of RM10 for every subsequent week of delay.
+                            </li>
+                            <li>
+                                Students are required to vacate their rooms by the end of the semester (unless further extension is allowed by ViTrox College).
+                            </li>
+                            <li>
+                                In the event that a student wishes to withdraw from the accommodation prior to the end of the contract period, a notice period of two months is required. The student must provide written notice via email to ViTrox College as an official notice, with the date of the email serving as the first day of the notice period. If the student fails to provide the full two months' notice, the deposit will not be refunded.
+                            </li>
+                            <li>
+                                A deposit of <b>RM @Accommodation.Deposit</b> is required at the start of the contract period. The deposit will be refunded upon completion of the contract period, subject to deductions for any outstanding fees or damages after the inspection of ViTrox College.
+                            </li>
+                            <li>
+                                Students will be held responsible and must fully compensate for any losses and damages to the facilities.
+                            </li>
+                            <li>
+                                Students are solely and fully responsible for ensuring the safety and security of their belongings. No claim for any loss of property and/or belonging of the students will be entertained by ViTrox College.
+                            </li>
+                            <li>
+                                Students shall at all times abide by all rules, regulations and instructions, including but not limited to the Accommodation Rules and Regulations for ViTrox College Students and ViTrox Academy Student Handbook, which may be imposed or revised from time to time.
+                            </li>
+                            <li>
+                                ViTrox College reserves the right to conduct spot checks in the student's room at any time, with or without the presence of the students, and confiscate prohibited items.
+                            </li>
+                            <li>
+                                Students must allow authorized personnel of ViTrox College to enter their rooms for maintenance purposes.
+                            </li>
+                            <li>Students shall allow ViTrox College to access their medical records.</li>
+                            <li>
+                                ViTrox College reserves the right to terminate the student accommodation of those who violate any rules and regulations of ViTrox College.
+                            </li>
+                            <li>
+                                ViTrox College reserves the right to impose new rules and/or amend existing rules in connection with the student accommodation from time to time without prior notice.
+                            </li>
+                            <li>
+                                Payment can be made via cheque or direct bank-in to <b>
+                                    ViTrox Academy Sdn Bhd via Hong Leong Bank Berhad A/C No: 05400102709
+                                </b>. Kindly email to academy@vitrox.com. Please indicate the student Name, Student ID and Class on the bank-in slip for our verification
+                            </li>
+
+                        </ol>
+                        
+                        <b>Accommodation Rules and Regulations for ViTrox College Students:</b>
+                        <ol>
+                            <b>Accommodation Application</b>
+                            <li>
+                                The student shall comply with all applicable rules, regulations, procedures, guidelines and notices of
+                                the Student Affairs Office. Students are expected to display acceptable behaviour that conforms to
+                                Malaysian law and customs anywhere within the accommodation and campus area.
+                            </li>
+                            <li>
+                                All students must register with the Student Affairs Office upon arrival to secure a place in college
+                                accommodation.
+                            </li>
+                            <li>
+                                Students can only change rooms with the Student Affairs Office's prior approval. If found,
+                                disciplinary actions will be undertaken accordingly.
+                            </li>
+                            <li>
+                                The Student Affairs Office reserves the right to reassign the student to another room/unit provided
+                                sufficient notice is given to the student.
+                            </li>
+                            <li>
+                                The Student Affairs Office reserves the right to reassign the student occupying a double room to
+                                another room or to assign another student to share the double room to optimise the use of housing
+                                resources.
+                            </li>
+                            <li>
+                                The Student Affairs Office reserves the right to relocate and consolidate students to designated
+                                rooms to maximise occupancy, enhance personal safety, and improve operational efficiency during
+                                the semester break.
+                            </li>
+                            <li>
+                                The Student Affairs Office reserves the right to relocate the student to another room or block for
+                                temporary occupancy in the event of any repairs, maintenance, housekeeping work, or emergency
+                                or unforeseen circumstances.
+                            </li>
+                            <li>
+                                The student shall not be entitled to any refund of the accommodation fees or compensation arising
+                                from reassignment or re-location.
+                            </li>
+                            <li>
+                                Visitors, including overnight guests, non-student friends, fellow students, family members and
+                                relatives, are permitted in student rooms with prior approval from the Student Affairs Office. Visitors
+                                are only allowed into the common area of the property. This is to prevent any loss of personal
+                                property or untoward incidents.
+                            </li>
+                            <br/>
+                            <b>Care of The Accommodation</b>
+                            <li>
+                                Students are responsible for the safekeeping of their personal belongings and must ensure that their
+                                rooms are locked at all times. All personal belongings are at the students' own risk.
+                            </li>
+                            <li>
+                                Any damage or loss of college property must be reported immediately to the Student Affairs Office .
+                                It will be charged to the student concerned.
+                            </li>
+                            <br />
+                            <b>
+                                Behaviour & Discipline
+                            </b>
+                            <li>
+                                Students are responsible for keeping the Room, the Contents, the facilities and the common areas
+                                in the accommodation, such as the pantry, kitchen, living room and bathrooms, clean, safe, tidy and
+                                in good condition at all times. They must also practice properly handling all fittings and equipment
+                                provided for them.
+                            </li>
+                            <li>
+                                All students are strictly prohibited from bringing in strangers and/or persons of the opposite sex or
+                                the same sex into their respective rooms at any time for any reason
+                            </li>
+                            <li>
+                                Parties or other social gatherings in the room/unit are not permitted without the prior consent of the
+                                Student Affairs Office.
+                            </li>
+                            <li>
+                                The possession and consumption of alcohol are strictly prohibited in college accommodations.
+                            </li>
+                            <li>
+                                Using illegal drugs or other prohibited substances is strictly prohibited in college accommodations.
+                            </li>
+                            <li>
+                                Smoking is prohibited in any college building, including student rooms.
+                            </li>
+                            <li>
+                                Noise levels must be kept to a minimum, especially during quiet hours from 10 PM to 8 AM. Careful
+                                consideration of other students must be taken into account at all times.
+                            </li>
+                            <li>
+                                Cooking is not allowed in student rooms. The use of electric kettles and microwaves is permitted in
+                                designated common areas.
+                            </li>
+                            <li>
+                                The Student Affairs Officer / Residence Hall Warden (or duly authorized ViTrox College’s staff) may
+                                conduct a periodic inspection of the premises without prior notification to the students to ensure all
+                                rules are being observed. These inspections may be conducted at any time, including during
+                                non-office hours, whether or not the student is present.
+                            </li>
+                            <li>
+                                Vandalism is a serious offense. Students found guilty of committing such an offense can or will be
+                                evicted from the respective accommodation or barred from continuing his/her studies at the
+                                University. The cost of making good of any item vandalized will be charged accordingly to the
+                                students.
+                            </li>
+                            <li>
+                                In the event of an injury, accident, or unexpected incident, students must inform the respective
+                                officer immediately.
+                            </li>
+                            <li>
+                                Students must respect their housemates/roommates and their religious and belief differences.
+                            </li>
+                            <li>
+                                The use of shared spaces, such as lounges and kitchens, must be done responsibly and follow the
+                                rules set by ViTrox College’s Student Affairs Office.
+                            </li>
+                            <li>
+                                Failure to comply with these rules and regulations may result in disciplinary action, including but not
+                                limited to fines, eviction from college accommodation, or referral to the college's disciplinary
+                                committee.
+                            </li>
+                            <li>
+                                Viewing, possession and/or dissemination of pornographic materials (hard or soft copies) in the
+                                accommodation are strictly prohibited.
+                            </li>
+                            <li>
+                                Student shall use his best endeavours to share the Room peaceably and amicably with the other
+                                student in the Room designated for double-sharing.
+                            </li>
+                            <li>
+                                The student shall attend all briefings and meetings as and when notified by the Student Affairs
+                                Office.
+                            </li>
+                            <li>
+                                Students, as students of ViTrox College, are expected to carry themselves respectably. Unbecoming
+                                conduct that may embarrass or cause inconvenience to other students, students or staff will not be
+                                accepted.
+                            </li>
+                            <li>
+                                Students are to be appropriately attired when in the common areas.
+                            </li>
+                            <li>
+                                All contraband material found in the rooms/unit may be confiscated permanently at the discretion of
+                                the Student Affairs Office.
+                            </li>
+                            <li>
+                                Students should refrain from hanging clothes to dry at/outside their windows.
+                            </li>
+                            <li>
+                                Students are not allowed to carry out any kind of business in the Residence Hall.
+                            </li>
+                            <li>
+                                The use of naked flames, lighted candles, live holiday trees, holiday or decorative lights, incense,
+                                fireworks, explosives and incendiary materials is prohibited. No decorations, flags, banners or other
+                                items may be hung on the exterior or draped from a window or doorway of any room/unit.
+                            </li>
+                            <li>
+                                Pets or animals of any kind are not permitted in the accommodations at any time.
+                            </li>
+                            <li>
+                                Students must also follow Vertu Property Management’s rules and regulations.
+                            </li>
+                            <li>
+                                All air-conditioners, lights and electrical appliances must be switched off when not in use.
+                            </li>
+                            <li>
+                                Room and unit furniture must not be moved into any rooms without the consent of the Student
+                                Affairs & Alumni. A penalty will be imposed for failure to comply.
+                            </li>
+                            <li>
+                                Students cannot take items allocated for the use of one room to another room without the written
+                                permission of the Student Affairs Office.
+                            </li>
+                            <li>
+                                Students are not allowed to paint, make holes in, or attach fixtures that would deface the ceilings,
+                                walls, wardrobes and desks in their assigned rooms. If such fixtures are installed and marks are left
+                                behind when the fixtures are removed, the student will be charged for the destruction of the
+                                property. The cost to restore the property of the accommodation will be borne by the student
+                                responsible.
+                            </li>
+                            <li>
+                                Any room/unit property damage must be reported immediately to the Student Affairs Office. students
+                                will be charged for all damages except damages caused by normal wear and tear.
+                            </li>
+                            <li>
+                                Rooms/unit items/properties that are damaged intentionally or due to negligence of the users will be
+                                subjected to reimbursements by the students according to the market rate cost of the items, and/or
+                                the refundable deposit will be forfeited.
+                            </li>
+                            <li>
+                                It is the student's responsibility to ensure that his/her doors, windows and wardrobes are locked.
+                            </li>
+                            <li>
+                                All students are responsible and jointly liable for damage or loss of common facilities within a
+                                designated area of the unit/room towards the cost of repair, repainting or rectification of the facilities
+                                if the cause of such damage or loss to the shared facilities cannot be identified and/or attributed to a
+                                single student.
+                            </li>
+                            <li>
+                                Students must allow ViTrox College maintenance personnel to enter their rooms for maintenance
+                                purposes, with or without the student's presence. The Student Affairs Office must approve such
+                                maintenance exercises. students have the right to request proof of such permission given to the
+                                maintenance staff.
+                            </li>
+                            <li>
+                                All complaints pertaining to maintenance should be directed to the Student Affairs Office.
+                            </li>
+                            <li>
+                                The assigned Student Affairs Office staff is responsible for operating the room/unit. For the
+                                well-being of all, students should adhere to the instructions of the Student Affairs Office’s staff at all
+                                times when it pertains to student life.
+                            </li>
+                            <li>
+                                The accommodation is divided into all-Female rooms and all-Male rooms. Students of the opposite
+                                gender are prohibited from going to rooms designated for members of the opposite gender.
+                                Disciplinary actions would be taken if failure to comply.
+                            </li>
+                            <li>
+                                All rooms are meant for single, twin sharing, or triple sharing. Each student has a key/access card to
+                                his/her own room/unit.
+                            </li>
+                            <li>
+                                Students are not allowed to duplicate any of the keys assigned to them. If found, disciplinary actions
+                                would be undertaken accordingly.
+                            </li>
+                            <li>
+                                Students are solely responsible for the safety of their own valuables. All students are strongly
+                                advised to lock all their valuables at all times.
+                            </li>
+                            <li>
+                                It shall be the responsibility of the students to lock their doors, windows and wardrobes at all times
+                                for the protection of their property and that of the roommates and for security reasons.
+                            </li>
+                            <li>
+                                All students are responsible to help ensure that all entries and exits to the accommodation are
+                                locked at all assigned times.
+                            </li>
+                            <li>
+                                The University shall not under any circumstances be responsible for any damage, loss or theft of
+                                any property, money and other items belonging to the students and/or their visitors and any
+                                personal injuries suffered by the students or their visitors/guests howsoever caused.
+                            </li>
+                            <li>
+                                Students are prohibited from climbing over the stairs or windows to get in or out of the
+                                accommodation. They must use authorized entrances and exits.
+                            </li>
+                            <li>
+                                Students are prohibited from removing, changing, installing or replacing any lock in a Room or the
+                                accommodation.
+                            </li>
+                            <li>
+                                Students are strictly prohibited from passing their accommodation keys or access card to anyone.
+                                students are strictly prohibited from allowing any other person to use their room for any purpose,
+                                with or without their presence.
+                            </li>
+                            <li>
+                                Students are strictly prohibited from accommodating any other person in the Room or subletting the
+                                Room to any other person, with or without monetary consideration.
+                            </li>
+                            <li>
+                                All the Rules and Regulations stated here are not exhaustive and may be revised, amended and
+                                added on to as and when deemed necessary by the college. The college reserves the right to
+                                impose new rules and/or amend existing rules in connection with the rules and regulations
+                                governing the accommodation from time to time, and such additions and amendments will be
+                                posted on ViTrox College Student Affairs Office. They shall be deemed to have been brought to the
+                                notice of all students on the date of such posting.
+                            </li>
+                            <li>
+                                The college shall not be liable directly or indirectly for personal injury, loss of life, or damage to any
+                                personal property of the student.
+                            </li>
+                            <li>
+                                The college shall not be responsible for any delay or non-delivery of utilities to the Room or the
+                                accommodation beyond the College’s control.
+                            </li>
+                            <li>
+                                The college shall not be responsible for the student’s belongings not being removed from the Room
+                                after the stipulated period of stay has expired or the cancellation or termination of Tenancy. The
+                                college may dispose of such belongings, and the student shall be responsible for the costs incurred.
+                            </li>
+                        </ol>
+                        <DialogButtons>
+                            <DialogButton Content="I have read and understand all terms and condition" @onclick="@confirmApply"></DialogButton>
+                        </DialogButtons>
+
+
+                    </Content>
+                </DialogTemplates>
+            </SfDialog>
+        }
+
+
+
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    private EnrollmentDTO Enrollment = new EnrollmentDTO();
+    private StudentDTO Student = new StudentDTO();
+    private ProgrammeDTO Programme = new ProgrammeDTO();
+    private StudentAccommodationDTO StudentAccommodation = new StudentAccommodationDTO();
+    private AccommodationDTO Accommodation = new AccommodationDTO();
+    private AccommodationApplicationDTO AccommodationApplication = new AccommodationApplicationDTO();
+
+    public IEnumerable<AccommodationLookup> accommodationData { get; set; }
+    private bool btnDisable = false;
+    private bool showTermsDialog = false;
+    private bool showVehicle = false;
+    private List<ToolbarItemModel> Tools = new List<ToolbarItemModel>()
+    {
+
+    };
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRecord();
+    }
+
+    private async Task LoadRecord()
+    {
+        if (Id != 0) // apply
+        {
+            Enrollment = await _enrollmentRepository.Get(Id);
+            Student = await _studentRepository.Get(Enrollment.StudentId);
+            Programme = await _programmeRepository.Get(Student.ProgrammeId.Value);
+            accommodationData = await _accommodationRepository.GetLookupAvailable();
+
+        }
+
+    }
+
+    public async void ValueChange(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int, AccommodationLookup> args)
+    {
+        Accommodation = await _accommodationRepository.Get(args.ItemData.AccommodationId);
+        StateHasChanged();
+    }
+
+    private async Task applyThisRoomClick()
+    {
+        showTermsDialog = true;
+
+        StateHasChanged();
+    }
+
+    private async Task confirmApply()
+    {
+        AccommodationApplication.AccommodationId = Accommodation.Id;
+        AccommodationApplication.StudentId = Student.Id;
+        AccommodationApplication.Status = "New";
+        await _accommodationApplicationRepository.Create(AccommodationApplication);
+        //StudentAccommodation.TermnCondition = true;
+        showTermsDialog = false;
+        StateHasChanged();
+    }
+
+    private async void OnChangeCheckBox(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        string btnchecked = e.Value.ToString();
+        if (btnchecked == "True")
+        {
+            showVehicle = true;
+        }
+        StateHasChanged();
+    }
+
+    void GetTermnCondition()
+    {
+        GenerateOfferLetter();
+    }
+   
+
+    async void GenerateOfferLetter()
+    {
+        // Create a new PDF document
+        using (PdfDocument pdfDocument = new PdfDocument())
+        {
+            // Add pages to the document
+            for (int i = 1; i <= 7; i++)
+            {
+                PdfPage page = pdfDocument.Pages.Add();
+                PdfGraphics graphics = page.Graphics;
+
+                //Font format
+                PdfFont companyNameFont = new PdfStandardFont(PdfFontFamily.Helvetica, 18, PdfFontStyle.Bold);
+                PdfFont companyAddressFont = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Regular);
+                PdfFont companyRegistrationFont = new PdfStandardFont(PdfFontFamily.Helvetica, 8, PdfFontStyle.Regular);
+                PdfFont termsConditionFont = new PdfStandardFont(PdfFontFamily.Helvetica, 11, PdfFontStyle.Regular);
+                PdfFont statementUnderstandFont = new PdfStandardFont(PdfFontFamily.Helvetica, 11, PdfFontStyle.Bold);
+
+                //Load image from disc
+                // string logofilename = @$"{Environment.CurrentDirectory}/wwwroot/images/NEW_logo.png";
+                string logofilename = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "NEW_logo.png");
+                FileStream logoStream = new(logofilename, FileMode.Open, FileAccess.Read);
+                PdfImage image = new PdfBitmap(logoStream);
+
+                graphics.DrawImage(image, new PointF(40, 0), new SizeF(100, 80));
+
+                PdfStringFormat stringFormat = new();
+                stringFormat.Alignment = PdfTextAlignment.Center;
+
+                string addressText = "VITROX COLLEGE";
+                graphics.DrawString(addressText, companyNameFont, PdfBrushes.Black, new RectangleF(80, 0, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+                addressText = "No. Perakuan Pendaftaran: DK350 (P)";
+                graphics.DrawString(addressText, companyRegistrationFont, PdfBrushes.Black, new RectangleF(80, 20, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+                addressText = "746, Persiaran Cassia Selatan 3, Taman Perindustrian Batu Kawan";
+                graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 30, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+                addressText = "14110 Bandar Cassia, Penang, Malaysia";
+                graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 44, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+                addressText = "Tel: (+604) 545 9988 Fax: (+604) 545 9987";
+                graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 58, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+                addressText = "www.college.vitrox.edu.com";
+                graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 70, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+                // Add line after logo and address
+                graphics.DrawLine(new PdfPen(PdfBrushes.Black, 1), new PointF(0, 100), new PointF(700, 100));
+
+                if (i == 1)
+                {
+                    string termsncondition = "STUDENT ACCOMMODATION APPLICATION TERMS AND CONDITIONS";
+                    graphics.DrawString(termsncondition, companyNameFont, PdfBrushes.Black, new RectangleF(0, 110, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+                    stringFormat.Alignment = PdfTextAlignment.Left;
+                    stringFormat.WordWrap = PdfWordWrapType.Word;
+
+                    termsncondition = "\t1. \tAll applications are subject to room availability.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 160, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t2. \tThe allocation of accommodation and room is at the discretion of ViTrox College.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 173, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t3. \tViTrox College reserves the right to reject any incomplete application form.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 186, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t4. \tStudents shall abide by the “Check-in and Check-out” procedures during their stay in the";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 199, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\trooms.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 212, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t5. \tAccommodation fee will be charged for one semester, and there will be no refund";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 225, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tfor early check - out or halfway through the duration. Duration of stay begins from the first day";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 238, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tof the contract date until the last day of the contract date. An extra accommodation fee will be";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 251, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tcharged for the stay beyond the duration mentioned above.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 264, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t6. \tPayment must be made within 14 days from the date of the invoice. Late payment will result in";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 277, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\ta penalty of RM10 for every subsequent week of delay.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 290, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t7. \tStudents are required to vacate their rooms by the end of the semester (unless further";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 303, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\textension is allowed by ViTrox College).";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 316, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t8. \tIn the event that a student wishes to withdraw from the accommodation prior to the end of the";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 329, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tcontract period, a notice period of two months is required.The student must provide written";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 342, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tnotice via email to ViTrox College as an official notice, with the date of the email serving as";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 355, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tthe first day of the notice period. If the student fails to provide the full two months' notice, the";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 368, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tdeposit will not berefunded.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 381, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t9. \tA deposit of RM_______ is required at the start of the contract period. The deposit will be";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 394, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+
+                    termsncondition = "\t\t\trefunded upon completion of the contract period, subject to deductions for any outstanding";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 407, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tfees or damages after the inspection of ViTrox College.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 420, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+
+                    termsncondition = "\t10.   Students will be held responsible and must fully compensate for any losses and damages to";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 433, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tthe facilities.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 446, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t11.   Students are solely and fully responsible for ensuring the safety and security of their";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 459, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tbelongings. No claim for any loss of property and / or belonging of the students will be";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 472, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tentertained by ViTrox College.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 485, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t12.   Students shall at all times abide by all rules, regulations and instructions, including but not";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 498, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tlimited to the Accommodation Rules and Regulations for ViTrox College Students and ViTrox";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 511, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tAcademy Student Handbook, which may be imposed or revised from time to time.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 524, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t13.   ViTrox College reserves the right to conduct spot checks in the student's room at any time,";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 537, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\twith or without the presence of the students, and confiscate prohibited items.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 550, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t14.   Students must allow authorized personnel of ViTrox College to enter their rooms for";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 563, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tmaintenance purposes.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 576, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t15.   Students shall allow ViTrox College to access their medical records.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 589, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t16.   ViTrox College reserves the right to terminate the student accommodation of those who";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 602, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tviolate any rules and regulations of ViTrox College.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 615, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t17.   ViTrox College reserves the right to impose new rules and/or amend existing rules in";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 628, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tconnection with the student accommodation from time to time without prior notice.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 641, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t18.   Payment can be made via cheque or direct bank-in to ViTrox Academy Sdn Bhd via Hong";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 654, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tLeong Bank Berhad A / C No: 05400102709.Kindly email to academy @vitrox.com. Please";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 667, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    termsncondition = "\t\t\tindicate the student Name, Student ID and Class on the bank -in slip for our verification.";
+                    graphics.DrawString(termsncondition, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 680, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+                }
+                if (i == 2)
+                {
+                    stringFormat.Alignment = PdfTextAlignment.Left;
+                    stringFormat.WordWrap = PdfWordWrapType.Word;
+
+                    string statementUnderstand = "Statement of Understanding:";
+                    graphics.DrawString(statementUnderstand, statementUnderstandFont, PdfBrushes.Black, new RectangleF(10, 110, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "I, " + Student.FormalName + ", (NRIC/Passport No.: " + Student.NRIC + " ) hereby have read, understood, agreed and accepted the contents of the above terms and conditions.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 150, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "Note: The protection of personal data is an important concern to ViTrox College and any personal data collected on this form will be treated in accordance with the Student Data Protection Act Notice & Acknowledge Form of ViTrox College. By signing this form, you agree and consent that ViTrox College may collect, use, disclose and process your personal information set out in this form and/ or provided by you or possessed by ViTrox College for one or more purposes stated in the Student Data Protection Act Notice & Acknowledge Form.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 200, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "Applicant/Student Name: " + Student.FormalName;
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 300, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "NRIC/Passport No.: " + Student.NRIC;
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 315, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    // Add line
+                    graphics.DrawLine(new PdfPen(PdfBrushes.Black, 1), new PointF(0, 450), new PointF(700, 450));
+
+                    statementUnderstand = "For Office Use Only:";
+                    graphics.DrawString(statementUnderstand, statementUnderstandFont, PdfBrushes.Black, new RectangleF(10, 500, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "Status Approval: ";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 525, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "Hostel Address: ";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 540, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "Payment Received By: " + Student.FormalName + "\t Date Received: " + DateTime.UtcNow.ToString("dd MMM yyyy");
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 555, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "Official Receipt No:";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 570, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "Student Affair Officer";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 600, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = Student.FormalName;
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 615, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+                }
+                if (i == 3)
+                {
+                    stringFormat.Alignment = PdfTextAlignment.Left;
+                    stringFormat.WordWrap = PdfWordWrapType.Word;
+
+                    string statementUnderstand = "Accommodation Rules and Regulations for ViTrox College Students:";
+                    graphics.DrawString(statementUnderstand, statementUnderstandFont, PdfBrushes.Black, new RectangleF(10, 110, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "Accommodation Application";
+                    graphics.DrawString(statementUnderstand, statementUnderstandFont, PdfBrushes.Black, new RectangleF(10, 140, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t1. \tThe student shall comply with all applicable rules, regulations, procedures, guidelines and";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 165, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tnotices of the Student Affairs Office. Students are expected to display acceptable behaviour";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 178, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tthat conforms to Malaysian law and customs anywhere within the accommodation and";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 191, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tcampus area.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 204, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t2. \tAll students must register with the Student Affairs Office upon arrival to secure a place in";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 217, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tcollege accommodation.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 230, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t3. \tStudents can only change rooms with the Student Affairs Office's prior approval. If found,";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 243, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tdisciplinary actions will be undertaken accordingly.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 256, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t4. \tThe Student Affairs Office reserves the right to reassign the student to another room/unit";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 269, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tprovided sufficient notice is given to the student.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 282, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t5. \tThe Student Affairs Office reserves the right to reassign the student occupying a double room";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 295, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tto another room or to assign another student to share the double room to optimise the use";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 308, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tof housing resources.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 321, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t6. \tThe Student Affairs Office reserves the right to relocate and consolidate students to";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 334, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tdesignated rooms to maximise occupancy, enhance personal safety, and improve operational";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 347, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tefficiency during the semester break.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 360, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t7. \tThe Student Affairs Office reserves the right to relocate the student to another room or block";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 373, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tfor temporary occupancy in the event of any repairs, maintenance, housekeeping work, or";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 386, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\temergency or unforeseen circumstances.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 399, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t8. \tThe student shall not be entitled to any refund of the accommodation fees or compensation";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 412, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tarising from reassignment or re - location.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 425, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t9. \tVisitors, including overnight guests, non-student friends, fellow students, family members and";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 438, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\trelatives, are permitted in student rooms with prior approval from the Student Affairs Office.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 451, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tVisitors are only allowed into the common area of the property.This is to prevent any loss of";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 464, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tpersonal property or untoward incidents.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 477, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "Care of The Accommodation";
+                    graphics.DrawString(statementUnderstand, statementUnderstandFont, PdfBrushes.Black, new RectangleF(10, 503, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t10.   Students are responsible for the safekeeping of their personal belongings and must ensure";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 529, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tthat their rooms are locked at all times. All personal belongings are at the students' own risk.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 542, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t11.   Any damage or loss of college property must be reported immediately to the Student Affairs";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 555, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tOffice.It will be charged to the student concerned.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 568, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "Behaviour & Discipline";
+                    graphics.DrawString(statementUnderstand, statementUnderstandFont, PdfBrushes.Black, new RectangleF(10, 594, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t12.   Students are responsible for keeping the Room, the Contents, the facilities and the common";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 620, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tareas in the accommodation, such as the pantry, kitchen, living room and bathrooms, clean,";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 633, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tsafe, tidy and in good condition at all times.They must also practice properly handling all";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 646, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tfittings and equipment provided for them.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 659, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t13.   All students are strictly prohibited from bringing in strangers and/or persons of the opposite";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 672, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tsex or the same sex into their respective rooms at any time for any reason.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 685, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                }
+                if (i == 4)
+                {
+                    stringFormat.Alignment = PdfTextAlignment.Left;
+                    stringFormat.WordWrap = PdfWordWrapType.Word;
+
+                    string statementUnderstand = "\t14.   Parties or other social gatherings in the room/unit are not permitted without the prior consent";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 110, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tof the Student Affairs Office.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 123, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t15.   The possession and consumption of alcohol are strictly prohibited in college accommodations.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 136, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t16.   Using illegal drugs or other prohibited substances is strictly prohibited in college";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 149, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\taccommodations.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 162, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t17.   Smoking is prohibited in any college building, including student rooms.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 175, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t18.   Noise levels must be kept to a minimum, especially during quiet hours from 10 PM to 8 AM.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 188, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tCareful consideration of other students must be taken into account at all times.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 201, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t19.   Cooking is not allowed in student rooms. The use of electric kettles and microwaves is";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 214, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tpermitted in designated common areas.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 227, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t20.   The Student Affairs Officer / Residence Hall Warden (or duly authorized ViTrox College’s staff)";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 240, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tmay conduct a periodic inspection of the premises without prior notification to the students to";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 253, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tensure all rules are being observed. These inspections may be conducted at any time,";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 266, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tincluding during non-office hours, whether or not the student is present.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 279, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t21.   Vandalism is a serious offense. Students found guilty of committing such an offense can or";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 292, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\twill be evicted from the respective accommodation or barred from continuing his/her studies at";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 305, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tthe University. The cost of making good of any item vandalized will be charged accordingly to";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 318, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tthe students.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 331, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t22.   In the event of an injury, accident, or unexpected incident, students must inform the respective";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 344, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tofficer immediately.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 357, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t23.   Students must respect their housemates/roommates and their religious and belief differences.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 370, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t24.   The use of shared spaces, such as lounges and kitchens, must be done responsibly and";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 383, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tfollow the rules set by ViTrox College’s Student Affairs Office.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 396, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t25.   Failure to comply with these rules and regulations may result in disciplinary action, including";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 409, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tbut not limited to fines, eviction from college accommodation, or referral to the college's";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 422, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tdisciplinary committee.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 435, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t26.   Viewing, possession and/or dissemination of pornographic materials (hard or soft copies) in";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 448, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tthe accommodation are strictly prohibited.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 461, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t27.   Student shall use his best endeavours to share the Room peaceably and amicably with the";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 474, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tother student in the Room designated for double-sharing.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 487, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t28.   The student shall attend all briefings and meetings as and when notified by the Student Affairs";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 500, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tOffice.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 513, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t29.   Students, as students of ViTrox College, are expected to carry themselves respectably.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 526, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tUnbecoming conduct that may embarrass or cause inconvenience to other students, students";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 539, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tstaff will not be accepted.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 552, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t30.   Students are to be appropriately attired when in the common areas.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 565, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t31.   All contraband material found in the rooms/unit may be confiscated permanently at the";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 578, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tdiscretion of the Student Affairs Office.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 591, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t32.   Students should refrain from hanging clothes to dry at/outside their windows.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 604, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t33.   Students are not allowed to carry out any kind of business in the Residence Hall.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 617, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t34.   The use of naked flames, lighted candles, live holiday trees, holiday or decorative lights,";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 630, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tincense, fireworks, explosives and incendiary materials is prohibited. No decorations, flags,";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 643, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tbanners or other items may be hung on the exterior or draped from a window or doorway of";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 656, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tany room/unit.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 669, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                }
+                if (i == 5)
+                {
+                    stringFormat.Alignment = PdfTextAlignment.Left;
+                    stringFormat.WordWrap = PdfWordWrapType.Word;
+
+                    string statementUnderstand = "\t35.   Pets or animals of any kind are not permitted in the accommodations at any time.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 110, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t36.   Students must also follow Vertu Property Management’s rules and regulations.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 123, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t37.   All air-conditioners, lights and electrical appliances must be switched off when not in use.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 136, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t38.   Room and unit furniture must not be moved into any rooms without the consent of the Student";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 149, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tAffairs & Alumni. A penalty will be imposed for failure to comply.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 162, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t39.   Students cannot take items allocated for the use of one room to another room without the";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 175, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\twritten permission of the Student Affairs Office.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 188, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t40.   Students are not allowed to paint, make holes in, or attach fixtures that would deface the";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 201, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tceilings, walls, wardrobes and desks in their assigned rooms. If such fixtures are installed and";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 214, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tmarks are left behind when the fixtures are removed, the student will be charged for the";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 227, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tdestruction of the property. The cost to restore the property of the accommodation will be";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 240, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tborne by the student responsible.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 253, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t41.   Any room/unit property damage must be reported immediately to the Student Affairs Office.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 266, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tStudents will be charged for all damages except damages caused by normal wear and tear.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 279, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t42.   Rooms/unit items/properties that are damaged intentionally or due to negligence of the users";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 292, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\twill be subjected to reimbursements by the students according to the market rate cost of";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 305, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tthe items, and/or the refundable deposit will be forfeited.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 318, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t43.   It is the student's responsibility to ensure that his/her doors, windows and wardrobes are";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 331, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tlocked.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 344, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t44.   All students are responsible and jointly liable for damage or loss of common facilities within a";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 357, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tdesignated area of the unit/room towards the cost of repair, repainting or rectification of the";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 370, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tfacilities if the cause of such damage or loss to the shared facilities cannot be identified and/or";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 383, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tattributed to a single student.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 396, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t45.   Students must allow ViTrox College maintenance personnel to enter their rooms for";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 409, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tmaintenance purposes, with or without the student's presence. The Student Affairs Office";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 422, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tmust approve such maintenance exercises. students have the right to request proof of such";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 435, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tpermission given to the maintenance staff.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 448, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t46.   All complaints pertaining to maintenance should be directed to the Student Affairs Office.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 461, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t47.   The assigned Student Affairs Office staff is responsible for operating the room/unit. For the";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 474, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\twell-being of all, students should adhere to the instructions of the Student Affairs Office’s staff";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 487, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tat all times when it pertains to student life.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 500, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t48.   The accommodation is divided into all-Female rooms and all-Male rooms. Students of the";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 513, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\topposite gender are prohibited from going to rooms designated for members of the opposite.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 526, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tgender. Disciplinary actions would be taken if failure to comply.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 539, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t49.   All rooms are meant for single, twin sharing, or triple sharing. Each student has a key/access";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 552, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tcard to his/her own room/unit.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 565, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t50.   Students are not allowed to duplicate any of the keys assigned to them. If found, disciplinary";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 578, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tactions would be undertaken accordingly.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 591, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t51.   Students are solely responsible for the safety of their own valuables. All students are strongly";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 604, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tadvised to lock all their valuables at all times.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 617, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t52.   It shall be the responsibility of the students to lock their doors, windows and wardrobes at all";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 630, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\ttimes for the protection of their property and that of the roommates and for security reasons.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 643, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t53.   All students are responsible to help ensure that all entries and exits to the accommodation are";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 656, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tlocked at all assigned times.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 669, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+                }
+                if (i == 6)
+                {
+                    stringFormat.Alignment = PdfTextAlignment.Left;
+                    stringFormat.WordWrap = PdfWordWrapType.Word;
+
+                    string statementUnderstand = "\t54.   The University shall not under any circumstances be responsible for any damage, loss or theft";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 110, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tof any property, money and other items belonging to the students and/or their visitors and any";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 123, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tpersonal injuries suffered by the students or their visitors/guests howsoever caused.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 136, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t55.   Students are prohibited from climbing over the stairs or windows to get in or out of the";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 149, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\taccommodation. They must use authorized entrances and exits.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 162, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t56.   Students are prohibited from removing, changing, installing or replacing any lock in a Room or";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 175, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tthe accommodation.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 188, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t57.   Students are strictly prohibited from passing their accommodation keys or access card to";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 201, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tanyone. Students are strictly prohibited from allowing any other person to use their room for";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 214, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tany purpose, with or without their presence.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 227, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t58.   Students are strictly prohibited from accommodating any other person in the Room or";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 240, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tsubletting the room to any other person, with or without monetary consideration.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 253, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t59.   All the Rules and Regulations stated here are not exhaustive and may be revised, amended";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 266, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tand added on to as and when deemed necessary by the college. The college reserves the";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 279, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tright to impose new rules and/or amend existing rules in connection with the rules and";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 292, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tregulations governing the accommodation from time to time, and such additions and";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 305, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tamendments will be posted on ViTrox College Student Affairs Office. They shall be deemed to";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 318, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\thave been brought to the notice of all students on the date of such posting.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 331, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t60.   The college shall not be liable directly or indirectly for personal injury, loss of life, or damage";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 344, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tto any personal property of the student.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 357, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t61.   The college shall not be responsible for any delay or non-delivery of utilities to the Room or";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 370, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tthe accommodation beyond the College’s control.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 383, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t62.   The college shall not be responsible for the student’s belongings not being removed from the";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 396, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\troom after the stipulated period of stay has expired or the cancellation or termination of";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 409, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tTenancy. The college may dispose of such belongings, and the student shall be responsible";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 422, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "\t\t\tfor the costs incurred.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 435, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+
+                }
+                if (i == 7)
+                {
+                    stringFormat.Alignment = PdfTextAlignment.Left;
+                    stringFormat.WordWrap = PdfWordWrapType.Word;
+
+                    string statementUnderstand = "Penalty Charges & Fine Lists";
+                    graphics.DrawString(statementUnderstand, statementUnderstandFont, PdfBrushes.Black, new RectangleF(10, 110, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    float startX = 10;
+                    float startY = 140;                    
+
+                    //Create a PdfGrid.
+                    PdfGrid pdfGrid = new PdfGrid();
+
+                    //Add values to the list.
+                    List<object> data = new List<object>();
+                    Object row1 = new
+                    {
+                        No = "1",
+                        Penalty = "  Locked out of the room (first offense is waived)",
+                        Fine = "  RM 10.00"
+                    };
+                    Object row2 = new 
+                    { 
+                        No = "2", 
+                        Penalty = "  Loss or damage of room key", 
+                        Fine = "  RM30.00" 
+                    };
+                    Object row3 = new 
+                    { 
+                        No = "3", 
+                        Penalty = "  Loss or damage of wardrobe / drawer key(s)", 
+                        Fine = "  RM10.00"
+                    };
+                    Object row4 = new 
+                    { 
+                        No = "4", 
+                        Penalty = "  Loss or damage of accommodation access card", 
+                        Fine = "  RM150.00" 
+                    };
+                    Object row5 = new 
+                    { 
+                        No = "5", 
+                        Penalty = "  Loss or damage of property’s access card", 
+                        Fine = "  RM150.00" 
+                    };
+                    Object row6 = new
+                    {
+                        No = "6",
+                        Penalty = "  Loss, misuse or damage of equipment, facility or \n  (E.g. Air-conditioner, bathroom fixtures, bed,mattress, \n  pantry appliance, etc)",
+                        Fine = "  As per replacement item’s market \n  price, whichever higher and / or \n  forfeit deposit" 
+                    };
+                    Object row7 = new
+                    {
+                        No = "7",
+                        Penalty = "  Misuse of fire extinguisher, fire alarm, and/or emergency \n  systems", 
+                        Fine = "  RM150.00" 
+                    };
+                    Object row8 = new
+                    {
+                        No = "8",
+                        Penalty = "  Other offenses not listed in the above (E.g. smoking, \n  vaping, drinking alcohol, and etc)",
+                        Fine = "  From RM100 up to maximum \n  RM1000 and / or forfeit deposit" 
+                    };
+                    data.Add(row1);
+                    data.Add(row2);
+                    data.Add(row3);
+                    data.Add(row4);
+                    data.Add(row5);
+                    data.Add(row6);
+                    data.Add(row7);
+                    data.Add(row8);
+
+                    //Add list to IEnumerable.
+                    IEnumerable<object> dataTable = data;
+
+                    //Assign data source.
+                    pdfGrid.DataSource = dataTable;
+
+                    //Set the column width.
+                    pdfGrid.Columns[0].Width = 35;
+                    pdfGrid.Columns[2].Width = 170;
+
+                    // Declare and define the table cell style.
+                    PdfGridCellStyle headerStyle = new PdfGridCellStyle();
+
+                    headerStyle.Font = termsConditionFont;
+                    //Apply the cell style for the header cells.
+                    for (int head = 0; head < pdfGrid.Headers[0].Cells.Count; head++)
+                    {
+                        //Get the header cell.
+                        PdfGridCell headerCell = pdfGrid.Headers[0].Cells[head];
+
+                        //Apply the header style.
+                        headerCell.Style = headerStyle;
+                        stringFormat.Alignment = PdfTextAlignment.Center;
+                        headerCell.StringFormat = stringFormat;
+                    }
+                    //Create an instance of PdfGridRowStyle.
+                    PdfGridRowStyle pdfGridRowStyle = new PdfGridRowStyle();
+                    //pdfGridRowStyle.BackgroundBrush = PdfBrushes.LightYellow;
+                    pdfGridRowStyle.Font = termsConditionFont;
+
+                    pdfGrid.Rows[0].Style = pdfGridRowStyle;
+                    pdfGrid.Rows[1].Style = pdfGridRowStyle;
+                    pdfGrid.Rows[2].Style = pdfGridRowStyle;
+                    pdfGrid.Rows[3].Style = pdfGridRowStyle;
+                    pdfGrid.Rows[4].Style = pdfGridRowStyle;
+                    pdfGrid.Rows[5].Style = pdfGridRowStyle;
+                    pdfGrid.Rows[6].Style = pdfGridRowStyle;
+                    pdfGrid.Rows[7].Style = pdfGridRowStyle;
+
+                    stringFormat.Alignment = PdfTextAlignment.Center;
+                    pdfGrid.Columns[0].Format = stringFormat;
+                                        
+                    //Draw the PdfGrid.
+                    PdfGridLayoutResult result = pdfGrid.Draw(page, new Syncfusion.Drawing.PointF(startX, startY));
+                    
+                    stringFormat.Alignment = PdfTextAlignment.Left;
+                    stringFormat.WordWrap = PdfWordWrapType.Word;
+
+                    statementUnderstand = "Key Contact Number";
+                    graphics.DrawString(statementUnderstand, statementUnderstandFont, PdfBrushes.Black, new RectangleF(10, 400, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+
+                    statementUnderstand = "For further enquiries on the accommodation's on-campus accommodation rules and regulations, please email keng-hao.moo@vitrox.edu.my or contact 604 – 5459988(7904) /6014-6002025.";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 426, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+                    
+                    statementUnderstand = "Students are deemed to have accepted and agreed to abide by these rules and regulations by taking place in college accommodations";
+                    graphics.DrawString(statementUnderstand, termsConditionFont, PdfBrushes.Black, new RectangleF(10, 465, page.GetClientSize().Width - 20, page.GetClientSize().Height), stringFormat);
+                }
+
+            }
+
+            // Create a MemoryStream to save the PDF content
+            using (MemoryStream stream = new MemoryStream())
+            {
+                // Save the document to the MemoryStream
+                pdfDocument.Save(stream);
+                // Download the PDF document
+                var filename = JS.SaveAs("Terms and Condition " + Student.FormalName + ".pdf", stream.ToArray());
+                // Save the MemoryStream content to a file
+                // using (FileStream fileStream = new FileStream("output.pdf", FileMode.Create, FileAccess.Write))
+                // {
+                //     stream.WriteTo(fileStream);
+                // }
+            }
+        }
+    }
+}

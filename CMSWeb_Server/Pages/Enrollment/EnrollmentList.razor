@@ -1,0 +1,1129 @@
+@page "/enrollment"
+
+@inject IJSRuntime _jsRuntime
+@inject IEnrollmentRepository _enrollmentRepository
+@inject ISemesterRepository _semesterRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IStudentRepository _studentRepository
+@inject IIntakeRepository _intakeRepository
+@inject NavigationManager _navigation_manager_unused /* kept for consistency */
+@inject NavigationManager _navigationManager
+@inject IUserRepository _userRepository
+
+@inject IClassRepository _classRepository
+@inject ISchoolRepository _schoolRepository
+@inject IProgrammeCustomFieldRepository _programmeCustomFieldRepository
+@inject IEnrollmentCustomFieldValueRepository _enrollmentCustomFieldValueRepository
+
+@inject UserManager<IdentityUser> UserManager
+@using System.Linq
+@using Microsoft.AspNetCore.Identity
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@using CMS_Common
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, Marketing, Counseling, HOP, HOS, TeachingAsistant")]
+
+<div class="enrlist-page-header">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+        <div class="d-flex align-items-center gap-3">
+            <div class="enrlist-avatar">
+                <span class="oi oi-list-rich"></span>
+            </div>
+            <div>
+                <h4 class="mb-0 fw-bold text-dark">Enrollment List</h4>
+                @if (!string.IsNullOrEmpty(_roleProgrammeNames))
+                {
+                    <small class="text-muted">Showing enrolments for programme(s): <strong>@_roleProgrammeNames</strong></small>
+                }
+                else
+                {
+                    <small class="text-muted">Manage student programme enrollments and class registrations</small>
+                }
+            </div>
+        </div>
+        <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+    </div>
+</div>
+
+@if (IsLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+        <p class="text-muted mt-2">Loading enrollment data...</p>
+    </div>
+}
+else
+{
+    <!-- Filter Card -->
+    <div class="card shadow-sm border-0 mt-3">
+        <div class="card-header bg-white border-bottom">
+            <h6 class="mb-0 fw-semibold">
+                <span class="oi oi-magnifying-glass me-2 text-primary"></span> Filters
+            </h6>
+        </div>
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-3 col-sm-6">
+                    <SfTextBox Placeholder="Search by Student Name" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@filterStudentName">
+                    </SfTextBox>
+                </div>
+                <div class="col-md-2 col-sm-6">
+                    <SfTextBox Placeholder="Search by Student No." FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@filterStudentNumber">
+                    </SfTextBox>
+                </div>
+                <div class="col-md-2 col-sm-6">
+                    <SfDropDownList Placeholder="Programme" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@filterProgrammeId"
+                                    DataSource="programmeData" TItem="ProgrammeLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    PopupWidth="auto"
+                                    TValue="int?">
+                        <DropDownListFieldSettings Text="CodeWithRemark" Value="ProgrammeId">
+                        </DropDownListFieldSettings>
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-2 col-sm-6">
+                    <SfDropDownList Placeholder="Intake" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@filterIntakeId"
+                                    DataSource="intakeLookupData" TItem="IntakeLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int?">
+                        <DropDownListFieldSettings Text="Name" Value="IntakeId">
+                        </DropDownListFieldSettings>
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-2 col-sm-6">
+                    <SfDropDownList Placeholder="Status" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@filterStatus"
+                                    DataSource="StatusList" TItem="string"
+                                    AllowFiltering="true"
+                                    TValue="string">
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-2 col-sm-6">
+                    <SfDropDownList Placeholder="Class Enrollment" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@filterClassEnrollment"
+                                    DataSource="ClassEnrollmentList" TItem="string"
+                                    TValue="string">
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-3 col-sm-6 d-flex gap-2">
+                    <SfButton Content="Filter" CssClass="e-primary e-block" IconCss="e-icons e-filter" @onclick="OnFilter"></SfButton>
+                    <SfButton Content="Reset" CssClass="e-secondary e-block" IconCss="e-icons e-filter-clear" @onclick="OnFilterReset"></SfButton>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Grid Card -->
+    <div class="card shadow-sm border-0 mt-3">
+        <div class="card-header bg-white border-bottom d-flex align-items-center justify-content-between">
+            <h6 class="mb-0 fw-semibold">
+                <span class="oi oi-list me-2 text-primary"></span> Enrollment Records
+            </h6>
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-primary">@filteredData.Count student(s)</span>
+                <SfButton Content="Get Pending Links" CssClass="e-outline e-small" IconCss="e-icons e-link-horizontal"
+                          Disabled="@IsGeneratingLinks" @onclick="OnGetPendingLinksClick"></SfButton>
+            </div>
+        </div>
+        <div class="card-body">
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="filteredData" Toolbar="@toolbar" AllowFiltering="true" AllowPaging="true">
+            <GridEvents CommandClicked="OnCommandClicked" OnActionComplete="OnGridActionComplete" TValue="EnrollmentDTO"></GridEvents>
+            <GridPageSettings CurrentPage="@currentPageNumber"></GridPageSettings>
+            <GridTemplates>
+                <DetailTemplate>
+                    @{
+
+                        //<span style="font-weight: 600; font-size: 14px">Subjects taken in each Semester: </span>
+                        var enrollment = context as EnrollmentDTO;
+
+                        if (enrollment?.ClassesGroupedBySemester != null)
+                        {
+                            <h5 style="margin-bottom: 1rem;">Subjects taken by Semester:</h5>
+
+                            var seenCourseCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                            foreach (var semesterGroup in enrollment.ClassesGroupedBySemester)
+                            {
+                                <div>
+                                    <h6>@semesterGroup.SemesterName</h6>
+                                    <ul>
+                                        @foreach (var classInfo in semesterGroup.Classes)
+                                        {
+                                            var isRetake = !string.IsNullOrEmpty(classInfo.CourseCode) && !seenCourseCodes.Add(classInfo.CourseCode);
+                                            <li>
+                                                @classInfo.ClassName
+                                                @if (isRetake)
+                                                {
+                                                    <span style="color: red; font-weight: bold;"> (Retake)</span>
+                                                }
+                                            </li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                        }
+                        else
+                        {
+                            <span style="font-weight: 800; font-size: 16px">This student has not taken any subjects yet. </span>
+                        }
+                    }
+                </DetailTemplate>
+            </GridTemplates>
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field="@nameof(EnrollmentDTO.Id)" HeaderText="ID" Width="80"></GridColumn>
+
+                <!-- Use GridColumn instead of GridForeignColumn since attributes are queried in repo and available on EnrollmentDTO -->
+                <GridColumn Field="@nameof(EnrollmentDTO.SemesterName)" HeaderText="Start Semester" Width="120"></GridColumn>
+
+                <GridColumn Field="@nameof(EnrollmentDTO.ProgrammeCodeWithRemark)" HeaderText="Programme" Width="120"></GridColumn>
+
+                <GridColumn Field="@nameof(EnrollmentDTO.FormalName)" HeaderText="Student" Width="120"></GridColumn>
+
+                <GridColumn Field="@nameof(EnrollmentDTO.Status)" HeaderText="Status" Width="100"></GridColumn>
+
+                <GridColumn HeaderText="Class Enrollment" Width="120">
+                    <Template>
+                        @{
+                            var rowDto = context as EnrollmentDTO;
+                            bool hasClassEnrolled = rowDto?.ClassesGroupedBySemester != null && rowDto.ClassesGroupedBySemester.Any();
+                        }
+                        <span class="badge @(hasClassEnrolled ? "bg-success" : "bg-warning text-dark")">
+                            @(hasClassEnrolled ? "Enrolled" : "Not Enrolled")
+                        </span>
+                    </Template>
+                </GridColumn>
+
+                @if (customFieldDefs != null && customFieldDefs.Any())
+                {
+                    @foreach (var field in customFieldDefs)
+                    {
+                        <GridColumn HeaderText="@field.FieldName" Width="130" @key="field.ProgrammeCustomFieldId">
+                            <Template>
+                                @{
+                                    var customFieldRow = context as EnrollmentDTO;
+                                    string cellValue = "";
+                                    if (customFieldRow != null && customFieldValuesByEnrollment.TryGetValue(customFieldRow.Id, out var fieldValues))
+                                    {
+                                        fieldValues.TryGetValue(field.ProgrammeCustomFieldId, out cellValue);
+                                    }
+                                }
+                                <span>@cellValue</span>
+                            </Template>
+                        </GridColumn>
+                    }
+                }
+
+                <!-- Command columns for Register Class, Acceptance, and Edit actions -->
+                <GridColumn HeaderText="Register Class" Width="130px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Register", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+
+
+                </GridColumn>
+
+                <GridColumn HeaderText="Acceptance" Width="130px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Acceptance", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+
+                </GridColumn>
+
+                <GridColumn HeaderText="Edit" Width="80">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                <GridColumn HeaderText="Print Courses" Width="130px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Print Courses", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                <GridColumn HeaderText="Study Plan" Width="110px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Study Plan", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            </GridColumns>
+        </SfGrid>
+        </div>
+    </div>
+}
+
+<!-- Semester Selection Modal -->
+@if (ShowSemesterSelectionModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Select Semester to Print</h5>
+                    <button type="button" class="btn-close" @onclick="CloseSemesterModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p><strong>Student:</strong> @SelectedEnrollmentForPrint?.FormalName</p>
+                    <p><strong>Programme:</strong> @SelectedEnrollmentForPrint?.ProgrammeName</p>
+                    <hr />
+                    @if (AvailableSemestersForPrint != null && AvailableSemestersForPrint.Any())
+                    {
+                        <div class="mb-3">
+                            <label class="form-label">Select Semester:</label>
+                            <select class="form-select" @bind="SelectedSemesterIndexForPrint">
+                                <option value="-1">-- All Semesters (one page each) --</option>
+                                @for (int i = 0; i < AvailableSemestersForPrint.Count; i++)
+                                {
+                                    <option value="@i">Semester @(i + 1): @AvailableSemestersForPrint[i].SemesterName</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="text-muted">No semesters with enrolled courses found.</p>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseSemesterModal">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="ConfirmPrintCourses" 
+                            disabled="@(AvailableSemestersForPrint == null || !AvailableSemestersForPrint.Any())">
+                        Print PDF
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Pending Acknowledgement Links Modal *@
+@if (ShowLinksModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Pending Acknowledgement Links</h5>
+                    <button type="button" class="btn-close" @onclick="CloseLinksModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!PendingLinks.Any())
+                    {
+                        <p class="text-muted mb-0">No enrollments with Pending status found in the current list.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive" style="max-height: 60vh; overflow-y: auto;">
+                            <table class="table table-sm table-hover align-middle">
+                                <thead>
+                                    <tr>
+                                        <th>Student</th>
+                                        <th>Student No.</th>
+                                        <th>Acknowledgement Link</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var row in PendingLinks)
+                                    {
+                                        <tr>
+                                            <td>@row.Enrollment.FormalName</td>
+                                            <td>@row.Enrollment.StudentNumber</td>
+                                            <td><small>@row.Link</small></td>
+                                            <td>
+                                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => CopyLink(row.Link)">Copy</button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseLinksModal">Close</button>
+                    @if (PendingLinks.Any())
+                    {
+                        <button type="button" class="btn btn-primary" @onclick="CopyAllLinks">Copy All</button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .enrlist-page-header {
+        background: linear-gradient(135deg, #f0fff4 0%, #f0f4ff 100%);
+        border-radius: 12px;
+        padding: 20px 24px;
+        border: 1px solid #e2e8f0;
+    }
+
+    .enrlist-avatar {
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #38b2ac 0%, #4299e1 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-size: 1.5rem;
+    }
+
+    .card { border-radius: 10px; }
+    .card-header { border-radius: 10px 10px 0 0 !important; }
+
+    .detailtable td {
+        font-size: 14px;
+        padding: 4px;
+    }
+</style>
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private SfGrid<EnrollmentDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<EnrollmentDTO> tableData { get; set; }
+    private List<EnrollmentDTO> filteredData { get; set; } = new();
+
+    // Dynamic custom field columns - only populated when a single Programme is filtered
+    private List<ProgrammeCustomFieldLookup> customFieldDefs { get; set; } = new();
+    private Dictionary<int, Dictionary<int, string>> customFieldValuesByEnrollment { get; set; } = new();
+
+    public IEnumerable<SemesterLookup> semesterData { get; set; }
+    public IEnumerable<ProgrammeLookup> programmeData { get; set; }
+    public IEnumerable<StudentLookup> studentData { get; set; }
+    public IEnumerable<IntakeLookup> intakeLookupData { get; set; } = new List<IntakeLookup>();
+
+    private IEnumerable<ClassLookup> classLookupData { get; set; }
+
+    public bool IsAuthorizeUser = false;
+
+    // HOP/HOS role-based filtering
+    private bool _isHop = false;
+    private bool _isHos = false;
+    private bool _isAdmin = false;
+    private HashSet<int> _restrictedProgrammeIds = new();
+    private string _roleProgrammeNames = string.Empty;
+
+    private List<object> toolbar = new List<object>
+    {
+        "Search", "ExcelExport", "PdfExport"
+    };
+
+    private bool VisibleProp { get; set; } = false;
+
+    IEnumerable<String> StatusList = new List<String>()
+    {
+        "Active",
+        "Pending",
+        "Graduated",
+        "Withdraw",
+        "Deferment",
+        "Academic Leave",
+        "Change Program",
+        "Terminated",
+        "Others",
+    };
+
+    IEnumerable<String> ClassEnrollmentList = new List<String>()
+    {
+        "All",
+        "Enrolled",
+        "Not Enrolled",
+    };
+
+    // Filter state
+    private string? filterStudentName { get; set; } = string.Empty;
+    private string? filterStudentNumber { get; set; } = string.Empty;
+    private int? filterProgrammeId { get; set; }
+    private int? filterIntakeId { get; set; }
+    private string? filterStatus { get; set; } = "Active";
+    private string? filterClassEnrollment { get; set; } = "All";
+    private int currentPageNumber { get; set; } = 1;
+
+    // localStorage persistence
+    private const string FilterStorageKey = "EnrollmentList_Filter";
+    private bool isDataLoaded = false;
+    private bool applyFilterPending = false;
+
+    // Semester selection modal state
+    private bool ShowSemesterSelectionModal { get; set; } = false;
+    private EnrollmentDTO? SelectedEnrollmentForPrint { get; set; }
+    private List<SemesterGroup>? AvailableSemestersForPrint { get; set; }
+    private int SelectedSemesterIndexForPrint { get; set; } = -1; // -1 means all semesters
+
+    // Pending acknowledgement links modal state
+    private bool ShowLinksModal { get; set; } = false;
+    private bool IsGeneratingLinks { get; set; } = false;
+    private List<(EnrollmentDTO Enrollment, string Link)> PendingLinks { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        VisibleProp = true;
+        semesterData = await _semesterRepository.GetLookup();
+        programmeData = await _programmeRepository.GetLookup_IsActive();
+        studentData = await _studentRepository.GetLookup();
+        classLookupData = await _classRepository.GetLookup();
+        intakeLookupData = await _intakeRepository.GetLookup();
+        await GetCurrentAndAllUsers();
+
+        // Detect HOP/HOS roles and restrict programme access
+        var authState = await AuthenticationState;
+        var isSystemAdmin = authState.User.IsInRole("SystemAdmin");
+        var isRegistry = authState.User.IsInRole("Registry");
+        var isMarketing = authState.User.IsInRole("Marketing");
+        var isCounseling = authState.User.IsInRole("Counseling");
+        _isHop = authState.User.IsInRole("HOP");
+        _isHos = authState.User.IsInRole("HOS");
+        _isAdmin = isSystemAdmin || isRegistry || isMarketing || isCounseling;
+
+        if (!_isAdmin)
+        {
+            // HOP: restrict to own programmes
+            if (_isHop)
+            {
+                var hopProgrammes = (await _programmeRepository.GetAllActiveHop(currentUserId)).ToList();
+                foreach (var p in hopProgrammes)
+                {
+                    _restrictedProgrammeIds.Add(p.Id);
+                }
+                _roleProgrammeNames = string.Join(", ", hopProgrammes.Select(p => p.Name));
+            }
+
+            // HOS: restrict to programmes belonging to their school(s)
+            if (_isHos)
+            {
+                var allSchools = await _schoolRepository.GetAll();
+                var hosSchoolIds = allSchools
+                    .Where(s => s.HOSId.HasValue && s.HOSId.Value == currentUserId)
+                    .Select(s => s.Id)
+                    .ToHashSet();
+
+                if (hosSchoolIds.Any())
+                {
+                    var allProgrammes = await _programmeRepository.GetAllActive();
+                    var hosProgrammes = allProgrammes
+                        .Where(p => p.SchoolId.HasValue && hosSchoolIds.Contains(p.SchoolId.Value))
+                        .ToList();
+
+                    foreach (var p in hosProgrammes)
+                    {
+                        _restrictedProgrammeIds.Add(p.Id);
+                    }
+
+                    // Build display name combining HOS school programmes with any HOP programmes
+                    var allNames = hosProgrammes.Select(p => p.Name).ToList();
+                    if (_isHop)
+                    {
+                        // Already added HOP programmes above, just merge display names
+                        var hopNames = _roleProgrammeNames.Split(", ", StringSplitOptions.RemoveEmptyEntries);
+                        allNames = allNames.Union(hopNames).Distinct().ToList();
+                    }
+                    _roleProgrammeNames = string.Join(", ", allNames);
+                }
+            }
+
+            // Filter programme dropdown to only restricted programmes
+            if (_restrictedProgrammeIds.Any())
+            {
+                programmeData = programmeData
+                    .Where(p => _restrictedProgrammeIds.Contains(p.ProgrammeId))
+                    .ToList();
+            }
+        }
+
+        await LoadMainData();
+        isDataLoaded = true;
+
+        if (applyFilterPending)
+        {
+            await ApplyFilters();
+        }
+        else
+        {
+            // Apply default filter (Status = Active)
+            await ApplyFilters();
+        }
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var saved = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", FilterStorageKey);
+                if (!string.IsNullOrWhiteSpace(saved))
+                {
+                    RestoreFilterFromStorage(saved);
+                    if (isDataLoaded)
+                    {
+                        await ApplyFilters();
+                    }
+                    else
+                    {
+                        applyFilterPending = true;
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
+    private void RestoreFilterFromStorage(string saved)
+    {
+        var parts = saved.Split('|');
+        filterStudentName = parts.Length > 0 ? parts[0] : string.Empty;
+        filterStudentNumber = parts.Length > 1 ? parts[1] : string.Empty;
+        filterProgrammeId = parts.Length > 2 && int.TryParse(parts[2], out var pId) && pId > 0 ? pId : null;
+        filterIntakeId = parts.Length > 3 && int.TryParse(parts[3], out var iId) && iId > 0 ? iId : null;
+        filterStatus = parts.Length > 4 && !string.IsNullOrEmpty(parts[4]) ? parts[4] : null;
+        currentPageNumber = parts.Length > 5 && int.TryParse(parts[5], out var pageNum) && pageNum > 0 ? pageNum : 1;
+        filterClassEnrollment = parts.Length > 6 && !string.IsNullOrEmpty(parts[6]) ? parts[6] : "All";
+    }
+
+    private string BuildFilterStorageValue()
+    {
+        return $"{filterStudentName ?? ""}|{filterStudentNumber ?? ""}|{filterProgrammeId?.ToString() ?? ""}|{filterIntakeId?.ToString() ?? ""}|{filterStatus ?? ""}|{currentPageNumber}|{filterClassEnrollment ?? "All"}";
+    }
+
+    private bool HasAnyFilter()
+    {
+        return !string.IsNullOrWhiteSpace(filterStudentName) ||
+               !string.IsNullOrWhiteSpace(filterStudentNumber) ||
+               filterProgrammeId.HasValue ||
+               filterIntakeId.HasValue ||
+               !string.IsNullOrEmpty(filterStatus) ||
+               (!string.IsNullOrEmpty(filterClassEnrollment) && filterClassEnrollment != "All");
+    }
+
+    public async Task LoadMainData()
+    {
+        // Merge students with class enrollment and students without any class enrollment into a single list
+        var enrolledWithClasses = await _enrollmentRepository.GetAllWithDetails();
+        var enrolledWithoutClasses = await _enrollmentRepository.GetNonRegisterClassEnrollment();
+        tableData = enrolledWithClasses.Concat(enrolledWithoutClasses).ToList();
+
+        var authState = await AuthenticationState;
+        if (authState.User.IsInRole("Registry"))
+        {
+            IsAuthorizeUser = true;
+        }
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("enrollment/create");
+    }
+
+    private async void OnFilter()
+    {
+        currentPageNumber = 1;
+        await ApplyFilters();
+        await SaveFilterToStorage();
+    }
+
+    private async void OnFilterReset()
+    {
+        filterStudentName = string.Empty;
+        filterStudentNumber = string.Empty;
+        filterProgrammeId = null;
+        filterIntakeId = null;
+        filterStatus = null;
+        filterClassEnrollment = "All";
+        currentPageNumber = 1;
+        await ApplyFilters();
+        try { await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", FilterStorageKey); } catch { }
+    }
+
+    private async Task SaveFilterToStorage()
+    {
+        try
+        {
+            if (!HasAnyFilter() && currentPageNumber <= 1)
+                await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", FilterStorageKey);
+            else
+                await _jsRuntime.InvokeVoidAsync("localStorage.setItem", FilterStorageKey, BuildFilterStorageValue());
+        }
+        catch { }
+    }
+
+    private async Task OnGridActionComplete(ActionEventArgs<EnrollmentDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Paging))
+        {
+            currentPageNumber = args.CurrentPage;
+            await SaveFilterToStorage();
+        }
+    }
+
+    private async Task ApplyFilters()
+    {
+        IEnumerable<EnrollmentDTO> result = tableData ?? Enumerable.Empty<EnrollmentDTO>();
+
+        result = ApplyFilterCriteria(result);
+
+        filteredData = result.ToList();
+
+        await LoadCustomFieldColumns();
+
+        SfTableGrid?.Refresh();
+        StateHasChanged();
+    }
+
+    private async Task LoadCustomFieldColumns()
+    {
+        // Different programmes can define different custom fields, so only show them once filtered to a single Programme
+        if (!filterProgrammeId.HasValue || filterProgrammeId.Value <= 0)
+        {
+            customFieldDefs = new();
+            customFieldValuesByEnrollment = new();
+            return;
+        }
+
+        customFieldDefs = (await _programmeCustomFieldRepository.GetLookupByProgrammeId(filterProgrammeId.Value))
+            .OrderBy(f => f.DisplayOrder)
+            .ToList();
+
+        if (!customFieldDefs.Any() || !filteredData.Any())
+        {
+            customFieldValuesByEnrollment = new();
+            return;
+        }
+
+        var allValues = await _enrollmentCustomFieldValueRepository.GetByEnrollmentIds(filteredData.Select(x => x.Id));
+        customFieldValuesByEnrollment = allValues
+            .GroupBy(v => v.EnrollmentId)
+            .ToDictionary(g => g.Key, g => g.ToDictionary(v => v.ProgrammeCustomFieldId, v => v.Value ?? ""));
+    }
+
+    private IEnumerable<EnrollmentDTO> ApplyFilterCriteria(IEnumerable<EnrollmentDTO> data)
+    {
+        // HOP/HOS role-based programme restriction
+        if (!_isAdmin && _restrictedProgrammeIds.Any())
+        {
+            data = data.Where(x => x.ProgrammeId.HasValue && _restrictedProgrammeIds.Contains(x.ProgrammeId.Value));
+        }
+
+        if (!string.IsNullOrWhiteSpace(filterStudentName))
+        {
+            data = data.Where(x => x.FormalName != null &&
+                x.FormalName.Contains(filterStudentName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrWhiteSpace(filterStudentNumber))
+        {
+            data = data.Where(x => x.StudentNumber != null &&
+                x.StudentNumber.Contains(filterStudentNumber, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (filterProgrammeId.HasValue && filterProgrammeId.Value > 0)
+        {
+            data = data.Where(x => x.ProgrammeId == filterProgrammeId.Value);
+        }
+
+        if (filterIntakeId.HasValue && filterIntakeId.Value > 0)
+        {
+            data = data.Where(x => x.IntakeId == filterIntakeId.Value);
+        }
+
+        if (!string.IsNullOrEmpty(filterStatus))
+        {
+            data = data.Where(x => x.Status == filterStatus);
+        }
+
+        if (!string.IsNullOrEmpty(filterClassEnrollment) && filterClassEnrollment != "All")
+        {
+            bool wantEnrolled = filterClassEnrollment == "Enrolled";
+            data = data.Where(x => (x.ClassesGroupedBySemester != null && x.ClassesGroupedBySemester.Any()) == wantEnrolled);
+        }
+
+        return data;
+    }
+
+    private static bool Contains(string? source, string term)
+    {
+        if (string.IsNullOrEmpty(source)) return false;
+        return source.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<EnrollmentDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "Register")
+        {
+            _navigationManager.NavigateTo("enrollment/register/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "Acceptance")
+        {
+            _navigationManager.NavigateTo("enrollment/acceptance/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "Edit")
+        {
+            _navigationManager.NavigateTo("enrollment/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "Print Courses")
+        {
+            await ShowSemesterSelectionDialog(args.RowData);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "Study Plan")
+        {
+            _navigationManager.NavigateTo("student/studyplan/" + args.RowData.StudentId);
+        }
+    }
+
+    private async Task OnGetPendingLinksClick()
+    {
+        IsGeneratingLinks = true;
+        StateHasChanged();
+
+        var pendingRows = filteredData.Where(x => x.Status == "Pending").ToList();
+        var links = new List<(EnrollmentDTO, string)>();
+        foreach (var row in pendingRows)
+        {
+            // Reuses the enrollment's existing unexpired token if one was already issued (e.g. via the offer letter email).
+            var token = await _enrollmentRepository.IssueAcceptanceToken(row.Id);
+            links.Add((row, "https://vacms.azurewebsites.net/enrollment/accept/" + token));
+        }
+
+        PendingLinks = links;
+        IsGeneratingLinks = false;
+        ShowLinksModal = true;
+        StateHasChanged();
+    }
+
+    private async Task CopyLink(string link)
+    {
+        await _jsRuntime.InvokeVoidAsync("navigator.clipboard.writeText", link);
+    }
+
+    private async Task CopyAllLinks()
+    {
+        var text = string.Join("\n", PendingLinks.Select(x => $"{x.Enrollment.FormalName}\t{x.Enrollment.StudentNumber}\t{x.Link}"));
+        await _jsRuntime.InvokeVoidAsync("navigator.clipboard.writeText", text);
+    }
+
+    private void CloseLinksModal()
+    {
+        ShowLinksModal = false;
+        PendingLinks = new();
+    }
+
+    private async Task ShowSemesterSelectionDialog(EnrollmentDTO enrollment)
+    {
+        SelectedEnrollmentForPrint = enrollment;
+        AvailableSemestersForPrint = enrollment.ClassesGroupedBySemester?
+            .Where(sg => sg.Classes != null && sg.Classes.Any())
+            .OrderBy(sg => sg.SemesterId)
+            .ToList() ?? new List<SemesterGroup>();
+        SelectedSemesterIndexForPrint = -1; // Default to all semesters
+        ShowSemesterSelectionModal = true;
+        StateHasChanged();
+    }
+
+    private void CloseSemesterModal()
+    {
+        ShowSemesterSelectionModal = false;
+        SelectedEnrollmentForPrint = null;
+        AvailableSemestersForPrint = null;
+        StateHasChanged();
+    }
+
+    private async Task ConfirmPrintCourses()
+    {
+        if (SelectedEnrollmentForPrint == null) return;
+        
+        ShowSemesterSelectionModal = false;
+        StateHasChanged();
+        
+        await PrintCoursesPdf(SelectedEnrollmentForPrint, SelectedSemesterIndexForPrint);
+        
+        SelectedEnrollmentForPrint = null;
+        AvailableSemestersForPrint = null;
+    }
+
+    private async Task PrintCoursesPdf(EnrollmentDTO enrollment, int semesterIndex)
+    {
+        if (enrollment == null) return;
+
+        var semestersToprint = new List<(int Index, SemesterGroup Group)>();
+        
+        if (enrollment.ClassesGroupedBySemester != null)
+        {
+            var validSemesters = enrollment.ClassesGroupedBySemester
+                .Where(sg => sg.Classes != null && sg.Classes.Any())
+                .OrderBy(sg => sg.SemesterId)
+                .ToList();
+
+            if (semesterIndex == -1)
+            {
+                // Print all semesters
+                for (int i = 0; i < validSemesters.Count; i++)
+                {
+                    semestersToprint.Add((i, validSemesters[i]));
+                }
+            }
+            else if (semesterIndex >= 0 && semesterIndex < validSemesters.Count)
+            {
+                // Print selected semester only
+                semestersToprint.Add((semesterIndex, validSemesters[semesterIndex]));
+            }
+        }
+
+        if (!semestersToprint.Any())
+        {
+            // No semesters to print - generate empty PDF with message
+            await GenerateEmptyPdf(enrollment);
+            return;
+        }
+
+        // Create a PDF document
+        using PdfDocument pdfDocument = new PdfDocument();
+
+        // Font setup
+        PdfStandardFont titleFont = new(PdfFontFamily.Helvetica, 16, PdfFontStyle.Bold);
+        PdfStandardFont headerFont = new(PdfFontFamily.Helvetica, 12, PdfFontStyle.Bold);
+        PdfStandardFont normalFont = new(PdfFontFamily.Helvetica, 10);
+        PdfStandardFont semesterFont = new(PdfFontFamily.Helvetica, 14, PdfFontStyle.Bold);
+        PdfStandardFont footerFont = new(PdfFontFamily.Helvetica, 8);
+        PdfStringFormat centerFormat = new() { Alignment = PdfTextAlignment.Center };
+
+        // Generate one page per semester
+        foreach (var (index, semesterGroup) in semestersToprint)
+        {
+            PdfPage page = pdfDocument.Pages.Add();
+            float pageWidth = page.GetClientSize().Width;
+            float pageHeight = page.GetClientSize().Height;
+            float currentY = 0;
+
+            // Load logo image
+            string logofilename = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "NEW_logo.png");
+            if (File.Exists(logofilename))
+            {
+                using FileStream logoStream = new(logofilename, FileMode.Open, FileAccess.Read);
+                PdfImage image = new PdfBitmap(logoStream);
+                page.Graphics.DrawImage(image, new PointF((pageWidth - 100) / 2, currentY), new SizeF(100, 80));
+                currentY += 85;
+            }
+            else
+            {
+                currentY = 10;
+            }
+
+            // Title - Changed from "COURSES TAKEN" to "ENROLLMENT SLIP"
+            string titleText = $"Enrollment Slip - {semesterGroup.SemesterName ?? "Unknown"}";
+            page.Graphics.DrawString(titleText, titleFont, PdfBrushes.Black, 
+                new RectangleF(0, currentY, pageWidth, 25), centerFormat);
+            currentY += 35;
+
+            // Student information section - Removed Status
+            PdfGrid infoGrid = new PdfGrid();
+            infoGrid.Columns.Add(2);
+            infoGrid.Columns[0].Width = 120;
+            infoGrid.Columns[1].Width = 350;
+
+            PdfGridRowStyle infoRowStyle = new PdfGridRowStyle();
+            infoRowStyle.Font = normalFont;
+            infoRowStyle.TextBrush = PdfBrushes.Black;
+
+            PdfGridRow row1 = infoGrid.Rows.Add();
+            row1.Cells[0].Value = "Student Name:";
+            row1.Cells[1].Value = enrollment.FormalName ?? "-";
+            row1.Cells[0].Style.Borders.All = new PdfPen(PdfBrushes.Transparent, 0);
+            row1.Cells[1].Style.Borders.All = new PdfPen(PdfBrushes.Transparent, 0);
+            
+            PdfGridRow row2 = infoGrid.Rows.Add();
+            row2.Cells[0].Value = "Student ID:";
+            row2.Cells[1].Value = enrollment.StudentNumber ?? "-";
+            row2.Cells[0].Style.Borders.All = new PdfPen(PdfBrushes.Transparent, 0);
+            row2.Cells[1].Style.Borders.All = new PdfPen(PdfBrushes.Transparent, 0);
+
+            PdfGridRow row3 = infoGrid.Rows.Add();
+            row3.Cells[0].Value = "Programme:";
+            row3.Cells[1].Value = enrollment.ProgrammeName ?? "-";
+            row3.Cells[0].Style.Borders.All = new PdfPen(PdfBrushes.Transparent, 0);
+            row3.Cells[1].Style.Borders.All = new PdfPen(PdfBrushes.Transparent, 0);
+
+            PdfGridRow row4 = infoGrid.Rows.Add();
+            row4.Cells[0].Value = "Semester:";
+            row4.Cells[1].Value = semesterGroup.SemesterName ?? "-";
+            row4.Cells[0].Style.Borders.All = new PdfPen(PdfBrushes.Transparent, 0);
+            row4.Cells[1].Style.Borders.All = new PdfPen(PdfBrushes.Transparent, 0);
+
+            foreach (PdfGridRow row in infoGrid.Rows)
+            {
+                row.Style = infoRowStyle;
+            }
+
+            infoGrid.Draw(page, new PointF(0, currentY));
+            currentY += 75;
+
+            // Courses header
+            page.Graphics.DrawString($"Courses/Subjects Enrolled:", 
+                semesterFont, PdfBrushes.Black, new PointF(0, currentY));
+            currentY += 25;
+
+            // Create grid for courses - Changed columns to: No, Course Code, Course Name, Credit Hour
+            PdfGrid courseGrid = new PdfGrid();
+            courseGrid.Columns.Add(4);
+            courseGrid.Columns[0].Width = 40;   // No.
+            courseGrid.Columns[1].Width = 80;   // Course Code
+            courseGrid.Columns[2].Width = 300;  // Course Name
+            courseGrid.Columns[3].Width = 60;   // Credit Hour
+
+            // Header row
+            courseGrid.Headers.Add(1);
+            PdfGridRow courseHeader = courseGrid.Headers[0];
+            courseHeader.Cells[0].Value = "No.";
+            courseHeader.Cells[1].Value = " Course Code";
+            courseHeader.Cells[2].Value = " Course Name";
+            courseHeader.Cells[3].Value = "Credit Hour";
+            courseHeader.Cells[0].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            courseHeader.Cells[1].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            courseHeader.Cells[2].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            courseHeader.Cells[3].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            courseHeader.Cells[0].Style.BackgroundBrush = PdfBrushes.LightGray;
+            courseHeader.Cells[1].Style.BackgroundBrush = PdfBrushes.LightGray;
+            courseHeader.Cells[2].Style.BackgroundBrush = PdfBrushes.LightGray;
+            courseHeader.Cells[3].Style.BackgroundBrush = PdfBrushes.LightGray;
+            courseHeader.Cells[0].StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center };
+            courseHeader.Cells[3].StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center };
+
+            // Course rows
+            int courseNumber = 1;
+            int totalCreditHour = 0;
+            foreach (var classInfo in semesterGroup.Classes)
+            {
+                PdfGridRow courseRow = courseGrid.Rows.Add();
+                courseRow.Cells[0].Value = courseNumber.ToString();
+                courseRow.Cells[1].Value = " " + classInfo.CourseCode ?? "-";
+                courseRow.Cells[2].Value = " " + classInfo.CourseName ?? "-";
+                courseRow.Cells[3].Value = classInfo.CreditHour.ToString();
+                courseRow.Cells[0].Style.Font = normalFont;
+                courseRow.Cells[1].Style.Font = normalFont;
+                courseRow.Cells[2].Style.Font = normalFont;
+                courseRow.Cells[3].Style.Font = normalFont;
+                courseRow.Cells[0].StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center };
+                courseRow.Cells[3].StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center };
+                totalCreditHour += classInfo.CreditHour;
+                courseNumber++;
+            }
+
+            // Total Credit Hour row
+            PdfGridRow totalRow = courseGrid.Rows.Add();
+            totalRow.Cells[0].Value = "";
+            totalRow.Cells[1].Value = "";
+            totalRow.Cells[2].Value = "Total Credit Hour:";
+            totalRow.Cells[3].Value = totalCreditHour.ToString();
+            totalRow.Cells[2].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            totalRow.Cells[3].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            totalRow.Cells[2].StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+            totalRow.Cells[3].StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center };
+
+            courseGrid.Draw(page, new PointF(0, currentY));
+            
+            // Calculate courses height for summary placement
+            int courseCount = semesterGroup.Classes?.Count() ?? 0;
+            currentY += 25 + ((courseCount + 1) * 18) + 20; // +1 for total row
+
+            // Footer - only page number, removed generated timestamp
+            float footerY = pageHeight - 30;
+
+            string pageNumberText = $"Page {pdfDocument.Pages.IndexOf(page) + 1} of {semestersToprint.Count}";
+            page.Graphics.DrawString(pageNumberText, footerFont, PdfBrushes.Gray, 
+                new RectangleF(0, footerY, pageWidth, 15), new PdfStringFormat { Alignment = PdfTextAlignment.Right });
+
+            string computerGeneratedText = "THIS IS A COMPUTER GENERATED DOCUMENT";
+            page.Graphics.DrawString(computerGeneratedText, footerFont, PdfBrushes.Gray, 
+                new RectangleF(0, footerY + 12, pageWidth, 20), centerFormat);
+        }
+
+        // Save and download
+        using MemoryStream memoryStream = new MemoryStream();
+        pdfDocument.Save(memoryStream);
+
+        string semesterSuffix = semesterIndex == -1 ? "AllSemesters" : $"Sem{semesterIndex + 1}";
+        string filename = $"{enrollment.FormalName ?? "Student"}_{enrollment.StudentNumber ?? "Unknown"}_{semesterSuffix}_EnrollmentSlip.pdf";
+        await _jsRuntime.SaveAs(filename, memoryStream.ToArray());
+    }
+
+    private async Task GenerateEmptyPdf(EnrollmentDTO enrollment)
+    {
+        using PdfDocument pdfDocument = new PdfDocument();
+        PdfPage page = pdfDocument.Pages.Add();
+
+        PdfStandardFont titleFont = new(PdfFontFamily.Helvetica, 16, PdfFontStyle.Bold);
+        PdfStandardFont normalFont = new(PdfFontFamily.Helvetica, 10);
+        PdfStringFormat centerFormat = new() { Alignment = PdfTextAlignment.Center };
+
+        float pageWidth = page.GetClientSize().Width;
+        float currentY = 50;
+
+        page.Graphics.DrawString("Enrollment Slip", titleFont, PdfBrushes.Black, 
+            new RectangleF(0, currentY, pageWidth, 25), centerFormat);
+        currentY += 50;
+
+        page.Graphics.DrawString($"Student: {enrollment.FormalName ?? "-"}", normalFont, PdfBrushes.Black, new PointF(0, currentY));
+        currentY += 20;
+        page.Graphics.DrawString($"Student Number: {enrollment.StudentNumber ?? "-"}", normalFont, PdfBrushes.Black, new PointF(0, currentY));
+        currentY += 40;
+
+        page.Graphics.DrawString("No courses/subjects enrolled yet.", normalFont, PdfBrushes.Black, new PointF(0, currentY));
+
+        using MemoryStream memoryStream = new MemoryStream();
+        pdfDocument.Save(memoryStream);
+
+        string filename = $"{enrollment.FormalName ?? "Student"}_{enrollment.StudentNumber ?? "Unknown"}_NoCourses.pdf";
+        await _jsRuntime.SaveAs(filename, memoryStream.ToArray());
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+    #endregion USER MANAGEMENT
+
+}

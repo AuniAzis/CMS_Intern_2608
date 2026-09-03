@@ -1,0 +1,1253 @@
+@page "/programmeplan"
+
+@inject IJSRuntime _jsRuntime
+@inject IProgrammePlanRepository _programmePlanRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IIntakeRepository _intakeRepository
+@inject ICourseRepository _courseRepository
+@inject NavigationManager _navigationManager
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Registry, SystemAdmin, HOP, TeachingAsistant")]
+
+<h3>Programme Plan</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <!-- Existing Programme Plans Summary -->
+    @if (planSummaries.Any())
+    {
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center" style="cursor:pointer" @onclick="() => existingPlansExpanded = !existingPlansExpanded">
+                <strong>
+                    Existing Programme Plans
+                    <span class="badge bg-secondary ms-2">@FilteredPlanSummaries.Count()</span>
+                </strong>
+                <span class="oi @(existingPlansExpanded ? "oi-chevron-top" : "oi-chevron-bottom")"></span>
+            </div>
+            @if (existingPlansExpanded)
+            {
+                <div class="card-body p-2">
+                    <div class="row g-2 align-items-end mb-2">
+                        <div class="col-md-4">
+                            <SfDropDownList Placeholder="Filter by Programme" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@filterProgrammeId"
+                                            DataSource="programmeFilterOptions" TItem="ProgrammeLookup"
+                                            AllowFiltering="true"
+                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            PopupWidth="auto"
+                                            TValue="int">
+                                <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId" />
+                            </SfDropDownList>
+                        </div>
+                        <div class="col-md-4">
+                            <SfDropDownList Placeholder="Filter by Intake" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@filterIntakeId"
+                                            DataSource="intakeFilterOptions" TItem="IntakeLookup"
+                                            AllowFiltering="true"
+                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            TValue="int">
+                                <DropDownListFieldSettings Text="Name" Value="IntakeId" />
+                            </SfDropDownList>
+                        </div>
+                        <div class="col-md-2">
+                            <button class="btn btn-outline-secondary" @onclick="() => { filterProgrammeId = 0; filterIntakeId = 0; }">
+                                <span class="oi oi-x me-1"></span>Clear Filter
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (!FilteredPlanSummaries.Any())
+                    {
+                        <p class="text-muted fst-italic mb-0 p-2">No programme plans match the selected filter.</p>
+                    }
+                    else
+                    {
+                        <table class="table table-bordered table-hover table-sm mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width:40px">#</th>
+                                    <th>Programme</th>
+                                    <th style="width:120px">Code</th>
+                                    <th>Intake</th>
+                                    <th style="width:100px" class="text-center">Courses</th>
+                                    <th style="width:120px" class="text-center">Credit Hours</th>
+                                    <th style="width:100px" class="text-center">Semesters</th>
+                                    <th style="width:170px">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @{ int summaryRowNum = 1; }
+                                @foreach (var summary in FilteredPlanSummaries)
+                                {
+                                    <tr>
+                                        <td>@(summaryRowNum++)</td>
+                                        <td>
+                                            @summary.ProgrammeName
+                                            @if (!string.IsNullOrWhiteSpace(summary.ProgrammeRemark))
+                                            {
+                                                <text> (@summary.ProgrammeRemark)</text>
+                                            }
+                                        </td>
+                                        <td>@summary.ProgrammeCode</td>
+                                        <td>@summary.IntakeName</td>
+                                        <td class="text-center">@summary.TotalCourses</td>
+                                        <td class="text-center">@summary.TotalCreditHours</td>
+                                        <td class="text-center">@summary.TotalSemesters</td>
+                                        <td>
+                                            <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => LoadFromSummary(summary)" title="Load into editor below">
+                                                <span class="oi oi-eye"></span>
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => OpenEditPlanDialog(summary)" title="Change programme">
+                                                <span class="oi oi-pencil"></span>
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-success me-1" @onclick="() => OpenDuplicateDialog(summary)" title="Duplicate to another intake">
+                                                <span class="oi oi-fork"></span>
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => OpenDeletePlanDialog(summary)" title="Delete this plan">
+                                                <span class="oi oi-trash"></span>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            }
+        </div>
+    }
+
+    <!-- Filter: Programme + Intake -->
+    <div class="card mb-3" id="createEditPlanSection">
+        <div class="card-header">
+            <strong>Create / Edit Plan</strong>
+        </div>
+        <div class="card-body">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <SfDropDownList Placeholder="Programme" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@selectedProgrammeId"
+                                    DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    PopupWidth="auto"
+                                    TValue="int">
+                        <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId" />
+                        <DropDownListEvents TItem="ProgrammeLookup" TValue="int" ValueChange="OnProgrammeChanged" />
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-4">
+                    <SfDropDownList Placeholder="Intake" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@selectedIntakeId"
+                                    DataSource="intakeLookupData" TItem="IntakeLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int">
+                        <DropDownListFieldSettings Text="Name" Value="IntakeId" />
+                        <DropDownListEvents TItem="IntakeLookup" TValue="int" ValueChange="OnIntakeChanged" />
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-2">
+                    <button class="btn btn-primary" @onclick="LoadPlan" disabled="@(selectedProgrammeId <= 0 || selectedIntakeId <= 0)">
+                        <span class="oi oi-magnifying-glass me-1"></span> Load Plan
+                    </button>
+                </div>
+                <div class="col-md-2">
+                    <SfNumericTextBox Placeholder="Total Semesters" FloatLabelType="@FloatLabelType.Auto"
+                                      @bind-Value="@totalSemesters" TValue="int" Min="1" Max="20" Step="1" ShowSpinButton="true" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (planLoaded)
+    {
+        @if (!planItems.Any())
+        {
+            <div class="alert alert-info">
+                No plan records for this programme + intake yet. Use the <b>Add Course</b> buttons below to start building the plan.
+            </div>
+        }
+        else
+        {
+            <div class="d-flex justify-content-end mb-2">
+                <button class="btn btn-sm btn-outline-secondary me-2" @onclick="ExpandAllSemesters">
+                    <span class="oi oi-chevron-bottom me-1"></span> Expand All
+                </button>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="CollapseAllSemesters">
+                    <span class="oi oi-chevron-right me-1"></span> Collapse All
+                </button>
+            </div>
+        }
+
+        <!-- Semester Cards -->
+        @for (int seq = 1; seq <= totalSemesters; seq++)
+        {
+            var semSeq = seq;
+            var semesterCourses = planItems.Where(x => x.SemSeq == semSeq).ToList();
+            var totalCredits = CalcEffectiveCreditHours(semesterCourses);
+            var isCollapsed = collapsedSemesters.Contains(semSeq);
+
+            <div class="card mb-3">
+                <div class="card-header d-flex justify-content-between align-items-center" style="cursor:pointer" @onclick="() => ToggleSemesterCollapse(semSeq)">
+                    <strong>
+                        <span class="oi @(isCollapsed ? "oi-chevron-right" : "oi-chevron-bottom") me-2"></span>
+                        Semester @semSeq
+                    </strong>
+                    <div>
+                        <span class="badge bg-secondary me-2">@semesterCourses.Count course(s) | @totalCredits credit hours</span>
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => OpenAddDialog(semSeq)" @onclick:stopPropagation>
+                            <span class="oi oi-plus me-1"></span> Add Course
+                        </button>
+                    </div>
+                </div>
+                @if (!isCollapsed)
+                {
+                    <div class="card-body p-2">
+                        @if (semesterCourses.Any())
+                        {
+                            <table class="table table-bordered table-sm mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width:40px">#</th>
+                                        <th style="width:120px">Course Code</th>
+                                        <th>Course Name</th>
+                                        <th style="width:100px" class="text-center">Credit Hour</th>
+                                        <th style="width:80px" class="text-center">Elective</th>
+                                        <th style="width:150px">Elective Group</th>
+                                        <th style="width:120px">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @{ int rowNum = 1; }
+                                    @foreach (var item in semesterCourses)
+                                    {
+                                        var hasGroup = !string.IsNullOrWhiteSpace(item.ElectiveGroup);
+                                        <tr class="@(hasGroup ? "table-warning" : "")">
+                                            <td>@(rowNum++)</td>
+                                            <td>@item.CourseCode</td>
+                                            <td>
+                                                @item.CourseName
+                                                @if (hasGroup)
+                                                {
+                                                    var groupCourses = semesterCourses.Where(x => x.ElectiveGroup == item.ElectiveGroup).ToList();
+                                                    if (groupCourses.Count > 1)
+                                                    {
+                                                        <br/><small class="text-muted fst-italic">
+                                                            <span class="oi oi-loop-circular me-1"></span>Pick 1 from group "@item.ElectiveGroup"
+                                                        </small>
+                                                    }
+                                                }
+                                            </td>
+                                            <td class="text-center">@item.CreditHour</td>
+                                            <td class="text-center">
+                                                @if (item.IsElective)
+                                                {
+                                                    <span class="badge bg-info">Elective</span>
+                                                }
+                                            </td>
+                                            <td>
+                                                @if (hasGroup)
+                                                {
+                                                    <span class="badge bg-warning text-dark">@item.ElectiveGroup</span>
+                                                }
+                                            </td>
+                                            <td>
+                                                <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => OpenEditDialog(item)">
+                                                    <span class="oi oi-pencil"></span>
+                                                </button>
+                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteItem(item.Id)">
+                                                    <span class="oi oi-trash"></span>
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                        else
+                        {
+                            <p class="text-muted fst-italic mb-0 p-2">No courses assigned for this semester.</p>
+                        }
+                    </div>
+                }
+            </div>
+        }
+
+        <!-- Summary -->
+        @if (planItems.Any())
+        {
+            <div class="card mb-3">
+                <div class="card-body">
+                    <strong>Total:</strong> @planItems.Count course(s) | @CalcEffectiveCreditHours(planItems) credit hours across @totalSemesters semester(s)
+                    @{
+                        var rawTotal = planItems.Sum(x => x.CreditHour);
+                        var effectiveTotal = CalcEffectiveCreditHours(planItems);
+                    }
+                    @if (rawTotal != effectiveTotal)
+                    {
+                        <small class="text-muted ms-2">(raw: @rawTotal, adjusted for elective groups)</small>
+                    }
+                </div>
+            </div>
+        }
+    }
+}
+
+<!-- Add/Edit Dialog -->
+<SfDialog @ref="EditDialog" Width="750px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>
+            <span class="e-icons e-edit me-2"></span> @(isEditMode ? "Edit" : "Add") Course to Semester @dialogSemSeq
+        </Header>
+        <Content>
+            @if (isEditMode)
+            {
+                <!-- Single edit mode -->
+                <EditForm Model="editingItem" OnValidSubmit="SaveItem">
+                    <DataAnnotationsValidator />
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Semester" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@editingItem.SemSeq"
+                                            DataSource="semesterSeqList" TItem="SemesterSeqOption"
+                                            TValue="int">
+                                <DropDownListFieldSettings Text="Display" Value="Seq" />
+                            </SfDropDownList>
+                        </div>
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Course" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@editingItem.CourseId"
+                                            DataSource="courseLookupData" TItem="CourseLookup"
+                                            AllowFiltering="true"
+                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            TValue="int">
+                                <DropDownListFieldSettings Text="CodeName" Value="CourseId" />
+                            </SfDropDownList>
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <SfCheckBox Label="Elective Course" @bind-Checked="@editingItem.IsElective" TChecked="bool"></SfCheckBox>
+                        </div>
+                        <div class="col-md-6">
+                            <SfTextBox Placeholder="Elective Group (e.g. MPU-Select)" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@editingItem.ElectiveGroup"></SfTextBox>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-primary">Update</button>
+                        <button type="button" class="btn btn-secondary" @onclick="CloseDialog">Cancel</button>
+                    </div>
+                </EditForm>
+            }
+            else
+            {
+                <!-- Multi-add mode with checkboxes -->
+                <div class="row mb-3 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold mb-1">Semester</label>
+                        <SfDropDownList Placeholder="Semester" FloatLabelType="@FloatLabelType.Never"
+                                        @bind-Value="@dialogSemSeq"
+                                        DataSource="semesterSeqList" TItem="SemesterSeqOption"
+                                        TValue="int">
+                            <DropDownListFieldSettings Text="Display" Value="Seq" />
+                        </SfDropDownList>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label fw-bold mb-1">Search</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><span class="oi oi-magnifying-glass"></span></span>
+                            <input type="text" class="form-control" placeholder="Type to filter courses..." @oninput="OnCourseSearchChanged" value="@courseSearchText" />
+                            @if (!string.IsNullOrWhiteSpace(courseSearchText))
+                            {
+                                <button class="btn btn-outline-secondary" type="button" @onclick="() => { courseSearchText = string.Empty; }">
+                                    <span class="oi oi-x"></span>
+                                </button>
+                            }
+                        </div>
+                    </div>
+                    <div class="col-md-3 text-end">
+                        @{
+                            var selectedCount = availableCoursesForAdd.Count(c => c.IsSelected);
+                        }
+                        <span class="badge bg-primary fs-6 px-3 py-2">
+                            <span class="oi oi-check me-1"></span> @selectedCount selected
+                        </span>
+                    </div>
+                </div>
+
+                <div class="mb-3 border rounded" style="max-height:400px; overflow-y:auto;">
+                    <table class="table table-bordered table-sm table-hover mb-0">
+                        <thead class="table-light" style="position:sticky; top:0; z-index:1;">
+                            <tr>
+                                <th style="width:45px" class="text-center align-middle">
+                                    <input type="checkbox" class="form-check-input" @onchange="(Microsoft.AspNetCore.Components.ChangeEventArgs e) => ToggleSelectAll(e)" checked="@IsAllSelected()" />
+                                </th>
+                                <th class="align-middle">Course</th>
+                                <th style="width:90px" class="text-center align-middle">Elective</th>
+                                <th style="width:150px" class="align-middle">Elective Group</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (!FilteredCoursesForAdd.Any())
+                            {
+                                <tr>
+                                    <td colspan="4" class="text-center text-muted fst-italic py-3">
+                                        @if (!string.IsNullOrWhiteSpace(courseSearchText))
+                                        {
+                                            <span>No courses match "<strong>@courseSearchText</strong>"</span>
+                                        }
+                                        else
+                                        {
+                                            <span>All courses have been assigned.</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @foreach (var course in FilteredCoursesForAdd)
+                                {
+                                    var c = course;
+                                    <tr class="@(c.IsSelected ? "table-primary" : "")" style="cursor:pointer;" @onclick="() => { c.IsSelected = !c.IsSelected; }">
+                                        <td class="text-center align-middle">
+                                            <input type="checkbox" class="form-check-input" checked="@c.IsSelected" @onclick:stopPropagation @onchange="(e) => c.IsSelected = (bool)e.Value" />
+                                        </td>
+                                        <td class="align-middle">@c.CodeName</td>
+                                        <td class="text-center align-middle">
+                                            <input type="checkbox" class="form-check-input" checked="@c.IsElective" @onclick:stopPropagation @onchange="(e) => c.IsElective = (bool)e.Value" disabled="@(!c.IsSelected)" />
+                                        </td>
+                                        <td class="align-middle">
+                                            <input type="text" class="form-control form-control-sm" placeholder="Group name" value="@c.ElectiveGroup"
+                                                   @onclick:stopPropagation
+                                                   @onchange="(e) => c.ElectiveGroup = e.Value?.ToString()" disabled="@(!c.IsSelected)" />
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center">
+                    <span class="text-muted small">@FilteredCoursesForAdd.Count of @availableCoursesForAdd.Count course(s) shown</span>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-primary" @onclick="SaveSelectedCourses" disabled="@(availableCoursesForAdd.Count(c => c.IsSelected) == 0)">
+                            <span class="oi oi-check me-1"></span> Save (@(availableCoursesForAdd.Count(c => c.IsSelected)))
+                        </button>
+                        <button type="button" class="btn btn-secondary" @onclick="CloseDialog">Cancel</button>
+                    </div>
+                </div>
+            }
+        </Content>
+    </DialogTemplates>
+</SfDialog>
+
+<!-- Delete Confirmation Dialog -->
+<SfDialog @ref="DeleteConfirmDialog" Width="400px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>Confirm Delete</Header>
+        <Content>
+            <p>Are you sure you want to remove this course from the programme plan?</p>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDelete" Content="Delete" IsPrimary="true" CssClass="e-danger"></DialogButton>
+        <DialogButton OnClick="@CancelDelete" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<!-- Edit Plan: Change Programme Dialog -->
+<SfDialog @ref="EditPlanDialog" Width="550px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header><span class="oi oi-pencil me-2"></span> Change Programme</Header>
+        <Content>
+            @if (editPlanSourceSummary != null)
+            {
+                <div class="mb-3">
+                    <p class="mb-1">
+                        <strong>Current:</strong> @editPlanSourceSummary.ProgrammeCode - @editPlanSourceSummary.ProgrammeName
+                        (@editPlanSourceSummary.IntakeName)
+                    </p>
+                    <p class="text-muted small mb-0">@editPlanSourceSummary.TotalCourses course(s) in this plan.</p>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold">New Programme</label>
+                    <SfDropDownList Placeholder="Select programme" FloatLabelType="@FloatLabelType.Never"
+                                    @bind-Value="@editPlanNewProgrammeId"
+                                    DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    PopupWidth="auto"
+                                    TValue="int">
+                        <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId" />
+                        <DropDownListEvents TItem="ProgrammeLookup" TValue="int" ValueChange="OnEditPlanProgrammeChanged" />
+                    </SfDropDownList>
+                </div>
+
+                @if (editPlanNewProgrammeId == editPlanSourceSummary.ProgrammeId)
+                {
+                    <div class="alert alert-secondary mb-3">Select a different programme to see the impact on this plan's courses.</div>
+                }
+                else if (editPlanConflict)
+                {
+                    <div class="alert alert-danger mb-3">
+                        A programme plan already exists for <strong>@GetProgrammeName(editPlanNewProgrammeId)</strong> in the
+                        <strong>@editPlanSourceSummary.IntakeName</strong> intake. Delete that plan first, or choose a different programme.
+                    </div>
+                }
+                else
+                {
+                    <div class="alert alert-info mb-2">
+                        <strong>@editPlanMovedCourses.Count</strong> course(s) will carry over (matched by course code).
+                    </div>
+                    @if (editPlanDroppedCourses.Any())
+                    {
+                        <div class="alert alert-warning">
+                            <strong>@editPlanDroppedCourses.Count</strong> course(s) have no matching code under the new programme and will be
+                            <strong>removed</strong> from the plan:
+                            <div class="mt-1">
+                                @foreach (var droppedCode in editPlanDroppedCourses)
+                                {
+                                    <span class="badge bg-warning text-dark me-1">@droppedCode</span>
+                                }
+                            </div>
+                        </div>
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" id="confirmDropCheck" @bind="editPlanConfirmDrop" />
+                            <label class="form-check-label" for="confirmDropCheck">
+                                I understand the course(s) listed above will be removed.
+                            </label>
+                        </div>
+                    }
+                }
+
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-primary" @onclick="ConfirmEditPlanProgramme"
+                            disabled="@(editPlanNewProgrammeId == editPlanSourceSummary.ProgrammeId || editPlanConflict || isChangingProgramme || (editPlanDroppedCourses.Any() && !editPlanConfirmDrop))">
+                        @if (isChangingProgramme)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                        }
+                        Save
+                    </button>
+                    <button type="button" class="btn btn-secondary" @onclick="CloseEditPlanDialog" disabled="@isChangingProgramme">Cancel</button>
+                </div>
+            }
+        </Content>
+    </DialogTemplates>
+</SfDialog>
+
+<!-- Delete Plan Confirmation Dialog -->
+<SfDialog @ref="DeletePlanConfirmDialog" Width="450px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>Confirm Delete Programme Plan</Header>
+        <Content>
+            @if (deletePlanTarget != null)
+            {
+                <p>
+                    Are you sure you want to delete the entire programme plan for
+                    <strong>@deletePlanTarget.ProgrammeCode - @deletePlanTarget.ProgrammeName</strong>
+                    (<strong>@deletePlanTarget.IntakeName</strong> intake)?
+                </p>
+                <p class="text-danger mb-0">
+                    This will remove all @deletePlanTarget.TotalCourses course(s) assigned to this plan. This action cannot be undone.
+                </p>
+            }
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeletePlan" Content="Delete" IsPrimary="true" CssClass="e-danger"></DialogButton>
+        <DialogButton OnClick="@CancelDeletePlan" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<!-- Duplicate to Intake Dialog -->
+<SfDialog @ref="DuplicateDialog" Width="500px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>
+            <span class="oi oi-fork me-2"></span> Duplicate Programme Plan to New Intake
+        </Header>
+        <Content>
+            @if (duplicateSourceSummary != null)
+            {
+                <div class="mb-3">
+                    <p class="mb-1"><strong>Source:</strong></p>
+                    <ul class="mb-2">
+                        <li>
+                            <strong>Programme:</strong> @duplicateSourceSummary.ProgrammeCode - @duplicateSourceSummary.ProgrammeName
+                            @if (!string.IsNullOrWhiteSpace(duplicateSourceSummary.ProgrammeRemark))
+                            {
+                                <text> (@duplicateSourceSummary.ProgrammeRemark)</text>
+                            }
+                        </li>
+                        <li><strong>Intake:</strong> @duplicateSourceSummary.IntakeName</li>
+                        <li><strong>Courses:</strong> @duplicateSourceSummary.TotalCourses | <strong>Credit Hours:</strong> @duplicateSourceSummary.TotalCreditHours | <strong>Semesters:</strong> @duplicateSourceSummary.TotalSemesters</li>
+                    </ul>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Target Intake</label>
+                    <SfDropDownList Placeholder="Select target intake" FloatLabelType="@FloatLabelType.Never"
+                                    @bind-Value="@duplicateTargetIntakeId"
+                                    DataSource="intakeLookupData" TItem="IntakeLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int">
+                        <DropDownListFieldSettings Text="Name" Value="IntakeId" />
+                    </SfDropDownList>
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-success" @onclick="ConfirmDuplicate" disabled="@(duplicateTargetIntakeId <= 0 || isDuplicating)">
+                        @if (isDuplicating)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                        }
+                        <span class="oi oi-fork me-1"></span> Duplicate
+                    </button>
+                    <button type="button" class="btn btn-secondary" @onclick="CloseDuplicateDialog" disabled="@isDuplicating">Cancel</button>
+                </div>
+            }
+        </Content>
+    </DialogTemplates>
+</SfDialog>
+
+@code {
+    public bool IsLoading { get; set; }
+    private bool planLoaded { get; set; }
+
+    private SfDialog? EditDialog { get; set; }
+    private SfDialog? DeleteConfirmDialog { get; set; }
+    private SfDialog? DuplicateDialog { get; set; }
+    private SfDialog? DeletePlanConfirmDialog { get; set; }
+    private SfDialog? EditPlanDialog { get; set; }
+
+    private int selectedProgrammeId { get; set; }
+    private int selectedIntakeId { get; set; }
+    private int totalSemesters { get; set; } = 8;
+
+    // Existing Programme Plans: collapse + filter
+    private bool existingPlansExpanded { get; set; } = false;
+    private int filterProgrammeId { get; set; }
+    private int filterIntakeId { get; set; }
+    private List<ProgrammeLookup> programmeFilterOptions { get; set; } = new List<ProgrammeLookup>();
+    private List<IntakeLookup> intakeFilterOptions { get; set; } = new List<IntakeLookup>();
+    private ProgrammePlanSummary? deletePlanTarget { get; set; }
+
+    // Edit Plan: Change Programme dialog
+    private ProgrammePlanSummary? editPlanSourceSummary { get; set; }
+    private int editPlanNewProgrammeId { get; set; }
+    private bool editPlanConflict { get; set; }
+    private bool editPlanConfirmDrop { get; set; }
+    private bool isChangingProgramme { get; set; }
+    private List<string> editPlanMovedCourses { get; set; } = new List<string>();
+    private List<string> editPlanDroppedCourses { get; set; } = new List<string>();
+
+    // Semester cards collapse state
+    private HashSet<int> collapsedSemesters { get; set; } = new HashSet<int>();
+
+    private IEnumerable<ProgrammePlanSummary> FilteredPlanSummaries =>
+        planSummaries.Where(s => (filterProgrammeId <= 0 || s.ProgrammeId == filterProgrammeId)
+                               && (filterIntakeId <= 0 || s.IntakeId == filterIntakeId));
+
+    private List<ProgrammePlanDTO> planItems { get; set; } = new List<ProgrammePlanDTO>();
+    private List<ProgrammePlanSummary> planSummaries { get; set; } = new List<ProgrammePlanSummary>();
+    private IEnumerable<ProgrammeLookup> programmeLookupData { get; set; } = new List<ProgrammeLookup>();
+    private IEnumerable<IntakeLookup> intakeLookupData { get; set; } = new List<IntakeLookup>();
+    private IEnumerable<CourseLookup> courseLookupData { get; set; } = new List<CourseLookup>();
+    private List<SemesterSeqOption> semesterSeqList { get; set; } = new List<SemesterSeqOption>();
+
+    private ProgrammePlanDTO editingItem { get; set; } = new ProgrammePlanDTO();
+    private int? deleteItemId { get; set; }
+    private bool isEditMode { get; set; }
+    private int dialogSemSeq { get; set; }
+    private List<CourseSelectItem> availableCoursesForAdd { get; set; } = new List<CourseSelectItem>();
+    private string courseSearchText { get; set; } = string.Empty;
+
+    // Duplicate fields
+    private ProgrammePlanSummary? duplicateSourceSummary { get; set; }
+    private int duplicateTargetIntakeId { get; set; }
+    private bool isDuplicating { get; set; }
+
+    private List<CourseSelectItem> FilteredCoursesForAdd =>
+        string.IsNullOrWhiteSpace(courseSearchText)
+            ? availableCoursesForAdd
+            : availableCoursesForAdd.Where(c => c.CodeName.Contains(courseSearchText, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private bool isLoadingFromSummary { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+
+        programmeLookupData = await _programmeRepository.GetLookup_IsActive();
+        intakeLookupData = await _intakeRepository.GetLookup();
+        planSummaries = (await _programmePlanRepository.GetDistinctPlanSummaries()).ToList();
+
+        programmeFilterOptions = new List<ProgrammeLookup> { new ProgrammeLookup { ProgrammeId = 0, Name = "All Programmes" } };
+        programmeFilterOptions.AddRange(programmeLookupData);
+
+        intakeFilterOptions = new List<IntakeLookup> { new IntakeLookup { IntakeId = 0, Name = "All Intakes" } };
+        intakeFilterOptions.AddRange(intakeLookupData);
+
+        BuildSemesterSeqList();
+        IsLoading = false;
+    }
+
+    private void BuildSemesterSeqList()
+    {
+        semesterSeqList = Enumerable.Range(1, totalSemesters)
+            .Select(i => new SemesterSeqOption { Seq = i, Display = $"Semester {i}" })
+            .ToList();
+    }
+
+    private async Task OnProgrammeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int, ProgrammeLookup> args)
+    {
+        if (isLoadingFromSummary) return;
+
+        selectedProgrammeId = args.Value;
+        planLoaded = false;
+
+        if (selectedProgrammeId > 0)
+        {
+            var programmeCourses = await _courseRepository.GetAllByProgramme(selectedProgrammeId);
+            courseLookupData = programmeCourses.Select(c => new CourseLookup
+            {
+                CourseId = c.Id,
+                Name = c.Name,
+                CodeName = $"{c.Code} - {c.Name}"
+            }).OrderBy(c => c.CodeName).ToList();
+
+            var programme = await _programmeRepository.Get(selectedProgrammeId);
+            if (programme?.StudyDuration != null && programme.StudyDuration > 0)
+            {
+                int fullYears = (int)Math.Floor((double)programme.StudyDuration);
+                double remainder = (double)programme.StudyDuration - fullYears;
+                totalSemesters = fullYears * 3 + (remainder > 0 ? 1 : 0);
+                BuildSemesterSeqList();
+            }
+        }
+
+        StateHasChanged();
+    }
+
+    private void OnIntakeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int, IntakeLookup> args)
+    {
+        if (isLoadingFromSummary) return;
+
+        selectedIntakeId = args.Value;
+        planLoaded = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadFromSummary(ProgrammePlanSummary summary)
+    {
+        isLoadingFromSummary = true;
+
+        selectedProgrammeId = summary.ProgrammeId;
+        selectedIntakeId = summary.IntakeId;
+
+        var programmeCourses = await _courseRepository.GetAllByProgramme(selectedProgrammeId);
+        courseLookupData = programmeCourses.Select(c => new CourseLookup
+        {
+            CourseId = c.Id,
+            Name = c.Name,
+            CodeName = $"{c.Code} - {c.Name}"
+        }).OrderBy(c => c.CodeName).ToList();
+
+        var programme = await _programmeRepository.Get(selectedProgrammeId);
+        if (programme?.StudyDuration != null && programme.StudyDuration > 0)
+        {
+            int fullYears = (int)Math.Floor((double)programme.StudyDuration);
+            double remainder = (double)programme.StudyDuration - fullYears;
+            totalSemesters = fullYears * 3 + (remainder > 0 ? 1 : 0);
+            BuildSemesterSeqList();
+        }
+
+        await LoadPlan();
+
+        isLoadingFromSummary = false;
+
+        await _jsRuntime.ScrollElementIntoView("createEditPlanSection");
+    }
+
+    private async Task LoadPlan()
+    {
+        if (selectedProgrammeId <= 0 || selectedIntakeId <= 0) return;
+
+        IsLoading = true;
+        StateHasChanged();
+
+        var data = await _programmePlanRepository.GetByProgrammeAndIntake(selectedProgrammeId, selectedIntakeId);
+        planItems = data.ToList();
+
+        if (planItems.Any())
+        {
+            var maxSeq = planItems.Max(x => x.SemSeq);
+            if (maxSeq > totalSemesters)
+            {
+                totalSemesters = maxSeq;
+                BuildSemesterSeqList();
+            }
+        }
+
+        planLoaded = true;
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private void ToggleSemesterCollapse(int semSeq)
+    {
+        if (!collapsedSemesters.Add(semSeq))
+        {
+            collapsedSemesters.Remove(semSeq);
+        }
+    }
+
+    private void CollapseAllSemesters()
+    {
+        collapsedSemesters = Enumerable.Range(1, totalSemesters).ToHashSet();
+    }
+
+    private void ExpandAllSemesters()
+    {
+        collapsedSemesters.Clear();
+    }
+
+    private async Task OpenAddDialog(int semSeq)
+    {
+        isEditMode = false;
+        dialogSemSeq = semSeq;
+        courseSearchText = string.Empty;
+
+        // Build list of courses not already in the plan (excludes courses in any semester)
+        var existingCourseIds = planItems.Select(x => x.CourseId).ToHashSet();
+        availableCoursesForAdd = courseLookupData
+            .Where(c => !existingCourseIds.Contains(c.CourseId))
+            .Select(c => new CourseSelectItem
+            {
+                CourseId = c.CourseId,
+                CodeName = c.CodeName,
+                IsSelected = false,
+                IsElective = false
+            }).ToList();
+
+        await EditDialog.ShowAsync();
+    }
+
+    private async Task OpenEditDialog(ProgrammePlanDTO item)
+    {
+        isEditMode = true;
+        dialogSemSeq = item.SemSeq;
+        editingItem = new ProgrammePlanDTO
+        {
+            Id = item.Id,
+            ProgrammeId = item.ProgrammeId,
+            IntakeId = item.IntakeId,
+            CourseId = item.CourseId,
+            SemSeq = item.SemSeq,
+            IsElective = item.IsElective,
+            ElectiveGroup = item.ElectiveGroup
+        };
+        await EditDialog.ShowAsync();
+    }
+
+    private void OnCourseSearchChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        courseSearchText = e.Value?.ToString() ?? string.Empty;
+    }
+
+    private void ToggleSelectAll(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        var isChecked = (bool)e.Value;
+        foreach (var c in FilteredCoursesForAdd)
+        {
+            c.IsSelected = isChecked;
+        }
+    }
+
+    private bool IsAllSelected()
+    {
+        var filtered = FilteredCoursesForAdd;
+        return filtered.Any() && filtered.All(c => c.IsSelected);
+    }
+
+    private async Task SaveSelectedCourses()
+    {
+        var selected = availableCoursesForAdd.Where(c => c.IsSelected).ToList();
+
+        if (!selected.Any())
+        {
+            await _jsRuntime.ToastrError("Please select at least one course.");
+            return;
+        }
+
+        if (dialogSemSeq <= 0)
+        {
+            await _jsRuntime.ToastrError("Please select a semester.");
+            return;
+        }
+
+        foreach (var item in selected)
+        {
+            await _programmePlanRepository.Create(new ProgrammePlanDTO
+            {
+                ProgrammeId = selectedProgrammeId,
+                IntakeId = selectedIntakeId,
+                SemSeq = dialogSemSeq,
+                CourseId = item.CourseId,
+                IsElective = item.IsElective,
+                ElectiveGroup = string.IsNullOrWhiteSpace(item.ElectiveGroup) ? null : item.ElectiveGroup.Trim(),
+                CreatedByUserId = currentUserId
+            });
+        }
+
+        await _jsRuntime.ToastrSuccess($"{selected.Count} course(s) added to programme plan.");
+        await LoadPlan();
+        planSummaries = (await _programmePlanRepository.GetDistinctPlanSummaries()).ToList();
+        await EditDialog.HideAsync();
+        StateHasChanged();
+    }
+
+    private async Task SaveItem()
+    {
+        if (editingItem.CourseId <= 0)
+        {
+            await _jsRuntime.ToastrError("Please select a course.");
+            return;
+        }
+
+        if (editingItem.SemSeq <= 0)
+        {
+            await _jsRuntime.ToastrError("Please select a semester.");
+            return;
+        }
+
+        var duplicate = planItems
+            .Where(x => x.SemSeq == editingItem.SemSeq
+                        && x.CourseId == editingItem.CourseId
+                        && x.Id != editingItem.Id)
+            .Any();
+
+        if (duplicate)
+        {
+            await _jsRuntime.ToastrError("This course is already assigned to this semester.");
+            return;
+        }
+
+        duplicate = planItems
+            .Where(x => x.CourseId == editingItem.CourseId
+                        && x.Id != editingItem.Id)
+            .Any();
+
+        if (duplicate)
+        {
+            var existingSem = planItems.First(x => x.CourseId == editingItem.CourseId && x.Id != editingItem.Id).SemSeq;
+            await _jsRuntime.ToastrError($"This course is already in this programme plan (Semester {existingSem}).");
+            return;
+        }
+
+        editingItem.ProgrammeId = selectedProgrammeId;
+        editingItem.IntakeId = selectedIntakeId;
+        editingItem.ElectiveGroup = string.IsNullOrWhiteSpace(editingItem.ElectiveGroup) ? null : editingItem.ElectiveGroup.Trim();
+
+        if (editingItem.Id > 0)
+        {
+            editingItem.UpdatedByUserId = currentUserId;
+            await _programmePlanRepository.Update(editingItem);
+            await _jsRuntime.ToastrSuccess("Programme plan updated.");
+        }
+        else
+        {
+            editingItem.CreatedByUserId = currentUserId;
+            await _programmePlanRepository.Create(editingItem);
+            await _jsRuntime.ToastrSuccess("Course added to programme plan.");
+        }
+
+        await LoadPlan();
+        planSummaries = (await _programmePlanRepository.GetDistinctPlanSummaries()).ToList();
+        await EditDialog.HideAsync();
+        StateHasChanged();
+    }
+
+    private async Task DeleteItem(int id)
+    {
+        deleteItemId = id;
+        await DeleteConfirmDialog.ShowAsync();
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (deleteItemId.HasValue)
+        {
+            await _programmePlanRepository.Delete(deleteItemId.Value);
+            await _jsRuntime.ToastrSuccess("Course removed from programme plan.");
+            deleteItemId = null;
+            await LoadPlan();
+            planSummaries = (await _programmePlanRepository.GetDistinctPlanSummaries()).ToList();
+            StateHasChanged();
+        }
+        await DeleteConfirmDialog.HideAsync();
+    }
+
+    private async Task CancelDelete()
+    {
+        deleteItemId = null;
+        await DeleteConfirmDialog.HideAsync();
+    }
+
+    private async Task CloseDialog()
+    {
+        await EditDialog.HideAsync();
+    }
+
+    private async Task OpenEditPlanDialog(ProgrammePlanSummary summary)
+    {
+        editPlanSourceSummary = summary;
+        editPlanNewProgrammeId = summary.ProgrammeId;
+        editPlanConflict = false;
+        editPlanConfirmDrop = false;
+        editPlanMovedCourses.Clear();
+        editPlanDroppedCourses.Clear();
+        await EditPlanDialog.ShowAsync();
+    }
+
+    private async Task OnEditPlanProgrammeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int, ProgrammeLookup> args)
+    {
+        editPlanNewProgrammeId = args.Value;
+        editPlanConfirmDrop = false;
+        await PreviewProgrammeChange();
+        StateHasChanged();
+    }
+
+    private async Task PreviewProgrammeChange()
+    {
+        editPlanMovedCourses.Clear();
+        editPlanDroppedCourses.Clear();
+        editPlanConflict = false;
+
+        if (editPlanSourceSummary == null) return;
+        if (editPlanNewProgrammeId <= 0 || editPlanNewProgrammeId == editPlanSourceSummary.ProgrammeId) return;
+
+        editPlanConflict = planSummaries.Any(s => s.ProgrammeId == editPlanNewProgrammeId && s.IntakeId == editPlanSourceSummary.IntakeId);
+        if (editPlanConflict) return;
+
+        var currentItems = await _programmePlanRepository.GetByProgrammeAndIntake(editPlanSourceSummary.ProgrammeId, editPlanSourceSummary.IntakeId);
+        var targetCourses = await _courseRepository.GetAllByProgramme(editPlanNewProgrammeId);
+        var targetCodes = targetCourses.Select(c => c.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in currentItems)
+        {
+            if (targetCodes.Contains(item.CourseCode))
+            {
+                editPlanMovedCourses.Add(item.CourseCode);
+            }
+            else
+            {
+                editPlanDroppedCourses.Add(item.CourseCode);
+            }
+        }
+    }
+
+    private string GetProgrammeName(int programmeId)
+    {
+        var p = programmeLookupData.FirstOrDefault(x => x.ProgrammeId == programmeId);
+        return p != null ? p.NameWithRemark : "-";
+    }
+
+    private async Task ConfirmEditPlanProgramme()
+    {
+        if (editPlanSourceSummary == null || isChangingProgramme) return;
+
+        isChangingProgramme = true;
+        StateHasChanged();
+
+        var result = await _programmePlanRepository.ChangeProgramme(
+            editPlanSourceSummary.ProgrammeId,
+            editPlanSourceSummary.IntakeId,
+            editPlanNewProgrammeId,
+            currentUserId);
+
+        if (!result.Success)
+        {
+            await _jsRuntime.ToastrError(result.ConflictExists
+                ? "A programme plan already exists for the target programme and intake."
+                : "Unable to change programme for this plan.");
+        }
+        else
+        {
+            var message = $"Programme updated: {result.MovedCount} course(s) carried over";
+            if (result.DroppedCourseCodes.Any())
+            {
+                message += $", {result.DroppedCourseCodes.Count} course(s) removed (no match in target programme)";
+            }
+            await _jsRuntime.ToastrSuccess(message + ".");
+
+            if (selectedProgrammeId == editPlanSourceSummary.ProgrammeId && selectedIntakeId == editPlanSourceSummary.IntakeId)
+            {
+                await LoadFromSummary(new ProgrammePlanSummary { ProgrammeId = editPlanNewProgrammeId, IntakeId = editPlanSourceSummary.IntakeId });
+            }
+
+            planSummaries = (await _programmePlanRepository.GetDistinctPlanSummaries()).ToList();
+            await EditPlanDialog.HideAsync();
+            editPlanSourceSummary = null;
+        }
+
+        isChangingProgramme = false;
+        StateHasChanged();
+    }
+
+    private async Task CloseEditPlanDialog()
+    {
+        editPlanSourceSummary = null;
+        await EditPlanDialog.HideAsync();
+    }
+
+    private async Task OpenDeletePlanDialog(ProgrammePlanSummary summary)
+    {
+        deletePlanTarget = summary;
+        await DeletePlanConfirmDialog.ShowAsync();
+    }
+
+    private async Task ConfirmDeletePlan()
+    {
+        if (deletePlanTarget != null)
+        {
+            await _programmePlanRepository.DeleteByProgrammeAndIntake(deletePlanTarget.ProgrammeId, deletePlanTarget.IntakeId);
+            await _jsRuntime.ToastrSuccess("Programme plan deleted.");
+
+            if (selectedProgrammeId == deletePlanTarget.ProgrammeId && selectedIntakeId == deletePlanTarget.IntakeId)
+            {
+                planItems.Clear();
+                planLoaded = false;
+            }
+
+            planSummaries = (await _programmePlanRepository.GetDistinctPlanSummaries()).ToList();
+            deletePlanTarget = null;
+        }
+        await DeletePlanConfirmDialog.HideAsync();
+        StateHasChanged();
+    }
+
+    private async Task CancelDeletePlan()
+    {
+        deletePlanTarget = null;
+        await DeletePlanConfirmDialog.HideAsync();
+    }
+
+    private async Task OpenDuplicateDialog(ProgrammePlanSummary summary)
+    {
+        duplicateSourceSummary = summary;
+        duplicateTargetIntakeId = 0;
+        isDuplicating = false;
+        await DuplicateDialog.ShowAsync();
+    }
+
+    private async Task ConfirmDuplicate()
+    {
+        if (duplicateSourceSummary == null || duplicateTargetIntakeId <= 0) return;
+
+        if (duplicateTargetIntakeId == duplicateSourceSummary.IntakeId)
+        {
+            await _jsRuntime.ToastrError("Target intake cannot be the same as the source intake.");
+            return;
+        }
+
+        isDuplicating = true;
+        StateHasChanged();
+
+        var result = await _programmePlanRepository.DuplicateToIntake(
+            duplicateSourceSummary.ProgrammeId,
+            duplicateSourceSummary.IntakeId,
+            duplicateTargetIntakeId,
+            currentUserId);
+
+        if (result == -1)
+        {
+            await _jsRuntime.ToastrError("A programme plan already exists for this programme and target intake. Please delete it first or choose a different intake.");
+        }
+        else if (result == 0)
+        {
+            await _jsRuntime.ToastrError("No source plan records found to duplicate.");
+        }
+        else
+        {
+            await _jsRuntime.ToastrSuccess($"Programme plan duplicated successfully ({result} course(s) copied).");
+            planSummaries = (await _programmePlanRepository.GetDistinctPlanSummaries()).ToList();
+        }
+
+        isDuplicating = false;
+        await DuplicateDialog.HideAsync();
+        StateHasChanged();
+    }
+
+    private async Task CloseDuplicateDialog()
+    {
+        duplicateSourceSummary = null;
+        duplicateTargetIntakeId = 0;
+        await DuplicateDialog.HideAsync();
+    }
+
+    /// <summary>
+    /// Calculate effective credit hours: for courses in an elective group, count credit hours only once per group (max).
+    /// </summary>
+    private int CalcEffectiveCreditHours(List<ProgrammePlanDTO> courses)
+    {
+        int total = 0;
+        var grouped = courses.Where(c => !string.IsNullOrWhiteSpace(c.ElectiveGroup))
+            .GroupBy(c => c.ElectiveGroup);
+        var ungrouped = courses.Where(c => string.IsNullOrWhiteSpace(c.ElectiveGroup));
+
+        total += ungrouped.Sum(c => c.CreditHour);
+
+        foreach (var g in grouped)
+        {
+            // Only count the max credit hour once per group (student picks 1)
+            total += g.Max(c => c.CreditHour);
+        }
+
+        return total;
+    }
+
+    public class SemesterSeqOption
+    {
+        public int Seq { get; set; }
+        public string Display { get; set; } = string.Empty;
+    }
+
+    public class CourseSelectItem
+    {
+        public int CourseId { get; set; }
+        public string CodeName { get; set; } = string.Empty;
+        public bool IsSelected { get; set; }
+        public bool IsElective { get; set; }
+        public string? ElectiveGroup { get; set; }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        if (currentUser != null)
+        {
+            currentUserId = new Guid(currentUser.Id);
+        }
+    }
+    #endregion USER MANAGEMENT
+}

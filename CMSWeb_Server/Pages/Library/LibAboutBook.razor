@@ -1,0 +1,193 @@
+﻿@page "/AboutBook/{id:int}"
+@using System.Linq
+@inject ILibItemRepository _libItemRepository
+@inject ILibItemTypeRepository _libItemTypeRepository
+@inject ILibBorrowRepository _libBorrowRepository
+@inject IUserRepository _userRepository
+@inject IEmailSender _emailSender
+@inject ILibImageStorageRepository _libImageStorageRepository
+
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Identity.UI.Services
+
+@inject NavigationManager _navigationManager
+
+@inject IJSRuntime _jsRuntime
+
+<h2>Details of The Book</h2>
+
+@if (IsLoading)
+{
+    <div class="text-center my-3">
+        <img src="/images/loading.gif" alt="Loading" />
+    </div>
+}
+
+<div>
+    <h6>Title: @DisplayTitle</h6>
+</div>
+
+<div class="row">
+    <h6>Publisher: @DisplayPublisher</h6>
+</div>
+
+<div class="row">
+    <h6>Main Author's Name: @DisplayAuthor1</h6>
+</div>
+
+<div class="row">
+    <h6>Second Author's Name: @DisplayAuthor2</h6>
+</div>
+
+<div class="row">
+    <h6>Third Author's Name: @DisplayAuthor3</h6>
+</div>
+
+<div class="row">
+    <h6>Fourth Author's Name: @DisplayAuthor4</h6>
+</div>
+
+<br />
+
+<button class="btn btn-primary" @onclick="OkClick" disabled="@IsLoading">@((IsLoading ? "Processing..." : "Request to Borrow"))</button>
+
+<NavLink href="librarylist" class="btn btn-secondary">Back to list</NavLink>
+
+<style>
+    .page-container { display: flex; width: 100%; min-height: 550px; }
+</style>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    public int? typeId;
+    public bool IsLoading { get; set; }
+    public int RowCounter = 0;
+    private bool VisibleProp { get; set; }
+    private bool IsVisible { get; set; } = false;
+    private string? ClickStatus { get; set; }
+    private string CMSLink = "https://vacms.azurewebsites.net/";
+    public string PdfURL { get; set; } = "";
+
+    public IEnumerable<LibItemDTO> tableData { get; set; }
+    public IEnumerable<LibItemDTO> Title { get; set; }
+    public IEnumerable<LibItemTypeLookup> libItemTypeLookupData { get; set; }
+    public IEnumerable<LibImageStorageDTO> FileData { get; set; } = new List<LibImageStorageDTO>();
+
+    private LibItemDTO LibItem = new LibItemDTO();
+    private LibBorrowDTO BorrowBook = new LibBorrowDTO();
+    private UserDTO User = new UserDTO();
+
+    // Display helpers to avoid inline complex markup
+    private string DisplayTitle => LibItem?.Title ?? string.Empty;
+    private string DisplayPublisher => LibItem?.Publisher ?? string.Empty;
+    private string DisplayAuthor1 => $"{LibItem?.Author1FirstName ?? string.Empty} {LibItem?.Author1LastName ?? string.Empty}".Trim();
+    private string DisplayAuthor2 => $"{LibItem?.Author2FirstName ?? string.Empty} {LibItem?.Author2LastName ?? string.Empty}".Trim();
+    private string DisplayAuthor3 => $"{LibItem?.Author3FirstName ?? string.Empty} {LibItem?.Author3LastName ?? string.Empty}".Trim();
+    private string DisplayAuthor4 => $"{LibItem?.Author4FirstName ?? string.Empty} {LibItem?.Author4LastName ?? string.Empty}".Trim();
+
+    public async Task<int> GetRowCounter(LibItemDTO val)
+    {
+        RowCounter = tableData.IndexOf(val);
+        return RowCounter + 1;
+    }
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        await GetCurrentAndAllUsers();
+        LibItem = await _libItemRepository.Get(Id);
+        await LoadFileGridData();
+        await GetCurrentAndAllUsers();
+        await GetUserBasedOnRole();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    private async Task OkClick()
+    {
+        IsLoading = true;
+        IsVisible = false;
+        StateHasChanged();
+
+        BorrowBook.CreatedByUserId = currentUserId;
+        BorrowBook.UserId = currentUserId;
+        var authState = await AuthenticationState;
+        BorrowBook.BorrowerType = authState.User.IsInRole("Student") ? "VA Student" : "VA Staff";
+        BorrowBook.Status = "Pending For Approval";
+        BorrowBook.LibItemId = Id;
+        BorrowBook.DateApplied = DateTime.UtcNow.AddHours(8);
+        BorrowBook.ApprovalDate = null;
+
+        BorrowBook = await _libBorrowRepository.Create(BorrowBook);
+        User.Name = await _userRepository.GetDerivedName(BorrowBook.CreatedByUserId);
+        Id = BorrowBook.Id;
+
+        foreach (var roleemail in ListUserRole)
+        {
+            var subject = LibItem.CurrentQuantity == 0 ? "[CMS] Book Pre-Book Request" : "[CMS] Book Borrow Request";
+            var body = $"Book {(LibItem.CurrentQuantity == 0 ? "pre-book" : "borrow")} request for {LibItem.Title} by {User.Name}. <br> Please login to <a href={CMSLink}>CMS</a> to verify it. <br><br><i>This is an auto generated email. Please do not reply to this email.</i>";
+            await _emailSender.SendEmailAsync(roleemail, subject, body);
+        }
+
+        IsLoading = false;
+        await _jsRuntime.ToastrSuccess("Request sent successfully.");
+        _navigationManager.NavigateTo("/librarylist");
+        StateHasChanged();
+    }
+
+    public async Task LoadFileGridData()
+    {
+        if (Id != 0)
+        {
+            FileData = await _libImageStorageRepository.Get(Id);
+        }
+    }
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = string.Empty;
+
+    class UserDropdownLookup
+    {
+        public Guid AssignedToUserId { get; set; }
+        public string Email { get; set; }
+        public string Name { get; set; }
+    }
+
+    private List<UserDropdownLookup> UserIdEmailLookup = new();
+    private List<string> ListUserRole = new();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        List<UserDropdownLookup> userListUnsorted = new();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserDropdownLookup ulk = new()
+            {
+                AssignedToUserId = new Guid(u.Id),
+                Email = u.Email
+            };
+            userListUnsorted.Add(ulk);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList();
+
+        // Refresh librarian email list uniquely
+        await GetUserBasedOnRole();
+    }
+
+    private async Task GetUserBasedOnRole()
+    {
+        ListUserRole.Clear();
+        var librarian = await UserManager.GetUsersInRoleAsync("Librarian");
+        ListUserRole = librarian.Select(l => l.Email).Where(e => !string.IsNullOrWhiteSpace(e)).Distinct().ToList();
+    }
+}

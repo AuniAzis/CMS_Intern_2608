@@ -1,0 +1,52 @@
+@page "/admin/impersonation-history"
+@using CMS_DataAccess
+
+@inject IImpersonationLogRepository _impersonationLogRepository
+
+@attribute [Authorize(Roles = "SystemAdmin")]
+
+<PageTitle>Impersonation History</PageTitle>
+
+<h3 class="mb-3">
+    <span class="oi oi-list me-2"></span>Impersonation History
+</h3>
+<p class="text-muted">Audit trail of "Login As User" sessions.</p>
+
+<hr />
+
+@if (IsLoading)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <SfGrid DataSource="@logs" AllowSorting="true" AllowPaging="true">
+        <GridPageSettings PageSize="20"></GridPageSettings>
+        <GridColumns>
+            <GridColumn Field=@nameof(ImpersonationLog.StartedAt) HeaderText="Started" Format="dd/MM/yyyy HH:mm" Type="Syncfusion.Blazor.Grids.ColumnType.DateTime" Width="150"></GridColumn>
+            <GridColumn Field=@nameof(ImpersonationLog.EndedAt) HeaderText="Ended" Format="dd/MM/yyyy HH:mm" Type="Syncfusion.Blazor.Grids.ColumnType.DateTime" Width="150"></GridColumn>
+            <GridColumn Field=@nameof(ImpersonationLog.AdminName) HeaderText="Admin" Width="150"></GridColumn>
+            <GridColumn Field=@nameof(ImpersonationLog.AdminEmail) HeaderText="Admin Email" Width="180"></GridColumn>
+            <GridColumn Field=@nameof(ImpersonationLog.TargetName) HeaderText="Logged In As" Width="150"></GridColumn>
+            <GridColumn Field=@nameof(ImpersonationLog.TargetEmail) HeaderText="Target Email" Width="180"></GridColumn>
+        </GridColumns>
+    </SfGrid>
+}
+
+@code {
+    private bool IsLoading = true;
+    private List<ImpersonationLog> logs = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        try
+        {
+            logs = await _impersonationLogRepository.GetAll();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+}

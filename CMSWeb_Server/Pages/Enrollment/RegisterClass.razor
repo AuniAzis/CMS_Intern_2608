@@ -1,0 +1,786 @@
+﻿@page "/enrollment/register/{enrollmentid:int}"
+
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IStudentRepository _studentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ISemesterRepository _semesterRepository
+@inject IClassRepository _classRepository
+@inject ICourseRepository _courseRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IUserRepository _userRepository
+@inject IProgrammePlanRepository _programmePlanRepository
+
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@inject IJSRuntime _jsRuntime
+
+@inject NavigationManager _navigationManager
+
+<h3>Register Class</h3>
+
+<div style="max-width:1100px">
+    <div class="mb-3">
+        <SfButton Content="Back" CssClass="e-secondary" IconCss="e-icons e-chevron-left" @onclick="GoBack"></SfButton>
+    </div>
+    <div class="row">
+        <h5>Name :  @Student.FormalName</h5>
+    </div>
+    <div class="row">
+        <h5>Student ID :  @Enrollment.StudentNumber</h5>
+    </div>
+    <div class="row">
+        <h5>Programme :  @Programme.Name</h5>
+    </div>
+
+    @* Programme Plan - Enrolled & Unenrolled Courses *@
+    @if (programmePlanData != null && programmePlanData.Any())
+    {
+        <br />
+        <div class="card mb-3">
+            <div class="card-header">
+                <strong>Programme Plan</strong>
+                <span class="badge bg-secondary ms-2">@programmePlanData.Count() course(s) | @programmePlanData.Sum(p => p.CreditHour) total credit hours</span>
+            </div>
+            <div class="card-body p-0">
+                @{
+                    // Build set of enrolled course IDs
+                    var enrolledCourseIds = enrollclassdata != null
+                        ? enrollclassdata.Select(e => e.CourseId).Distinct().ToHashSet()
+                        : new HashSet<int>();
+
+                    // Build set of enrolled course codes (for transferred classes from other programmes)
+                    var enrolledCourseCodes = enrollclassdata != null
+                        ? enrollclassdata.Where(e => !string.IsNullOrEmpty(e.CourseCode)).Select(e => e.CourseCode).Distinct().ToHashSet(StringComparer.OrdinalIgnoreCase)
+                        : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                    // Build set of fulfilled elective groups (groups where at least 1 course is enrolled)
+                    var fulfilledElectiveGroups = programmePlanData
+                        .Where(p => !string.IsNullOrWhiteSpace(p.ElectiveGroup) && (enrolledCourseIds.Contains(p.CourseId) || enrolledCourseCodes.Contains(p.CourseCode ?? "")))
+                        .Select(p => p.ElectiveGroup)
+                        .Distinct()
+                        .ToHashSet();
+
+                    // A course is considered fulfilled if directly enrolled (by CourseId or CourseCode) OR its elective group is fulfilled
+                    bool IsCourseFullfilled(ProgrammePlanDTO p)
+                    {
+                        if (enrolledCourseIds.Contains(p.CourseId)) return true;
+                        if (!string.IsNullOrEmpty(p.CourseCode) && enrolledCourseCodes.Contains(p.CourseCode)) return true;
+                        if (!string.IsNullOrWhiteSpace(p.ElectiveGroup) && fulfilledElectiveGroups.Contains(p.ElectiveGroup)) return true;
+                        return false;
+                    }
+
+                    // Separate plan courses: fulfilled (enrolled + group fulfilled) vs truly not enrolled
+                    var fulfilledPlanCourses = programmePlanData.Where(p => IsCourseFullfilled(p)).ToList();
+                    var unenrolledPlanCourses = programmePlanData.Where(p => !IsCourseFullfilled(p)).ToList();
+
+                    // Among fulfilled, separate directly enrolled vs group-fulfilled siblings
+                    var directlyEnrolledCourses = fulfilledPlanCourses.Where(p => enrolledCourseIds.Contains(p.CourseId) || (!string.IsNullOrEmpty(p.CourseCode) && enrolledCourseCodes.Contains(p.CourseCode))).ToList();
+                    var groupFulfilledCourses = fulfilledPlanCourses.Where(p => !enrolledCourseIds.Contains(p.CourseId) && (string.IsNullOrEmpty(p.CourseCode) || !enrolledCourseCodes.Contains(p.CourseCode))).ToList();
+
+                    // Group directly enrolled courses by actual enrollment semester, ordered by semester start date
+                    var enrolledBySemester = directlyEnrolledCourses
+                        .Select(p => new {
+                            Plan = p,
+                            SemInfo = enrolledCourseSemesterMap.ContainsKey(p.CourseId) ? enrolledCourseSemesterMap[p.CourseId] : null
+                        })
+                        .GroupBy(x => x.SemInfo != null ? x.SemInfo.SemesterId : 0)
+                        .OrderBy(g => g.First().SemInfo?.SemesterStartDate ?? DateTime.MaxValue)
+                        .ToList();
+
+                    // Group unenrolled courses by SemSeq
+                    var unenrolledBySemSeq = unenrolledPlanCourses.GroupBy(p => p.SemSeq).OrderBy(g => g.Key).ToList();
+
+                    // Calculate effective credit hours for summary
+                    // For elective groups: count CH only once per group (max CH in group)
+                    int CalcEffectiveCH(IEnumerable<ProgrammePlanDTO> courses)
+                    {
+                        var ungrouped = courses.Where(c => string.IsNullOrWhiteSpace(c.ElectiveGroup));
+                        var grouped = courses.Where(c => !string.IsNullOrWhiteSpace(c.ElectiveGroup)).GroupBy(c => c.ElectiveGroup);
+                        return ungrouped.Sum(c => c.CreditHour) + grouped.Sum(g => g.Max(c => c.CreditHour));
+                    }
+
+                    var totalEffectiveCH = CalcEffectiveCH(programmePlanData);
+                    var fulfilledEffectiveCH = CalcEffectiveCH(fulfilledPlanCourses);
+                }
+
+                @* Enrolled Courses Section *@
+                @if (directlyEnrolledCourses.Any())
+                {
+                    <div class="px-3 py-2 border-bottom" style="background-color: #d4edda;">
+                        <strong>Enrolled Courses</strong>
+                        <span class="badge bg-success ms-2">@directlyEnrolledCourses.Count course(s)</span>
+                        <span class="badge bg-info ms-1">@directlyEnrolledCourses.Sum(c => c.CreditHour) CH</span>
+                    </div>
+
+                    @foreach (var semGroup in enrolledBySemester)
+                    {
+                        var semItems = semGroup.ToList();
+                        var semName = semItems.First().SemInfo?.SemesterName ?? "Unknown Semester";
+                        var semCredits = semItems.Sum(x => x.Plan.CreditHour);
+
+                        <div class="mb-2">
+                            <div class="bg-light px-3 py-2 border-bottom">
+                                <strong>@semName</strong>
+                                <span class="badge bg-success ms-2">@semItems.Count course(s)</span>
+                                <span class="badge bg-secondary ms-1">@semCredits CH</span>
+                            </div>
+                            <table class="table table-bordered table-sm mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width:40px">#</th>
+                                        <th style="width:120px">Course Code</th>
+                                        <th>Course Name</th>
+                                        <th style="width:100px" class="text-center">Credit Hour</th>
+                                        <th style="width:100px" class="text-center">Elective</th>
+                                        <th style="width:160px" class="text-center">Class Name</th>
+                                        <th style="width:80px" class="text-center">Plan Sem</th>
+                                        <th style="width:130px" class="text-center">Status</th>
+                                        <th style="width:100px" class="text-center">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @{ int enrolledRowNum = 1; }
+                                    @foreach (var item in semItems)
+                                    {
+                                        var isCurrentSem = item.SemInfo != null && item.SemInfo.SemesterId == currentSemesterId;
+                                        <tr class="table-success">
+                                            <td>@(enrolledRowNum++)</td>
+                                            <td><code>@item.Plan.CourseCode</code></td>
+                                            <td>@item.Plan.CourseName</td>
+                                            <td class="text-center">@item.Plan.CreditHour</td>
+                                            <td class="text-center">
+                                                @if (item.Plan.IsElective)
+                                                {
+                                                    <span class="badge bg-warning text-dark">@(item.Plan.ElectiveGroup ?? "Elective")</span>
+                                                }
+                                            </td>
+                                            <td class="text-center">
+                                                <span class="text-muted small">@(item.SemInfo?.ClassName ?? "-")</span>
+                                            </td>
+                                            <td class="text-center">
+                                                <span class="badge bg-secondary">@item.Plan.SemSeq</span>
+                                            </td>
+                                            <td class="text-center">
+                                                <span class="badge bg-success">Enrolled</span>
+                                            </td>
+                                            <td class="text-center">
+                                                @if (isCurrentSem && item.SemInfo != null)
+                                                {
+                                                    <button class="btn btn-sm btn-outline-danger"
+                                                            @onclick="() => UnenrollFromPlan(item.SemInfo.EnrollmentClassId)">
+                                                        Unenroll
+                                                    </button>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+
+                @* Group Fulfilled Courses (elective siblings - not directly enrolled but group requirement met) *@
+                @if (groupFulfilledCourses.Any())
+                {
+                    <div class="px-3 py-2 border-bottom border-top" style="background-color: #fff3cd;">
+                        <strong>Elective Group Fulfilled</strong>
+                        <span class="badge bg-warning text-dark ms-2">@groupFulfilledCourses.Count course(s)</span>
+                        <span class="text-muted small ms-2">(Another course from the same elective group is already enrolled)</span>
+                    </div>
+                    <table class="table table-bordered table-sm mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width:40px">#</th>
+                                <th style="width:120px">Course Code</th>
+                                <th>Course Name</th>
+                                <th style="width:100px" class="text-center">Credit Hour</th>
+                                <th style="width:130px" class="text-center">Elective Group</th>
+                                <th style="width:80px" class="text-center">Plan Sem</th>
+                                <th style="width:180px" class="text-center">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @{ int groupRowNum = 1; }
+                            @foreach (var plan in groupFulfilledCourses)
+                            {
+                                // Find which enrolled course fulfilled this group
+                                var fulfilledBy = directlyEnrolledCourses
+                                    .FirstOrDefault(e => e.ElectiveGroup == plan.ElectiveGroup && enrolledCourseIds.Contains(e.CourseId));
+
+                                <tr class="table-warning">
+                                    <td>@(groupRowNum++)</td>
+                                    <td><code>@plan.CourseCode</code></td>
+                                    <td>@plan.CourseName</td>
+                                    <td class="text-center">@plan.CreditHour</td>
+                                    <td class="text-center">
+                                        <span class="badge bg-warning text-dark">@(plan.ElectiveGroup ?? "Elective")</span>
+                                    </td>
+                                    <td class="text-center">
+                                        <span class="badge bg-secondary">@plan.SemSeq</span>
+                                    </td>
+                                    <td class="text-center">
+                                        <span class="badge bg-warning text-dark">Group Fulfilled</span>
+                                        @if (fulfilledBy != null)
+                                        {
+                                            <br /><span class="text-muted small">via @fulfilledBy.CourseCode</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                @* Unenrolled Courses Section *@
+                @if (unenrolledPlanCourses.Any())
+                {
+                    <div class="px-3 py-2 border-bottom border-top" style="background-color: #f8d7da;">
+                        <strong>Not Enrolled Courses</strong>
+                        <span class="badge bg-secondary ms-2">@unenrolledPlanCourses.Count course(s)</span>
+                        <span class="badge bg-info ms-1">@unenrolledPlanCourses.Sum(c => c.CreditHour) CH</span>
+                    </div>
+
+                    @foreach (var semGroup in unenrolledBySemSeq)
+                    {
+                        var semCourses = semGroup.ToList();
+                        var semTotalCredits = semCourses.Sum(c => c.CreditHour);
+
+                        <div class="mb-2">
+                            <div class="bg-light px-3 py-2 border-bottom">
+                                <strong>Semester @semGroup.Key (Plan)</strong>
+                                <span class="badge bg-secondary ms-2">@semCourses.Count course(s)</span>
+                                <span class="badge bg-secondary ms-1">@semTotalCredits CH</span>
+                            </div>
+                            <table class="table table-bordered table-sm mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width:40px">#</th>
+                                        <th style="width:120px">Course Code</th>
+                                        <th>Course Name</th>
+                                        <th style="width:100px" class="text-center">Credit Hour</th>
+                                        <th style="width:100px" class="text-center">Elective</th>
+                                        <th style="width:130px" class="text-center">Status</th>
+                                        <th style="width:120px" class="text-center">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @{ int unenrolledRowNum = 1; }
+                                    @foreach (var plan in semCourses)
+                                    {
+                                        var hasClassAvailable = currentSemClassesByCourse.ContainsKey(plan.CourseId);
+                                        var availableClasses = hasClassAvailable ? currentSemClassesByCourse[plan.CourseId] : new List<ClassDTO>();
+                                        <tr>
+                                            <td>@(unenrolledRowNum++)</td>
+                                            <td><code>@plan.CourseCode</code></td>
+                                            <td>@plan.CourseName</td>
+                                            <td class="text-center">@plan.CreditHour</td>
+                                            <td class="text-center">
+                                                @if (plan.IsElective)
+                                                {
+                                                    <span class="badge bg-warning text-dark">@(plan.ElectiveGroup ?? "Elective")</span>
+                                                }
+                                            </td>
+                                            <td class="text-center">
+                                                <span class="badge bg-secondary">Not Enrolled</span>
+                                            </td>
+                                            <td class="text-center">
+                                                @if (availableClasses.Count == 1)
+                                                {
+                                                    <button class="btn btn-sm btn-success"
+                                                            @onclick="() => EnrollFromPlan(availableClasses.First().Id)">
+                                                        Enroll
+                                                    </button>
+                                                }
+                                                else if (availableClasses.Count > 1)
+                                                {
+                                                    var cId = plan.CourseId;
+                                                    <div class="d-flex align-items-center justify-content-center gap-1">
+                                                        <select class="form-select form-select-sm" style="width:auto; min-width:80px;"
+                                                                value="@(planSelectedClassIds.ContainsKey(cId) ? planSelectedClassIds[cId].ToString() : "")"
+                                                                @onchange="@(async (Microsoft.AspNetCore.Components.ChangeEventArgs e) => { if (int.TryParse(e.Value?.ToString(), out int cid) && cid > 0) planSelectedClassIds[cId] = cid; else planSelectedClassIds.Remove(cId); })">
+                                                            <option value="">Select</option>
+                                                            @foreach (var c in availableClasses)
+                                                            {
+                                                                <option value="@c.Id">@c.Name</option>
+                                                            }
+                                                        </select>
+                                                        <button class="btn btn-sm btn-success"
+                                                                disabled="@(!planSelectedClassIds.ContainsKey(cId))"
+                                                                @onclick="() => EnrollFromPlanSelected(cId)">
+                                                            Enroll
+                                                        </button>
+                                                    </div>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted small">No class</span>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+
+                @* Summary row *@
+                <div class="px-3 py-2 border-top bg-light">
+                    <strong>Summary:</strong>
+                    <span class="badge bg-success ms-2">@directlyEnrolledCourses.Count Enrolled</span>
+                    @if (groupFulfilledCourses.Any())
+                    {
+                        <span class="badge bg-warning text-dark ms-1">@groupFulfilledCourses.Count Group Fulfilled</span>
+                    }
+                    <span class="badge bg-secondary ms-1">@unenrolledPlanCourses.Count Not Enrolled</span>
+                    <span class="badge bg-info ms-1">@fulfilledEffectiveCH / @totalEffectiveCH CH completed</span>
+                </div>
+            </div>
+        </div>
+    }
+    else if (programmePlanLoaded)
+    {
+        <br />
+        <div class="alert alert-info">
+            No programme plan found for this student's programme and intake.
+        </div>
+    }
+</div>
+
+<SfDialog @ref="confirmUnenrollDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmUnenrollDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Unenroll Record</Header>
+        <Content> You are about to Unenroll a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmUnenrollDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmUnenrollDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    [Parameter]
+    public int EnrollmentId { get; set; }
+
+    public bool IsLoading { get; set; }
+
+    private SfGrid<ClassDTO>? SfTableGrid { get; set; }
+    private SfGrid<EnrollmentClassDTO>? SfEnrollTableGrid { get; set; }
+    public IEnumerable<CourseDTO> courseData { get; set; }
+    public IEnumerable<SemesterLookup> semesterLookupData { get; set; }
+    public IEnumerable<ClassDTO> classtst { get; set; }
+    public IEnumerable<EnrollmentClassDTO> enrollclassdata { get; set; }
+    private IEnumerable<ClassLookup> classLookupData { get; set; }
+
+    private EnrollmentClassDTO EnrollClass = new EnrollmentClassDTO();
+    private EnrollmentDTO Enrollment = new EnrollmentDTO();
+    private StudentDTO Student = new StudentDTO();
+    private ClassDTO Class = new ClassDTO();
+    private CourseDTO Course = new CourseDTO();
+    private ProgrammeDTO Programme = new ProgrammeDTO();
+    public List<ClassDTO> classData = new List<ClassDTO>();
+
+    // Programme Plan
+    private IEnumerable<ProgrammePlanDTO> programmePlanData = Enumerable.Empty<ProgrammePlanDTO>();
+    private bool programmePlanLoaded = false;
+    // Maps CourseId → enrollment semester info (semester id, name, class name)
+    private Dictionary<int, EnrolledCourseSemInfo> enrolledCourseSemesterMap = new Dictionary<int, EnrolledCourseSemInfo>();
+    // Current semester ID for unenroll eligibility
+    private int currentSemesterId = 0;
+    // Maps CourseId → list of available classes in current semester (for enroll from plan)
+    private Dictionary<int, List<ClassDTO>> currentSemClassesByCourse = new Dictionary<int, List<ClassDTO>>();
+
+    private bool ShowClassGrid = false;
+    private bool ShowEnrollClassGrid = false;
+    ClassDTO cls = new ClassDTO();
+    private int selectedSemId;
+
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await LoadRecord();
+        classLookupData = await _classRepository.GetLookup();
+        await GetCurrentAndAllUsers();
+    }
+
+    private async Task LoadRecord()
+    {
+        Enrollment = await _enrollmentRepository.Get(EnrollmentId);
+        Student = await _studentRepository.Get(Enrollment.StudentId);
+
+        courseData = await _courseRepository.GetAllByProgramme(Enrollment.ProgrammeId.Value);
+        Programme = await _programmeRepository.Get(Enrollment.ProgrammeId.Value);
+
+
+        semesterLookupData = await _semesterRepository.GetLookupCurrent();
+        //semesterLookupData = await _semesterRepository.GetLookup();
+        //semester need to change to get active @ cureent semester onlly
+
+        enrollclassdata = await _enrollmentClassRepository.GetAllEnrollmentByStudentId(Enrollment.StudentId);
+
+        // Load current semester
+        var currentSem = await _semesterRepository.GetCurrentSem();
+        currentSemesterId = currentSem?.Id ?? 0;
+
+        // Load Programme Plan
+        if (Enrollment.ProgrammeId.HasValue && Enrollment.IntakeId.HasValue)
+        {
+            programmePlanData = await _programmePlanRepository.GetByProgrammeAndIntake(
+                Enrollment.ProgrammeId.Value, Enrollment.IntakeId.Value);
+        }
+        else
+        {
+            programmePlanData = Enumerable.Empty<ProgrammePlanDTO>();
+        }
+        programmePlanLoaded = true;
+
+        // Build available classes for current semester per course (for enroll from plan)
+        currentSemClassesByCourse.Clear();
+        if (currentSemesterId > 0 && programmePlanData.Any())
+        {
+            foreach (var plan in programmePlanData)
+            {
+                if (currentSemClassesByCourse.ContainsKey(plan.CourseId)) continue;
+
+                IEnumerable<ClassDTO> classes;
+                if (Enrollment.IntakeId.HasValue)
+                    classes = await _classRepository.GetAllByCourseSem(plan.CourseId, currentSemesterId, Enrollment.IntakeId.Value);
+                else
+                    classes = await _classRepository.GetAllByCourseSem(plan.CourseId, currentSemesterId);
+
+                var classList = classes?.ToList() ?? new List<ClassDTO>();
+                if (classList.Any())
+                    currentSemClassesByCourse[plan.CourseId] = classList;
+            }
+        }
+
+        // Build enrolled course → semester mapping
+        enrolledCourseSemesterMap.Clear();
+        if (enrollclassdata != null)
+        {
+            // Cache semesters to avoid redundant lookups
+            var semesterCache = new Dictionary<int, SemesterDTO>();
+
+            foreach (var ec in enrollclassdata)
+            {
+                var classInfo = await _classRepository.Get(ec.ClassId);
+                if (classInfo == null) continue;
+
+                var courseId = ec.CourseId > 0 ? ec.CourseId : classInfo.CourseId;
+                if (courseId == 0) continue;
+
+                // Only keep the first enrollment per course (skip duplicates)
+                if (enrolledCourseSemesterMap.ContainsKey(courseId)) continue;
+
+                if (!semesterCache.ContainsKey(classInfo.SemesterId))
+                {
+                    var sem = await _semesterRepository.Get(classInfo.SemesterId);
+                    if (sem != null)
+                        semesterCache[classInfo.SemesterId] = sem;
+                }
+
+                var semesterName = semesterCache.ContainsKey(classInfo.SemesterId)
+                    ? semesterCache[classInfo.SemesterId].Name
+                    : "Semester " + classInfo.SemesterId;
+
+                var semInfo = new EnrolledCourseSemInfo
+                {
+                    SemesterId = classInfo.SemesterId,
+                    SemesterName = semesterName,
+                    ClassName = ec.ClassName ?? classInfo.Name ?? "-",
+                    SemesterStartDate = semesterCache.ContainsKey(classInfo.SemesterId)
+                        ? semesterCache[classInfo.SemesterId].StartDate
+                        : DateTime.MinValue,
+                    EnrollmentClassId = ec.Id
+                };
+
+                enrolledCourseSemesterMap[courseId] = semInfo;
+
+                // Also map by the plan's CourseId if we can match via CourseCode
+                if (!string.IsNullOrEmpty(ec.CourseCode) && programmePlanData != null)
+                {
+                    foreach (var plan in programmePlanData.Where(p => p.CourseCode == ec.CourseCode && p.CourseId != courseId))
+                    {
+                        if (!enrolledCourseSemesterMap.ContainsKey(plan.CourseId))
+                        {
+                            enrolledCourseSemesterMap[plan.CourseId] = semInfo;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public async void ValueChange(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, SemesterLookup> args)
+    {
+        ShowClassGrid = false;
+        classData.Clear();
+        if (Enrollment.IntakeId != null)
+        {
+            //if (args.ItemData != null && Enrollment.IntakeId.HasValue)
+            //{
+            foreach (var item in courseData)
+            {
+                classtst = await _classRepository.GetAllByCourseSem(item.Id, args.ItemData.SemesterId, Enrollment.IntakeId.Value);
+
+                foreach (var test in classtst)
+                {
+                    cls = await _classRepository.Get(test.Id);
+                    if (enrollclassdata.Any(x => x.CourseId == cls.CourseId))
+                    {
+                        if (!enrollclassdata.Any(x => x.ClassName == cls.Name))
+                        {
+                            cls.Name = cls.Name + " (Retake)";
+                            classData.Add(cls);
+                        }
+                    }
+                    else
+                    {
+                        classData.Add(cls);
+                    }
+                }
+            }
+        }
+        else
+        {
+            await _jsRuntime.ToastrError("Something went wrong, please contact system admin.");
+        }
+        Console.WriteLine(args.ItemData.SemesterId);
+        selectedSemId = args.ItemData.SemesterId;
+        SfTableGrid?.Refresh();
+        //}
+
+        ShowClassGrid = true;
+        StateHasChanged();
+    }
+
+    private async void AddClass(int id)
+    {
+        int IsAvailable = enrollclassdata.Where(e => e.ClassId == id).Count();
+        if (IsAvailable == 0)
+        {
+            EnrollClass.EnrollmentId = EnrollmentId;
+            EnrollClass.ClassId = id;
+            EnrollClass.CreatedBy = currentUserId;
+            EnrollClass.StudentId = Student.Id;
+
+            await _enrollmentClassRepository.Create(EnrollClass);
+
+            await _jsRuntime.ToastrSuccess("Enrollment created successfully.");
+        }
+        else
+        {
+            await _jsRuntime.ToastrError("Failed, duplicate record.");
+        }
+
+        await LoadRecord();
+        ShowClassGrid = false;
+        classData.Clear();
+        foreach (var item in courseData)
+        {
+            classtst = await _classRepository.GetAllByCourseSem(item.Id, selectedSemId, Enrollment.IntakeId.Value);
+            foreach (var test in classtst)
+            {
+                cls = await _classRepository.Get(test.Id);
+                if (enrollclassdata.Any(x => x.CourseId == cls.CourseId))
+                {
+                    cls.Name = cls.Name + " (Retake)";
+                    classData.Add(cls);
+                }
+                else
+                {
+                    classData.Add(cls);
+                }
+            }
+        }
+
+        SfTableGrid?.Refresh();
+        ShowClassGrid = true;
+
+        SfEnrollTableGrid?.Refresh();
+        StateHasChanged();
+
+    }
+
+    private async void AddClassRepeat(int id)
+    {
+        EnrollClass.EnrollmentId = EnrollmentId;
+        EnrollClass.ClassId = id;
+        EnrollClass.CreatedBy = currentUserId;
+        EnrollClass.StudentId = Student.Id;
+
+        await _enrollmentClassRepository.Create(EnrollClass);
+
+        await _jsRuntime.ToastrSuccess("Retake class created successfully.");
+
+        await LoadRecord();
+        ShowClassGrid = false;
+        classData.Clear();
+        foreach (var item in courseData)
+        {
+            classtst = await _classRepository.GetAllByCourseSem(item.Id, selectedSemId, Enrollment.IntakeId.Value);
+            foreach (var test in classtst)
+            {
+                cls = await _classRepository.Get(test.Id);
+                if (enrollclassdata.Any(x => x.CourseId == cls.CourseId))
+                {
+                    cls.Name = cls.Name + " (Retake)";
+                    classData.Add(cls);
+                }
+                else
+                {
+                    classData.Add(cls);
+                }
+            }
+        }
+
+        SfTableGrid?.Refresh();
+        ShowClassGrid = true;
+
+        SfEnrollTableGrid?.Refresh();
+        StateHasChanged();
+
+    }
+
+    public async Task ActionBeginHandler(ActionEventArgs<EnrollmentClassDTO> args)
+    {
+        if (args.RequestType.ToString() == "Unenroll" && enableUnenrollConfirmation)
+        {
+            args.Cancel = true;  //Cancel default Unenroll action.
+            selectedRowId = args.Data.Id;
+            await confirmUnenrollDialog.ShowAsync(); //.Show();
+            enableUnenrollConfirmation = false;
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<EnrollmentClassDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "Unenroll")
+        {
+            selectedRowId = args.RowData.Id;
+            await confirmUnenrollDialog.ShowAsync(); //.Show();
+            enableUnenrollConfirmation = false;
+        }
+
+    }
+
+    private async Task UnenrollFromPlan(int enrollmentClassId)
+    {
+        selectedRowId = enrollmentClassId;
+        await confirmUnenrollDialog.ShowAsync();
+        enableUnenrollConfirmation = false;
+    }
+
+    // Enroll from plan: class selection for multi-class courses
+    private Dictionary<int, int> planSelectedClassIds = new Dictionary<int, int>();
+
+    private async Task EnrollFromPlan(int classId)
+    {
+        int isAvailable = enrollclassdata.Where(e => e.ClassId == classId).Count();
+        if (isAvailable == 0)
+        {
+            var newEnroll = new EnrollmentClassDTO
+            {
+                EnrollmentId = EnrollmentId,
+                ClassId = classId,
+                CreatedBy = currentUserId,
+                StudentId = Student.Id
+            };
+            await _enrollmentClassRepository.Create(newEnroll);
+            await _jsRuntime.ToastrSuccess("Enrollment created successfully.");
+        }
+        else
+        {
+            await _jsRuntime.ToastrError("Failed, duplicate record.");
+        }
+
+        await LoadRecord();
+        SfEnrollTableGrid?.Refresh();
+        StateHasChanged();
+    }
+
+    private async Task EnrollFromPlanSelected(int courseId)
+    {
+        if (!planSelectedClassIds.TryGetValue(courseId, out int classId)) return;
+        planSelectedClassIds.Remove(courseId);
+        await EnrollFromPlan(classId);
+    }
+
+    /// <summary>
+    /// Holds semester info for an enrolled course
+    /// </summary>
+    private class EnrolledCourseSemInfo
+    {
+        public int SemesterId { get; set; }
+        public string SemesterName { get; set; } = "";
+        public string ClassName { get; set; } = "";
+        public DateTime SemesterStartDate { get; set; }
+        public int EnrollmentClassId { get; set; }
+    }
+
+    #region Unenroll_CONFIRMATION
+    SfDialog confirmUnenrollDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableUnenrollConfirmation = true;
+
+    public void ConfirmUnenrollDialogClosed()
+    {
+        enableUnenrollConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<SemesterDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmUnenrollDialogOkClick()
+    {
+        IsLoading = true;
+        await _enrollmentClassRepository.Delete((int)selectedRowId);
+        
+
+        await confirmUnenrollDialog.HideAsync();
+        await LoadRecord();
+        IsLoading = false;
+        SfTableGrid?.Refresh();
+        SfEnrollTableGrid?.Refresh();
+        StateHasChanged();
+    }
+
+    private async void ConfirmUnenrollDialogCancelClick()
+    {
+        await confirmUnenrollDialog.HideAsync();
+    }
+    #endregion Unenroll_CONFIRMATION
+
+    private void GoBack()
+    {
+        _navigationManager.NavigateTo("enrollment");
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+    #endregion USER MANAGEMENT
+
+}

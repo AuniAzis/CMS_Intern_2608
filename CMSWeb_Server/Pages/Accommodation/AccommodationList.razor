@@ -1,0 +1,221 @@
+﻿@page "/accommodation"
+
+@inject IJSRuntime _jsRuntime
+@inject IAccommodationRepository _accommodationRepository
+@inject NavigationManager _navigationManager
+
+<h3>Accommodation List</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+        <div class="col-md-2">
+            <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+        </div>
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+            DataSource="tableData" Toolbar="@toolbar">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"></GridEditSettings>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    CommandClicked="OnCommandClicked"
+                    TValue="AccommodationDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(AccommodationDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+                <GridColumn HeaderText="Building" Field="@nameof(AccommodationDTO.Building)"></GridColumn>
+                <GridColumn HeaderText="Unit" Field="@nameof(AccommodationDTO.Unit)"></GridColumn>
+                <GridColumn HeaderText="Room Type" Field="@nameof(AccommodationDTO.RoomType)"></GridColumn>
+                <GridColumn HeaderText="Room Capacity" Field="@nameof(AccommodationDTO.RoomCapacity)"></GridColumn>
+                @*<GridColumn HeaderText="Unit" Field="@nameof(AccommodationDTO.Unit)"></GridColumn>*@
+
+                <GridColumn HeaderText="Edit" Width="80">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+@*
+                <GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-delete",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-update",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-cancel-icon",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>*@
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private SfGrid<AccommodationDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<AccommodationDTO> tableData { get; set; }
+
+    //Define toolbar items
+    private List<object> toolbar = new List<object>
+    {
+        "ExcelExport", "PdfExport"
+    };
+
+    private bool VisibleProp { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        tableData = await _accommodationRepository.GetAll();
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<AccommodationDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                args.Data.CurrentCapacity = args.Data.RoomCapacity;
+                await _accommodationRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                await _accommodationRepository.Update(args.Data);
+            }
+        }
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<AccommodationDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("accommodation/edit/" + args.RowData.Id);
+        }
+    }
+
+
+    public async void ActionCompleteHandler(ActionEventArgs<AccommodationDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    tableData = await _accommodationRepository.GetAll();
+                }
+                catch (Exception)
+                {
+                }
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("accommodation/create");
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<SemesterDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _accommodationRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+}

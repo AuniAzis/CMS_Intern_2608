@@ -1,0 +1,277 @@
+﻿@page "/studentaccommodation/create"
+@page "/studentaccommodation/edit/{id:int}"
+
+@inject IStudentAccommodationRepository _studentAccommodationRepository
+@inject IAccommodationRepository _accommodationRepository
+@inject IStudentRepository _studentRepository
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.Identity.UI.Services
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject IUserRepository _userRepository
+
+@inject IJSRuntime _jsRuntime
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Update Student Accommodation: @Accommodation.Building - @Accommodation.Unit</h3>
+    }
+
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Create New Student Accommodation</h3>
+    }
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+
+            <EditForm Model="StudentAccommodation" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator></DataAnnotationsValidator>
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Student Name*" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-Value="@StudentAccommodation.StudentId" ID="StudentId"
+                                        DataSource="studentData" TItem="StudentLookup"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        TValue="int" Enabled=IsVisible>
+                            <DropDownListFieldSettings Text="FormalName" Value="StudentId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                        <ValidationMessage For="@(() => StudentAccommodation.StudentId)" />
+                    </div>
+                </div>
+                @if (Id != 0)
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Accommodation" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@StudentAccommodation.AccommodationId" ID="AccommodationId"
+                                            DataSource="accommodationData" TItem="AccommodationLookup"
+                                            AllowFiltering="true"
+                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            TValue="int" Enabled=false>
+                                <DropDownListFieldSettings Text="BuildingUnit" Value="AccommodationId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Accommodation*" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@StudentAccommodation.AccommodationId" ID="AccommodationId"
+                                            DataSource="accommodationAvailableData" TItem="AccommodationLookup"
+                                            AllowFiltering="true"
+                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            TValue="int">
+                                <DropDownListFieldSettings Text="BuildingUnit" Value="AccommodationId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+                }
+
+                <div class="row">
+                    <div class="col-md-3">
+                        <SfDatePicker TValue="DateTime?"
+                                      Placeholder="Check-In Date*" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="d/M/yyyy"
+                                      @bind-Value="@StudentAccommodation.CheckInDate"></SfDatePicker>
+                        <ValidationMessage For="() => StudentAccommodation.CheckInDate"></ValidationMessage>
+                    </div>
+
+                    <div class="col-md-3">
+                        <SfDatePicker TValue="DateTime?"
+                                      Placeholder="Check-Out Date" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="d/M/yyyy"
+                                      @bind-Value="@StudentAccommodation.CheckOutDate"></SfDatePicker>
+                        <ValidationMessage For="() => StudentAccommodation.CheckOutDate"></ValidationMessage>
+                    </div>
+                </div>
+                <br />
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfRichTextEditor Placeholder="Remark" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-value="@StudentAccommodation.Remark"></SfRichTextEditor>
+
+                    </div>
+
+                </div>
+
+                <div class="form-group py-2">
+
+                    <button class="btn btn-primary">@SaveOrUpdateCaption Student Accommodation </button>
+
+                    <NavLink href="studentaccommodation" class="btn btn-secondary">Back to Student Accommodation list</NavLink>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private StudentAccommodationDTO StudentAccommodation = new StudentAccommodationDTO();
+    private AccommodationDTO Accommodation = new AccommodationDTO();
+    private UserDTO User = new UserDTO();
+
+    public IEnumerable<StudentLookup> studentData { get; set; }
+    public IEnumerable<AccommodationLookup> accommodationData { get; set; }
+    public IEnumerable<AccommodationLookup> accommodationAvailableData { get; set; }
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+    private bool IsValidate { get; set; } = false;
+    private bool IsVisible { get; set; } = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        studentData = await _studentRepository.GetLookup();
+        await GetCurrentAndAllUsers();
+
+        await LoadRecord();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        accommodationData = await _accommodationRepository.GetLookup();
+        accommodationAvailableData = await _accommodationRepository.GetLookupAvailable();
+
+        if (Id != 0) // editing a StudentAccommodation record
+        {
+            IsVisible = false;
+            SaveOrUpdateCaption = "Update";
+            StudentAccommodation = await _studentAccommodationRepository.Get(Id);
+            Accommodation = await _accommodationRepository.Get(StudentAccommodation.AccommodationId);
+            User.Name = await _userRepository.GetDerivedName(StudentAccommodation.CreatedByUserId);
+            //if (StudentAccommodation.Status == "New")
+            //{
+            //    IsValidate = true;
+            //    //IsStudentView = fal;
+            //}
+        }
+
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+    private async Task UpsertRecord()
+    {
+        if (StudentAccommodation.Id == 0)
+        {
+            if (StudentAccommodation.StudentId == 0)
+            {
+                await _jsRuntime.ToastrError("Please select student name.");
+            }
+            else if (StudentAccommodation.AccommodationId == 0)
+            {
+                await _jsRuntime.ToastrError("Please select accommodation.");
+            }
+            else if (StudentAccommodation.CheckInDate == null)
+            {
+                await _jsRuntime.ToastrError("Please enter checkin date.");
+            }
+            else
+            {
+                //create new record
+                StudentAccommodation.CreatedByUserId = currentUserId;
+                StudentAccommodation = await _studentAccommodationRepository.Create(StudentAccommodation);
+                Accommodation = await _accommodationRepository.Get(StudentAccommodation.AccommodationId);
+                Accommodation.CurrentCapacity--;
+                Accommodation = await _accommodationRepository.Update(Accommodation);
+
+                Id = StudentAccommodation.Id;
+                IsLoading = true;
+                StateHasChanged();
+
+                IsLoading = false;
+                await _jsRuntime.ToastrSuccess("Record created successfully.");
+
+                StateHasChanged();
+            }
+        }
+        else // edit existing record
+        {
+            StudentAccommodation.UpdatedByUserId = currentUserId;
+            await _studentAccommodationRepository.Update(StudentAccommodation);
+            if (StudentAccommodation.CheckOutDate != null)
+            {
+                Accommodation = await _accommodationRepository.Get(StudentAccommodation.AccommodationId);
+                Accommodation.CurrentCapacity++;
+                Accommodation = await _accommodationRepository.Update(Accommodation);
+            }
+            User.Email = await _userRepository.GetEmail(StudentAccommodation.CreatedByUserId);
+            await _jsRuntime.ToastrSuccess("StudentAccommodation record updated successfully.");
+            IsValidate = false;
+            StateHasChanged();
+
+            //await LoadRecord();
+            StateHasChanged();
+        }
+    }
+
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    class UserDropdownLookup
+    {
+        public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+        public string Email { get; set; }
+        public string Name { get; set; }
+    }
+
+    private List<UserDropdownLookup> UserIdEmailLookup = new List<UserDropdownLookup>();
+    private List<string> ListUserRole = new List<string>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users
+        List<UserDropdownLookup> userListUnsorted = new List<UserDropdownLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserDropdownLookup ulk = new UserDropdownLookup();
+            ulk.AssignedToUserId = new Guid(u.Id);
+            ulk.Email = u.Email;
+            userListUnsorted.Add(ulk);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+    }
+
+
+    #endregion USER MANAGEMENT
+
+}
+

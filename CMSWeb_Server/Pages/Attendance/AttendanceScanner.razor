@@ -1,0 +1,76 @@
+﻿@page "/attendancescanner/{classid:int}"
+
+@inject IClassRepository _classRepository
+@inject IStudentRepository _studentRepository
+
+@inject IJSRuntime _jsRuntime
+<h3>Attendance Scanner Class : @Class.Name</h3>
+
+<div class="col-md-12">
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else
+    {
+        <EditForm Model="Student" OnValidSubmit="UpsertRecord">
+
+            <div class="form-group col-md-4">
+                <SfTextBox @ref="txtCard" Placeholder="Scanner" FloatLabelType="@FloatLabelType.Auto"
+                       @bind-Value="@Student.BadgeId" Created="onCreated"></SfTextBox>
+                <ValidationMessage For="() => Student.BadgeId"></ValidationMessage>
+            </div>
+        </EditForm>
+    }
+</div>
+@code {
+    [Parameter]
+    public int ClassId { get; set; }
+
+    private StudentDTO Student = new StudentDTO();
+    private ClassDTO Class = new ClassDTO();
+
+    public IEnumerable<AttendanceStudentDTO> attendancestudentdata = new List<AttendanceStudentDTO>();
+    private SfGrid<AttendanceStudentDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<StudentDTO> studentData { get; set; }
+    SfTextBox txtCard;
+    public bool IsLoading { get; set; }
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await LoadRecord();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task LoadRecord()
+    {
+        Class = await _classRepository.Get(ClassId);
+        studentData = await _studentRepository.GetAll();
+        StateHasChanged();
+    }
+
+    public async void onCreated(Object args)
+    {
+        await txtCard.FocusAsync();
+    }
+
+    private async Task UpsertRecord()
+    {
+        Student = await _studentRepository.GetByStudentBadgeId(Student.BadgeId);
+        if(Student.BadgeId == null)
+        {
+            await _jsRuntime.ToastrError("Not available");
+        }
+        else
+        {
+            await _jsRuntime.ToastrSuccess(Student.FormalName);
+
+        }
+        Student.BadgeId = "";
+        //Student = new StudentDTO();
+    }
+}

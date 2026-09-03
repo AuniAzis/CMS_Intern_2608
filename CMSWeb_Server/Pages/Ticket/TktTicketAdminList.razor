@@ -1,0 +1,1125 @@
+﻿@page "/tktticketadminlist"
+@inject ITktTicketRepository _tktTicketRepository
+@inject ITktCategoryRepository _tktCategoryRepository
+@inject IUserRepository _userRepository
+
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+@using System.Linq
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, Finance, Registry, Counseling, Facility, CollageAdmin, Library")]
+
+<!-- Adaptive UI -->
+<SfMediaQuery @bind-ActiveBreakpoint="activeBreakpoint"></SfMediaQuery>
+        @if (activeBreakpoint == "Small")
+{
+    rowDirection = RowDirection.Vertical;
+}
+else
+{
+    rowDirection = RowDirection.Horizontal;
+}
+
+<div class="container-fluid mb-5" style="max-width:1300px; overflow-x: auto;">
+    <h3>Tickets </h3>
+    <p style="font-size:90%; color:Dimgrey;"><b>Reminder: </b>Please <b> Close</b> the ticket under <b>Status</b> once it is completed! </p>
+    @*<p style="font-size:90%; color:darkslategrey;"><b>*Priority: </b> <b>1</b>=><b>Low</b>;         <b>2</b>=><b>Medium</b>;        <b>3</b>=><b>High</b> </p>*@
+    <hr />
+
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+
+    else 
+    {
+        @if (showOnlySystemAdminComponents || showCollageAdminComponents)
+        {
+            <SfCheckBox Label="Assigned To Me" @bind-Checked="@onlyShowMyTickets" @onchange="onOnlyMyTicketsChange"></SfCheckBox>
+            <br><br>
+        }
+       
+        <SfTab ID="TicketAdminTab" SelectedItem="@selectedTabIndex" SelectedItemChanged="OnTabSelected" EnablePersistence="true">
+            <TabItems>
+                <TabItem>
+                    <!-- Active Tickets -->
+                    <ChildContent>
+                        <TabHeader Text="Active"></TabHeader> 
+                    </ChildContent>
+
+                    <ContentTemplate>
+                        <SfGrid @ref="SfTicketGrid" DataSource="gridData"
+                                    AllowExcelExport="true" 
+                                    AllowPdfExport="true" 
+                                    AllowSorting="true"
+                                    AllowPaging="true" 
+                                    AllowGrouping="true"
+                                    AllowReordering="true" 
+                                    AllowResizing="true"
+                                    AllowFiltering="true"
+                                    Toolbar="@toolbar"
+                                    EnableStickyHeader="true"
+                                    EnableAdaptiveUI="true" 
+                                    AdaptiveUIMode="AdaptiveMode.Mobile"
+                                    RowRenderingMode="@rowDirection">
+
+                            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.CheckBox"></GridFilterSettings>
+
+                            <GridPageSettings PageCount="20" PageSizes="true"></GridPageSettings>
+
+                            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" 
+                                                AllowAdding="showOnlySystemAdminComponents" 
+                                                AllowEditing="showOnlySystemAdminComponents"    
+                                                AllowDeleting="showOnlySystemAdminComponents">
+                                <HeaderTemplate>
+                                    <span>@(GetDialogHeaderText(context as TktTicketDTO))</span>
+                                </HeaderTemplate>
+
+                                <FooterTemplate>
+                                    <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                                    <SfButton OnClick="@Cancel">Cancel</SfButton>
+                                </FooterTemplate>
+                            </GridEditSettings>
+
+                            <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                                        CommandClicked="OnCommandClicked"
+                                        OnToolbarClick="ToolbarBtnClickHandler"
+                                        OnActionBegin="ActionBeginHandler"
+                                        OnActionComplete="ActionCompleteHandler"
+                                        RowSelected="RowSelectHandler" 
+                                        TValue="TktTicketDTO">
+                            </GridEvents>
+
+                            <GridSortSettings AllowUnsort="false">
+                                <GridSortColumns>
+                                    <GridSortColumn Field="CreatedDate" Direction="SortDirection.Descending"></GridSortColumn>
+                                </GridSortColumns>
+                            </GridSortSettings>
+
+                            <GridColumns>
+                                <GridColumn HeaderText="ID" IsPrimaryKey="true" Visible="false" AllowAdding="false" Field=@nameof(TktTicketDTO.Id) Width="10"></GridColumn>
+                                <!-- Ref. No. -->
+                                <GridColumn HeaderText="Ref. No." Field="@nameof(TktTicketDTO.TktRefNum)" Width="15%"></GridColumn>
+
+                                <!-- Title -->
+                                <GridColumn HeaderText="Title" Field="@nameof(TktTicketDTO.Title)" Width="17%">
+                                    <Template>
+                                        @{
+                                            var ticket = (context as TktTicketDTO);
+                                            var title = ticket.Title;
+                                        }
+                                        <SfTooltip Content="@title">
+                                            <div class="title-tooltip-text">@title</div>
+                                        </SfTooltip>
+                                    </Template>
+                                </GridColumn>
+
+                                <GridColumn HeaderText="Ticket Details" TextAlign="TextAlign.Center" AllowFiltering="false">
+                                    <GridColumns>
+                                        <!-- Category -->
+                                        <GridForeignColumn HeaderText="Cat"
+                                                           TValue="TktCategoryLookup"
+                                                           Field="@nameof(TktTicketDTO.TktCategoryId)"
+                                                           ForeignDataSource="tktCategoryLookupData"
+                                                           ForeignKeyValue="ShortName"
+                                                           Width="7%"
+                                                           ShowColumnMenu="false">
+                                            <HeaderTemplate>
+                                                <div class="header-content">
+                                                    Cat
+                                                    <SfTooltip Target=".info-icon" CssClass="category-tooltip">
+                                                        <ContentTemplate>
+                                                            <div class="category-list">
+                                                                @foreach (var category in tktCategoryLookupData)
+                                                                {
+                                                                    <div class="category-item">
+                                                                        <span class="category-shortname">@category.ShortName</span>
+                                                                        <span class="category-name">@category.Name</span>
+                                                                    </div>
+                                                                }
+                                                            </div>
+                                                        </ContentTemplate>
+                                                        <ChildContent>
+                                                            <span class="info-icon">ⓘ</span>
+                                                        </ChildContent>
+                                                    </SfTooltip>
+                                                </div>
+                                            </HeaderTemplate>
+                                            <EditTemplate>
+                                                <SfDropDownList @bind-value="@((context as TktTicketDTO).TktCategoryId)"
+                                                                ID="TktCategoryId" AllowFiltering="false"
+                                                                DataSource="tktCategoryLookupData"
+                                                                TItem="TktCategoryLookup"
+                                                                TValue="int">
+                                                    <DropDownListFieldSettings Text="ShortName" Value="TktCategoryId">
+                                                    </DropDownListFieldSettings>
+                                                </SfDropDownList>
+                                            </EditTemplate>
+                                        </GridForeignColumn>
+
+                                        <!-- Assigned To -->
+                                        <GridForeignColumn HeaderText="Assigned To"
+                                                           TValue="UserLookup"
+                                                           Field="@nameof(TktTicketDTO.AssignedToUserId)"
+                                                           ForeignDataSource="UserIdEmailLookup"
+                                                           ForeignKeyValue="DerivedName"
+                                                           AllowFiltering="false"
+                                                           Width="12%">
+                                            <Template>
+                                                @{
+                                                    var assignedUser = (context as TktTicketDTO);
+                                                    var userLookup = UserIdEmailLookup.FirstOrDefault(u => u.UserId == assignedUser.AssignedToUserId);
+                                                    var userName = userLookup?.DerivedName ?? "Unassigned";
+                                                    var userEmail = userLookup?.Email ?? "No email available";
+                                                }
+                                                <SfTooltip Content="@userEmail">
+                                                    <span>@userName</span>
+                                                </SfTooltip>
+                                            </Template>
+                                        </GridForeignColumn>
+
+                                        <!-- Status -->
+                                        <GridColumn HeaderText="Status" Width="9%" AllowSorting="true" Field="Status">
+                                            <Template>
+                                                @{
+                                                    var status = (context as TktTicketDTO).Status;
+                                                    var statusColor = ""; // Default color
+                                                    switch (status)
+                                                    {
+                                                        case "Open":
+                                                            statusColor = "red"; // Requires action
+                                                            break;
+                                                        case "In Progress":
+                                                            statusColor = "orange"; // In action
+                                                            break;
+                                                        case "Closed":
+                                                            statusColor = "limegreen"; // Solved
+                                                            break;
+                                                        case "Withdrawn":
+                                                            statusColor = "blue"; //Neutral
+                                                            break;
+                                                    }
+                                                }
+                                                <div style="display: flex; align-items: center;">
+                                                    <span class="status-icon" style="background-color: @statusColor;"></span>
+                                                    <span>@status</span>
+                                                </div>
+                                            </Template>
+                                            <EditTemplate>
+                                                <SfDropDownList @bind-value="@((context as TktTicketDTO).Status)"
+                                                                Placeholder="Choose Status"
+                                                                DataSource="statusList"
+                                                                TItem="string"
+                                                                TValue="string"
+                                                                FloatLabelType="@FloatLabelType.Auto">
+                                                </SfDropDownList>
+                                            </EditTemplate>
+                                        </GridColumn>
+
+                                        <!-- Priority -->
+                                        <GridColumn HeaderText="Priority" Width="9%" AllowSorting="true" Field="Priority">
+                                            <Template>
+                                                @{
+                                                    var priorityId = (context as TktTicketDTO).Priority;
+                                                    var priority = Priorities.FirstOrDefault(p => p.PriorityId == priorityId);
+                                                    var priorityName = priority?.PriorityName;
+                                                    var priorityClass = ""; // Default class
+                                                    switch (priorityName)
+                                                    {
+                                                        case "High":
+                                                            priorityClass = "priority-high"; // Triangle up
+                                                            break;
+                                                        case "Medium":
+                                                            priorityClass = "priority-medium"; // Circle
+                                                            break;
+                                                        case "Low":
+                                                            priorityClass = "priority-low"; // Triangle down
+                                                            break;
+                                                    }
+                                                }
+                                                <div style="display: flex; align-items: center;">
+                                                    <span class="@($"priority-icon {priorityClass}")"></span>
+                                                    <span>@priorityName</span>
+                                                </div>
+                                            </Template>
+                                            <EditTemplate>
+                                                <SfDropDownList TValue="int?" TItem="Priority"
+                                                                DataSource="@Priorities"
+                                                @bind-Value="@((context as TktTicketDTO).Priority)"
+                                                                Placeholder="Choose"
+                                                                FloatLabelType="@FloatLabelType.Auto">
+                                                    <DropDownListFieldSettings Text="PriorityName" Value="PriorityId" />
+                                                </SfDropDownList>
+                                            </EditTemplate>
+                                        </GridColumn>
+                                    </GridColumns>
+                                </GridColumn>
+
+                                <GridColumn HeaderText="Dates" TextAlign="TextAlign.Center">
+                                    <GridColumns>
+                                        <!-- Created On -->
+                                        <GridColumn HeaderText="Created On" Field=@nameof(TktTicketDTO.CreatedDate)
+                                                    Width="13%" Format="dd MMM yy, hh:mm tt">
+                                            <EditTemplate>
+                                                <SfDatePicker TValue="DateTime?"
+                                                              Placeholder="Next action by"
+                                                              FloatLabelType="@FloatLabelType.Auto"
+                                                              Format="d/M/yy h:mm tt"
+                                                              Start="@CalendarView.Year"
+                                                @bind-Value="@((context as TktTicketDTO).CreatedDate)">
+                                                </SfDatePicker>
+                                                <ValidationMessage For="() => (context as TktTicketDTO).DateOfNextAction"></ValidationMessage>
+                                            </EditTemplate>
+                                        </GridColumn>
+
+                                        <!-- WIP On -->
+                                        <GridColumn HeaderText="WIP On" Field=@nameof(TktTicketDTO.WIPDate)
+                                                    Width="13%" Format="dd MMM yy, hh:mm tt">
+                                            <EditTemplate>
+                                                <SfDatePicker TValue="DateTime?"
+                                                    Placeholder="WIP" 
+                                                    FloatLabelType="@FloatLabelType.Auto"
+                                                    Format="d/M/yy h:mm tt"
+                                                    Start="@CalendarView.Year"
+                                                    @bind-Value="@((context as TktTicketDTO).WIPDate)">
+                                                </SfDatePicker>
+                                                <ValidationMessage For="() => (context as TktTicketDTO).WIPDate"></ValidationMessage>
+                                            </EditTemplate>
+                                        </GridColumn>
+                                    </GridColumns>
+                                </GridColumn>
+
+                                <!-- More -->
+                                <GridColumn HeaderText="More" Width="5%" TextAlign="TextAlign.Center">
+                                    <Template>
+                                        @{
+                                            var obj = (context as TktTicketDTO);
+                                            <a href="@($"/tktticket/details/{obj.Id}")" target="_self" class="follow-up-icon" title="Follow up">
+                                                ➚
+                                            </a>
+                                        }
+                                    </Template>
+                                </GridColumn>
+
+                                @*@if(showOnlySystemAdminComponents)
+                            {
+                            <GridColumn HeaderText="Quick Actions" Width="110">
+                            <GridCommandColumns>
+                            <GridCommandColumn Type="CommandButtonType.Edit"
+                            ButtonOption="@(new CommandButtonOptions(){
+                            IconCss = "e-icons e-edit",
+                            CssClass ="e-flat"
+                            })">
+
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Delete"
+                            ButtonOption="@(new CommandButtonOptions(){
+                            IconCss = "e-icons e-delete",
+                            CssClass ="e-flat"
+                            })">
+
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Save"
+                            ButtonOption="@(new CommandButtonOptions(){
+                            IconCss = "e-icons e-update",
+                            CssClass ="e-flat"
+                            })">
+
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Cancel"
+                            ButtonOption="@(new CommandButtonOptions(){
+                            IconCss = "e-icons e-cancel-icon",
+                            CssClass ="e-flat"
+                            })">
+
+                            </GridCommandColumn>
+                            </GridCommandColumns>
+                            </GridColumn>
+                            }*@
+                            </GridColumns>
+                            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+                        </SfGrid>
+                    </ContentTemplate>
+                </TabItem>
+
+    @*============ IsClosed == TRUE ===========================================================================================================*@
+                <!-- Inactive Tickets -->
+                <TabItem>
+                    <ChildContent>
+                        <TabHeader Text="Inactive"></TabHeader>
+                    </ChildContent>
+                
+                    <ContentTemplate>
+                        <SfGrid @ref="SfTicketGridClosed" DataSource="gridDataClosed"
+                                    AllowExcelExport="true" 
+                                    AllowPdfExport="true" 
+                                    AllowSorting="true"
+                                    AllowPaging="true" 
+                                    AllowGrouping="true"
+                                    AllowReordering="true"
+                                    AllowResizing="true"
+                                    AllowFiltering="true"
+                                    Toolbar="@toolbar"
+                                    EnableStickyHeader="true"
+                                    EnableAdaptiveUI="true"
+                                    AdaptiveUIMode="AdaptiveMode.Mobile"
+                                    RowRenderingMode="@rowDirection">
+
+                            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+                            <GridPageSettings PageCount="20"></GridPageSettings>
+
+                            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" 
+                                            AllowAdding="showOnlySystemAdminComponents"
+                                            AllowEditing="showOnlySystemAdminComponents"
+                                            AllowDeleting="showOnlySystemAdminComponents">
+                                <HeaderTemplate>
+                                    <span>@(GetDialogHeaderText(context as TktTicketDTO))</span>
+                                </HeaderTemplate>
+                                <FooterTemplate>
+                                    <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                                    <SfButton OnClick="@Cancel">Cancel</SfButton>
+                                </FooterTemplate>
+                            </GridEditSettings>
+
+                            <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                                        CommandClicked="OnCommandClicked"
+                                        OnToolbarClick="ToolbarBtnClickHandler"
+                                        OnActionBegin="ActionBeginHandler"
+                                        OnActionComplete="ActionCompleteHandler"
+                                        RowSelected="RowSelectHandler"
+                                        TValue="TktTicketDTO">
+                            </GridEvents>
+
+                            <GridSortSettings AllowUnsort="false">
+                                <GridSortColumns>
+                                    <GridSortColumn Field="CreatedDate" Direction="SortDirection.Descending"></GridSortColumn>
+                                </GridSortColumns>
+                            </GridSortSettings>
+
+                            <GridColumns>
+                                <GridColumn HeaderText="ID" IsPrimaryKey="true" Visible="false" AllowAdding="false" Field=@nameof(TktTicketDTO.Id) Width="10"></GridColumn>
+                                <!-- Ref. No. -->
+                                <GridColumn HeaderText="Ref. No." Field="@nameof(TktTicketDTO.TktRefNum)" Width="15%"></GridColumn>
+                                
+                                <!-- Title -->
+                                <GridColumn HeaderText="Title" Field="@nameof(TktTicketDTO.Title)" Width="17%">
+                                    <Template>
+                                        @{
+                                            var ticket = (context as TktTicketDTO);
+                                            var title = ticket.Title;
+                                        }
+                                        <SfTooltip Content="@title">
+                                            <div class="title-tooltip-text">@title</div>
+                                        </SfTooltip>
+                                    </Template>
+                                </GridColumn>
+
+                                <GridColumn HeaderText="Ticket Details" TextAlign="TextAlign.Center">
+                                    <GridColumns>
+                                        <!-- Category -->
+                                        <GridForeignColumn HeaderText="Cat"
+                                                           TValue="TktCategoryLookup"
+                                                           Field="@nameof(TktTicketDTO.TktCategoryId)"
+                                                           ForeignDataSource="tktCategoryLookupData"
+                                                           ForeignKeyValue="ShortName"
+                                                           Width="7%"
+                                                           ShowColumnMenu="false">
+                                            <HeaderTemplate>
+                                                <div class="header-content">
+                                                    Cat
+                                                    <SfTooltip Target=".info-icon" CssClass="category-tooltip">
+                                                        <ContentTemplate>
+                                                            <div class="category-list">
+                                                                @foreach (var category in tktCategoryLookupData)
+                                                                {
+                                                                    <div class="category-item">
+                                                                        <span class="category-shortname">@category.ShortName</span>
+                                                                        <span class="category-name">@category.Name</span>
+                                                                    </div>
+                                                                }
+                                                            </div>
+                                                        </ContentTemplate>
+                                                        <ChildContent>
+                                                            <span class="info-icon">ⓘ</span>
+                                                        </ChildContent>
+                                                    </SfTooltip>
+                                                </div>
+                                            </HeaderTemplate>
+                                            <EditTemplate>
+                                                <SfDropDownList @bind-value="@((context as TktTicketDTO).TktCategoryId)"
+                                                                ID="TktCategoryId" AllowFiltering="false"
+                                                                DataSource="tktCategoryLookupData"
+                                                                TItem="TktCategoryLookup"
+                                                                TValue="int">
+                                                    <DropDownListFieldSettings Text="ShortName" Value="TktCategoryId">
+                                                    </DropDownListFieldSettings>
+                                                </SfDropDownList>
+                                            </EditTemplate>
+                                        </GridForeignColumn>
+
+                                        <!-- Assigned To -->
+                                        <GridForeignColumn HeaderText="Assigned To"
+                                                           TValue="UserLookup"
+                                                           Field="@nameof(TktTicketDTO.AssignedToUserId)"
+                                                           ForeignDataSource="UserIdEmailLookup"
+                                                           ForeignKeyValue="DerivedName"
+                                                           Width="12%">
+                                            <Template>
+                                                @{
+                                                    var assignedUser = (context as TktTicketDTO);
+                                                    var userLookup = UserIdEmailLookup.FirstOrDefault(u => u.UserId == assignedUser.AssignedToUserId);
+                                                    var userName = userLookup?.DerivedName ?? "Unassigned";
+                                                    var userEmail = userLookup?.Email ?? "No email available";
+                                                }
+                                                <SfTooltip Content="@userEmail">
+                                                    <span>@userName</span>
+                                                </SfTooltip>
+                                            </Template>
+                                        </GridForeignColumn>
+
+                                        <!-- Status -->
+                                        <GridColumn HeaderText="Status" Width="9%" AllowSorting="true" Field="Status">
+                                            <Template>
+                                                @{
+                                                    var status = (context as TktTicketDTO).Status;
+                                                    var statusColor = ""; // Default color
+                                                    switch (status)
+                                                    {
+                                                        case "Open":
+                                                            statusColor = "red"; // Requires action
+                                                            break;
+                                                        case "In Progress":
+                                                            statusColor = "orange"; // In action
+                                                            break;
+                                                        case "Closed":
+                                                            statusColor = "limegreen"; // Solved
+                                                            break;
+                                                        case "Withdrawn":
+                                                            statusColor = "blue"; //Neutral
+                                                            break;
+                                                    }
+                                                }
+                                                <div style="display: flex; align-items: center;">
+                                                    <span class="status-icon" style="background-color: @statusColor;"></span>
+                                                    <span>@status</span>
+                                                </div>
+                                            </Template>
+                                            <EditTemplate>
+                                                <SfDropDownList @bind-value="@((context as TktTicketDTO).Status)"
+                                                                Placeholder="Choose Status"
+                                                                DataSource="statusList"
+                                                                TItem="string"
+                                                                TValue="string"
+                                                                FloatLabelType="@FloatLabelType.Auto">
+                                                </SfDropDownList>
+                                            </EditTemplate>
+                                        </GridColumn>
+
+                                        <!-- Priority -->
+                                        <GridColumn HeaderText="Priority" Width="9%" AllowSorting="true" Field="Priority">
+                                            <Template>
+                                                @{
+                                                    var priorityId = (context as TktTicketDTO).Priority;
+                                                    var priority = Priorities.FirstOrDefault(p => p.PriorityId == priorityId);
+                                                    var priorityName = priority?.PriorityName;
+                                                    var priorityClass = ""; // Default class
+                                                    switch (priorityName)
+                                                    {
+                                                        case "High":
+                                                            priorityClass = "priority-high"; // Triangle up
+                                                            break;
+                                                        case "Medium":
+                                                            priorityClass = "priority-medium"; // Circle
+                                                            break;
+                                                        case "Low":
+                                                            priorityClass = "priority-low"; // Triangle down
+                                                            break;
+                                                    }
+                                                }
+                                                <div style="display: flex; align-items: center;">
+                                                    <span class="@($"priority-icon {priorityClass}")"></span>
+                                                    <span>@priorityName</span>
+                                                </div>
+                                            </Template>
+                                            <EditTemplate>
+                                                <SfDropDownList TValue="int?" TItem="Priority"
+                                                                DataSource="@Priorities"
+                                                @bind-Value="@((context as TktTicketDTO).Priority)"
+                                                                Placeholder="Choose"
+                                                                FloatLabelType="@FloatLabelType.Auto">
+                                                    <DropDownListFieldSettings Text="PriorityName" Value="PriorityId" />
+                                                </SfDropDownList>
+                                            </EditTemplate>
+                                        </GridColumn>
+                                    </GridColumns>
+                                </GridColumn>
+
+                                <GridColumn HeaderText="Dates" TextAlign="TextAlign.Center">
+                                    <GridColumns>
+                                        <!-- Created On -->
+                                        <GridColumn HeaderText="Created On" Field=@nameof(TktTicketDTO.CreatedDate)
+                                                    Width="13%" Format="dd MMM yy, hh:mm tt">
+                                            <EditTemplate>
+                                                <SfDatePicker TValue="DateTime?"
+                                                              Placeholder="Next action by"
+                                                              FloatLabelType="@FloatLabelType.Auto"
+                                                              Format="d/M/yy h:mm tt"
+                                                              Start="@CalendarView.Year"
+                                                @bind-Value="@((context as TktTicketDTO).CreatedDate)">
+                                                </SfDatePicker>
+                                                <ValidationMessage For="() => (context as TktTicketDTO).DateOfNextAction"></ValidationMessage>
+                                            </EditTemplate>
+                                        </GridColumn>
+
+                                        <!-- Completed On -->
+                                        <GridColumn HeaderText="Completed On" Field=@nameof(TktTicketDTO.CompletedDate)
+                                                    Width="13%" Format="dd MMM yy, hh:mm tt">
+                                            <EditTemplate>
+                                                <SfDatePicker TValue="DateTime?"
+                                                              Placeholder="WIP"
+                                                              FloatLabelType="@FloatLabelType.Auto"
+                                                              Format="d/M/yy h:mm tt"
+                                                              Start="@CalendarView.Year"
+                                                @bind-Value="@((context as TktTicketDTO).CompletedDate)">
+                                                </SfDatePicker>
+                                            </EditTemplate>
+                                        </GridColumn>
+                                    </GridColumns>
+                                </GridColumn>
+
+                                <!-- More -->
+                                <GridColumn HeaderText="More" Width="5%" TextAlign="TextAlign.Center">
+                                    <Template>
+                                        @{
+                                            var obj = (context as TktTicketDTO);
+                                            <a href="@($"/tktticket/details/{obj.Id}")" target="_self" class="follow-up-icon" title="Follow up">
+                                                ➚
+                                            </a>
+                                        }
+                                    </Template>
+                                </GridColumn>
+
+                                @*@if(showOnlySystemAdminComponents)
+                            {
+                            <GridColumn HeaderText="Quick Actions" Width="110">
+                            <GridCommandColumns>
+                            <GridCommandColumn Type="CommandButtonType.Edit"
+                            ButtonOption="@(new CommandButtonOptions(){
+                            IconCss = "e-icons e-edit",
+                            CssClass ="e-flat"
+                            })">
+
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Delete"
+                            ButtonOption="@(new CommandButtonOptions(){
+                            IconCss = "e-icons e-delete",
+                            CssClass ="e-flat"
+                            })">
+
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Save"
+                            ButtonOption="@(new CommandButtonOptions(){
+                            IconCss = "e-icons e-update",
+                            CssClass ="e-flat"
+                            })">
+
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Cancel"
+                            ButtonOption="@(new CommandButtonOptions(){
+                            IconCss = "e-icons e-cancel-icon",
+                            CssClass ="e-flat"
+                            })">
+
+                            </GridCommandColumn>
+                            </GridCommandColumns>
+                            </GridColumn>
+                            }*@
+                            </GridColumns>
+                            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+                        </SfGrid>         
+                    </ContentTemplate>
+                </TabItem>
+            </TabItems>
+        </SfTab>   
+    
+        <SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+            <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+            <DialogTemplates>
+                <Header> Delete Record</Header>
+                <Content> You are about to Delete a Record @selectedRowData ?</Content>
+            </DialogTemplates>
+            <DialogButtons>
+                <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+                <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+            </DialogButtons>
+        </SfDialog>
+
+    }
+</div>
+
+<head>
+    <style>
+        .status-icon {
+            display: inline-block;
+            height: 8px;
+            width: 8px;
+            border-radius: 70%;
+            margin-right: 7px;
+        }
+
+        .priority-icon {
+            display: inline-block;
+            margin-right: 5px;
+            line-height: 12px; /* Align the icon vertically */
+            text-align: center;
+            color: grey;
+            font-size: 12px; /* Smaller font size for the icon */
+            vertical-align: middle; /* This ensures it aligns well with the text */
+        }
+
+
+        .priority-high::before {
+            content: "\25B2"; /* Unicode for a triangle pointing upwards */
+        }
+
+        .priority-medium::before {
+            content: "\25CB"; /* Unicode for a circle with a hollow center */
+        }
+
+        .priority-low::before {
+            content: "\25BC"; /* Unicode for a triangle pointing downwards */
+        }
+
+        /* Tool Tip */
+        .header-content {
+            display: flex;
+            align-items: center;
+        }
+
+        .info-icon {
+            opacity: 1;
+            transition: opacity 0.3s ease;
+            margin-left: 4px;
+            cursor: help;
+            color: #007bff;
+        }
+
+        .header-content:hover .info-icon {
+            opacity: 0.7;
+        }
+
+        .category-tooltip {
+            padding: 8px;
+        }
+
+        ::deep .e-tooltip-wrap {
+            max-width: none;
+            width: auto;
+        }
+
+        .category-list {
+            display: table;
+            border-collapse: separate;
+            border-spacing: 0 4px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .category-item {
+            display: table-row;
+        }
+
+        .category-shortname,
+        .category-name {
+            display: table-cell;
+            padding: 4px 8px;
+        }
+
+        .category-shortname {
+            font-weight: bold;
+        }
+
+
+        .title-tooltip-text {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 100%;
+        }
+
+        /* Follow Up */
+        .follow-up-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background-color: #f0f0f0;
+            transition: background-color 0.3s ease;
+            text-decoration: none;
+            color: #007bff;
+            font-size: 16px;
+        }
+
+            .follow-up-icon:hover {
+                background-color: #e0e0e0;
+            }
+
+        .e-control, .e-css {
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+@code {
+    #region ======= DECLARATIONS ===========
+    public bool IsLoading { get; set; } = true;
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+
+    //Grid
+    private SfGrid<TktTicketDTO>? SfTicketGrid { get; set; }
+    private SfGrid<TktTicketDTO>? SfTicketGridClosed { get; set; }
+    private IEnumerable<TktTicketDTO> gridData { get; set; }
+    private IEnumerable<TktTicketDTO> gridDataClosed { get; set; }
+    private IEnumerable<TktCategoryLookup> tktCategoryLookupData { get; set; }
+
+    //Authorisation
+    private bool onlyShowMyTickets = true;
+    private bool showOnlySystemAdminComponents = false;
+    private bool showCollageAdminComponents = false;
+
+    //Tab
+    private int selectedTabIndex = 0; // Default to the first tab
+    private void OnTabSelected(int newIndex)
+    {
+        selectedTabIndex = newIndex;
+    }
+
+    //Status
+    private IEnumerable<String> statusList = new List<String>()
+    {
+        "Open"
+        ,"In Progress"
+        ,"Closed"
+        //,"Withdrawn"
+    };
+
+    //Priority
+    public class Priority
+    {
+        public int PriorityId { get; set; }
+        public string PriorityName { get; set; }
+    }
+    IEnumerable<Priority> Priorities = new[]
+    {
+        new Priority() { PriorityId = 1, PriorityName = "High" },
+        new Priority() { PriorityId = 2, PriorityName = "Medium" },
+        new Priority() { PriorityId = 3, PriorityName = "Low" }
+    };
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> { 
+        // "Add", "Update", "Cancel", 
+        "Search",//"ExcelExport","PdfExport"
+    };
+
+    // Mobile Responsive
+    private string? activeBreakpoint { get; set; }
+    private RowDirection rowDirection { get; set; }
+
+    #endregion ======= DECLARATIONS =========
+
+    #region ========== GRID CRUD LOGIC ===============
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading=true;
+        VisibleProp = true;
+
+        tktCategoryLookupData = await _tktCategoryRepository.GetLookup();
+
+        await GetCurrentAndAllUsers();
+
+        await LoadRecord();
+        // Load lookup data for TktCategory
+
+        VisibleProp = false;
+        IsLoading=false;
+    }
+
+    private async Task onOnlyMyTicketsChange(Microsoft.AspNetCore.Components.ChangeEventArgs args)
+    {
+        await LoadRecord();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await LoadTicketGridData();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task LoadTicketGridData()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        var authState = await AuthenticationState; //Check if the user is System Admin
+        if (authState.User.IsInRole("SystemAdmin"))
+        {
+            showOnlySystemAdminComponents = true;
+        }
+        
+        if (authState.User.IsInRole("CollageAdmin"))
+        {
+            showCollageAdminComponents = true;
+        }
+
+
+        if(onlyShowMyTickets)
+        {
+            IEnumerable<TktTicketDTO> unorderedTicketData_Active = await _tktTicketRepository.GetAllAssignedOrRaisedbyUserId_Active(currentUserId);
+            gridData = unorderedTicketData_Active.OrderByDescending(o => o.CreatedDate).ToList();
+
+            IEnumerable<TktTicketDTO> unorderedTicketData_Closed = await _tktTicketRepository.GetAllAssignedOrRaisedbyUserId_Closed(currentUserId);
+            gridDataClosed = unorderedTicketData_Closed.OrderByDescending(o => o.CreatedDate).ToList();
+        }
+        else // show all records
+        {
+            IEnumerable<TktTicketDTO> unorderedTicketData_Active = await _tktTicketRepository.GetAll_Active();
+            gridData = unorderedTicketData_Active.OrderByDescending(o => o.CreatedDate).ToList();
+
+            IEnumerable<TktTicketDTO> unorderedTicketData_Closed = await _tktTicketRepository.GetAll_Closed();
+            gridDataClosed = unorderedTicketData_Closed.OrderByDescending(o => o.CreatedDate).ToList();
+        }
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<TktTicketDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.ToString() == "Add") // set default values when user add a new record.
+        {
+            args.Data.RaisedByUserId = currentUserId; // default to current user
+            args.Data.AssignedToUserId = currentUserId; // default to current user
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if(args.Action == "Add")
+            {
+                // default values
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                args.Data.CreatedDate = DateTime.UtcNow.AddHours(8);
+
+                await _tktTicketRepository.Create(args.Data);
+            }
+            else if(args.Action == "Edit")
+            {
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                if(args.Data.Status == "Closed")
+                {
+                    args.Data.IsClosed = true;
+                }
+
+                else 
+                {
+                    args.Data.IsClosed = false;
+                }
+
+                var assignedUser = await _tktCategoryRepository.GetById(args.Data.TktCategoryId);
+                args.Data.AssignedToUserId = assignedUser.AspNetUserId_PIC;
+
+                await _tktTicketRepository.Update(args.Data);
+                await _jsRuntime.ToastrSuccess("Data edited successfully!");
+                StateHasChanged();
+
+            }
+            //gridData = gridData.Append(args.Data).ToList(); // Update GridData list
+            //StateHasChanged();
+            //SfTicketGrid?.Refresh();// Refresh SfGrid
+            //SfTicketGridClosed?.Refresh();// Refresh SfGrid
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<TktTicketDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) 
+            || args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Refresh))
+        {
+            if (args.Action == "Add")
+            {
+                await LoadTicketGridData();
+                SfTicketGrid?.Refresh();
+            }
+
+            else if (args.Action == "Edit")
+            {
+                await LoadTicketGridData();
+                SfTicketGrid?.Refresh();
+                SfTicketGridClosed?.Refresh();
+            }
+        } 
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<TktTicketDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach (TktTicketDTO obj in addedRecords)
+        {
+            await _tktTicketRepository.Create(obj);
+        }
+        foreach (TktTicketDTO obj in updatedRecords)
+        {
+            await _tktTicketRepository.Update(obj);
+        }
+        foreach (TktTicketDTO obj in deletedRecords)
+        {
+            await _tktTicketRepository.Delete(obj.Id);
+        }
+
+    }
+
+    #endregion ========== GRID CRUD LOGIC ===============
+
+    #region ========== GRID TOOLS =============
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTicketGrid.ExportToExcelAsync();
+
+        }
+        else if(args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTicketGrid.ExportToPdfAsync();
+        }
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<TktTicketDTO> args)
+    {
+        if(args.CommandColumn.ButtonOption.Content == "O1")
+        {
+            Console.Write("Custom Operation 1");
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private string GetDialogHeaderText(TktTicketDTO obj)
+    {
+        if(obj.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Issue";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {obj.Title}";
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfTicketGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        Console.WriteLine("Save method triggered"); 
+        await SfTicketGrid.EndEditAsync();
+    }
+
+    #endregion ========== GRID TOOLS =============
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<TktTicketDTO> Args)
+    {
+        selectedRowData = Args.Data.Title;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _tktTicketRepository.Delete((int)selectedRowId);   // delete from appropriate repository
+        await confirmDeleteDialog.HideAsync();
+        await LoadTicketGridData();                              // reload data for the SfGrid
+        SfTicketGrid?.Refresh();
+        enableDeleteConfirmation = true;
+
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        //// Get a list of all users
+        //List<UserLookup> userListUnsorted = new List<UserLookup>();
+        //foreach (IdentityUser u in UserManager.Users)
+        //{
+        //    UserLookup ulk = new UserLookup();
+        //    ulk.AssignedToUserId = new Guid(u.Id);
+        //    ulk.Email = u.Email;
+        //    userListUnsorted.Add(ulk);
+        //}
+        //UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+    #endregion USER MANAGEMENT
+
+}
+

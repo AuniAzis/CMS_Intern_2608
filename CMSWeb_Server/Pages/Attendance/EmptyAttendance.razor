@@ -1,0 +1,112 @@
+@page "/attendance/empty"
+
+@inject IAttendanceScheduleRepository _attendanceScheduleRepository
+@inject IClassRepository _class_repository
+@inject ISemesterRepository _semesterRepository
+@inject IUserRepository _userRepository
+@inject NavigationManager _navigationManager
+
+<h3>Classes Without Any Attendance Sessions - @currentSemesterName</h3>
+
+<div style="max-width:1200px">
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else if (ClassesWithoutSchedules == null || !ClassesWithoutSchedules.Any())
+    {
+        <div class="alert alert-success">All classes in @currentSemesterName have at least one attendance session created.</div>
+        <NavLink href="class" class="btn btn-secondary">Back to class list</NavLink>
+    }
+    else
+    {
+        <SfGrid TItem="ClassWithoutScheduleRow" DataSource="ClassesWithoutSchedules" AllowSorting="true" AllowExcelExport="true" AllowPdfExport="true" AllowFiltering="true" @ref="SfTableGrid" Toolbar="@toolbar">
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            <GridColumns>
+                <GridColumn HeaderText="#" Type="ColumnType.Number" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" AutoFit="true">
+                    <Template>
+                        @{ var idx = ClassesWithoutSchedules.IndexOf(context as ClassWithoutScheduleRow) + 1; } @idx
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(ClassWithoutScheduleRow.ClassName) HeaderText="Class"></GridColumn>
+                <GridColumn Field=@nameof(ClassWithoutScheduleRow.Lecturer) HeaderText="Lecturer" Width="220"></GridColumn>
+                <GridColumn HeaderText="Actions" Width="140">
+                    <Template>
+                        @{ var row = context as ClassWithoutScheduleRow; }
+                        <button class="btn btn-sm btn-primary" title="Open attendance" @onclick="() => NavigateToAttendanceList(row!.ClassId)">Open</button>
+                    </Template>
+                </GridColumn>
+            </GridColumns>
+        </SfGrid>
+        <br />
+        <NavLink href="class" class="btn btn-secondary">Back to class list</NavLink>
+    }
+</div>
+
+@code {
+    private SfGrid<ClassWithoutScheduleRow>? SfTableGrid { get; set; }
+    public List<ClassWithoutScheduleRow> ClassesWithoutSchedules { get; set; } = new();
+    public bool IsLoading { get; set; }
+    private string currentSemesterName = "Current Semester";
+
+    private List<object> toolbar = new() { "Search", "ExcelExport", "PdfExport" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        // Get current semester
+        var currentSemester = await _semesterRepository.GetCurrentSem();
+        if (currentSemester == null)
+        {
+            IsLoading = false;
+            return;
+        }
+        currentSemesterName = currentSemester.Name;
+
+        // Get all classes and filter to current semester only
+        var allClasses = await _class_repository.GetAll();
+        var currentSemClasses = allClasses.Where(c => c.SemesterId == currentSemester.Id).ToList();
+
+        foreach (var cls in currentSemClasses)
+        {
+            var schedules = await _attendanceScheduleRepository.GetAllByClassId(cls.Id);
+            if (schedules == null || !schedules.Any())
+            {
+                string lecturerName = string.IsNullOrWhiteSpace(cls.DerivedName)
+                    ? await _userRepository.GetDerivedName(cls.LecturerId)
+                    : cls.DerivedName;
+
+                ClassesWithoutSchedules.Add(new ClassWithoutScheduleRow
+                {
+                    ClassId = cls.Id,
+                    ClassName = cls.Name,
+                    CourseName = cls.Course != null ? cls.Course.Name : cls.ClassName ?? cls.Name,
+                    CourseCode = cls.Code,
+                    Lecturer = lecturerName
+                });
+            }
+        }
+
+        ClassesWithoutSchedules = ClassesWithoutSchedules
+            .OrderBy(c => c.CourseName)
+            .ThenBy(c => c.ClassName)
+            .ToList();
+
+        IsLoading = false;
+    }
+
+    private void NavigateToAttendanceList(int classId)
+    {
+        _navigationManager.NavigateTo("attendance/" + classId);
+    }
+
+    public class ClassWithoutScheduleRow
+    {
+        public int ClassId { get; set; }
+        public string ClassName { get; set; }
+        public string CourseName { get; set; }
+        public string CourseCode { get; set; }
+        public string Lecturer { get; set; }
+    }
+}

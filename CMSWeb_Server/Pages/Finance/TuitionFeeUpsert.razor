@@ -1,0 +1,302 @@
+@page "/finance/tuitionfee/create"
+@page "/finance/tuitionfee/edit/{id:int}"
+
+@inject ITuitionFeeRepository _tuitionFeeRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ISemesterRepository _semesterRepository
+
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+
+@attribute [Authorize(Roles = "Finance, Registry, SystemAdmin")]
+
+<div class="container-fluid" style="max-width: 900px;">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="text-primary mb-1">
+                <span class="oi oi-dollar me-2"></span>
+                @(Id != 0 ? "Edit Tuition Fee" : "New Tuition Fee")
+            </h4>
+            <p class="text-muted mb-0" style="font-size: 0.85rem;">
+                @(Id != 0 ? "Update the tuition fee details below" : "Set up a new tuition fee record")
+            </p>
+        </div>
+        <NavLink href="finance/tuitionfee" class="btn btn-outline-secondary btn-sm">
+            <span class="oi oi-arrow-left me-1"></span> Back to List
+        </NavLink>
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="text-center py-5">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-sm border-0">
+            <div class="card-body p-4">
+                <EditForm Model="TuitionFee" OnValidSubmit="UpsertRecord">
+                    <DataAnnotationsValidator />
+
+                    @* ?? Section: Programme ?? *@
+                    <h6 class="text-uppercase text-muted fw-bold mb-3" style="font-size: 0.8rem; letter-spacing: 0.05em;">
+                        <span class="oi oi-book me-1"></span> Programme
+                    </h6>
+
+                    <div class="row mb-4">
+                        <div class="col-md-8">
+                            <SfDropDownList Placeholder="Select Programme" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@TuitionFee.ProgrammeId" ID="ProgrammeId"
+                                            DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                                            AllowFiltering="true"
+                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            PopupWidth="auto"
+                                            TValue="int">
+                                <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                            <ValidationMessage For="() => TuitionFee.ProgrammeId"></ValidationMessage>
+                        </div>
+                    </div>
+
+                    <hr class="my-3" />
+
+                    @* ?? Section: Fee Basis ?? *@
+                    <h6 class="text-uppercase text-muted fw-bold mb-3" style="font-size: 0.8rem; letter-spacing: 0.05em;">
+                        <span class="oi oi-calendar me-1"></span> Fee Basis
+                    </h6>
+
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <div class="d-flex gap-4">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="feeBasis" id="feeBasisSemester"
+                                           checked="@(useStartingSemester)" @onchange="@(() => SetFeeBasis(true))" />
+                                    <label class="form-check-label" for="feeBasisSemester">Starting Semester</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="feeBasis" id="feeBasisDate"
+                                           checked="@(!useStartingSemester)" @onchange="@(() => SetFeeBasis(false))" />
+                                    <label class="form-check-label" for="feeBasisDate">Effective Date</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row mb-4">
+                        @if (useStartingSemester)
+                        {
+                            <div class="col-md-6">
+                                <SfDropDownList Placeholder="Starting Semester" FloatLabelType="@FloatLabelType.Auto"
+                                                @bind-Value="@TuitionFee.StartingSemesterId" ID="StartingSemesterId"
+                                                DataSource="semesterLookupData" TItem="SemesterLookup"
+                                                AllowFiltering="true"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                TValue="int?">
+                                    <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                                    </DropDownListFieldSettings>
+                                </SfDropDownList>
+                                <small class="text-muted">Select the semester from which this fee rate applies</small>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="col-md-4">
+                                <SfDatePicker Placeholder="Effective Date" FloatLabelType="@FloatLabelType.Auto"
+                                              @bind-Value="@TuitionFee.EffectiveDate"
+                                              Format="dd/MM/yyyy">
+                                </SfDatePicker>
+                                <small class="text-muted">Select the date from which this fee rate applies</small>
+                            </div>
+                        }
+                    </div>
+
+                    <hr class="my-3" />
+
+                    @* ?? Section: Fee Details ?? *@
+                    <h6 class="text-uppercase text-muted fw-bold mb-3" style="font-size: 0.8rem; letter-spacing: 0.05em;">
+                        <span class="oi oi-spreadsheet me-1"></span> Fee Details
+                    </h6>
+
+                    <div class="row mb-4">
+                        <div class="col-md-4">
+                            <SfNumericTextBox Placeholder="Total Fee Amount (RM)" FloatLabelType="@FloatLabelType.Auto"
+                                              @bind-Value="@TuitionFee.FeeAmount"
+                                              Format="N2"
+                                              Min="0"
+                                              ShowSpinButton="false">
+                            </SfNumericTextBox>
+                            <ValidationMessage For="() => TuitionFee.FeeAmount"></ValidationMessage>
+                        </div>
+                        <div class="col-md-4">
+                            <SfNumericTextBox Placeholder="Fee Per Credit (RM)" FloatLabelType="@FloatLabelType.Auto"
+                                              @bind-Value="@TuitionFee.FeePerCredit"
+                                              Format="N2"
+                                              Min="0"
+                                              ShowSpinButton="false">
+                            </SfNumericTextBox>
+                            <small class="text-muted">For retake course fee calculation</small>
+                            <ValidationMessage For="() => TuitionFee.FeePerCredit"></ValidationMessage>
+                        </div>
+                    </div>
+
+                    <div class="row mb-4">
+                        <div class="col-md-8">
+                            <SfTextBox Placeholder="Description (optional)" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@TuitionFee.Description"
+                                       Multiline="true">
+                            </SfTextBox>
+                            <ValidationMessage For="() => TuitionFee.Description"></ValidationMessage>
+                        </div>
+                    </div>
+
+                    <hr class="my-3" />
+
+                    @* ?? Section: Status ?? *@
+                    <div class="row mb-4">
+                        <div class="col-md-6">
+                            <SfCheckBox Label="Active" @bind-Checked="@TuitionFee.IsActive"></SfCheckBox>
+                        </div>
+                    </div>
+
+                    @* ?? Actions ?? *@
+                    <div class="d-flex gap-2 pt-2">
+                        <button class="btn btn-primary">
+                            <span class="oi oi-check me-1"></span> @SaveOrUpdateCaption
+                        </button>
+                        <NavLink href="finance/tuitionfee" class="btn btn-outline-secondary">Cancel</NavLink>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private TuitionFeeDTO TuitionFee = new TuitionFeeDTO();
+    private bool useStartingSemester = true;
+
+    public IEnumerable<ProgrammeLookup> programmeLookupData { get; set; } = new List<ProgrammeLookup>();
+    public IEnumerable<SemesterLookup> semesterLookupData { get; set; } = new List<SemesterLookup>();
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await GetCurrentUser();
+        await LoadLookupData();
+
+        if (Id != 0)
+        {
+            SaveOrUpdateCaption = "Update";
+            TuitionFee = await _tuitionFeeRepository.Get(Id);
+            if (TuitionFee.EffectiveDate.HasValue && !TuitionFee.StartingSemesterId.HasValue)
+            {
+                useStartingSemester = false;
+            }
+        }
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private void SetFeeBasis(bool useSemester)
+    {
+        useStartingSemester = useSemester;
+        if (useSemester)
+        {
+            TuitionFee.EffectiveDate = null;
+        }
+        else
+        {
+            TuitionFee.StartingSemesterId = null;
+        }
+    }
+
+    private async Task LoadLookupData()
+    {
+        programmeLookupData = await _programmeRepository.GetLookup_IsActive();
+        semesterLookupData = await _semesterRepository.GetLookup();
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (useStartingSemester && (!TuitionFee.StartingSemesterId.HasValue || TuitionFee.StartingSemesterId == 0))
+        {
+            await _jsRuntime.ToastrError("Please select a starting semester.");
+            return;
+        }
+        if (!useStartingSemester && !TuitionFee.EffectiveDate.HasValue)
+        {
+            await _jsRuntime.ToastrError("Please select an effective date.");
+            return;
+        }
+
+        if (TuitionFee.Id == 0)
+        {
+            if (useStartingSemester && TuitionFee.StartingSemesterId.HasValue)
+            {
+                var existing = await _tuitionFeeRepository.GetByProgrammeAndSemester(TuitionFee.ProgrammeId, TuitionFee.StartingSemesterId.Value);
+                if (existing != null && existing.Id != 0)
+                {
+                    await _jsRuntime.ToastrError("A tuition fee record for this programme and starting semester already exists.");
+                    return;
+                }
+            }
+
+            TuitionFee.CreatedByUserId = currentUserId;
+            TuitionFee.CreatedDate = DateTime.UtcNow.AddHours(8);
+            TuitionFee = await _tuitionFeeRepository.Create(TuitionFee);
+            Id = TuitionFee.Id;
+            SaveOrUpdateCaption = "Update";
+            await _jsRuntime.ToastrSuccess("Tuition fee record created successfully.");
+            StateHasChanged();
+        }
+        else
+        {
+            if (useStartingSemester && TuitionFee.StartingSemesterId.HasValue)
+            {
+                var existing = await _tuitionFeeRepository.GetByProgrammeAndSemester(TuitionFee.ProgrammeId, TuitionFee.StartingSemesterId.Value);
+                if (existing != null && existing.Id != 0 && existing.Id != TuitionFee.Id)
+                {
+                    await _jsRuntime.ToastrError("A tuition fee record for this programme and starting semester already exists.");
+                    return;
+                }
+            }
+
+            TuitionFee.UpdatedByUserId = currentUserId;
+            TuitionFee.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            await _tuitionFeeRepository.Update(TuitionFee);
+            await _jsRuntime.ToastrSuccess("Tuition fee record updated successfully.");
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        if (currentUser != null)
+        {
+            currentUserId = new Guid(currentUser.Id);
+            currentUserEmail = currentUser.Email;
+        }
+    }
+    #endregion USER MANAGEMENT
+}

@@ -1,0 +1,9 @@
+{
+  "profiles": {
+    "CMS_Functions": {
+      "commandName": "Project",
+      "commandLineArgs": "--port 7139",
+      "launchBrowser": false
+    }
+  }
+}

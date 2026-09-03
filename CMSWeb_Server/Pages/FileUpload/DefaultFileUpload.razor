@@ -1,0 +1,182 @@
+﻿@page "/admin/uploadfile"
+
+@inject IFileStorageRepository _fileStorageRepository
+@inject IUserRepository _userRepository
+@inject IJSRuntime _jsRuntime
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@using System.Text.RegularExpressions
+
+<h3>Default File Upload</h3>
+
+<div class="form-group">
+
+    <SfDropDownList DataSource="FileList" TItem="string" TValue="string" AllowFiltering="true"
+                    Placeholder="File name"
+                    @bind-Value ="FileName"
+                    FloatLabelType="@FloatLabelType.Auto"
+                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+    </SfDropDownList>
+
+    @if (!bClearInputFile)
+    {
+        
+        <div class="row">
+            <div class="col-md-12">
+                <label>Upload File </label>
+                <InputFile OnChange="LoadFiles"></InputFile>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    public IEnumerable<FileStorageDTO> FileData { get; set; } = new List<FileStorageDTO>();
+    private FileStorageDTO File = new FileStorageDTO();
+
+    private string FileName { get; set; }
+    private bool bClearInputFile = false;
+    IEnumerable<String> FileList = new List<String>()
+    {
+        "VCLG STUDENT HANDBOOK.pdf",
+        "Semester Calendar Student.pdf",
+        "Academic Calendar.pdf",
+        "Timetable.pdf",
+        "VCLG Staff Directories.pdf",
+        "ViTrox College Library Information.pdf",
+        "Handbook For Clubs Societies and Organizing Student Activities.pdf",
+        "DMTE Programme Handbook.pdf",
+        "DEEE Programme Handbook.pdf", 
+        "DBS Programme Handbook.pdf",
+        "DCS Programme Handbook.pdf",
+        "DMTE Timetable.pdf",
+        "DEEE Timetable.pdf",
+        "DBS Timetable.pdf",
+        "DCS Timetable.pdf",
+        "Customer Feedback Form.pdf",
+        "Student Data Protection Act Acknowledgement.pdf"
+    };
+
+
+    protected override async Task OnInitializedAsync()
+    {
+        await GetCurrentAndAllUsers();
+        await LoadRecord();
+    }
+
+    private async Task LoadRecord()
+    {
+
+    }
+
+
+    #region File Upload
+    private async Task LoadFiles(InputFileChangeEventArgs e)
+    {
+        var uplaodfileName = SanitizeFormalName(e.File.Name); // removes special characters such as "/"
+        foreach (var file in e.GetMultipleFiles())
+        {
+            if (file.Size > 2097152) // 2 MB in bytes
+            {
+                await _jsRuntime.ToastrError("File size exceeds 2 MB. Please upload a smaller file.");
+                return;
+            }
+
+            var fileInfo = new System.IO.FileInfo(file.Name);
+
+            //string newName = file.Name.Replace(" ", "_");
+            //file.Name = newName;
+            // System.IO.FileInfo fileInfo = new System.IO.FileInfo(file.Name);
+            //FileName = file.Name;
+            //FileName = FileName.Replace(" ", "_");
+            var filename = fileInfo;
+
+            Console.WriteLine(filename);
+            if (fileInfo.Extension.ToLower() == ".pdf")
+            {
+                File.CreatedByUserId = currentUserId;
+                if (file.Name != FileName)
+                {
+                    await _jsRuntime.ToastrError("Not Same Name");
+                }
+                else
+                {
+                    await _fileStorageRepository.UploadToAzure(file);
+                    bClearInputFile = true;
+                    StateHasChanged();
+                    bClearInputFile = false;
+                    StateHasChanged();
+                    await _jsRuntime.ToastrSuccess("File uploaded");
+                }
+
+                //int isAvailable = FileData.Where(e => e.FileName == FileName).Count();
+               
+                                  
+                    
+                   
+                //}
+            }
+            else
+            {
+                await _jsRuntime.ToastrError("Please select .pdf file only");
+                bClearInputFile = true;
+                StateHasChanged();
+                bClearInputFile = false;
+                StateHasChanged();
+            }
+        }
+
+    }
+
+    public static string SanitizeFormalName(string name)
+    {
+        // Allow only letters, numbers, spaces, and selected safe characters
+        return Regex.Replace(name, "[^-a-zA-Z0-9 .,']", string.Empty);
+    }
+
+    #endregion File Upload
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private Guid HOPUserId;
+    private string HOPUserEmail = String.Empty;
+
+    class UserDropdownLookup
+    {
+        public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+        public string Email { get; set; }
+        public string Name { get; set; }
+    }
+
+    private List<UserDropdownLookup> UserIdEmailLookup = new List<UserDropdownLookup>();
+    private List<string> ListUserRole = new List<string>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users
+        List<UserDropdownLookup> userListUnsorted = new List<UserDropdownLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserDropdownLookup ulk = new UserDropdownLookup();
+            ulk.AssignedToUserId = new Guid(u.Id);
+            ulk.Email = u.Email;
+            userListUnsorted.Add(ulk);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+        
+    }
+   
+    #endregion USER MANAGEMENT
+
+}

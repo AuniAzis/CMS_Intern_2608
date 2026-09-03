@@ -1,0 +1,309 @@
+@page "/student/surveys"
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+@inject NavigationManager Navigation
+@inject ISemesterRepository SemesterRepository
+@inject ISSISurveyRepository SSISurveyRepository
+@inject ISSISurveyQuestionRepository SSISurveyQuestionRepository
+@inject ISSICategoryRepository SSICategoryRepository
+@inject ISSISurveyAnswerRepository SSISurveyAnswerRepository
+@inject IStudentRepository StudentRepository
+@inject IEnrollmentClassRepository EnrollmentClassRepository
+@inject IClassRepository ClassRepository
+@inject UserManager<IdentityUser> UserManager
+
+<PageTitle>Student Satisfication Index</PageTitle>
+
+<h3>Student Satisfication Index</h3>
+
+@if (IsLoading)
+{
+    <p>Loading...</p>
+}
+else if (CurrentStudent == null || CurrentStudent.Id <= 0)
+{
+    <p>Unable to determine current student.</p>
+}
+else
+{
+    <div class="row g-2 align-items-end mb-3">
+        <div class="col-md-6">
+            <label class="form-label">Semester</label>
+            <select class="form-select" value="@(SelectedSemesterId?.ToString() ?? string.Empty)" @onchange="async e => await OnSemesterChanged(e)">
+                <option value="">-- Select Semester --</option>
+                @foreach (var s in Semesters)
+                {
+                    <option value="@s.SemesterId">@s.Name</option>
+                }
+            </select>
+        </div>
+    </div>
+
+    @if (SelectedSemesterId == null)
+    {
+        <p>Please select a semester.</p>
+    }
+    else
+    {
+        <div class="row">
+            <div class="col-lg-6 mb-3">
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title">Academic Support Services</h5>
+                        @if (!SupportSurveys.Any())
+                        {
+                            <p class="text-muted">No Academic Support Services surveys available.</p>
+                        }
+                        else
+                        {
+                            <ul class="list-group list-group-flush">
+                                @foreach (var row in SupportSurveys)
+                                {
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <div>
+                                            <div class="fw-semibold">@row.Survey.Title</div>
+                                            <div class="text-muted" style="font-size:0.9rem">@row.SemesterName</div>
+                                            @if (row.IsSubmitted)
+                                            {
+                                                <div class="text-muted" style="font-size:0.85rem">Submitted</div>
+                                            }
+                                            else if (row.IsSurveyEnded)
+                                            {
+                                                <div class="text-danger" style="font-size:0.85rem">Survey period has ended</div>
+                                            }
+                                            else if (!row.IsSurveyStarted)
+                                            {
+                                                <div class="text-warning" style="font-size:0.85rem">Survey not yet started</div>
+                                            }
+                                        </div>
+                                        <button class="btn btn-sm btn-primary" disabled="@(row.IsSubmitted || !row.IsSurveyActive)" @onclick="() => OpenSupportSurvey(row.SemesterId)">Open</button>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-6 mb-3">
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title">ViTrox College Academic Evaluation</h5>
+                        @if (!NonSupportSurveys.Any())
+                        {
+                            <p class="text-muted">No ViTrox College Academic Evaluation available.</p>
+                        }
+                        else
+                        {
+                            <ul class="list-group list-group-flush">
+                                @foreach (var row in NonSupportSurveys)
+                                {
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <div>
+                                            <div class="fw-semibold">@row.Survey.Title</div>
+                                            <div class="text-muted" style="font-size:0.9rem">@row.SemesterName</div>
+                                            @if (row.IsSubmitted)
+                                            {
+                                                <div class="text-muted" style="font-size:0.85rem">Submitted</div>
+                                            }
+                                            else if (row.IsSurveyEnded)
+                                            {
+                                                <div class="text-danger" style="font-size:0.85rem">Survey period has ended</div>
+                                            }
+                                            else if (!row.IsSurveyStarted)
+                                            {
+                                                <div class="text-warning" style="font-size:0.85rem">Survey not yet started</div>
+                                            }
+                                        </div>
+                                        <button class="btn btn-sm btn-primary" disabled="@(row.IsSubmitted || !row.IsSurveyActive)" @onclick="() => OpenNonSupportSurvey(row.SemesterId)">Open</button>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private bool IsLoading = true;
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private Guid _currentUserId;
+    private string _currentUserEmail = string.Empty;
+
+    private StudentDTO? CurrentStudent;
+
+    private List<SemesterLookup> Semesters = new();
+    private int? SelectedSemesterId;
+
+    private List<SurveyRow> SupportSurveys = new();
+    private List<SurveyRow> NonSupportSurveys = new();
+
+    private HashSet<int> _enrolledSemesterIds = new();
+    private HashSet<int> _selectedSemesterEnrolledClassIds = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        await InitializeUserContext();
+
+        if (!string.IsNullOrWhiteSpace(_currentUserEmail))
+        {
+            CurrentStudent = await StudentRepository.GetByStudentVitroxEmail(_currentUserEmail);
+        }
+
+        await LoadSemestersWithEnrollments();
+
+        // Default: pick latest enrolled semester
+        SelectedSemesterId = Semesters.FirstOrDefault()?.SemesterId;
+
+        await LoadSurveys();
+
+        IsLoading = false;
+    }
+
+    private async Task LoadSemestersWithEnrollments()
+    {
+        Semesters.Clear();
+        _enrolledSemesterIds.Clear();
+
+        if (CurrentStudent == null || CurrentStudent.Id <= 0)
+        {
+            return;
+        }
+
+        var enrollments = (await EnrollmentClassRepository.GetAllEnrollmentByStudentId(CurrentStudent.Id)).ToList();
+        if (!enrollments.Any())
+        {
+            return;
+        }
+
+        // Resolve semester ids from the classes the student is enrolled in
+        var classIds = enrollments.Select(e => e.ClassId).Distinct().ToList();
+        var classSemesterIds = new HashSet<int>();
+        foreach (var classId in classIds)
+        {
+            var cls = await ClassRepository.Get(classId);
+            if (cls?.SemesterId != null)
+            {
+                classSemesterIds.Add(cls.SemesterId);
+            }
+        }
+
+        _enrolledSemesterIds = classSemesterIds;
+
+        // Filter semester dropdown to only semesters that have enrolled classes
+        var allSemesters = (await SemesterRepository.GetLookup()).OrderByDescending(s => s.SemesterId).ToList();
+        Semesters = allSemesters.Where(s => _enrolledSemesterIds.Contains(s.SemesterId)).ToList();
+    }
+
+    private async Task InitializeUserContext()
+    {
+        var principal = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(principal);
+        _currentUserId = new Guid(currentUser!.Id);
+        _currentUserEmail = currentUser.Email ?? string.Empty;
+    }
+
+    private async Task OnSemesterChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedSemesterId = int.TryParse(e.Value?.ToString(), out var semId) ? semId : null;
+        await LoadSurveys();
+        StateHasChanged();
+    }
+
+    private async Task LoadSurveys()
+    {
+        SupportSurveys.Clear();
+        NonSupportSurveys.Clear();
+        _selectedSemesterEnrolledClassIds.Clear();
+
+        if (SelectedSemesterId == null || CurrentStudent == null || CurrentStudent.Id <= 0)
+        {
+            return;
+        }
+
+        // Get enrolled classes for the selected semester (used to determine non-support submission)
+        var enrollments = (await EnrollmentClassRepository.GetAllEnrollmentByStudentId(CurrentStudent.Id)).ToList();
+        var distinctClassIds = enrollments.Select(e => e.ClassId).Distinct().ToList();
+        foreach (var classId in distinctClassIds)
+        {
+            var cls = await ClassRepository.Get(classId);
+            if (cls != null && cls.SemesterId == SelectedSemesterId.Value)
+            {
+                _selectedSemesterEnrolledClassIds.Add(classId);
+            }
+        }
+
+        var now = DateTime.UtcNow.AddHours(8); // Malaysia time
+        var allSurveys = (await SSISurveyRepository.GetAll())
+            .Where(s => s.SemId == SelectedSemesterId.Value)
+            .ToList();
+
+        var categories = (await SSICategoryRepository.GetAll()).ToList();
+        var supportCategoryIds = categories.Where(c => c.Support).Select(c => c.Id).ToHashSet();
+
+        foreach (var survey in allSurveys)
+        {
+            var questions = (await SSISurveyQuestionRepository.GetBySurveyId(survey.Id)).ToList();
+
+            var hasSupport = questions.Any(q => supportCategoryIds.Contains(q.SSICategoryId));
+            var hasNonSupport = questions.Any(q => !supportCategoryIds.Contains(q.SSICategoryId));
+
+            var semName = Semesters.FirstOrDefault(x => x.SemesterId == survey.SemId)?.Name ?? survey.SemId.ToString();
+
+            // Check survey date validity
+            var isSurveyStarted = now >= survey.DateStart.Date;
+            var isSurveyEnded = now.Date > survey.DateEnd.Date;
+            var isSurveyActive = isSurveyStarted && !isSurveyEnded;
+
+            // Determine submission status
+            // Support: any answer exists for (survey, student)
+            bool supportSubmitted = false;
+            // Non-support: any answer exists for (survey, student) within the student's enrolled class ids for this semester
+            bool nonSupportSubmitted = false;
+
+            var existingAnswers = (await SSISurveyAnswerRepository.GetBySurveyStudent(survey.Id, CurrentStudent.Id)).ToList();
+            if (existingAnswers.Any())
+            {
+                supportSubmitted = existingAnswers.Any(a => a.ClassId == null || a.ClassId == 0);
+                nonSupportSubmitted = existingAnswers.Any(a => a.ClassId != null && _selectedSemesterEnrolledClassIds.Contains(a.ClassId.Value));
+
+                // Backward compatible: if support answers also store a class id, still treat as submitted
+                if (!supportSubmitted)
+                {
+                    supportSubmitted = existingAnswers.Any(a => a.ClassId == null);
+                }
+            }
+
+            if (hasSupport)
+            {
+                SupportSurveys.Add(new SurveyRow(survey, SelectedSemesterId.Value, semName, supportSubmitted, isSurveyStarted, isSurveyEnded, isSurveyActive));
+            }
+            if (hasNonSupport)
+            {
+                NonSupportSurveys.Add(new SurveyRow(survey, SelectedSemesterId.Value, semName, nonSupportSubmitted, isSurveyStarted, isSurveyEnded, isSurveyActive));
+            }
+        }
+
+        SupportSurveys = SupportSurveys.OrderByDescending(s => s.Survey.DateStart).ToList();
+        NonSupportSurveys = NonSupportSurveys.OrderByDescending(s => s.Survey.DateStart).ToList();
+    }
+
+    private void OpenSupportSurvey(int semesterId)
+    {
+        Navigation.NavigateTo($"/student/survey/{semesterId}");
+    }
+
+    private void OpenNonSupportSurvey(int semesterId)
+    {
+        Navigation.NavigateTo($"/student/survey-nonsupport/{semesterId}");
+    }
+
+    private sealed record SurveyRow(SSISurveyDTO Survey, int SemesterId, string SemesterName, bool IsSubmitted, bool IsSurveyStarted, bool IsSurveyEnded, bool IsSurveyActive);
+}

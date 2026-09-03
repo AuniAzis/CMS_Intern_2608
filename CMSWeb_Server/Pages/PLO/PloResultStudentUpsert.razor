@@ -1,0 +1,276 @@
+﻿@page "/ploresult/edit/{id:int}/{classid:int}"
+
+@inject IPloResultRepository _ploResultRepository
+@inject IClassRepository _classRepository
+@inject IStudentRepository _studentRepository
+@inject IPloTypeRepository _ploTypeRepository
+
+
+<h3>Plo Mark</h3>
+
+<div style="max-width:1100px">
+    <div class="row">
+        <h5>Student Name :  @Student.FormalName</h5>
+    </div>
+    <div class="row">
+        <h5>Student Id : @Student.StudentNumber </h5>
+    </div>
+    <div class="row">
+        <h5>Class :  @Class.Name</h5>
+    </div>
+    <br />
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else
+    {
+        <div>
+            <h5>Plo List</h5>
+
+            <SfGrid @ref="PloResultGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="PloResultData" Toolbar="@toolbar">
+
+                <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Dialog" AllowAdding="true" AllowEditing="true" AllowDeleting="true" Dialog="DialogParams">
+                    <Template>
+                        @{
+                            var PloResultDataEdit = (context as PloResultDTO);
+                            <div>
+                                <div class="form-row" style="display:none">
+                                    <div class="form-group col-md-6">
+                                        <SfNumericTextBox ID="OrderID" @bind-Value="@(PloResultDataEdit.Id)" Enabled="@((PloResultDataEdit.Id == null) ? true : false)"></SfNumericTextBox>
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfTextBox @bind-Value="@(PloResultDataEdit.PloCode)" Enabled="@((PloResultDataEdit.PloCode == null) ? true : false)" FloatLabelType="@FloatLabelType.Auto" Placeholder="PLO Code"></SfTextBox>
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfTextBox @bind-Value="@(PloResultDataEdit.PloTypeName)" Enabled="@((PloResultDataEdit.PloTypeName == null) ? true : false)" FloatLabelType="@FloatLabelType.Auto" Placeholder="PLO Type"></SfTextBox>
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfNumericTextBox @bind-Value="@(PloResultDataEdit.Percentage)" Enabled="@((PloResultDataEdit.Percentage == null) ? true : false)" FloatLabelType="@FloatLabelType.Auto" Placeholder="Weightage"></SfNumericTextBox>
+                                    </div>
+                                </div>
+
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfNumericTextBox TValue="double" Decimals="2" FloatLabelType="@FloatLabelType.Auto" Format="N2"
+                                                  Placeholder="Score" @bind-Value="@((context as PloResultDTO).Score)"
+                                                  ShowClearButton="true" ShowSpinButton="true"
+                                                  ValidateDecimalOnType="true">
+                                            <NumericTextBoxEvents TValue="double" ValueChange="stMarkerChange"></NumericTextBoxEvents>
+                                        </SfNumericTextBox>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                        @*<div class="form-row">
+                    <div class="form-group col-md-6">
+                    @{
+                    PloResultDataEdit.Result1st = IsFreightModified ? Freight : PloResultDataEdit.Result1st;
+                    IsFreightModified = false;
+                    }
+                    <SfNumericTextBox @ref="Numeric" ID="Result1st" @bind-Value="@(PloResultDataEdit.Result1st)" TValue="double"></SfNumericTextBox>
+                    </div>
+                    </div>*@
+                    </Template>
+                </GridEditSettings>
+
+                <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                        OnRecordClick="RecordClickHandler"
+                        OnActionBegin="ActionBeginHandler"
+                        OnActionComplete="ActionCompleteHandler"
+                        TValue="PloResultDTO">
+                </GridEvents>
+
+                <GridColumns>
+                    <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(PloResultDTO.Id) HeaderText="ID" Width="30"></GridColumn>
+                    <GridColumn AllowEditing="false" Field=@nameof(PloResultDTO.PloCode) HeaderText="PLO Code" Width="80" TextAlign="TextAlign.Center"></GridColumn>
+                    <GridColumn AllowEditing="false" Field=@nameof(PloResultDTO.PloTypeName) HeaderText="PLO Type" Width="80" TextAlign="TextAlign.Center"></GridColumn>
+                    <GridColumn AllowEditing="false" Field=@nameof(PloResultDTO.Percentage) HeaderText="Weightage" Width="90" TextAlign="TextAlign.Center"></GridColumn>
+                    @*<GridColumn AllowEditing="false" HeaderText="First Marker" Width="70" TextAlign="TextAlign.Center">*@
+                        @*<GridColumns>*@
+                            <GridColumn Field=@nameof(PloResultDTO.Score) HeaderText="Score" Width="80" TextAlign="TextAlign.Center" Format="N2"></GridColumn>
+                            <GridColumn Field=@nameof(PloResultDTO.Result) HeaderText="Score     %" Width="80" TextAlign="TextAlign.Center" Format="N2"></GridColumn>
+                        @*</GridColumns>*@
+                    @*</GridColumn>*@
+
+                    <GridColumn HeaderText="Actions" Width="60">
+                        <GridCommandColumns>
+                            <GridCommandColumn Type="CommandButtonType.Edit"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Delete"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-delete",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-update",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-cancel-icon",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                </GridColumns>
+            </SfGrid>
+
+        </div>
+    }
+    <br />
+    <NavLink href="@($"ploresultlist/{ClassId}")" class="btn btn-secondary">Back</NavLink>
+</div>
+
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    [Parameter]
+    public int ClassId { get; set; }
+
+    public SfGrid<PloResultDTO> PloResultGrid;
+    public IEnumerable<PloTypeLookup> ploTypeData { get; set; }
+    public IEnumerable<PloCourseDTO> PloData { get; set; } = new List<PloCourseDTO>();
+    public IEnumerable<PloResultDTO> PloResultData { get; set; } = new List<PloResultDTO>();
+
+    private PloResultDTO PloResult = new PloResultDTO();
+    private PloCourseDTO PloCourse = new PloCourseDTO();
+    private ClassDTO Class = new ClassDTO();
+    private StudentDTO Student = new StudentDTO();
+
+    public bool IsLoading { get; set; }
+    private double RowIndex { get; set; }
+    public double Freight { get; set; }
+    public double Score { get; set; }
+    public double Mark2nd { get; set; }
+    public double Mark3rd { get; set; }
+    SfNumericTextBox<double> Numeric { get; set; }
+    public bool IsFreightModified { get; set; }
+    private DialogSettings DialogParams = new DialogSettings { Width = "450px", Height = "550px", EnableResize = true };
+    private List<object> toolbar = new List<object>
+    {
+        "Search", "ExcelExport", "PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await LoadMainData();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task LoadMainData()
+    {
+        if (Id != 0)
+        {
+            Class = await _classRepository.Get(ClassId);
+            Student = await _studentRepository.Get(Id);
+            //ploTypeData = await _ploTypeRepository.GetLookup();
+            PloResultData = await _ploResultRepository.GetAllByClassStudentId(ClassId, Id);
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await PloResultGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await PloResultGrid.ExportToPdfAsync();
+        }
+    }
+
+    //private async Task OnQuantityChange(Syncfusion.Blazor.Inputs.ChangeEventArgs<double> args, int id)
+    //{
+    //    string a = "a";
+    //    string b = args.ToString();
+    //    Console.WriteLine(args.Value.ToString());
+    //    Console.WriteLine(RowIndex.ToString());
+    //    PloResult.Result1st = args.Value;
+    //    await PloResultGrid.UpdateCellAsync(RowIndex, "Percentage", 34.0);
+    //    Console.WriteLine(PloResult.Percentage.ToString());
+
+    //}
+
+
+    public void stMarkerChange(Syncfusion.Blazor.Inputs.ChangeEventArgs<double> args)
+    {
+
+        IsFreightModified = true;
+        Score = args.Value;
+        StateHasChanged();
+    }    
+
+    public void OnQuantityChange(Syncfusion.Blazor.Inputs.ChangeEventArgs<double> args)
+    {
+
+        IsFreightModified = true;
+        Freight = args.Value;
+        StateHasChanged();
+    }
+
+    public void RecordClickHandler(RecordClickEventArgs<PloResultDTO> args)
+    {
+        RowIndex = args.RowIndex;
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<PloResultDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _ploResultRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                args.Data.Result = Score / 100 * args.Data.Percentage;
+                await _ploResultRepository.Update(args.Data);
+            }
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<PloResultDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    PloResultData = await _ploResultRepository.GetAllByClassStudentId(ClassId, Id);
+                }
+                catch (Exception)
+                {
+                }
+                PloResultGrid?.Refresh();
+            }
+        }
+    }
+    //private async void OnMarkKeyIn()
+    //{
+    //    Console.WriteLine("okkk");
+    //}
+}

@@ -1,0 +1,283 @@
+﻿@page "/visitor"
+
+@inject IJSRuntime _jsRuntime
+@inject IVisitorEventRepository _visitorEventRepository
+@inject NavigationManager _navigationManager
+
+<h3>Visitor Registation List</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+        <div class="col-md-2">
+            <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+        </div>
+        <SfCheckBox Label="Pending Approval" @bind-Checked="@onlyShowPending" @onchange="onOnlyPendingChange"></SfCheckBox>
+        <br>
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+            DataSource="tableData" Toolbar="@toolbar">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"></GridEditSettings>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    CommandClicked="OnCommandClicked"
+                    TValue="VisitorEventDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(VisitorEventDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+                <GridColumn HeaderText="Event Name" Field="@nameof(VisitorEventDTO.VisitorEventName)"></GridColumn>
+                <GridColumn HeaderText="Date" Field="@nameof(VisitorEventDTO.StartDate)" Format="d/M/yyyy"></GridColumn>
+
+                <GridColumn HeaderText="Purpose" Field="@nameof(VisitorEventDTO.VisitPurpose)"></GridColumn>
+                
+                <GridForeignColumn HeaderText="Time Frame" TValue="VisitorTime"
+                               Field="@nameof(VisitorEventDTO.TimeFrame)"
+                               ForeignDataSource="TimeFrameData"
+                               ForeignKeyValue="VisitorTimeText" Width="130px">
+                </GridForeignColumn>
+                
+                <GridForeignColumn HeaderText="Status" TValue="VisitorStatus"
+                               Field="@nameof(VisitorEventDTO.Status)"
+                               ForeignDataSource="StatusData"
+                               ForeignKeyValue="VisitorStatusText" Width="130px">
+                </GridForeignColumn>
+                <GridColumn HeaderText="Approval" Width="130px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Approve", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+                <GridColumn HeaderText="Edit Visitor" Width="130px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+                @*<GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-delete",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-update",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-cancel-icon",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>*@
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private SfGrid<VisitorEventDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<VisitorEventDTO> tableData { get; set; }
+    public List<VisitorTime> VisitorTimeData { get; set; }
+    public IEnumerable<VisitorTime> TimeFrameData { get; set; }
+    public IEnumerable<VisitorStatus> StatusData { get; set; }
+    //Define toolbar items
+    private List<object> toolbar = new List<object>
+    {
+        "Add", "Update", "Cancel", "Search", "ExcelExport", "PdfExport"
+    };
+
+    private bool VisibleProp { get; set; }
+    private bool onlyShowPending = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        TimeFrameData = new List<VisitorTime>
+        {
+            new VisitorTime { TimeFrame = 1, VisitorTimeText = "Morning" },
+            new VisitorTime { TimeFrame = 2, VisitorTimeText = "Afternoon" },
+            new VisitorTime { TimeFrame = 3, VisitorTimeText = "Full" }
+        };        
+        StatusData = new List<VisitorStatus>
+        {
+            new VisitorStatus { Status = 0, VisitorStatusText = "Pending" },
+            new VisitorStatus { Status = 1, VisitorStatusText = "Approved" },
+            new VisitorStatus { Status = 2, VisitorStatusText = "Rejected" }
+        };
+        //await LoadTEst();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    private async Task onOnlyPendingChange(Microsoft.AspNetCore.Components.ChangeEventArgs args)
+    {
+        await LoadMainData();
+        // SfTableGrid.Refresh();  // no need to fresh
+    }
+
+    public async Task LoadMainData()
+    {
+        //tableData = await _visitorEventRepository.GetAll();
+        if(onlyShowPending)
+        {
+            tableData = await _visitorEventRepository.GetAllPending();
+        }
+        else
+        {
+            tableData = await _visitorEventRepository.GetAll();
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<VisitorEventDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _visitorEventRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                await _visitorEventRepository.Update(args.Data);
+            }
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<VisitorEventDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await LoadMainData();
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("visit/create");
+        //_navigationManager.NavigateTo("visitor/create");
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<VisitorEventDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "Approve")
+        {
+            _navigationManager.NavigateTo("visitor/approve/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "Edit")
+        {
+            _navigationManager.NavigateTo("visit/edit/" + args.RowData.Id);
+            //_navigationManager.NavigateTo("visitor/edit/" + args.RowData.Id);
+        }
+
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<VisitorEventDTO> Args)
+    {
+        selectedRowData = Args.Data.VisitorEventName;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _visitorEventRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    public class VisitorTime
+    {
+        public int TimeFrame { get; set; }
+        public string VisitorTimeText { get; set; }
+    }
+    
+    public class VisitorStatus
+    {
+        public int Status { get; set; }
+        public string VisitorStatusText { get; set; }
+    }
+    
+}
+

@@ -1,0 +1,863 @@
+@page "/attendance/letter-monitor"
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Linq
+@using CMS_Business.Services
+@using CMSWeb_Server.Helper
+@attribute [Authorize(Roles="SystemAdmin, Registry, HOP, HOS, Faculty, Exam, TeachingAsistant")] 
+
+@inject IClassRepository _classRepository
+@inject ISemesterRepository _semesterRepository
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IStudentRepository _studentRepository
+@inject IAttendanceLetterRepository _attendanceLetterRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager Nav
+@inject IExtendedEmailSender _extendedEmailSender
+@inject IProgrammeRepository _programmeRepository
+@inject ISchoolRepository _schoolRepository
+@inject IStaffRepository _staffRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IUserRepository _userRepository
+@inject IJSRuntime _jsRuntime
+@inject IAttendanceLetterPdfService _attendanceLetterPdfService
+
+<div class="card shadow-sm mb-4">
+    <div class="card-body pb-2">
+        <div class="d-flex align-items-center mb-1">
+            <i class="oi oi-envelope-closed text-primary me-2" style="font-size:1.5rem;"></i>
+            <h3 class="mb-0">Attendance Warning Letters - @currentSemesterName</h3>
+        </div>
+        @if (!string.IsNullOrEmpty(_hopProgrammeNames))
+        {
+            <p class="text-muted mb-2 ms-4">Programme: <strong>@_hopProgrammeNames</strong></p>
+        }
+    </div>
+</div>
+
+<div style="max-width:1400px">
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else if (!Rows.Any())
+    {
+        <div class="alert alert-info">No attendance records found.</div>
+    }
+    else
+    {
+        <div class="card shadow-sm mb-3">
+            <div class="card-body py-2">
+                <div class="row g-2 align-items-center">
+                    <div class="col-md-3">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text"><i class="oi oi-magnifying-glass"></i></span>
+                            <input type="text" class="form-control" placeholder="Student No..." @bind="SearchStudentNumber" @bind:event="oninput" />
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text"><i class="oi oi-person"></i></span>
+                            <input type="text" class="form-control" placeholder="Student Name..." @bind="SearchStudentName" @bind:event="oninput" />
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text"><i class="oi oi-book"></i></span>
+                            <input type="text" class="form-control" placeholder="Class..." @bind="SearchClassName" @bind:event="oninput" />
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <button class="btn btn-sm btn-outline-secondary" @onclick="ClearSearch"><i class="oi oi-x me-1"></i>Clear</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        var filteredRows = FilteredRows;
+        @if (!filteredRows.Any())
+        {
+            <div class="alert alert-warning">No records match your search.</div>
+        }
+        else
+        {
+        <div class="card shadow-sm">
+            <div class="card-body p-0">
+            <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead style="background-color:#f0f4f8;">
+                    <tr>
+                        <th class="text-center" style="width:40px;">#</th>
+                        <th>Student No</th>
+                        <th>Student Name</th>
+                        <th>Class</th>
+                        <th class="text-center">% Absent</th>
+                        <th class="text-center">Letters</th>
+                        <th>Sent By</th>
+                        <th class="text-center">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < filteredRows.Count; i++)
+                    {
+                        var row = filteredRows[i];
+                        var cssClass = CalcAbsentCss(row.PercentageAbsent);
+                        var pctText = row.PercentageAbsent.ToString("0.##");
+                        <tr>
+                            <td class="text-center text-muted">@(i + 1)</td>
+                            <td><code>@row.StudentNumber</code></td>
+                            <td class="fw-semibold">@row.StudentName</td>
+                            <td><small>@row.ClassName</small></td>
+                            <td class="text-center">
+                                <span class="badge rounded-pill @CalcAbsentBadge(row.PercentageAbsent)" style="font-size:0.85em;">@pctText %</span>
+                            </td>
+                            <td class="text-center">
+                                <div class="btn-group mb-1" role="group">
+                                    <button class="btn btn-sm btn-outline-secondary" disabled="@(IsLetterSendDisabled(row, LetterWarning1) || !LetterCanSend(row, LetterWarning1) || _sendingKey != null)" @onclick="() => SendLetter(row, LetterWarning1)">
+                                        @if (_sendingKey == $"{row.StudentId}-{row.ClassId}-{LetterWarning1}")
+                                        { <span class="spinner-border spinner-border-sm me-1"></span> }
+                                        WL1
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-warning" disabled="@(IsLetterSendDisabled(row, LetterWarning2) || !LetterCanSend(row, LetterWarning2) || _sendingKey != null)" @onclick="() => SendLetter(row, LetterWarning2)">
+                                        @if (_sendingKey == $"{row.StudentId}-{row.ClassId}-{LetterWarning2}")
+                                        { <span class="spinner-border spinner-border-sm me-1"></span> }
+                                        WL2
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger" disabled="@(IsLetterSendDisabled(row, LetterBarring) || !LetterCanSend(row, LetterBarring) || _sendingKey != null)" @onclick="() => SendLetter(row, LetterBarring)">
+                                        @if (_sendingKey == $"{row.StudentId}-{row.ClassId}-{LetterBarring}")
+                                        { <span class="spinner-border spinner-border-sm me-1"></span> }
+                                        Barring
+                                    </button>
+                                </div>
+                                @if (row.Letters.Any())
+                                {
+                                    <div class="mt-1">
+                                        @foreach (var log in row.Letters.OrderBy(l => l.SentDate))
+                                        {
+                                            <span class="badge @LetterBadgeCss(log.LetterType) me-1" title="@log.SentDate.ToString("dd MMM yyyy")">
+                                                <i class="oi oi-check me-1"></i>@log.LetterType � @log.SentDate.ToString("dd MMM yy")
+                                            </span>
+                                        }
+                                    </div>
+                                }
+                            </td>
+                            <td>
+                                <div class="small text-muted">
+                                    @foreach (var name in row.Letters.OrderBy(l => l.SentDate).Select(l => _userNameCache.GetValueOrDefault(l.SentByUserId, "-")).Distinct())
+                                    {
+                                        <div>@name</div>
+                                    }
+                                </div>
+                            </td>
+                            <td class="text-center">
+                                <div class="btn-group" role="group">
+                                    <button class="btn btn-sm btn-outline-primary" @onclick="() => GoReport(row)" title="View Report">
+                                        <i class="oi oi-bar-chart me-1"></i>Report
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => GoDetails(row)" title="View Details">
+                                        <i class="oi oi-list me-1"></i>Details
+                                    </button>
+                                </div>
+                                @if (ShowTriggerButton(row))
+                                {
+                                    <button class="btn btn-sm btn-outline-info" @onclick="() => TriggerHopReminder(row)" title="Send reminder to HOP">
+                                        <i class="oi oi-bell me-1"></i>Trigger
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            </div>
+            </div>
+        </div>
+        <div class="text-muted small mt-2 mb-3">Showing @filteredRows.Count of @Rows.Count record(s)</div>
+        }
+    }
+</div>
+
+@code {
+    private const string LetterWarning1 = "Warning1";
+    private const string LetterWarning2 = "Warning2";
+    private const string LetterBarring = "Barring";
+
+    public bool IsLoading { get; set; } = true;
+    private string currentSemesterName = "Semester";
+    private Guid currentUserId;
+    private AuthenticationState? _authState;
+    public List<LetterRow> Rows { get; set; } = new();
+    private Dictionary<Guid, string> _userNameCache = new();
+    private string _hopProgrammeNames = string.Empty;
+    private bool _isFacultyOnly = false;
+    private bool _isHop = false;
+    private bool _isFaculty = false;
+    private bool _isExam = false;
+    private bool _isAdmin = false;
+    private bool _isRegistry = false;
+    private bool _isHos = false;
+    private string? _sendingKey = null;
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private List<string> _registryEmails = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        _authState = await AuthenticationState;
+        var identityUser = await UserManager.GetUserAsync(_authState.User);
+        currentUserId = new Guid(identityUser.Id);
+
+        var isHop = _authState.User.IsInRole("HOP");
+        var isFaculty = _authState.User.IsInRole("Faculty");
+        var isAdmin = _authState.User.IsInRole("SystemAdmin");
+        var isRegistry = _authState.User.IsInRole("Registry");
+        var isHos = _authState.User.IsInRole("HOS");
+        var isExam = _authState.User.IsInRole("Exam");
+        var isTeachingAssistant = _authState.User.IsInRole("TeachingAsistant");
+
+        // SystemAdmin, Registry, Exam and TeachingAsistant always see all data, regardless of any other role held.
+        var viewsAllData = isAdmin || isRegistry || isExam || isTeachingAssistant;
+        var isFacultyOnly = isFaculty && !isHop && !isHos && !viewsAllData;
+
+        _isFacultyOnly = isFacultyOnly;
+        _isHop = isHop;
+        _isFaculty = isFaculty;
+        _isExam = isExam;
+        _isAdmin = isAdmin;
+        _isRegistry = isRegistry;
+        _isHos = isHos;
+
+        // Scope of visible data (only relevant when the user doesn't already view all data):
+        //  - HOS: every student enrolled in a programme belonging to their school(s)
+        //  - HOP: every student enrolled in their own programme(s)
+        //  - Faculty: every student enrolled in a class they personally teach
+        HashSet<int> hosStudentIds = new();
+        HashSet<int> hopStudentIds = new();
+
+        if (!viewsAllData)
+        {
+            if (isHos)
+            {
+                var allSchools = await _schoolRepository.GetAll();
+                var hosSchoolIds = allSchools.Where(s => s.HOSId == currentUserId).Select(s => s.Id).ToHashSet();
+                var allActiveProgrammes = await _programmeRepository.GetAllActive();
+                var hosProgrammes = allActiveProgrammes.Where(p => p.SchoolId.HasValue && hosSchoolIds.Contains(p.SchoolId.Value)).ToList();
+
+                foreach (var prog in hosProgrammes)
+                {
+                    var programmeEnrollments = await _enrollmentRepository.GetByProgrammeId(prog.Id);
+                    foreach (var e in programmeEnrollments.Where(e => e.Status == "Active" || e.Status == "Pending"))
+                    {
+                        hosStudentIds.Add(e.StudentId);
+                    }
+                }
+
+                AppendProgrammeNames(hosProgrammes.Select(p => p.Name));
+            }
+
+            if (isHop)
+            {
+                var hopProgrammes = (await _programmeRepository.GetAllActiveHop(currentUserId)).ToList();
+                foreach (var prog in hopProgrammes)
+                {
+                    var programmeEnrollments = await _enrollmentRepository.GetByProgrammeId(prog.Id);
+                    foreach (var e in programmeEnrollments.Where(e => e.Status == "Active" || e.Status == "Pending"))
+                    {
+                        hopStudentIds.Add(e.StudentId);
+                    }
+                }
+
+                AppendProgrammeNames(hopProgrammes.Select(p => p.Name));
+            }
+
+            // Shouldn't happen given this page's [Authorize] roles, but guard against a role combination that grants no scope at all.
+            if (!isHos && !isHop && !isFaculty) { IsLoading = false; return; }
+
+            // HOS/HOP roles held but resolved to no students, and Faculty doesn't apply either - nothing to show.
+            if ((isHos || isHop) && !hopStudentIds.Union(hosStudentIds).Any() && !isFaculty) { IsLoading = false; return; }
+        }
+
+        // Load registry emails for CC
+        var registryUsers = await UserManager.GetUsersInRoleAsync("Registry");
+        _registryEmails = registryUsers.Where(u => !string.IsNullOrWhiteSpace(u.Email)).Select(u => u.Email!).Distinct().ToList();
+
+        var sem = await _semesterRepository.GetCurrentSem();
+        if (sem == null || sem.Id == 0) { IsLoading = false; return; }
+        currentSemesterName = sem.Name;
+
+        var classes = await _classRepository.GetAll();
+        var semClasses = classes.Where(c => c.SemesterId == sem.Id).ToList();
+
+        var scopeStudentIds = hopStudentIds.Union(hosStudentIds).ToHashSet();
+        HashSet<int> taughtClassIds = new();
+
+        if (!viewsAllData)
+        {
+            if (isFaculty)
+            {
+                taughtClassIds = semClasses.Where(c => c.LecturerId == currentUserId
+                    || (c.SecondLecturerId.HasValue && c.SecondLecturerId.Value == currentUserId)
+                    || (c.SecondMarkerId.HasValue && c.SecondMarkerId.Value == currentUserId)
+                    || (c.CoachId.HasValue && c.CoachId.Value == currentUserId)).Select(c => c.Id).ToHashSet();
+            }
+
+            HashSet<int> scopeClassIds = new();
+            if (scopeStudentIds.Any())
+            {
+                // Get all classes these students are enrolled in via EnrollmentClass (any class, not just ones under their own programme/school)
+                var allEnrollmentClasses = await _enrollmentClassRepository.GetAll();
+                scopeClassIds = allEnrollmentClasses.Where(ec => scopeStudentIds.Contains(ec.StudentId)).Select(ec => ec.ClassId).ToHashSet();
+            }
+
+            var allowedClassIds = scopeClassIds.Union(taughtClassIds).ToHashSet();
+            semClasses = semClasses.Where(c => allowedClassIds.Contains(c.Id)).ToList();
+        }
+
+        if (!semClasses.Any()) { IsLoading = false; return; }
+
+        // Build class lookup for names
+        var classLookup = semClasses.ToDictionary(c => c.Id, c => c.Name);
+        var classIds = semClasses.Select(c => c.Id).ToList();
+
+        // Use bulk method to get attendance for all classes at once - prevents timeout
+        var allAttendanceDetails = await _attendanceStudentRepository.GetReportAttendanceByClassIds(classIds);
+        if (allAttendanceDetails == null || !allAttendanceDetails.Any()) { IsLoading = false; return; }
+
+        // Group by student and class, get max percentage absent, filter >= 10%
+        var grouped = allAttendanceDetails
+            .GroupBy(a => new { a.StudentId, a.ClassId, a.StdName })
+            .Select(g => new
+            {
+                g.Key.StudentId,
+                g.Key.ClassId,
+                g.Key.StdName,
+                Absent = g.Max(x => x.PercentageAbsent)
+            })
+            .Where(g => g.Absent >= 10)
+            .ToList();
+
+        if (!viewsAllData)
+        {
+            // A row is visible if it belongs to the user's own taught class (Faculty), or to a scoped student (HOP/HOS)
+            grouped = grouped.Where(g => taughtClassIds.Contains(g.ClassId) || scopeStudentIds.Contains(g.StudentId)).ToList();
+        }
+
+        if (!grouped.Any()) { IsLoading = false; return; }
+
+        // Get unique student IDs for enrollment lookup
+        var studentIds = grouped.Select(g => g.StudentId).Distinct().ToList();
+        var studentNumberCache = new Dictionary<int, string>();
+
+        // Fetch enrollments for all students
+        foreach (var studentId in studentIds)
+        {
+            var enrollment = await _enrollmentRepository.GetByStudentIDActivePending(studentId);
+            studentNumberCache[studentId] = enrollment?.StudentNumber ?? "-";
+        }
+
+        // Get unique student-class pairs for letter lookup
+        var studentClassPairs = grouped.Select(g => new { g.StudentId, g.ClassId }).Distinct().ToList();
+        var lettersCache = new Dictionary<(int StudentId, int ClassId), List<AttendanceLetterDTO>>();
+
+        // Fetch letters for each student-class combination
+        foreach (var pair in studentClassPairs)
+        {
+            var letters = await _attendanceLetterRepository.GetByStudentClass(pair.StudentId, pair.ClassId);
+            lettersCache[(pair.StudentId, pair.ClassId)] = letters.ToList();
+        }
+
+        // Build result list
+        // Collect all unique sender user IDs for name resolution
+        var allSenderIds = lettersCache.Values.SelectMany(l => l).Select(l => l.SentByUserId).Distinct().ToList();
+        foreach (var uid in allSenderIds)
+        {
+            if (!_userNameCache.ContainsKey(uid))
+            {
+                var staffName = await _staffRepository.GetStaffNameById(uid);
+                _userNameCache[uid] = !string.IsNullOrWhiteSpace(staffName) ? staffName : uid.ToString();
+            }
+        }
+
+        foreach (var g in grouped)
+        {
+            Rows.Add(new LetterRow
+            {
+                StudentId = g.StudentId,
+                StudentName = g.StdName ?? string.Empty,
+                StudentNumber = studentNumberCache.GetValueOrDefault(g.StudentId, "-"),
+                ClassId = g.ClassId,
+                ClassName = classLookup.GetValueOrDefault(g.ClassId, $"Class {g.ClassId}"),
+                PercentageAbsent = g.Absent,
+                Letters = lettersCache.GetValueOrDefault((g.StudentId, g.ClassId), new List<AttendanceLetterDTO>()),
+                IsHopStudent = hopStudentIds.Contains(g.StudentId)
+            });
+        }
+
+        // Sort final list
+        Rows = Rows
+            .OrderByDescending(r => r.PercentageAbsent)
+            .ThenBy(r => r.StudentName)
+            .ToList();
+
+        IsLoading = false;
+    }
+
+    private void AppendProgrammeNames(IEnumerable<string> names)
+    {
+        var newNames = names.Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+        if (!newNames.Any()) return;
+
+        var existingNames = string.IsNullOrEmpty(_hopProgrammeNames)
+            ? new List<string>()
+            : _hopProgrammeNames.Split(", ", StringSplitOptions.RemoveEmptyEntries).ToList();
+
+        _hopProgrammeNames = string.Join(", ", existingNames.Union(newNames));
+    }
+
+    private bool LetterCanSend(LetterRow r, string type)
+    {
+        if (r == null) return false;
+        return type switch
+        {
+            LetterWarning1 => r.PercentageAbsent >= 10 && !r.Letters.Any(l => l.LetterType == LetterWarning1),
+            LetterWarning2 => r.PercentageAbsent >= 20 && r.Letters.Any(l => l.LetterType == LetterWarning1) && !r.Letters.Any(l => l.LetterType == LetterWarning2),
+            // Allow direct Barring if absence is 100%, or follow normal flow (>= 30% with Warning2 already sent)
+            LetterBarring => !r.Letters.Any(l => l.LetterType == LetterBarring) && 
+                             (r.PercentageAbsent == 100 || (r.PercentageAbsent > 30 && r.Letters.Any(l => l.LetterType == LetterWarning2))),
+            _ => false
+        };
+    }
+
+    private string CalcAbsentCss(double pct)
+    {
+        if (pct > 30) return "text-danger fw-bold";
+        if (pct >= 20) return "text-warning fw-bold";
+        if (pct >= 10) return "text-secondary fw-bold";
+        return string.Empty;
+    }
+
+    private string CalcAbsentBadge(double pct)
+    {
+        if (pct > 30) return "bg-danger";
+        if (pct >= 20) return "bg-warning text-dark";
+        if (pct >= 10) return "bg-secondary";
+        return "bg-light text-dark";
+    }
+
+    private string LetterBadgeCss(string letterType)
+    {
+        return letterType switch
+        {
+            LetterWarning1 => "bg-secondary bg-opacity-75",
+            LetterWarning2 => "bg-warning text-dark",
+            LetterBarring => "bg-danger",
+            _ => "bg-light text-dark"
+        };
+    }
+
+    private async Task SendLetter(LetterRow r, string type)
+    {
+        try
+        {
+            if (r == null || !LetterCanSend(r, type)) return;
+            // Server-side guard: prevent sending if letter type is disabled for this user
+            if (IsLetterSendDisabled(r, type)) return;
+            _sendingKey = $"{r.StudentId}-{r.ClassId}-{type}";
+            StateHasChanged();
+
+            var student = await _studentRepository.Get(r.StudentId);
+            if (student == null) return;
+            var enrollment = await _enrollmentRepository.GetByStudentIDActivePending(r.StudentId);
+            ProgrammeDTO? programme = null;
+            if (enrollment?.ProgrammeId != null)
+            {
+                programme = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+            }
+            var studentEmail = student.VitroxEmail;
+            var parentEmail = student.ParentEmail;
+
+            // Validate emails before proceeding
+            var invalidEmails = new List<string>();
+            if (!string.IsNullOrWhiteSpace(studentEmail) && !IsValidEmailFormat(studentEmail))
+            {
+                invalidEmails.Add($"Student Email: {studentEmail}");
+            }
+            if (!string.IsNullOrWhiteSpace(parentEmail) && !IsValidEmailFormat(parentEmail))
+            {
+                invalidEmails.Add($"Parent Email: {parentEmail}");
+            }
+
+            if (invalidEmails.Any())
+            {
+                await _jsRuntime.ToastrError($"Cannot send letter for {r.StudentName}. Invalid email(s): {string.Join(", ", invalidEmails)}");
+                return;
+            }
+
+            var subject = type switch
+            {
+                LetterWarning1 => "First Warning Letter - Poor Attendance",
+                LetterWarning2 => "Second Warning Letter - Poor Attendance",
+                LetterBarring => "Barring Letter - Excessive Absence",
+                _ => "Attendance Notice"
+            };
+
+            string detailedHtml = BuildEmailHtml(type, student.FormalName, r.ClassName, r.PercentageAbsent, programme?.Name, enrollment?.StudentNumber);
+
+            var googleDocTemplateUrl = await _attendanceLetterPdfService.ResolveTemplateUrlAsync(type);
+            if (string.IsNullOrWhiteSpace(googleDocTemplateUrl))
+            {
+                var templateKey = CMS_Business.Services.AttendanceLetterPdfService.ResolveTemplateKey(type);
+                await _jsRuntime.ToastrError($"No Google Doc template configured for '{type}'. Please set it in Admin > Document Templates (Template Key: {templateKey}).");
+                return;
+            }
+
+            var issueDate = DateTime.UtcNow.AddHours(8).Date;
+            var firstWarningDate = r.Letters.FirstOrDefault(l => l.LetterType == LetterWarning1)?.SentDate;
+            var secondWarningDate = r.Letters.FirstOrDefault(l => l.LetterType == LetterWarning2)?.SentDate;
+            DateTime? appealDeadline = type == LetterBarring ? AddWorkingDays(issueDate, 5) : (DateTime?)null;
+
+            var placeholders = _attendanceLetterPdfService.BuildPlaceholders(student.FormalName, enrollment?.StudentNumber ?? "", r.ClassName, programme?.Name, r.PercentageAbsent, issueDate, firstWarningDate, secondWarningDate, appealDeadline);
+            var pdfBytes = await _attendanceLetterPdfService.BuildAttendanceLetterPdfAsync(googleDocTemplateUrl, placeholders);
+            var fileName = $"{student.FormalName}_{r.ClassName}_{type}.pdf".Replace(' ', '_');
+
+            var recipients = new List<string>();
+            if (!string.IsNullOrWhiteSpace(studentEmail)) recipients.Add(studentEmail);
+            if (!string.IsNullOrWhiteSpace(parentEmail)) recipients.Add(parentEmail);
+
+            // Add CC registry emails (do not duplicate recipients)
+            var ccList = _registryEmails.Where(e => !recipients.Contains(e)).ToList();
+
+            // Add HOP email to CC if available
+            if (programme != null && programme.HOPId != null)
+            {
+                var hopEmail = await _userRepository.GetEmail(programme.HOPId.Value);
+                if (!string.IsNullOrWhiteSpace(hopEmail) && !recipients.Contains(hopEmail) && !ccList.Contains(hopEmail))
+                {
+                    ccList.Add(hopEmail);
+                }
+            }
+
+            if (!recipients.Any())
+            {
+                await _jsRuntime.ToastrError($"Cannot send letter for {r.StudentName}. No email addresses found.");
+                return;
+            }
+
+            var emailResult = await _extendedEmailSender.SendAttendanceLetterPdfAsync(recipients, subject, detailedHtml, pdfBytes, fileName, ccList);
+            
+            if (!emailResult.Success)
+            {
+                var errorMsg = $"Cannot send letter for {r.StudentName}. ";
+                if (emailResult.InvalidEmails.Any())
+                {
+                    errorMsg += $"Invalid email(s): {string.Join(", ", emailResult.InvalidEmails)}";
+                }
+                else
+                {
+                    errorMsg += emailResult.ErrorMessage ?? "Failed to send email.";
+                }
+                await _jsRuntime.ToastrError(errorMsg);
+                return;
+            }
+
+            var dto = new AttendanceLetterDTO
+            {
+                StudentId = r.StudentId,
+                ClassId = r.ClassId,
+                LetterType = type,
+                PercentageAbsentAtSend = (decimal)r.PercentageAbsent,
+                SentDate = DateTime.UtcNow.AddHours(8),
+                SentByUserId = currentUserId,
+                StudentEmailSnapshot = studentEmail,
+                ParentEmailSnapshot = parentEmail
+            };
+            var saved = await _attendanceLetterRepository.Create(dto);
+            r.Letters.Add(saved);
+            
+            // Cache current user name for display
+            if (!_userNameCache.ContainsKey(currentUserId))
+            {
+                var staffName = await _staffRepository.GetStaffNameById(currentUserId);
+                _userNameCache[currentUserId] = !string.IsNullOrWhiteSpace(staffName) ? staffName : currentUserId.ToString();
+            }
+
+            await _jsRuntime.ToastrSuccess($"Letter sent successfully for {r.StudentName} to: {string.Join(", ", emailResult.ValidEmails)}");
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error sending letter for {r?.StudentName}: {ex.Message}");
+        }
+        finally
+        {
+            _sendingKey = null;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>
+    /// Basic email format validation
+    /// </summary>
+    private bool IsValidEmailFormat(string email)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return false;
+        
+        // Basic check: must contain @ and have text before and after it
+        var atIndex = email.IndexOf('@');
+        if (atIndex <= 0 || atIndex >= email.Length - 1)
+            return false;
+        
+        // Must have a dot after @ for domain
+        var domain = email.Substring(atIndex + 1);
+        if (!domain.Contains('.') || domain.StartsWith('.') || domain.EndsWith('.'))
+            return false;
+        
+        // Check for obviously invalid patterns
+        if (email == "-" || email == "." || email.Contains(" "))
+            return false;
+        
+        return true;
+    }
+
+    private string BuildEmailHtml(string type, string studentName, string className, double pctAbsent, string? programmeName, string? studentNumber)
+    {
+        var issueDate = DateTime.UtcNow.AddHours(8).Date;
+        string issueDateText = issueDate.ToString("dd MMMM yyyy");
+        if (type == LetterWarning1)
+        {
+            return $"<p>Date of issue: {issueDateText}</p>" +
+                   $"<p><b>{studentName}</b><br/>{studentNumber}<br/>{programmeName}</p>" +
+                   $"<p><b>Subject: First Warning Letter - Poor Attendance</b></p>" +
+                   $"<p>Dear {studentName},</p>" +
+                   $"<p>Our records indicate that your attendance for <b>{className}</b> has fallen below the required level, reaching 10% absenteeism as of {issueDateText}. Consistent class attendance is crucial for your academic success, and we are concerned about your progress.</p>" +
+                   "<p>As per the College's attendance policy, students are required to maintain a minimum attendance of 70% to ensure effective learning and participation. This letter serves as an official warning regarding your attendance status. We encourage you to take immediate steps to improve your attendance to avoid further consequences.</p>" +
+                   "<p>If your absenteeism continues to increase, you may be barred from final assessments/examinations. We encourage you to discuss any challenges you may face with your Head of Programme.</p>" +
+                   "<p>Should you require any clarification, please feel free to contact the Head of Programme.</p>" +
+                   "<p>We hope to see an improvement in your attendance moving forward.</p>";
+        }
+        else if (type == LetterWarning2)
+        {
+            var firstLetterDate = Rows.FirstOrDefault(r => r.StudentName == studentName)?.Letters.FirstOrDefault(l => l.LetterType == LetterWarning1)?.SentDate;
+            string firstDateText = firstLetterDate.HasValue ? firstLetterDate.Value.ToString("dd MMMM yyyy") : "(First warning date)";
+            return $"<p>Date of issue: {issueDateText}</p>" +
+                   $"<p><b>{studentName}</b><br/>{studentNumber}<br/>{programmeName}</p>" +
+                   $"<p><b>Subject: Second Warning Letter - Poor Attendance</b></p>" +
+                   $"<p>Dear {studentName},</p>" +
+                   $"<p>Following our first warning letter dated {firstDateText}, we regret to inform you that your absenteeism has now reached 20%. Despite our previous notification, your attendance has not improved, and we expressed concern about your attendance deficiency.</p>" +
+                   "<p>If this trend continues, you may be barred from final assessments/examinations as outlined in the College's attendance policy. This letter serves as a formal reminder for you to make immediate improvements.</p>" +
+                   "<p>We strongly advise you to attend all remaining classes and seek support if you are facing any challenges. For further clarification, please contact the Head of Programme.</p>";
+        }
+        else if (type == LetterBarring)
+        {
+            var lettersRow = Rows.FirstOrDefault(r => r.StudentName == studentName);
+            DateTime? firstLetterDate = lettersRow?.Letters.FirstOrDefault(l => l.LetterType == LetterWarning1)?.SentDate;
+            DateTime? secondLetterDate = lettersRow?.Letters.FirstOrDefault(l => l.LetterType == LetterWarning2)?.SentDate;
+            string firstDateText = firstLetterDate.HasValue ? firstLetterDate.Value.ToString("dd MMMM yyyy") : "[First Warning Date]";
+            string secondDateText = secondLetterDate.HasValue ? secondLetterDate.Value.ToString("dd MMMM yyyy") : "[Second Warning Date]";
+            var appealDeadline = AddWorkingDays(issueDate, 5).ToString("dd MMMM yyyy");
+            return $"<p>Date of issue: {issueDateText}</p>" +
+                   $"<p><b>{studentName}</b><br/>{studentNumber}<br/>{programmeName}</p>" +
+                   "<p><b>Subject: Final assessments/examination barring due to insufficient attendance</b></p>" +
+                   $"<p>Dear {studentName},</p>" +
+                   $"<p>It is with regret that we inform you of your barring from <b>{className}</b> due to your absenteeism reaching 30%, which exceeds the maximum allowable limit as per the College's attendance policy. Despite prior warnings dated {firstDateText} and {secondDateText}, no significant improvement has been observed in your attendance.</p>" +
+                   $"<p>As a result, you will not be permitted to sit for the upcoming final assessments/examinations for <b>{className}</b>, which may lead to serious academic consequences, including repeating the course in a future semester.</p>" +
+                   $"<p>If you have valid reasons for your absenteeism, you may submit an appeal to the Head of School before <b>{appealDeadline}</b> (within 5 working days after the date of issue). Your appeal must include valid supporting documents, such as medical certificates or other justifications, for further consideration. These supporting documents will be considered on a case-by-case basis, and a determination will be made regarding any possible exceptions.</p>" +
+                   "<p>For further clarification, please contact your Head of Programme.</p>";
+        }
+        return $"<p>Dear {studentName},</p><p>This is your {subjectLine(type)} for class <b>{className}</b>. Current absence rate: {pctAbsent:0.##}%.</p><p>Please take corrective action.</p>";
+    }
+
+    private DateTime AddWorkingDays(DateTime start, int workingDays)
+    {
+        int added = 0;
+        var date = start;
+        while (added < workingDays)
+        {
+            date = date.AddDays(1);
+            if (date.DayOfWeek != DayOfWeek.Saturday && date.DayOfWeek != DayOfWeek.Sunday)
+                added++;
+        }
+        return date;
+    }
+
+    private string subjectLine(string type) => type switch
+    {
+        LetterWarning1 => "Warning Letter 1",
+        LetterWarning2 => "Warning Letter 2",
+        LetterBarring => "Barring Letter",
+        _ => "Attendance Letter"
+    };
+
+    private void GoReport(LetterRow r) { if (r != null) Nav.NavigateTo("attendancereport/" + r.ClassId); }
+    private void GoDetails(LetterRow r) { if (r != null) Nav.NavigateTo("attendstudent/" + r.StudentId + "/" + r.ClassId); }
+
+    private async Task TriggerHopReminder(LetterRow r)
+    {
+        try
+        {
+            if (r == null) return;
+
+            // Get student's enrollment to find their programme
+            var enrollment = await _enrollmentRepository.GetByStudentIDActivePending(r.StudentId);
+            if (enrollment == null || enrollment.ProgrammeId == null || enrollment.ProgrammeId == 0)
+            {
+                await _jsRuntime.ToastrError($"Cannot find programme for student {r.StudentName}.");
+                return;
+            }
+
+            var programme = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+            if (programme == null || programme.HOPId == null)
+            {
+                await _jsRuntime.ToastrError($"No Head of Programme assigned for {programme?.Name ?? "this programme"}.");
+                return;
+            }
+
+            // Get HOP email
+            var hopEmail = await _userRepository.GetEmail(programme.HOPId.Value);
+            if (string.IsNullOrWhiteSpace(hopEmail))
+            {
+                await _jsRuntime.ToastrError($"No email found for Head of Programme of {programme.Name}.");
+                return;
+            }
+
+            // Get lecturer name for the email
+            var lecturerName = await _staffRepository.GetStaffNameById(currentUserId);
+            if (string.IsNullOrWhiteSpace(lecturerName))
+            {
+                var currentUserEmail = await _userRepository.GetEmail(currentUserId);
+                lecturerName = !string.IsNullOrWhiteSpace(currentUserEmail) ? currentUserEmail : "A lecturer";
+            }
+
+            var subject = $"[CMS] Attendance Warning Letter Reminder - {r.StudentName} ({r.ClassName})";
+            var htmlBody = $@"<html><body>
+                <h3>Attendance Warning Letter Reminder</h3>
+                <p>Dear Head of Programme,</p>
+                <p><b>{System.Net.WebUtility.HtmlEncode(lecturerName)}</b> has flagged the following student for your attention regarding poor attendance and requests that a warning letter be issued:</p>
+                <table style='border-collapse:collapse;' border='1' cellpadding='6'>
+                    <tr><td><b>Student Name</b></td><td>{System.Net.WebUtility.HtmlEncode(r.StudentName)}</td></tr>
+                    <tr><td><b>Student No</b></td><td>{System.Net.WebUtility.HtmlEncode(r.StudentNumber)}</td></tr>
+                    <tr><td><b>Class</b></td><td>{System.Net.WebUtility.HtmlEncode(r.ClassName)}</td></tr>
+                    <tr><td><b>Programme</b></td><td>{System.Net.WebUtility.HtmlEncode(programme.Name)}</td></tr>
+                    <tr><td><b>% Absent</b></td><td>{r.PercentageAbsent:0.##}%</td></tr>
+                </table>
+                <p>Please review and take the necessary action to issue the appropriate warning letter via the <a href='{Nav.BaseUri}attendance/letter-monitor'>Attendance Letter Monitor</a>.</p>
+                <br><i>This is an auto-generated email from CMS. Please do not reply to this email.</i>
+            </body></html>";
+
+            // Use the overload with CC to also notify the lecturer
+            var lecturerEmail = await _userRepository.GetEmail(currentUserId);
+            if (!string.IsNullOrWhiteSpace(lecturerEmail))
+            {
+                await _extendedEmailSender.SendEmailAsync(hopEmail, subject, htmlBody, lecturerEmail);
+            }
+            else
+            {
+                await _extendedEmailSender.SendEmailAsync(hopEmail, subject, htmlBody);
+            }
+            await _jsRuntime.ToastrSuccess($"Reminder sent to HOP ({hopEmail}) for {r.StudentName}.");
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error sending reminder: {ex.Message}");
+        }
+    }
+
+    public class LetterRow
+    {
+        public int StudentId { get; set; }
+        public string StudentName { get; set; } = string.Empty;
+        public string StudentNumber { get; set; } = string.Empty;
+        public int ClassId { get; set; }
+        public string ClassName { get; set; } = string.Empty;
+        public double PercentageAbsent { get; set; }
+        public List<AttendanceLetterDTO> Letters { get; set; } = new();
+        public bool IsHopStudent { get; set; }
+    }
+
+    // Search functionality
+    private string SearchStudentNumber { get; set; } = string.Empty;
+    private string SearchStudentName { get; set; } = string.Empty;
+    private string SearchClassName { get; set; } = string.Empty;
+
+    private List<LetterRow> FilteredRows => Rows
+        .Where(r => (string.IsNullOrEmpty(SearchStudentNumber) || r.StudentNumber.Contains(SearchStudentNumber, StringComparison.OrdinalIgnoreCase)) &&
+                     (string.IsNullOrEmpty(SearchStudentName) || r.StudentName.Contains(SearchStudentName, StringComparison.OrdinalIgnoreCase)) &&
+                     (string.IsNullOrEmpty(SearchClassName) || r.ClassName.Contains(SearchClassName, StringComparison.OrdinalIgnoreCase)))
+        .ToList();
+
+    private void ClearSearch()
+    {
+        SearchStudentNumber = string.Empty;
+        SearchStudentName = string.Empty;
+        SearchClassName = string.Empty;
+    }
+
+    /// <summary>
+    /// Determines if the current user can send a specific letter type for this row.
+    /// WL1 and WL2 can only be sent by HOP (and SystemAdmin/Registry/HOS).
+    /// Barring can only be sent by Exam (and SystemAdmin/Registry/HOS).
+    /// Faculty-only users cannot send any letters.
+    /// </summary>
+    private bool IsLetterSendDisabled(LetterRow row, string letterType)
+    {
+        // Faculty-only users cannot send any letters
+        if (_isFacultyOnly) return true;
+
+        // SystemAdmin, Registry, HOS can send all letter types
+        if (_isAdmin || _isRegistry || _isHos) return false;
+
+        // HOP can only send WL1 and WL2 (not Barring)
+        if (_isHop && !_isExam)
+        {
+            if (letterType == LetterBarring) return true;
+            // Dual Faculty+HOP: can only send for students in their HOP programmes
+            if (_isFaculty && !row.IsHopStudent) return true;
+            return false;
+        }
+
+        // Exam can only send Barring (not WL1/WL2)
+        if (_isExam && !_isHop)
+        {
+            if (letterType == LetterWarning1 || letterType == LetterWarning2) return true;
+            return false;
+        }
+
+        // If user has both HOP and Exam roles
+        if (_isHop && _isExam)
+        {
+            if (letterType == LetterBarring) return false;
+            // For WL1/WL2, apply HOP student check for dual Faculty+HOP
+            if (_isFaculty && !row.IsHopStudent) return true;
+            return false;
+        }
+
+        // Default: disable for any other role combination
+        return true;
+    }
+
+    /// <summary>
+    /// Determines if the current user can send letters for this row (kept for backward compatibility).
+    /// </summary>
+    private bool IsRowSendDisabled(LetterRow row)
+    {
+        if (_isFacultyOnly) return true;
+        if (_isFaculty && _isHop && !row.IsHopStudent) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Determines if the Trigger HOP reminder button should show for this row.
+    /// Shows for Faculty-only users, and for dual Faculty+HOP users on non-programme students.
+    /// </summary>
+    private bool ShowTriggerButton(LetterRow row)
+    {
+        if (_isFacultyOnly) return true;
+        if (_isFaculty && _isHop && !row.IsHopStudent) return true;
+        return false;
+    }
+}

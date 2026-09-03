@@ -1,0 +1,79 @@
+@page "/cloaverage"
+
+@inject IProgrammeRepository _programmeRepository
+@inject NavigationManager _navigationManager
+
+@using CMS_Business.Repository.IRepository
+@using CMS_Models
+
+@attribute [Authorize(Roles = "SystemAdmin, Registry, Faculty, CollageAdmin, Exam, HOP")]
+
+<PageTitle>CLO Average</PageTitle>
+
+<h3>CLO Average List</h3>
+<hr />
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:900px">
+        <SfGrid @ref="SfTableGridProgramme" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                DataSource="programmeData" Toolbar="@toolbar">
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+            <GridEvents CommandClicked="OnCommandClicked" TValue="ProgrammeDTO"></GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" AllowFiltering="false" Field=@nameof(ProgrammeDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                <GridColumn HeaderText="Name" Field="@nameof(ProgrammeDTO.Name)" AllowFiltering="false" Width="400px"></GridColumn>
+                <GridColumn HeaderText="Code" Field="@nameof(ProgrammeDTO.Code)" AllowFiltering="false" Width="150px"></GridColumn>
+                <GridColumn HeaderText="View CLO Average" AllowFiltering="false">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions(){Content="View Report", CssClass="e-flat e-primary"})"></GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            </GridColumns>
+
+        </SfGrid>
+    </div>
+}
+
+@code {
+    public bool IsLoading { get; set; } = true;
+
+    private SfGrid<ProgrammeDTO>? SfTableGridProgramme { get; set; }
+
+    public IEnumerable<ProgrammeDTO> programmeData { get; set; } = new List<ProgrammeDTO>();
+
+    private List<object> toolbar = new List<object>
+    {
+        "Search", "ExcelExport", "PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await LoadRecord();
+        IsLoading = false;
+    }
+
+    private async Task LoadRecord()
+    {
+        programmeData = await _programmeRepository.GetAllDipActive();
+        StateHasChanged();
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<ProgrammeDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "View Report")
+        {
+            _navigationManager.NavigateTo($"/cloaverageprogramme/{args.RowData.Id}");
+        }
+    }
+}

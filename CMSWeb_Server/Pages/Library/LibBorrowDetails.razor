@@ -1,0 +1,1327 @@
+﻿@page "/libborrow/details/{id:int}"
+
+@inject ILibBorrowRepository _libBorrowRepository
+@inject ILibItemRepository _libItemRepository
+@inject IUserRepository _userRepository
+@inject IEmailSender _emailSender
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _navigationManager
+
+@using CMS_Common
+@using Microsoft.AspNetCore.Identity.UI.Services
+
+<div class="page-container @(CurrentLibrary.Status == "Returned" ? "status-Returned" : "")">
+    <div class="left-panel">
+        <div class="container-fluid p-0">
+            <div class="row align-items-center">
+                <!-- Reference Number -->
+                <div class="col-12 col-md-4 mb-2 mb-md-0 d-flex justify-content-between align-items-center">
+
+                    <!-- Small Screen Toggle Action Buttons -->
+                    @if (CurrentLibrary.Status != "Returned")
+                    {
+                        <button class="btn btn-outline-primary d-md-none" @onclick="ToggleButtonsVisibility">
+                            @(showButtons ? "Hide Actions" : "Show Actions")
+                        </button>
+                    }
+                    else
+                    {
+                        <!-- Back to List Button (Always visible in mobile when status is Returned) -->
+                        <button type="button" class="btn btn-outline-primary btn-sm d-md-none" @onclick="NavigateBackToList">Back to List</button>
+                    }
+                </div>
+
+                <!-- Buttons -->
+                <div class="col-12 col-md-8 @(showButtons || CurrentLibrary.Status == "Returned" ? "d-block" : "d-none d-md-block")">
+                    <div class="d-flex flex-wrap justify-content-start justify-content-md-end gap-2">
+                        @if (CurrentLibrary.Status == "Borrowed" && hideComponentFromStudent)
+                        {
+                            <button type="button" class="btn btn-success btn-sm" @onclick="OnReturnedClick">Returned</button>
+                        }
+                        @if (CurrentLibrary.Status == "Pending For Approval" && hideComponentFromStudent)
+                        {
+                            <button type="button" class="btn btn-warning btn-sm" @onclick="OnApprovalClick">Approve</button>
+                        }
+                        @if (CurrentLibrary.Status == "Pending Collection" && hideComponentFromStudent)
+                        {
+                            <button type="button" class="btn btn-primary btn-sm" @onclick="OnCollectedClick">Borrow</button>
+                        }
+
+                        <!-- Back to List Button -->
+                        <button type="button" class="btn btn-outline-primary btn-sm back-to-list-btn" @onclick="NavigateBackToList">Back to List</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="mt-2">
+            <SfTab ID="LibraryDetailsTab" Height="550px" SelectedItem="@selectedTabIndex" SelectedItemChanged="OnTabSelected" EnablePersistence="true">
+                <TabAnimationSettings>
+                    <TabAnimationPrevious Effect="AnimationEffect.SlideLeftIn"></TabAnimationPrevious>
+                    <TabAnimationNext Effect="AnimationEffect.SlideRightIn"></TabAnimationNext>
+                </TabAnimationSettings>
+                <TabItems>
+                    <TabItem>
+                        <ChildContent>
+                            <TabHeader Text="Details"></TabHeader>
+                        </ChildContent>
+                        <ContentTemplate>
+                            <SfAccordion>
+                                <AccordionItems>
+                                    <!-- Borrower Details with CSS Grid -->
+                                    <AccordionItem Header="Borrower Details" Expanded=true>
+                                        <ContentTemplate>
+                                            <div class="grid-container">
+                                                <div class="detail">
+                                                    <p class="detail-title">Borrower:</p> <span>@BorrowerName  |  @BorrowerEmail</span>
+                                                </div>
+                                                <div class="detail">
+                                                    <p class="detail-title">Created Date:</p>
+                                                    @if(CurrentLibrary.DateApplied == null)
+                                                    {
+                                                        <span>@CurrentLibrary.CreatedDate.ToString("dd MMM yyyy, hh:mm tt")</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span>@CurrentLibrary.DateApplied?.ToString("dd MMM yyyy, hh:mm tt")</span>
+                                                    }
+                                                </div>
+                                            </div>
+                                        </ContentTemplate>
+                                    </AccordionItem>
+
+                                    <!-- Library Status -->
+                                    <AccordionItem Header="Library Status" Expanded=true>
+                                        <ContentTemplate>
+                                            <div class="grid-container">
+                                                <!-- Status -->
+                                                <div class="detail">
+                                                    <p class="detail-title">Status:</p>
+                                                    @{
+                                                        var status = CurrentLibrary.Status;
+                                                        var statusColor = ""; // Default color
+                                                        switch (status)
+                                                        {
+                                                            case "New":
+                                                                statusColor = "red"; // Requires action
+                                                                break;
+                                                            case "Pending For Approval":
+                                                                statusColor = "red"; // Requires action
+                                                                break;
+                                                            case "Approved":
+                                                                statusColor = "yellow"; // Requires action
+                                                                break;
+                                                            case "Pending collection":
+                                                                statusColor = "orange"; // In action
+                                                                break;
+                                                            case "Borrowed":
+                                                                statusColor = "limegreen"; // Solved
+                                                                break;
+                                                            case "Returned":
+                                                                statusColor = "blue"; // Neutral
+                                                                break;
+                                                        }
+                                                    }
+                                                    <div style="display: flex; align-items: center;">
+                                                        <span class="status-icon" style="background-color: @statusColor;"></span>
+                                                        <span>@status</span>
+                                                    </div>
+                                                </div>
+
+                                                <!-- Assigned To -->
+                                                @if (hideComponentFromStudent)
+                                                {
+                                                    <div class="detail">
+                                                        <p class="detail-title">Librarian:</p> <span>@AssignedToName  |  @AssignedToEmail</span>
+                                                        <p class="detail-title">Remarks:</p> <span>@CurrentLibrary.Remarks</span>
+                                                    </div>
+                                                }
+                                            </div>
+                                        </ContentTemplate>
+                                    </AccordionItem>
+                                </AccordionItems>
+                            </SfAccordion>
+                        </ContentTemplate>
+                    </TabItem>
+                   
+                </TabItems>
+            </SfTab>
+        </div>
+    </div>
+    <!-- Timeline -->
+    <div class="right-panel">
+        <div class="timeline-header">
+            <h6>Timeline</h6>
+            <hr />
+        </div>
+        <div class="timeline-content">
+            <div style="height: 550px">
+                <SfTimeline Alignment="TimelineAlignment.After" CssClass="custom-timeline">
+                    <TimelineItems>
+                        
+                            <TimelineItem DotCss="open-state" CssClass="connector-open">
+                                <Content>New</Content>
+                                <OppositeContent>
+                                    <div class="timeline-date-time">@CurrentLibrary.CreatedDate.ToString("dd MMM yyyy")</div>
+                                </OppositeContent>
+                            </TimelineItem>
+                        
+
+                        @if (CurrentLibrary.ApprovalDate.HasValue)
+                        {
+                            <TimelineItem DotCss="in-progress-state" CssClass="connector-wip">
+                                <Content>Approved</Content>
+                                <OppositeContent>
+                                    <div class="timeline-date-time">@CurrentLibrary.ApprovalDate?.ToString("dd MMM yyyy")</div>
+                                   
+                                </OppositeContent>
+                            </TimelineItem>
+                        }
+
+                        @if (CurrentLibrary.DateOfBorrow.HasValue)
+                        {
+                            <TimelineItem DotCss="in-progress-state" CssClass="connector-wip">
+                                <Content>Book Collected</Content>
+                                <OppositeContent>
+                                    <div class="timeline-date-time">@CurrentLibrary.DateOfBorrow?.ToString("dd MMM yyyy")</div>
+                                </OppositeContent>
+                            </TimelineItem>
+                        }
+                        @if (CurrentLibrary.DateOfReturn.HasValue)
+                        {
+                            <TimelineItem DotCss="Returned-state">
+                                <Content>Returned</Content>
+                                <OppositeContent>
+                                    <div class="timeline-date-time">@CurrentLibrary.DateOfReturn?.ToString("dd MMM yyyy")</div>
+                                </OppositeContent>
+                            </TimelineItem>
+                        }
+                    </TimelineItems>
+                </SfTimeline>
+            </div>
+        </div>
+    </div>
+    <br />
+    <br />
+
+    <!-- Add Returned Dialog -->
+   @*  <SfDialog Width="550px" ShowCloseIcon="true" IsModal="true" @bind-Visible="@IsVisible">
+        <DialogTemplates>
+            <Header> Request Confirmation </Header>
+            <Content>
+                Book Title : @LibItem.Title <br>
+                You are about to lend this book. <br>
+                By clicking "Yes, Confirm" your request email will be sent to Librarian.
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Yes, Confirm" IsPrimary="true" OnClick="@OkClick" />
+            <DialogButton Content="Cancel" OnClick="@CancelClick" />
+        </DialogButtons>
+    </SfDialog> *@
+
+    <!-- Add Updates Dialog -->
+    <SfDialog @bind-Visible="IsUpdateDialogVisible" Width="800px" ShowCloseIcon="true" IsModal="true">
+        <DialogTemplates>
+           <Header>
+               Returned Date
+           </Header>
+            <Content>
+                <div class="col-md-6">
+                    Book Title : 
+                </div>
+                <div class="col-md-6">
+                    <SfDateTimePicker TValue="DateTime?"
+                                      Placeholder="Date Of Returned" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="d/M/yyyy"
+                                      Start="@CalendarView.Month"
+                                      @bind-Value="@CurrentLibrary.DateOfReturn"></SfDateTimePicker>
+                </div>
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Submit" @onclick="SubmitUpdate"></DialogButton>
+            <DialogButton Content="Cancel" @onclick="CloseAllDialogs"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+
+    <!-- Add Updates Dialog -->
+    <SfDialog @bind-Visible="IsApprovalVisible" Width="800px" ShowCloseIcon="true" IsModal="true">
+        <DialogTemplates>
+           <Header>
+               Approval
+           </Header>
+            <Content>
+                <div class="col-md-6">
+                    Book Title : 
+                </div>
+                <div class="col-md-6">
+                    <SfDateTimePicker TValue="DateTime?"
+                                      Placeholder="Collection Date" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="d/M/yyyy"
+                                      Start="@CalendarView.Month"
+                                      @bind-Value="@CurrentLibrary.ApprovalDate"></SfDateTimePicker>
+                </div>
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Approve" @onclick="ApproveClick"></DialogButton>
+            <DialogButton Content="Cancel" @onclick="CloseAllDialogs"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+    
+    <!-- Add collected Dialog -->
+    <SfDialog @bind-Visible="IsCollectedVisible" Width="800px" ShowCloseIcon="true" IsModal="true">
+        <DialogTemplates>
+           <Header>
+               Collected
+           </Header>
+            <Content>
+                <div class="col-md-6">
+                    Book Title : 
+                </div>
+                <div class="col-md-6">
+                    <SfDateTimePicker TValue="DateTime?"
+                                      Placeholder="Collected Date" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="d/M/yyyy"
+                                      Start="@CalendarView.Month"
+                                      @bind-Value="@CurrentLibrary.DateOfBorrow"></SfDateTimePicker>
+                </div>
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Set Collected" @onclick="CollectedClick"></DialogButton>
+            <DialogButton Content="Cancel" @onclick="CloseAllDialogs"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+
+</div>
+<br />
+<br />
+
+<head>
+    <style>
+        /* Layout */
+        .page-container {
+            display: flex;
+            width: 100%;
+            min-height: 550px;
+        }
+
+        .left-panel, .right-panel {
+            padding: 15px;
+            border: 1px solid #ccc;
+        }
+
+        .left-panel {
+            flex: 1 1 80%;
+            min-width: 300px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .right-panel {
+            flex: 1 1 20%;
+            min-width: 250px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .timeline-header {
+            margin-bottom: 15px;
+        }
+
+        .timeline-content {
+            flex-grow: 1;
+        }
+
+        /* Scrollbar Styles */
+        .e-tab .e-content {
+            overflow-y: auto !important;
+        }
+
+            .e-tab .e-content::-webkit-scrollbar {
+                width: 8px;
+                height: 8px;
+            }
+
+            .e-tab .e-content::-webkit-scrollbar-track {
+                background: #f0f0f0;
+                border-radius: 10px;
+            }
+
+            .e-tab .e-content::-webkit-scrollbar-thumb {
+                background: #ccc;
+                border-radius: 10px;
+                border: 3px solid #f0f0f0;
+            }
+
+                .e-tab .e-content::-webkit-scrollbar-thumb:hover {
+                    background-color: #b0b0b0;
+                    width: 12px;
+                    border-radius: 10px;
+                    border: 2px solid #f0f0f0;
+                }
+
+        /* Button Styles */
+        .btn-sm {
+            min-width: 100px;
+        }
+
+        .btn-primary {
+            background-color: rgba(63, 136, 234, 0.9);
+            border-color: rgba(63, 167, 250, 0.7);
+        }
+
+        .btn-warning {
+            background-color: rgba(255, 193, 7, 0.9);
+            border-color: #e0a800;
+            color: #fff;
+        }
+
+            .btn-warning:hover {
+                color: #fff;
+            }
+
+        .btn-success {
+            background-color: rgba(40, 167, 69, 0.8);
+        }
+
+        .btn-danger {
+            background-color: rgba(220, 53, 69, 0.8);
+        }
+
+        .btn-outline-primary {
+            color: rgba(63, 136, 234, 0.76);
+        }
+
+        /* Grid and Details */
+        .grid-container {
+            display: grid;
+            grid-template-columns: 150px 1fr;
+            gap: 8px;
+        }
+
+        .detail {
+            display: contents;
+        }
+
+        .detail-title {
+            font-size: 14px;
+            font-weight: 400;
+            color: #666;
+        }
+
+        /* Accordion Styles */
+        .e-acrdn-header {
+            background-color: #f8f9fa !important;
+            font-size: 18px !important;
+            font-weight: bold !important;
+            color: #333 !important;
+        }
+
+            .e-acrdn-header:hover {
+                background-color: #f2f2f2 !important;
+            }
+
+        .e-accordion .e-acrdn-item.e-select.e-active > .e-acrdn-header,
+        .e-accordion .e-acrdn-item.e-select.e-item-focus > .e-acrdn-header,
+        .e-accordion .e-acrdn-item.e-selected > .e-acrdn-header,
+        .e-accordion .e-acrdn-item .e-acrdn-header.e-active {
+            background-color: #f8f9fa !important;
+            color: #333 !important;
+            box-shadow: none !important;
+        }
+
+        .e-accordion .e-acrdn-item.e-selected > .e-acrdn-header {
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1) !important;
+        }
+
+        .e-accordion .e-acrdn-item .e-acrdn-header .e-toggle-icon .e-icons,
+        .e-accordion .e-acrdn-item .e-acrdn-header .e-acrdn-header-content {
+            color: #333 !important;
+        }
+
+        /* Status and Priority Styles */
+        .status-icon {
+            display: inline-block;
+            height: 8px;
+            width: 8px;
+            border-radius: 50%;
+            margin-right: 7px;
+        }
+
+        .priority-icon {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            margin-right: 5px;
+            line-height: 12px;
+            text-align: center;
+            vertical-align: middle;
+        }
+
+        .priority-high::before {
+            content: "\25B2";
+            margin-right: 4px;
+        }
+
+        .priority-medium::before {
+            content: "\25CB";
+            margin-right: 4px;
+        }
+
+        .priority-low::before {
+            content: "\25BC";
+            margin-right: 4px;
+        }
+
+        /* Card Styles */
+        .card-header {
+            background-color: #f8f9fa;
+            /*background-color: #f2f2f2;*/
+            color: #333;
+            font-weight: 400;
+            font-size: 14px;
+        }
+
+        .card-footer {
+            background-color: white;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-top: none;
+            margin-top: 20px;
+        }
+
+        .update-ref {
+            font-size: 0.8rem;
+            color: #999;
+        }
+
+        .card-body h5 {
+            font-size: 1.1rem;
+        }
+
+        .card-text {
+            font-size: 1rem;
+        }
+
+        .text-muted {
+            font-size: 0.85rem;
+        }
+
+        .card-body span,
+        .card-body p,
+        .attachment-name,
+        .simple-attachment-name,
+        .selected-file-name {
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+        }
+
+
+        /* Timeline Styles */
+        .custom-timeline {
+            position: relative;
+            z-index: 0;
+        }
+
+            .custom-timeline .open-state,
+            .custom-timeline .in-progress-state,
+            .custom-timeline .Returned-state,
+            .custom-timeline .withdrawn-state {
+                --dot-size: 10px;
+            }
+
+            .custom-timeline .open-state {
+                background-color: red;
+            }
+
+            .custom-timeline .in-progress-state {
+                background-color: orange;
+            }
+
+            .custom-timeline .Returned-state {
+                background-color: limegreen;
+            }
+
+            .custom-timeline .withdrawn-state {
+                background-color: blue;
+            }
+
+            .custom-timeline .e-timeline-item.e-connector.connector-open::after {
+                border-color: rgba(255, 0, 0, 0.3);
+                border-style: solid;
+            }
+
+            .custom-timeline .e-timeline-item.e-connector.connector-wip::after {
+                border-color: rgba(255, 165, 0, 0.5);
+                border-style: solid;
+            }
+
+            .custom-timeline .e-timeline-item.e-connector::after {
+                border-style: dashed;
+            }
+
+        .timeline-date-time {
+            text-align: left;
+            padding-left: 15px;
+        }
+
+        /* Rich Text Editor Styles */
+        .multiline {
+            width: 100%;
+            height: 300px;
+            resize: none;
+        }
+
+        .e-richtexteditor {
+            width: 100%;
+            min-height: 300px;
+            max-height: 600px;
+        }
+
+        .control-section.resize .e-popup.e-popup-open.e-dialog {
+            max-height: 500px !important;
+            max-width: 100%;
+        }
+
+        /* Attachment Styles */
+        .attachment-container {
+            margin-top: 10px;
+        }
+
+        .attachment-list,
+        .simple-attachment-list {
+            list-style-type: none;
+            padding: 0;
+        }
+
+        .attachment-item,
+        .simple-attachment-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+            padding: 5px;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+        }
+
+        .attachment-icon,
+        .simple-attachment-icon {
+            margin-right: 10px;
+            font-size: 1.2em;
+        }
+
+        .attachment-name,
+        .simple-attachment-name {
+            flex-grow: 1;
+            margin-right: 10px;
+        }
+
+        /* File Upload Styles */
+        .file-upload-container {
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 15px;
+            background-color: #f8f9fa;
+            max-width: 100%;
+            overflow-x: hidden;
+        }
+
+        .file-upload-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .file-upload-item {
+            display: flex;
+            align-items: center;
+            flex: 1 1 auto;
+            min-width: 200px;
+            max-width: 100%;
+            margin-bottom: 10px;
+            position: relative;
+            overflow: hidden;
+        }
+
+            .file-upload-item input[type="file"] {
+                position: absolute;
+                left: 0;
+                top: 0;
+                opacity: 0;
+                width: 100%;
+                height: 100%;
+                cursor: pointer;
+            }
+
+            .file-upload-item label {
+                display: inline-block;
+                padding: 6px 12px;
+                cursor: pointer;
+                background-color: #f8f9fa;
+                border: 1px solid #ced4da;
+                border-radius: 4px;
+                font-size: 14px;
+                line-height: 1.5;
+                text-align: center;
+                vertical-align: middle;
+                transition: all 0.15s ease-in-out;
+            }
+
+                .file-upload-item label:hover {
+                    background-color: #e2e6ea;
+                    border-color: #dae0e5;
+                }
+
+        .selected-file-name {
+            max-width: 150px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            margin-left: 10px;
+        }
+
+        /* Responsive Styles */
+        @@media (max-width: 991px) {
+            .page-container {
+                flex-direction: column;
+            }
+
+            .left-panel,
+            .right-panel {
+                flex: 1 1 100%;
+                min-width: 100%;
+            }
+
+            .right-panel {
+                height: auto;
+                min-height: 300px;
+            }
+
+            .btn-sm {
+                width: 100%;
+            }
+        }
+
+        .file-upload-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .file-upload-item {
+            display: flex;
+            align-items: center;
+            flex: 1 1 auto;
+            min-width: 200px;
+            max-width: 100%;
+            margin-bottom: 10px;
+            position: relative;
+            overflow: hidden;
+        }
+
+            .file-upload-item input[type="file"] {
+                position: absolute;
+                left: 0;
+                top: 0;
+                opacity: 0;
+                width: 100%;
+                height: 100%;
+                cursor: pointer;
+            }
+
+            .file-upload-item label {
+                display: inline-block;
+                padding: 6px 12px;
+                cursor: pointer;
+                background-color: #f8f9fa;
+                border: 1px solid #ced4da;
+                border-radius: 4px;
+                font-size: 14px;
+                line-height: 1.5;
+                text-align: center;
+                vertical-align: middle;
+                transition: all 0.15s ease-in-out;
+            }
+
+                .file-upload-item label:hover {
+                    background-color: #e2e6ea;
+                    border-color: #dae0e5;
+                }
+
+        .selected-file-name {
+            max-width: 150px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            margin-left: 10px;
+        }
+
+        /* Responsive Styles */
+        @@media (max-width: 991px) {
+            .page-container {
+                flex-direction: column;
+            }
+
+            .left-panel,
+            .right-panel {
+                flex: 1 1 100%;
+                min-width: 100%;
+            }
+
+            .right-panel {
+                height: auto;
+                min-height: 300px;
+            }
+
+            .btn-sm {
+                width: 100%;
+            }
+        }
+
+        @@media (max-width: 767.98px) {
+            .btn-sm {
+                width: 50%;
+                margin-bottom: 0.5rem;
+            }
+            /* Hide "Back to List" button in the button group on mobile when status is Returned */
+            .status-Returned .back-to-list-btn {
+                display: none;
+            }
+        }
+
+        @@media (min-width: 768px) {
+            .btn-sm {
+                min-width: 100px;
+            }
+            /* Show "Back to List" button in the button group on desktop always */
+            .back-to-list-btn {
+                display: inline-block !important;
+            }
+        }
+
+        .status-Returned .col-12.col-md-4 .back-to-list-btn {
+            display: inline-block;
+        }
+
+        @@media (max-width: 576px) {
+            .grid-container {
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+            }
+
+            .detail {
+                display: flex;
+                flex-direction: column;
+            }
+
+            .detail-title {
+                margin-bottom: 5px;
+            }
+
+            .card-body {
+                padding: 15px;
+            }
+
+                .card-body .grid-container {
+                    margin-bottom: 15px;
+                }
+
+            .card-footer {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+                .card-footer small {
+                    margin-bottom: 5px;
+                }
+
+            .attachment-item,
+            .simple-attachment-item {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+            .attachment-name,
+            .simple-attachment-name {
+                margin: 5px 0;
+                word-break: break-word;
+                max-width: 100%;
+            }
+
+            .attachment-item button,
+            .simple-attachment-item button {
+                align-self: flex-start;
+                margin-top: 5px;
+            }
+
+            .file-upload-item {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+            .selected-file-name {
+                margin-left: 0;
+                margin-top: 5px;
+                max-width: 100%;
+                word-break: break-word;
+            }
+
+            .btn-outline-danger {
+                margin-top: 5px;
+            }
+
+            .card-body,
+            .card-header,
+            .card-footer {
+                padding: 10px;
+            }
+
+            .attachment-item,
+            .simple-attachment-item {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+            .attachment-name,
+            .simple-attachment-name {
+                margin: 5px 0;
+                word-break: break-all;
+                max-width: 100%;
+            }
+
+            .attachment-item button,
+            .simple-attachment-item button {
+                align-self: flex-start;
+                margin-top: 5px;
+            }
+
+            .file-upload-item {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+            .selected-file-name {
+                margin-left: 0;
+                margin-top: 5px;
+                max-width: 100%;
+            }
+
+            .btn-outline-danger {
+                margin-top: 5px;
+            }
+        }
+
+        .card-body span,
+        .card-body p,
+        .attachment-name,
+        .simple-attachment-name,
+        .selected-file-name {
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+        }
+
+        /* Attachments */
+        .attachment-container {
+            margin-top: 10px;
+        }
+
+        .attachment-list {
+            list-style-type: none;
+            padding: 0;
+        }
+
+        .attachment-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+            padding: 5px;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+        }
+
+        .attachment-icon {
+            margin-right: 10px;
+            font-size: 1.2em;
+        }
+
+        .attachment-name {
+            flex-grow: 1;
+            margin-right: 10px;
+        }
+
+        /* Attachments */
+        .attachment-container {
+            margin-top: 10px;
+        }
+
+        .attachment-list {
+            list-style-type: none;
+            padding: 0;
+        }
+
+        .attachment-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+            padding: 5px;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+        }
+
+        .attachment-icon {
+            margin-right: 10px;
+            font-size: 1.2em;
+        }
+
+        .attachment-name {
+            flex-grow: 1;
+            margin-right: 10px;
+        }
+    </style>
+</head>
+
+
+@code {
+    #region Declarations
+    [Parameter]
+    public int Id { get; set; }
+    private string? CurrentUserDerivedName = "";
+    private const string CMSLink = "https://vacms.azurewebsites.net/"; // constant available within component
+
+    // Timeline
+    public class TimelineItemModel
+    {
+        public string Content { get; set; }
+    }
+
+    // Loading
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; } = false;
+
+    private LibBorrowDTO CurrentLibrary= new LibBorrowDTO();
+    private LibItemDTO LibItem = new LibItemDTO();
+
+    private string? BorrowerName { get; set; }
+    private string? BorrowerEmail { get; set; }
+    private string? AssignedToName { get; set; }
+    private string? AssignedToEmail { get; set; }
+
+    // Buttons
+    private bool showButtons = false;
+    private void ToggleButtonsVisibility()
+    {
+        showButtons = !showButtons;
+    }
+
+    // Tab
+    private int selectedTabIndex = 0; // Default to the first tab
+    private void OnTabSelected(int newIndex)
+    {
+        selectedTabIndex = newIndex;
+    }
+
+    // Authorisation of Components
+    private bool showComponentForStudent = false;
+    private bool hideComponentFromStudent = false;
+    private bool showComponentForAdmin = false;
+
+    private DateTime currentTime = DateTime.UtcNow.AddHours(8);
+
+    #endregion Declarations
+
+    #region Load Data
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        await GetComponentManager();
+
+        await GetCurrentUser();
+
+        await GetCurrentAndAllUsers();
+
+        await LoadRecord();
+
+        await LoadUpdateData();
+
+
+        VisibleProp = false;
+        IsLoading = false;
+    }
+    private async Task LoadRecord()
+    {
+        // IsLoading = true;
+        // StateHasChanged();
+
+        CurrentLibrary = await _libBorrowRepository.Get(Id);
+        LibItem = await _libItemRepository.Get(CurrentLibrary.LibItemId);
+
+        // Borrower display
+        if (string.Equals(CurrentLibrary.BorrowerType, "Vitroxian", StringComparison.OrdinalIgnoreCase))
+        {
+            BorrowerName = CurrentLibrary.BorrowerName;
+            BorrowerEmail = CurrentLibrary.BorrowerEmail;
+        }
+        else
+        {
+            if (CurrentLibrary.UserId.HasValue && CurrentLibrary.UserId != Guid.Empty)
+            {
+                BorrowerName = await _userRepository.GetDerivedName(CurrentLibrary.UserId.Value);
+                BorrowerEmail = await _userRepository.GetEmail(CurrentLibrary.UserId.Value);
+            }
+            else
+            {
+                BorrowerName = string.Empty;
+                BorrowerEmail = string.Empty;
+            }
+        }
+
+        // Librarian display (use UpdatedByUserId from record)
+        if (CurrentLibrary.UpdatedByUserId != Guid.Empty)
+        {
+            AssignedToName = await _userRepository.GetDerivedName(CurrentLibrary.UpdatedByUserId);
+            AssignedToEmail = await _userRepository.GetEmail(CurrentLibrary.UpdatedByUserId);
+        }
+        else
+        {
+            AssignedToName = string.Empty;
+            AssignedToEmail = string.Empty;
+        }
+    }
+
+    private string currentLibraryUpdaterName() => AssignedToName ?? string.Empty;
+    private string currentLibraryUpdaterEmail() => AssignedToEmail ?? string.Empty;
+
+    public async Task LoadUpdateData()
+    {
+        try
+        {
+
+        }
+        catch (Exception ex)
+        {
+            // Log the exception
+            Console.WriteLine($"Error in LoadUpdateData: {ex.Message}");
+            // You might want to set an error message property here to display to the user
+        }
+    }
+
+    #endregion Load Data
+
+
+    #region Upsert Record
+    private async Task SubmitUpdate()
+    {
+
+
+        // TktLibrary: Set new status and updateDate
+        // Update the Library status to "In Progress" and set WIPDate
+        string statusChangeMessage = "";
+        if (IsClosingLibrary)
+        {
+            statusChangeMessage = "<span style='color: gray; font-size: small;'>Status updated to <b style='color: limegreen;'>Returned</b>.</span>";
+            CurrentLibrary.Status = "Returned";
+            CurrentLibrary.Remarks = "Returned";
+            CurrentLibrary.DateOfReturn = CurrentLibrary.DateOfReturn ?? DateTime.UtcNow.AddHours(8);
+        }
+        // else if (CurrentLibrary.Status == "Open")
+        // {
+        //     statusChangeMessage = "<span style='color: gray; font-size: small;'>Status updated to <b style='color: orange;'>In Progress</b>.</span>";
+        //     CurrentLibrary.Status = "In Progress";
+            
+        // }
+        CurrentLibrary.UpdatedByUserId = currentUserId;
+        await _libBorrowRepository.Update(CurrentLibrary);
+        
+        LibItem = await _libItemRepository.Get(CurrentLibrary.LibItemId);
+        if (LibItem.CurrentQuantity.HasValue) LibItem.CurrentQuantity++;
+        await _libItemRepository.Update(LibItem);
+        
+        // Refresh
+        await LoadUpdateData();
+        await LoadRecord();
+
+        CloseAllDialogs();
+
+        // Show success message
+        await _jsRuntime.ToastrSuccess("Update added successfully!");
+    }
+
+    
+    #endregion Upsert Record
+
+    #region Update Buttons
+    bool IsUpdateDialogVisible { get; set; } = false;
+    bool IsApprovalVisible { get; set; } = false;
+    bool IsCollectedVisible { get; set; } = false;
+    
+    private async Task OnApprovalClick()
+    {
+        IsApprovalVisible = true;
+    }
+    
+    private async Task OnCollectedClick()
+    {
+        IsCollectedVisible = true;
+    }
+
+    private async Task OnWorkInProgressClick()
+    {
+        await ShowUpdateDialog();
+    }
+
+    private async Task ShowUpdateDialog()
+    {
+        IsUpdateDialogVisible = true;
+    }
+    
+    private async Task ShowApprovalDialog()
+    {
+        IsApprovalVisible = true;
+    }
+    
+    private async Task ShowCollectedDialog()
+    {
+        IsCollectedVisible = true;
+    }
+
+    // Returned Update
+    private async Task OnReturnedClick()
+    {
+        IsClosingLibrary = true;
+        IsUpdateDialogVisible = true;
+    }
+
+    private bool IsClosingLibrary { get; set; } = false;
+
+    // Shared Component
+    private void CloseAllDialogs()
+    {
+        IsApprovalVisible = false; IsCollectedVisible = false; IsUpdateDialogVisible = false; IsClosingLibrary = false;
+    }
+
+    private async Task ApproveClick()
+    {
+        CurrentLibrary.UpdatedByUserId = currentUserId;
+        CurrentLibrary.Status = "Pending Collection"; // Waiting for collection
+        if (string.IsNullOrEmpty(CurrentLibrary.Remarks)) CurrentLibrary.Remarks = "Pending collection";
+        await _libBorrowRepository.Update(CurrentLibrary);
+        await _emailSender.SendEmailAsync(BorrowerEmail, "[CMS] Book Borrow Request Approved", $"Book borrow request for {LibItem.Title} is approved. Collect on {CurrentLibrary.ApprovalDate?.ToString("yyyy/MM/dd")}. <br> Login to <a href={CMSLink}> CMS</a> for details.<br><br><i>Auto generated email.</i>");
+        await _jsRuntime.ToastrSuccess("Approved and email sent.");
+        CloseAllDialogs();
+        await LoadRecord();
+    }
+
+    private async Task CollectedClick()
+    {
+        if (CurrentLibrary.Status == "Pending Collection" || CurrentLibrary.Status == "Approved")
+        {
+            CurrentLibrary.Status = "Borrowed";
+            CurrentLibrary.DateOfBorrow = DateTime.UtcNow.AddHours(8);
+            CurrentLibrary.DueDate = CurrentLibrary.DateOfBorrow?.AddDays(14);
+            CurrentLibrary.UpdatedByUserId = currentUserId;
+            LibItem = await _libItemRepository.Get(CurrentLibrary.LibItemId);
+            if (LibItem.CurrentQuantity.HasValue && LibItem.CurrentQuantity.Value > 0)
+            {
+                LibItem.CurrentQuantity--; await _libItemRepository.Update(LibItem);
+            }
+            await _libBorrowRepository.Update(CurrentLibrary);
+            await _jsRuntime.ToastrSuccess("Book borrowed.");
+        }
+        CloseAllDialogs();
+        await LoadRecord();
+    }
+
+    #endregion Update Buttons
+    
+    #region UI Components
+    public async Task GetComponentManager()
+    {
+        var authState = await AuthenticationState;
+        if (authState.User.IsInRole("SystemAdmin"))
+        {
+            showComponentForAdmin = true;
+        }
+
+        if (!authState.User.IsInRole("Student")) //Not Student
+        {
+            hideComponentFromStudent = true;
+        }
+
+        if (authState.User.IsInRole("Student"))
+        {
+            // if (CurrentLibrary.IsReturned == false)
+            // {
+                showComponentForStudent = true;
+            // }
+        }
+    }
+
+    public List<ToolbarItemModel> sfRichTextToolbar { get; set; } = new List<ToolbarItemModel>()
+    {
+        new ToolbarItemModel() { Command = ToolbarCommand.Bold },
+        new ToolbarItemModel() { Command = ToolbarCommand.Italic },
+        new ToolbarItemModel() { Command = ToolbarCommand.Underline },
+        new ToolbarItemModel() { Command = ToolbarCommand.Formats },
+        new ToolbarItemModel() { Command = ToolbarCommand.NumberFormatList},
+        new ToolbarItemModel() { Command = ToolbarCommand.BulletFormatList },
+        new ToolbarItemModel() { Command = ToolbarCommand.CreateTable },
+        new ToolbarItemModel() { Command = ToolbarCommand.CreateLink },
+        new ToolbarItemModel() { Command = ToolbarCommand.FullScreen }
+    };
+
+   
+
+   
+    private async Task NavigateBackToList()
+    {
+        var authState = await AuthenticationState; //Check if the user is student
+        if (authState.User.IsInRole("Student"))
+        {
+            _navigationManager.NavigateTo("tktLibrarystudentlist");
+        }
+        else
+        {
+            _navigationManager.NavigateTo("libborrow");
+        }
+        IsLoading = false;
+        VisibleProp = false;
+        StateHasChanged();
+    }
+    #endregion UI Components
+
+    #region User Management
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private string currentUserEmail;
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+
+    #endregion User Management
+}

@@ -1,0 +1,94 @@
+@page "/student/club/points"
+
+@using Microsoft.AspNetCore.Identity
+@inject IELEClubPointTransactionRepository _pointTransactionRepository
+@inject IStudentRepository _studentRepository
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Student, SystemAdmin")]
+
+<h3 class="mb-1"><span class="oi oi-star me-2"></span>My Club Points</h3>
+<p class="text-muted mb-3">Points earned from club events</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else if (!string.IsNullOrEmpty(ErrorMessage))
+{
+    <div class="alert alert-danger">@ErrorMessage</div>
+}
+else
+{
+    @if (!IsEligible)
+    {
+        <div class="alert alert-warning">
+            Your programme isn't currently on the club points eligible list, so future club events won't add to your points balance.
+        </div>
+    }
+
+    <div class="card border-primary shadow-sm mb-3" style="max-width:300px">
+        <div class="card-body text-center">
+            <h6 class="text-muted mb-1">Total Points</h6>
+            <h3 class="text-primary mb-0">@TotalPoints</h3>
+        </div>
+    </div>
+
+    <div class="table-responsive" style="max-width:900px">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr><th>Date</th><th>Club</th><th>Event</th><th>Points</th><th>Mode</th><th>Remarks</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var t in Transactions)
+                {
+                    <tr>
+                        <td>@t.CreatedDate.ToString("dd/MM/yyyy")</td>
+                        <td>@t.ClubName</td>
+                        <td>@t.ClubEventTitle</td>
+                        <td>@t.Points</td>
+                        <td>@t.AwardMode</td>
+                        <td>@t.Remarks</td>
+                    </tr>
+                }
+                @if (!Transactions.Any())
+                {
+                    <tr><td colspan="6" class="text-center text-muted">No points earned yet.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private bool IsLoading = true;
+    private string ErrorMessage;
+    private bool IsEligible;
+    private decimal TotalPoints;
+    private List<ELEClubPointTransactionDTO> Transactions = new();
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationState;
+        var currentUser = await UserManager.GetUserAsync(authState.User);
+        var currentStudent = await _studentRepository.GetByStudentVitroxEmail(currentUser.Email);
+
+        if (currentStudent == null || currentStudent.Id <= 0)
+        {
+            ErrorMessage = "Unable to identify your student record.";
+            IsLoading = false;
+            return;
+        }
+
+        IsEligible = await _pointTransactionRepository.IsStudentEligible(currentStudent.Id);
+        TotalPoints = await _pointTransactionRepository.GetTotalPointsByStudentId(currentStudent.Id);
+        Transactions = (await _pointTransactionRepository.GetByStudentId(currentStudent.Id)).ToList();
+
+        IsLoading = false;
+    }
+}

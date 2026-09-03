@@ -1,0 +1,379 @@
+﻿@page "/inventoryrecord/edit/{id:int}"
+
+@using Syncfusion.Blazor.RichTextEditor
+@using Syncfusion.Blazor.Buttons
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@inject IUserRepository _userRepository
+@inject IInventoryRepository _inventoryRepository
+@inject IInventoryFileStorageRepository _inventoryFileStorageRepository
+@inject IInventoryRecordRepository _inventoryRecordRepository
+
+@using Microsoft.AspNetCore.Identity.UI.Services
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+@using Microsoft.AspNetCore.Identity
+
+<h3>Manage Inventory Record</h3>
+
+<div class="col-md-12">
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else
+    {
+        <EditForm Model="InventoryRecord" OnValidSubmit="UpsertRecord">
+            <DataAnnotationsValidator />
+
+            <div class="col-md-6">
+                <SfCheckBox Label="Used Item" @onchange="@OnChangeCheckBox" @bind-Checked="@InventoryRecord.isUsedItem"></SfCheckBox>
+                <SfCheckBox Label="Add Item" @onchange="@OnChangeCheckBox2" @bind-Checked="@InventoryRecord.isAddItem"></SfCheckBox>
+            </div>
+
+            @if (showUsedItem)
+            {
+                <div class="form-row">
+                    <div class="form-group col-md-6">
+                        <SfNumericTextBox TValue="int" Decimals="0"
+                                          Placeholder="Quantity Used" FloatLabelType="@FloatLabelType.Always"
+                                          @bind-Value="@InventoryRecord.QuantityUsed"></SfNumericTextBox>
+                        <ValidationMessage For="() => InventoryRecord.QuantityUsed"></ValidationMessage>
+                    </div>
+                </div>
+            }
+
+            @if (showAddItem)
+            {
+                <div class="form-row">
+                    <div class="form-group col-md-6">
+                        <SfNumericTextBox TValue="int" Decimals="0"
+                                          Placeholder="Quantity Added" FloatLabelType="@FloatLabelType.Always"
+                                          @bind-Value="@InventoryRecord.QuantityAdded"></SfNumericTextBox>
+                        <ValidationMessage For="() => InventoryRecord.QuantityAdded"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group col-md-6">
+                        <SfNumericTextBox TValue="double" Decimals="0"
+                                          Placeholder="Price" FloatLabelType="@FloatLabelType.Always"
+                                          @bind-Value="@File.Price"></SfNumericTextBox>
+                        <ValidationMessage For="() =>File.Price"></ValidationMessage>
+                    </div>
+                </div>
+            }
+            <div class="form-row">
+                <div class="form-group col-md-4">
+                    <SfTextBox Placeholder="Description" FloatLabelType="@FloatLabelType.Always"
+                               @bind-Value="@InventoryRecord.Description"></SfTextBox>
+                    <ValidationMessage For="() => InventoryRecord.Description"></ValidationMessage>
+                </div>
+            </div>
+            <br>
+
+            @if (showAddItem)
+            {
+                <div class="col-md-4">
+                    <div class="row">
+                        <span class="label.e-float-text" style="color:Dimgrey; font-size:12px;"><b>Upload Receipt / Documents (Optional, Max File Size = 5MB):  </b></span>
+                        <InputFile OnChange="LoadFiles"></InputFile>
+                    </div>
+                </div>
+            }
+
+            <br>
+            <div class="form-group py-2">
+                <button class="btn btn-primary">Update</button>
+                <NavLink href="inventorylist" class="btn btn-secondary">Back to list</NavLink>
+            </div>
+
+        </EditForm>
+    }
+
+</div>
+<br />
+@*================== MANAGE RECORD GRIDS ===============================================================================*@
+<h5>Records</h5>
+<SfGrid @ref="RecordGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+        DataSource="RecordData" Width="1200px">
+
+    <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal"
+                      AllowAdding="false"
+                      AllowEditing="false"
+                      AllowDeleting="true">
+    </GridEditSettings>
+
+    <GridEvents OnActionBegin="ActionBeginHandler"
+                TValue="InventoryRecordDTO">
+    </GridEvents>
+
+    <GridColumns>
+        <GridColumn IsPrimaryKey="true"
+                    Visible="false"
+                    AllowAdding="false"
+                    Field=@nameof(InventoryRecordDTO.Id)
+                    HeaderText="ID" Width="80">
+        </GridColumn>
+
+
+        <GridColumn HeaderText="Description" Field="@nameof(InventoryRecord.Description)"></GridColumn>
+
+        <GridColumn HeaderText="Quantity Used" Field="@nameof(InventoryRecord.QuantityUsed)"></GridColumn>
+        <GridColumn HeaderText="Quantity Added" Field="@nameof(InventoryRecord.QuantityAdded)"></GridColumn>
+        <GridColumn HeaderText="Date" Field="@nameof(InventoryRecord.DateCreated)"></GridColumn>
+
+
+    </GridColumns>
+</SfGrid>
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    public bool IsLoading { get; set; }
+    private bool showUsedItem = false;
+    private bool showAddItem = false;
+    public InventoryDTO Inventory = new InventoryDTO();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await LoadRecord();
+        }
+
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        if (Id != 0) // editing
+        {
+            //update
+
+            Inventory = await _inventoryRepository.Get(Id);
+
+
+            await GetCurrentUser();
+            await LoadFileGridData();
+            await LoadRecordGridData();
+
+        }
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+
+    private async void OnChangeCheckBox(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        Console.WriteLine(e.Value);
+        string test = e.Value.ToString();
+        if (test == "True")
+        {
+            showUsedItem = true;
+        }
+        else
+        {
+            showUsedItem = false;
+        }
+        await _inventoryRecordRepository.Update(InventoryRecord);
+
+    }
+
+    private async void OnChangeCheckBox2(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        Console.WriteLine(e.Value);
+        string test = e.Value.ToString();
+        if (test == "True")
+        {
+            showAddItem = true;
+        }
+        else
+        {
+            showAddItem = false;
+        }
+        await _inventoryRecordRepository.Update(InventoryRecord);
+
+    }
+
+    private async Task UpsertRecord()
+    {
+
+        if (InventoryRecord.Id == 0) //CREATE
+        {
+            if (InventoryRecord.QuantityAdded != 0 && InventoryRecord.QuantityUsed == 0) //Add item
+            {
+                InventoryRecord.CreatedByUserId = currentUserId;
+                InventoryRecord.InventoryListId = Inventory.Id;
+                Inventory.Quantity = Inventory.CurrentQuantity;
+                Inventory.CurrentQuantity = Inventory.CurrentQuantity + InventoryRecord.QuantityAdded;
+                Inventory = await _inventoryRepository.Update(Inventory);
+                InventoryRecord = await _inventoryRecordRepository.Create(InventoryRecord);
+
+                File.InventoryListId = Inventory.Id;
+                File.InventoryRecordId = InventoryRecord.Id;
+                File.CreatedByUserId = currentUserId;
+                File.FileName = FileName;
+
+                await _inventoryFileStorageRepository.Create(File);
+                await _jsRuntime.ToastrSuccess("Record created successfully.");
+            }
+
+            if (InventoryRecord.QuantityUsed != 0 && InventoryRecord.QuantityAdded == 0) // Use item
+            {
+                InventoryRecord.CreatedByUserId = currentUserId;
+                InventoryRecord.InventoryListId = Inventory.Id;
+                Inventory.Quantity = Inventory.CurrentQuantity;
+                Inventory.CurrentQuantity = Inventory.CurrentQuantity - InventoryRecord.QuantityUsed;
+                Inventory = await _inventoryRepository.Update(Inventory);
+                InventoryRecord = await _inventoryRecordRepository.Create(InventoryRecord);
+                await _jsRuntime.ToastrSuccess("Record created successfully.");
+            }
+
+        }
+        _navigationManager.NavigateTo("inventorylist");
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    public IEnumerable<UserLookup> UserIdEmailLookup { get; set; }
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+
+    #endregion USER MANAGEMENT
+
+    #region ====================== Record Grid ===============================================
+    private InventoryRecordDTO InventoryRecord = new InventoryRecordDTO();
+    public IEnumerable<InventoryRecordDTO> RecordData { get; set; } = new List<InventoryRecordDTO>();
+
+    public SfGrid<InventoryRecordDTO> RecordGrid;
+
+    public async Task LoadRecordGridData()
+    {
+        if (Id != 0)
+        {
+            RecordData = await _inventoryRecordRepository.GetAllWithInventoryId(Id);
+
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<InventoryRecordDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+    }
+
+    #endregion
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<InventoryRecordDTO> Args)
+    {
+        selectedRowData = Args.Data.Id;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _inventoryRecordRepository.Delete((int)selectedRowId);   // delete from appropriate repository
+        await confirmDeleteDialog.HideAsync();
+        await LoadRecordGridData();
+        RecordGrid?.Refresh();
+        enableDeleteConfirmation = true;
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region ====================== File Upload ===============================================
+    private InventoryFileStorageDTO File = new InventoryFileStorageDTO();
+    public IEnumerable<InventoryFileStorageDTO> FileData { get; set; } = new List<InventoryFileStorageDTO>();
+    public SfGrid<InventoryFileStorageDTO> FileGrid;
+
+    public string PdfURL { get; set; } = "";
+    private string FileName { get; set; } = "";
+
+    public async Task LoadFileGridData()
+    {
+        if (Id != 0)
+        {
+            FileData = await _inventoryFileStorageRepository.Get(Id);
+        }
+    }
+
+    private async Task LoadFiles(InputFileChangeEventArgs e)
+    {
+        foreach (var file in e.GetMultipleFiles())
+        {
+
+            if (FileData.Any(x => x.FileName == file.Name))
+            {
+                await _jsRuntime.ToastrError($"File '{file.Name}' already exists in the database");
+            }
+            else
+            {
+                System.IO.FileInfo fileInfo = new System.IO.FileInfo(file.Name);
+                FileName = file.Name;
+
+                var filename = fileInfo;
+
+                if (file.Size > 5000000) //5mb
+                {
+                    await _jsRuntime.ToastrError("exceed size");
+                }
+                else
+                {
+                    await _inventoryFileStorageRepository.UploadToAzure(file);
+                    await _jsRuntime.ToastrSuccess("File uploaded successfully");
+                }
+            }
+        }
+    }
+    #endregion
+}
+

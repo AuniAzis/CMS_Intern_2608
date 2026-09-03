@@ -1,0 +1,1263 @@
+@page "/reportassessmentclass/{id:int}"
+
+@inject IAssessmentResultRepository _assessmentResultRepository
+@inject IPloTypeRepository _ploTypeRepository
+@inject IGradeEntryRepository _gradeEntryRepository
+@inject IGradeSchemeRepository _gradeSchemeRepository
+@inject IStudentRepository _studentRepository
+@inject IAssessmentRepository _assessmentRepository
+@inject IAssessmentTypeRepository _assessmentTypeRepository
+@inject IClassRepository _classRepository
+@inject IStaffRepository _staffRepository
+@inject ISchoolRepository _schoolRepository
+@inject ICourseRepository _courseRepository
+@inject NavigationManager NavigationManager
+
+@using SfGridTextAlign = Syncfusion.Blazor.Grids.TextAlign
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@inject IJSRuntime JS
+
+@using CMSWeb_Server.Service
+
+@attribute [Authorize(Roles = "SystemAdmin, Registry, Faculty, CollageAdmin, Exam, HOP ")]
+
+<div style="display: flex; justify-content: space-between; align-items: center;">
+
+    <h3>Course Performance Report (CPR)</h3>
+    <div>
+        <button class="btn btn-primary" @onclick="GeneratePDFReport">Export to PDF</button>
+        <NavLink class="btn btn-secondary" href="@BackLink">Back</NavLink>
+    </div>
+</div>
+
+<hr />
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div >
+        <div style="display: grid; grid-template-columns: auto 1fr auto 1fr; row-gap: 20px; column-gap: 30px; margin-top: 20px;">
+            <div><strong>Department / School:</strong></div>
+            <div><span>@schoolName</span></div>
+            <div><strong>Lecturer Name:</strong></div>
+            <div><span>@lecturerName</span></div>
+
+            <div><strong>Programme:</strong></div>
+            <div><span>@programmeName</span></div>
+            <div><strong>Semester Starts:</strong></div>
+            <div><span>@FormatDate(semStart)</span></div>
+
+            <div><strong>Subject Title / Code:</strong></div>
+            <div><span>@classCode</span></div>
+            <div><strong>Semester Ends:</strong></div>
+            <div><span>@FormatDate(semEnd)</span></div>
+        </div>
+
+
+        <br />
+        <br />
+
+        <h4>Assessments</h4>
+        <SfGrid DataSource="@studentAssessments" AutoGenerateColumns="false">
+            <GridColumns>
+                <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="50">
+                    <Template>
+                        @{
+                            var val = GetRowCounterStudentAssessments(context as StudentAssessment);
+                            @val.Result
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn Field="StudentNumber" HeaderText="Student Number" Width="150" TextAlign="SfGridTextAlign.Left"></GridColumn>
+                <GridColumn Field="StudentName" HeaderText="Student Name" Width="150" TextAlign="SfGridTextAlign.Left"></GridColumn>
+
+                @foreach (var assessmentType in assessmentTypes)
+                {
+                    <GridColumn HeaderText="@assessmentType" Width="100" TextAlign="SfGridTextAlign.Left">
+                        <Template>
+                            @{
+                                var student = (context as StudentAssessment);
+                                <span>@GetAssessmentScore(student, assessmentType)</span>
+                            }
+                        </Template>
+                    </GridColumn>
+                }
+            </GridColumns>
+        </SfGrid>
+        <br />
+        <br />
+
+        <h4>Averages</h4>
+        <SfGrid DataSource="@AverageResults" AutoGenerateColumns="false">
+            <GridColumns>
+                <GridColumn Field="AssessmentTypeName" HeaderText="Assessment" Width="150" TextAlign="SfGridTextAlign.Left"></GridColumn>
+                <GridColumn Field="AverageMarks" HeaderText="Average Marks" Width="150" TextAlign="SfGridTextAlign.Center"></GridColumn>
+                <GridColumn Field="AverageResult" HeaderText="Average Weightage" Width="150" TextAlign="SfGridTextAlign.Center"></GridColumn>
+                <GridColumn Field="StudentPass" HeaderText="No. Of Passed" Width="150" TextAlign="SfGridTextAlign.Center"></GridColumn>
+                <GridColumn Field="PercentPass" HeaderText="% Of Passed" Width="150" TextAlign="SfGridTextAlign.Center"></GridColumn>
+
+            </GridColumns>
+        </SfGrid>
+
+        <br />
+        <br />
+
+        <h3>Monitoring Report</h3>
+        <SfGrid DataSource="@PercentageStuPerformanceData" AutoGenerateColumns="false">
+            <GridColumns>
+                <GridColumn Field="TotalStudents" HeaderText="Total Students" Width="150" TextAlign="SfGridTextAlign.Center"></GridColumn>
+                <GridColumn Field="MeanTotalCW" HeaderText="Mean Total CW" Width="150" TextAlign="SfGridTextAlign.Center" Format="N2"></GridColumn>
+                <GridColumn Field="MeanTotalCWPer" HeaderText="Mean Total CW %" Width="150" TextAlign="SfGridTextAlign.Center" Format="N2"></GridColumn>
+                <GridColumn Field="MeanTotalFE" HeaderText="Mean Total FE" Width="150" TextAlign="SfGridTextAlign.Center" Format="N2"></GridColumn>
+                <GridColumn Field="MeanTotalFEPer" HeaderText="Mean Total FE %" Width="150" TextAlign="SfGridTextAlign.Center" Format="N2"></GridColumn>
+                <GridColumn Field="MeanTotalMarks" HeaderText="Mean Total Marks" Width="150" TextAlign="SfGridTextAlign.Center" Format="N2"></GridColumn>
+
+            </GridColumns>
+        </SfGrid>
+
+        <br />
+        <SfGrid DataSource="@PercentageStuPerformanceData" AutoGenerateColumns="false">
+            <GridColumns>
+                <GridColumn Field="StdDev" HeaderText="StdDev" Width="150" TextAlign="SfGridTextAlign.Center" Format="N2"></GridColumn>
+                <GridColumn Field="PassingRate" HeaderText="Passing Rate" Width="150" TextAlign="SfGridTextAlign.Center" Format="N2"></GridColumn>
+                <GridColumn Field="GapCWFE" HeaderText="GAP CW-EX" Width="150" TextAlign="SfGridTextAlign.Center" Format="N2"></GridColumn>
+
+            </GridColumns>
+        </SfGrid>
+
+        <br />
+        <br />
+
+        <h4>PO/PLO</h4>
+        <SfGrid DataSource="@studentPOAssessments" AutoGenerateColumns="false">
+            <GridColumns>
+                <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="50">
+                    <Template>
+                        @{
+                            var val = GetRowCounterStudentPOAssessments(context as StudentPOAssessment);
+                            @val.Result
+                        }
+                    </Template>
+                </GridColumn>
+
+                <GridColumn Field="StudentName" HeaderText="Student Name" Width="150" TextAlign="SfGridTextAlign.Left"></GridColumn>
+                <GridColumn Field="StudentNumber" HeaderText="Student Number" Width="150" TextAlign="SfGridTextAlign.Left"></GridColumn>
+                @foreach (var ploType in ploTypes)
+                {
+                    <GridColumn HeaderText="@ploType" Width="100" TextAlign="SfGridTextAlign.Left">
+                        <Template>
+                            @{
+                                var student = (context as StudentPOAssessment);
+                            }
+                            <span>@GetPloScore(student, ploType)</span>
+                        </Template>
+                    </GridColumn>
+                }
+            </GridColumns>
+        </SfGrid>
+
+        <br />
+        <br />
+
+        <h4>CLO</h4>
+        <SfGrid DataSource="@studentCLOAssessments" AutoGenerateColumns="false">
+            <GridColumns>
+                <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="50">
+                    <Template>
+                        @{
+                            var val = GetRowCounterStudentCLOAssessments(context as StudentCLOAssessment);
+                            @val.Result
+                        }
+                    </Template>
+                </GridColumn>
+
+                <GridColumn Field="StudentName" HeaderText="Student Name" Width="150" TextAlign="SfGridTextAlign.Left"></GridColumn>
+                <GridColumn Field="StudentNumber" HeaderText="Student Number" Width="150" TextAlign="SfGridTextAlign.Left"></GridColumn>
+                @foreach (var cloType in cloTypes)
+                {
+                    <GridColumn HeaderText="@cloType" Width="100" TextAlign="SfGridTextAlign.Left">
+                        <Template>
+                            @{
+                                var student = (context as StudentCLOAssessment);
+                            }
+                            <span>@GetCloScore(student, cloType)</span>
+                        </Template>
+                    </GridColumn>
+                }
+            </GridColumns>
+        </SfGrid>
+
+        <br />
+        <br />
+
+        <h4 class="card-title mb-3 ml-3">CLO Attainments</h4> @*The page title*@
+        <hr />
+        <div id="myChart">
+            <SfChart>
+                <ChartPrimaryXAxis ValueType="Syncfusion.Blazor.Charts.ValueType.Category"></ChartPrimaryXAxis>
+                <ChartSeriesCollection>
+                    <ChartSeries DataSource="@CLOAttainmentsData" XName="CLOCode" YName="PassPercentage" Type="Syncfusion.Blazor.Charts.ChartSeriesType.Column">
+                        <ChartMarker>
+                            <ChartDataLabel Visible="true"></ChartDataLabel>
+                        </ChartMarker>
+                    </ChartSeries>
+                </ChartSeriesCollection>
+            </SfChart>
+        </div>
+
+        <br />
+        <SfGrid DataSource="@CLOAttainmentsData" AutoGenerateColumns="false">
+            <GridColumns>
+                <GridColumn Field="CLOCode" HeaderText="Code" Width="150" TextAlign="SfGridTextAlign.Left"></GridColumn>
+                <GridColumn Field="CLOAverageMarks" HeaderText="Average Marks (%)" Width="150" TextAlign="SfGridTextAlign.Center"></GridColumn>
+                <GridColumn Field="StudentPass" HeaderText="Student Pass" Width="150" TextAlign="SfGridTextAlign.Center"></GridColumn>
+                <GridColumn Field="PassPercentage" HeaderText="% Of Pass" Width="150" TextAlign="SfGridTextAlign.Center"></GridColumn>
+
+            </GridColumns>
+        </SfGrid>
+
+        <br />
+        <br />
+
+        @if (IsEngineeringSchool && PLOAttainmentsData != null && PLOAttainmentsData.Any())
+        {
+          @*   <h4>PO/PLO Attainments</h4>
+            <hr />
+            <div id="ploChart">
+                <SfChart>
+                    <ChartPrimaryXAxis ValueType="Syncfusion.Blazor.Charts.ValueType.Category"></ChartPrimaryXAxis>
+                    <ChartSeriesCollection>
+                        <ChartSeries DataSource="@PLOAttainmentsData" XName="PLOCode" YName="PassPercentage" Type="Syncfusion.Blazor.Charts.ChartSeriesType.Column">
+                            <ChartMarker>
+                                <ChartDataLabel Visible="true"></ChartDataLabel>
+                            </ChartMarker>
+                        </ChartSeries>
+                    </ChartSeriesCollection>
+                </SfChart>
+            </div> *@
+
+            <br />
+            <SfGrid DataSource="@PLOAttainmentsData" AutoGenerateColumns="false">
+                <GridColumns>
+                    <GridColumn Field="PLOCode" HeaderText="Code" Width="150" TextAlign="SfGridTextAlign.Left"></GridColumn>
+                    <GridColumn Field="PLOAverageMarks" HeaderText="Average Marks (%)" Width="150" TextAlign="SfGridTextAlign.Center"></GridColumn>
+                    <GridColumn Field="StudentPass" HeaderText="Student Pass" Width="150" TextAlign="SfGridTextAlign.Center"></GridColumn>
+                    <GridColumn Field="PassPercentage" HeaderText="% Of Pass" Width="150" TextAlign="SfGridTextAlign.Center"></GridColumn>
+                </GridColumns>
+            </SfGrid>
+
+            <br />
+            <br />
+        }
+
+        <h4>Grade Distribution</h4>
+        <SfGrid DataSource="@finalData" AutoGenerateColumns="false">
+            <GridAggregates>
+                <GridAggregate>
+                    <GridAggregateColumns>
+                        <GridAggregateColumn Field=@nameof(Distribution.GradeCount) Type="AggregateType.Sum">
+                            <FooterTemplate>
+                                @{
+                                    var aggregate = (context as AggregateTemplateContext);
+                                    <div>
+                                        <p>Total: @aggregate.Sum</p>
+                                    </div>
+                                }
+                            </FooterTemplate>
+                        </GridAggregateColumn>
+                    </GridAggregateColumns>
+                </GridAggregate>
+            </GridAggregates>
+            <GridColumns>
+                <GridColumn Field=@nameof(Distribution.GradeObtain) HeaderText="Grade" Width="100" TextAlign="SfGridTextAlign.Center"></GridColumn>
+                <GridColumn Field=@nameof(Distribution.GradeCount) HeaderText="Grade Count" Width="100" TextAlign="SfGridTextAlign.Center"></GridColumn>
+                <GridColumn Field=@nameof(Distribution.PercentageFE) HeaderText="Percentage" Width="100" TextAlign="SfGridTextAlign.Left"></GridColumn>
+            </GridColumns>
+        </SfGrid>
+        <br />
+        <br />
+    </div>
+    <div class="form-group py-2">
+        <NavLink class="btn btn-secondary" href="@BackLink">Back</NavLink>
+    </div>
+
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    private string BackLink => $"/assessmentresultlist/{Id}";
+
+    public IEnumerable<AssessmentResultDTO> AssessmentResults { get; set; }
+    public IEnumerable<AssessmentResultDTO> AssessmentResultsClo { get; set; }
+    public IEnumerable<AverageReport> AverageResults { get; set; }
+    public IEnumerable<GradeEntryDTO> GradeEntryDataAssecending { get; set; }
+    public IEnumerable<GradeEntryDTO> GradeEntryData { get; set; }
+    public IEnumerable<Distribution> DistributionData { get; set; }
+    public IEnumerable<CLOAttainment> CLOAttainmentsData { get; set; }
+    public IEnumerable<PLOAttainment> PLOAttainmentsData { get; set; }
+    public IEnumerable<PercentageStuPerformance> PercentageStuPerformanceData { get; set; }
+    public IEnumerable<ClassDTO> combineClass { get; set; }
+
+
+    // Flag to determine if the class belongs to engineering school
+    private bool IsEngineeringSchool { get; set; } = false;
+    private bool IsIndustrialTraining { get; set; } = false;
+
+    private ClassDTO ClassDetail = new ClassDTO();
+    private string schoolName = "";
+    private string lecturerName = "";
+    private string programmeName = "";
+    private string classCode = "";
+    private DateTime semStart = DateTime.Now;
+    private DateTime semEnd = DateTime.Now;
+
+
+    private List<StudentAssessment> studentAssessments;
+    private List<StudentPOAssessment> studentPOAssessments = new List<StudentPOAssessment>();
+    private List<StudentCLOAssessment> studentCLOAssessments = new List<StudentCLOAssessment>();
+    private List<AverageReport> AverageReportData = new List<AverageReport>();
+
+    private List<string> ploTypes = new List<string>();
+    private List<string> cloTypes = new List<string>();
+    private List<string> assessmentTypes = new List<string>();
+    // private List<int> combineClass = new List<int>();
+
+    private List<Distribution> finalData;
+
+    public bool IsLoading { get; set; } = false;
+    int index = 0;
+    int index2 = 0;
+
+    public int RowCounter = 0;
+
+    public async Task<int> GetRowCounterStudentAssessments(StudentAssessment val)
+    {
+        RowCounter = studentAssessments.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    public async Task<int> GetRowCounterStudentPOAssessments(StudentPOAssessment val)
+    {
+        RowCounter = studentPOAssessments.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    public async Task<int> GetRowCounterStudentCLOAssessments(StudentCLOAssessment val)
+    {
+        RowCounter = studentCLOAssessments.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    #region Load Record
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await LoadAssessmentData();
+        await LoadRecord();
+        IsLoading = false;
+    }
+
+    private async Task LoadRecord()
+    {
+        ClassDetail = await _classRepository.GetClassDetails(Id);
+        int? schoolId = ClassDetail.SchoolId;
+        schoolName = await _schoolRepository.GetSchoolNameById(schoolId.Value);
+        Guid lecturerName_Id = ClassDetail.LecturerId;
+        lecturerName = await _staffRepository.GetStaffNameById(lecturerName_Id);
+        programmeName = ClassDetail.ProgrameName;
+        semStart = ClassDetail.SemStart;
+        semEnd = ClassDetail.SemEnd;
+        classCode = ClassDetail.ClassName;
+
+        // Check if the course is Industrial Training
+        var courseDetail = await _courseRepository.Get(ClassDetail.CourseId);
+        IsIndustrialTraining = courseDetail != null && 
+            courseDetail.Name != null && 
+            courseDetail.Name.Trim().Equals("Industrial Training", StringComparison.OrdinalIgnoreCase);
+
+        // Check if the class belongs to engineering school
+        // Engineering school is typically identified by school name containing "Engineering" or specific school IDs
+        IsEngineeringSchool = schoolName != null && 
+            (schoolName.ToLower().Contains("engineering") || schoolId == 1 || schoolId == 2);
+
+        int resolvedGradeSchemeId = await _gradeSchemeRepository.ResolveGradeSchemeIdForProgrammeSemester(ClassDetail.ProgrammeId, ClassDetail.SemesterId);
+        GradeEntryDataAssecending = await _gradeEntryRepository.GetAllByGradeSchemeId(resolvedGradeSchemeId);
+        GradeEntryData = GradeEntryDataAssecending.OrderByDescending(x => x.Sequance);
+
+        // AssessmentResults = await _assessmentResultRepository.GetOverallPOByClass(Id); //ok
+        // if (AssessmentResults != null)
+        // {
+        //     studentPOAssessments = await TransformDataStudentPO(AssessmentResults);
+        // }
+
+        // AssessmentResultsClo = await _assessmentResultRepository.GetOverallCLOByClass(Id); //ok
+        // if (AssessmentResultsClo != null)
+        // {
+        //     studentCLOAssessments = await TransformDataStudentCLO(AssessmentResultsClo);
+        // }
+
+
+        if (combineClass.Count() > 1)
+        {
+            var classIds = combineClass.Select(c => c.Id).ToList();
+            var rawAverageResults = await _assessmentResultRepository.GetAverageDetailsCombineCPR(classIds);
+            AverageResults = rawAverageResults
+                .GroupBy(a => a.AssessmentTypeName)
+                .Select(g => new AverageReport
+                {
+                    AssessmentTypeName = g.Key,
+                    AverageMarks = Math.Round(g.Average(x => x.AverageMarks), 2),
+                    AverageResult = Math.Round(g.Average(x => x.AverageResult), 2),
+                    StudentPass = g.Sum(x => x.StudentPass),
+                    TotalStudent = g.Sum(x => x.TotalStudent),
+                    PercentPass = g.Sum(x => x.TotalStudent) > 0
+                        ? Math.Round((double)g.Sum(x => x.StudentPass) / g.Sum(x => x.TotalStudent) * 100, 2)
+                        : 0
+                }).ToList();
+            PercentageStuPerformanceData = await _assessmentResultRepository.GetPercentageStuPerformanceCombineCPR(classIds);
+            AssessmentResults = await _assessmentResultRepository.GetOverallPOByClassCombineCPR(classIds); //ok
+            AssessmentResultsClo = await _assessmentResultRepository.GetOverallCLOByClassCombineCPR(classIds); //ok
+            CLOAttainmentsData = await _assessmentResultRepository.GetCLOAttainmentsCombineCPR(classIds); //ok
+            DistributionData = await _assessmentResultRepository.GetDistributionFinalCombineCPR(classIds, resolvedGradeSchemeId); //ok
+
+        }
+        else
+        {
+            AverageResults = await _assessmentResultRepository.GetAverageDetailsCPR(Id); //ok
+            PercentageStuPerformanceData = await _assessmentResultRepository.GetPercentageStuPerformanceCPR(Id);
+            AssessmentResults = await _assessmentResultRepository.GetOverallPOByClassCPR(Id); //ok
+            AssessmentResultsClo = await _assessmentResultRepository.GetOverallCLOByClassCPR(Id); //ok
+            CLOAttainmentsData = await _assessmentResultRepository.GetCLOAttainmentsCPR(Id); //ok
+            DistributionData = await _assessmentResultRepository.GetDistributionFinalCPR(Id, resolvedGradeSchemeId);
+
+        }
+
+        if (AssessmentResults != null)
+        {
+            studentPOAssessments = await TransformDataStudentPO(AssessmentResults);
+            
+            // Calculate PLO Attainments for engineering school
+            if (IsEngineeringSchool)
+            {
+                PLOAttainmentsData = CalculatePLOAttainments(AssessmentResults);
+            }
+        }
+
+        if (AssessmentResultsClo != null)
+        {
+            studentCLOAssessments = await TransformDataStudentCLO(AssessmentResultsClo);
+        }
+
+
+
+        finalData = new List<Distribution>();
+
+        if (IsIndustrialTraining)
+        {
+            // For Industrial Training, only show P (Pass) and F (Fail) grades
+            var industrialGrades = new[] { "P", "F" };
+            foreach (var grade in industrialGrades)
+            {
+                var record = DistributionData.FirstOrDefault(g => g.GradeObtain == grade);
+                if (record != null)
+                {
+                    finalData.Add(record);
+                }
+                else
+                {
+                    finalData.Add(new Distribution { GradeObtain = grade, GradeCount = 0, PercentageFE = 0 });
+                }
+            }
+        }
+        else
+        {
+            foreach (var grade in GradeEntryData)
+            {
+                var record = DistributionData.FirstOrDefault(g => g.GradeObtain == grade.Lettter);
+                if (record != null)
+                {
+                    finalData.Add(record);
+                }
+                else
+                {
+                    finalData.Add(new Distribution { GradeObtain = grade.Lettter, GradeCount = 0, PercentageFE = 0 });
+                }
+            }
+        }
+
+    }
+
+    /// <summary>
+    /// Calculate PLO Attainments from raw assessment results.
+    /// Similar to CLO Attainments calculation - shows average marks, student pass count, and pass percentage for each PLO.
+    /// </summary>
+    private IEnumerable<PLOAttainment> CalculatePLOAttainments(IEnumerable<AssessmentResultDTO> rawData)
+    {
+        if (rawData == null || !rawData.Any())
+            return Enumerable.Empty<PLOAttainment>();
+
+        // Group by PLO code and calculate statistics
+        var ploAttainments = rawData
+            .Where(r => !string.IsNullOrEmpty(r.PloCode))
+            .GroupBy(r => r.PloCode)
+            .Select(g => new PLOAttainment
+            {
+                PLOCode = g.Key,
+                PLOAverageMarks = Math.Round(g.Average(r => r.POpercent), 2),
+                StudentPass = g.Count(r => r.POpercent >= 50),
+                PassPercentage = g.Count() > 0 
+                    ? Math.Round((double)g.Count(r => r.POpercent >= 50) / g.Count() * 100, 2) 
+                    : 0
+            })
+            .OrderBy(p => p.PLOCode != null && p.PLOCode.StartsWith("PLO") && int.TryParse(p.PLOCode.Substring(3), out int num) ? num : 999)
+            .ToList();
+
+        return ploAttainments;
+    }
+
+    private async Task<List<StudentPOAssessment>> TransformDataStudentPO(IEnumerable<AssessmentResultDTO> rawData)
+    {
+        // Extract unique PLO types
+        ploTypes = rawData.Select(r => r.PloCode).Distinct().ToList();
+
+        // Group data by Student and create StudentPOAssessment objects
+        return rawData
+            .GroupBy(ar => new { ar.StudentId, ar.StudentName, ar.StudentNumber })
+            .Select(g => new StudentPOAssessment
+                {
+                    StudentId = g.Key.StudentId,
+                    StudentName = g.Key.StudentName,
+                    StudentNumber = g.Key.StudentNumber,
+                    PLOs = g.ToDictionary(r => r.PloCode, r => r.POpercent)
+                }).ToList();
+    }
+
+    private async Task<List<StudentCLOAssessment>> TransformDataStudentCLO(IEnumerable<AssessmentResultDTO> rawData)
+    {
+        // Extract unique PLO types
+        cloTypes = rawData.Select(r => r.CloCode).Distinct().ToList();
+
+        // Group data by Student and create StudentPOAssessment objects
+        return rawData
+            .GroupBy(ar => new { ar.StudentId, ar.StudentName, ar.StudentNumber })
+            .Select(g => new StudentCLOAssessment
+                {
+                    StudentId = g.Key.StudentId,
+                    StudentName = g.Key.StudentName,
+                    StudentNumber = g.Key.StudentNumber,
+                    CLOs = g.ToDictionary(r => r.CloCode, r => r.CLOpercent)
+                }).ToList();
+    }
+
+    private double GetPloScore(StudentPOAssessment student, string ploType)
+    {
+        return student.PLOs.TryGetValue(ploType, out var score) ? score : 0;
+    }
+    private double GetCloScore(StudentCLOAssessment student, string cloType)
+    {
+        return student.CLOs.TryGetValue(cloType, out var score) ? score : 0;
+    }
+
+    private string FormatDate(DateTime? date)
+    {
+        if (!date.HasValue) return "N/A";
+
+        var day = date.Value.Day;
+        var suffix = day switch
+        {
+            11 or 12 or 13 => "th", // Special case for teens
+            _ when day % 10 == 1 => "st",
+            _ when day % 10 == 2 => "nd",
+            _ when day % 10 == 3 => "rd",
+            _ => "th"
+        };
+
+        return $"{day}{suffix} {date.Value:MMMM yyyy}";
+    }
+
+
+    #endregion Load Record
+
+    #region Assessments Data
+    private async Task LoadAssessmentData()
+    {
+        // Here, replicate logic that was originally in the first page to populate assessmentTypes and studentAssessments.
+       
+        //check class
+       
+        combineClass = await _classRepository.GetCombineClass(Id);
+
+        IEnumerable<AssessmentResultDTO> rawdata;
+
+        if (combineClass.Count() > 1)
+        {
+            var classIds = combineClass.Select(c => c.Id).ToList();
+            rawdata = await _assessmentResultRepository.GetAssessmentReportsCombineCPR(classIds);
+        }
+        else
+        {
+            rawdata = await _assessmentResultRepository.GetAssessmentReportsCPR(Id);
+        }
+
+        // Example:
+        if (rawdata != null)
+        {
+            // Transform rawdata into studentAssessments and assessmentTypes
+            studentAssessments = await TransformDataAssessments(rawdata);
+        }
+    }
+
+    private async Task<List<StudentAssessment>> TransformDataAssessments(IEnumerable<AssessmentResultDTO> rawData)
+    {
+        // Extract unique assessment types
+        assessmentTypes = rawData.Select(r => r.AssessmentTypeName).Distinct().ToList();
+
+        // Group data by StudentName and create StudentAssessment objects
+        var groupedData = rawData
+            .GroupBy(ar => new { ar.StudentId, ar.StudentName, ar.StudentNumber })
+            .Select(g => new StudentAssessment
+                {
+                    StudentId = g.Key.StudentId,
+                    StudentName = g.Key.StudentName,
+                    StudentNumber = g.Key.StudentNumber,
+                    Assessments = g.ToDictionary(r => r.AssessmentTypeName, r => r.MarkResit != 0 ? r.MarkResit : r.Mark1st)
+                }).ToList();
+
+        return groupedData;
+    }
+
+    private double GetAssessmentScore(StudentAssessment student, string assessmentType)
+    {
+        return student.Assessments.ContainsKey(assessmentType) ? student.Assessments[assessmentType] : 0;
+    }
+    #endregion Assessments Data
+
+    #region Export PDF
+    private async Task OnExportButtonClick()
+    {
+
+        await GeneratePDFReport();
+    }
+
+    float yPoscurrent = 20;
+
+    private async Task GeneratePDFReport()
+    {
+        using (PdfDocument pdfDocument = new PdfDocument())
+        {
+            pdfDocument.PageSettings.Orientation = PdfPageOrientation.Landscape;
+            pdfDocument.PageSettings.Margins.All = 20;
+
+            var page = pdfDocument.Pages.Add();
+            AddHeader(pdfDocument, page);
+
+            float yPos = 20;
+
+            // Build section list dynamically - include PLO Attainments only for engineering school
+            var sections = new List<string> { "Course Details", "Assessments", "Averages", "Monitoring Report", "PO/PLO", "CLO", "CLO Attainments" };
+            
+            if (IsEngineeringSchool && PLOAttainmentsData != null && PLOAttainmentsData.Any())
+            {
+                sections.Add("PLO Attainments");
+            }
+            
+            sections.Add("Grade Distribution");
+
+            foreach (var section in sections)
+            {
+                if (yPos + yPoscurrent > page.GetClientSize().Height - 100)
+                {
+                    page = pdfDocument.Pages.Add();
+                    AddHeader(pdfDocument, page); // ensure header on new page
+                    yPos = 20;
+                }
+
+                yPos = DrawSectionTitle(page, yPos, section);
+
+                switch (section)
+                {
+                    case "Course Details":
+                        yPos = AddCourseDetailsToFirstPage(pdfDocument, page, yPos);
+                        break;
+                    case "Assessments":
+                        yPos = AddAssessmentsTable(pdfDocument, page, yPos);
+                        break; 
+                    case "Averages":
+                        yPos = AddAveragesTable(pdfDocument, page, yPos);
+                        break;
+                    case "Monitoring Report":
+                        yPos = AddMonitoringTable(pdfDocument, page, yPos);
+                        break;
+                    case "PO/PLO":
+                        yPos = AddPLOTable(pdfDocument, page, yPos);
+                        break;
+                    case "CLO":
+                        yPos = AddCLOTable(pdfDocument, page, yPos);
+                        break;
+                    case "CLO Attainments":
+                        yPos = AddCLOAttainmentsTable(pdfDocument, page, yPos);
+                        break;
+                    case "PLO Attainments":
+                        yPos = AddPLOAttainmentsTable(pdfDocument, page, yPos);
+                        break;
+                    case "Grade Distribution":
+                        yPos = AddGradeDistributionTable(pdfDocument, page, yPos);
+                        break;
+                }
+            }
+            using var ms = new MemoryStream();
+            pdfDocument.Save(ms);
+            ms.Position = 0;
+            await JS.SaveAs("Course_Performance_Report_"+ClassDetail.Code+".pdf", ms.ToArray());
+        }
+    }
+
+    private float DrawSectionAndTable(PdfPage currentPage, float startY, string title,
+        Func<float> addTableMethod, PdfLayoutFormat layoutFormat)
+    {
+        if (startY + 100 > currentPage.GetClientSize().Height)
+        {
+            var newPage = currentPage.Section.Pages.Add();
+            startY = 50;
+            return DrawSectionAndTable(newPage, startY, title, addTableMethod, layoutFormat);
+        }
+
+        startY = DrawSectionTitle(currentPage, startY, title);
+        return addTableMethod();
+    }
+
+    private float DrawSectionTitle(PdfPage page, float currentY, string title)
+    {
+        var titleFont = new PdfStandardFont(PdfFontFamily.Helvetica, 13, PdfFontStyle.Bold);
+        page.Graphics.DrawString(title, titleFont, PdfBrushes.Black, new PointF(10, currentY));
+        return currentY + 25f;
+    }
+
+    private void AddHeader(PdfDocument pdfDocument, PdfPage page)
+    {
+        RectangleF bounds = new RectangleF(0, 0, page.GetClientSize().Width, 80);
+        PdfPageTemplateElement header = new PdfPageTemplateElement(bounds);
+        pdfDocument.Template.Top = header;
+
+        // Adjust logo position and size
+        string logoPath = Path.Combine(Environment.CurrentDirectory, "wwwroot/images/NEW_logo.png");
+        float logoWidth = 50; // Smaller width
+        float logoHeight = 50; // Smaller height
+        float logoX = 10; // Offset from the left
+        float logoY = 10; // Offset from the top
+        if (File.Exists(logoPath))
+        {
+            using FileStream logoStream = new(logoPath, FileMode.Open, FileAccess.Read);
+            PdfImage image = new PdfBitmap(logoStream);
+            header.Graphics.DrawImage(image, new PointF(logoX, logoY), new SizeF(logoWidth, logoHeight));
+        }
+
+        // Position title to the right of the logo
+        PdfStandardFont fontTitle = new PdfStandardFont(PdfFontFamily.Helvetica, 16, PdfFontStyle.Bold);
+        var formatLeft = new PdfStringFormat() { Alignment = PdfTextAlignment.Left };
+        float titleX = logoX + logoWidth + 30; // Add padding of 20 between logo and title
+        float titleY = logoY + (logoHeight / 2) - 8; // Vertically align the title with the logo
+        header.Graphics.DrawString(
+            "Course Performance Report (CPR)",
+            fontTitle,
+            PdfBrushes.Black,
+            new PointF(titleX, titleY),
+            formatLeft
+        );
+
+        // Draw line at the bottom of the header
+        PdfPen pen = new PdfPen(Color.Gray, 1);
+        header.Graphics.DrawLine(pen, 0, 80, header.Width, 80);
+    }
+
+
+    private float AddCourseDetailsToFirstPage(PdfDocument pdfDocument, PdfPage page, float yPos)
+    {
+        // Create fonts
+        PdfStandardFont titleFont = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+        PdfStandardFont valueFont = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Regular);
+
+        // Define x-coordinates and widths for the two columns
+        float leftLabelX = 20;      // First column label start
+        float leftValueX = 150;     // First column value start
+        float rightLabelX = 400;    // Second column label start
+        float rightValueX = 530;    // Second column value start
+
+        // Define widths for value sections to enable text wrapping
+        float leftValueWidth = 200;  // Width for left column values
+        float rightValueWidth = 200; // Width for right column values
+
+        // Create format for wrapped text
+        PdfStringFormat wrapFormat = new PdfStringFormat
+            {
+                WordWrap = PdfWordWrapType.Word,
+                LineLimit = true  // Limit to 3 lines maximum
+            };
+
+        // Calculate text heights for proper spacing
+        float GetTextHeight(string text, PdfFont font, float width)
+        {
+            SizeF size = font.MeasureString(text, width, wrapFormat);
+            return size.Height;
+        }
+
+        // Row 1: Department/School and Lecturer Name
+        page.Graphics.DrawString("Department / School:", titleFont, PdfBrushes.Black, new PointF(leftLabelX, yPos));
+        float leftHeight = GetTextHeight(schoolName, valueFont, leftValueWidth);
+        page.Graphics.DrawString(schoolName, valueFont, PdfBrushes.Black,
+            new RectangleF(leftValueX, yPos, leftValueWidth, leftHeight), wrapFormat);
+
+        page.Graphics.DrawString("Lecturer Name:", titleFont, PdfBrushes.Black, new PointF(rightLabelX, yPos));
+        float rightHeight = GetTextHeight(lecturerName, valueFont, rightValueWidth);
+        page.Graphics.DrawString(lecturerName, valueFont, PdfBrushes.Black,
+            new RectangleF(rightValueX, yPos, rightValueWidth, rightHeight), wrapFormat);
+
+        // Move yPos by the maximum height of either column plus padding
+        yPos += Math.Max(leftHeight, rightHeight) + 10f;
+
+        // Row 2: Programme and Semester Start
+        page.Graphics.DrawString("Programme:", titleFont, PdfBrushes.Black, new PointF(leftLabelX, yPos));
+        leftHeight = GetTextHeight(programmeName, valueFont, leftValueWidth);
+        page.Graphics.DrawString(programmeName, valueFont, PdfBrushes.Black,
+            new RectangleF(leftValueX, yPos, leftValueWidth, leftHeight), wrapFormat);
+
+        page.Graphics.DrawString("Semester Starts:", titleFont, PdfBrushes.Black, new PointF(rightLabelX, yPos));
+        rightHeight = GetTextHeight(FormatDate(semStart), valueFont, rightValueWidth);
+        page.Graphics.DrawString(FormatDate(semStart), valueFont, PdfBrushes.Black,
+            new RectangleF(rightValueX, yPos, rightValueWidth, rightHeight), wrapFormat);
+
+        yPos += Math.Max(leftHeight, rightHeight) + 10f;
+
+        // Row 3: Subject Title/Code and Semester End
+        page.Graphics.DrawString("Subject Title / Code:", titleFont, PdfBrushes.Black, new PointF(leftLabelX, yPos));
+        leftHeight = GetTextHeight(classCode, valueFont, leftValueWidth);
+        page.Graphics.DrawString(classCode, valueFont, PdfBrushes.Black,
+            new RectangleF(leftValueX, yPos, leftValueWidth, leftHeight), wrapFormat);
+
+        page.Graphics.DrawString("Semester Ends:", titleFont, PdfBrushes.Black, new PointF(rightLabelX, yPos));
+        rightHeight = GetTextHeight(FormatDate(semEnd), valueFont, rightValueWidth);
+        page.Graphics.DrawString(FormatDate(semEnd), valueFont, PdfBrushes.Black,
+            new RectangleF(rightValueX, yPos, rightValueWidth, rightHeight), wrapFormat);
+
+        yPos += Math.Max(leftHeight, rightHeight) + 10f;
+
+        return yPos;
+    }
+
+    private float AddAssessmentsTable(PdfDocument pdfDocument, PdfPage page, float startY)
+    {
+        PdfGrid pdfGrid = new PdfGrid();    
+        int columnCount = 3 + assessmentTypes.Count;
+        pdfGrid.Columns.Add(columnCount);
+
+        // Set specific column widths
+        pdfGrid.Columns[0].Width = 30; // Smaller width for "No." column
+        pdfGrid.Columns[1].Width = 100; // Student Number
+        pdfGrid.Columns[2].Width = 150; // Student Name
+
+        // Distribute remaining width evenly among assessment columns
+        float pageWidth = page.GetClientSize().Width - 40; // 40 units total margin (20 each side)
+        float remainingWidth = pageWidth - (30 + 150 + 100); // Subtract fixed column widths
+        float ColumnWidth = remainingWidth / assessmentTypes.Count;
+
+        for (int i = 3; i < columnCount; i++)
+        {
+            pdfGrid.Columns[i].Width = ColumnWidth;
+        }
+
+        // Add and style header row
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "No.";
+        headerRow.Cells[1].Value = "Student Number";
+        headerRow.Cells[2].Value = "Student Name";
+        for (int i = 0; i < assessmentTypes.Count; i++)
+        {
+            headerRow.Cells[3 + i].Value = assessmentTypes[i];
+        }
+
+        // Add data rows
+        int rowNumber = 1;
+        foreach (var student in studentAssessments)
+        {
+            PdfGridRow row = pdfGrid.Rows.Add();
+            row.Cells[0].Value = rowNumber++.ToString();
+            row.Cells[1].Value = student.StudentNumber;
+            row.Cells[2].Value = student.StudentName;
+
+            for (int i = 0; i < assessmentTypes.Count; i++)
+            {
+                string assessmentType = assessmentTypes[i];
+                double score = GetAssessmentScore(student, assessmentType);
+                row.Cells[3 + i].Value = score.ToString("N2");
+            }
+        }
+        
+        yPoscurrent = startY + (studentAssessments.Count * 20);
+
+        return DrawTableWithBounds(pdfGrid, page, startY);
+    }
+
+    private float AddAveragesTable(PdfDocument pdfDocument, PdfPage page, float startY)
+    {
+        PdfGrid pdfGrid = new PdfGrid();
+        pdfGrid.Columns.Add(5);
+
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "Assessment";
+        headerRow.Cells[1].Value = "Average Marks";
+        headerRow.Cells[2].Value = "Average Weightage";
+        headerRow.Cells[3].Value = "No. Of Passed";
+        headerRow.Cells[4].Value = "% Of Passed";
+
+        if (AverageResults != null)
+        {
+            foreach (var item in AverageResults)
+            {
+                PdfGridRow row = pdfGrid.Rows.Add();
+                row.Cells[0].Value = item.AssessmentTypeName;
+                row.Cells[1].Value = item.AverageMarks.ToString("N2");
+                row.Cells[2].Value = item.AverageResult.ToString("N2");
+                row.Cells[3].Value = item.StudentPass.ToString();
+                row.Cells[4].Value = item.PercentPass.ToString("N2");
+            }
+        }
+
+        yPoscurrent = startY + (AverageResults.Count() * 20);
+
+        return DrawTableWithBounds(pdfGrid, page, startY);
+    }
+
+    private float AddMonitoringTable(PdfDocument pdfDocument, PdfPage page, float startY)
+    {
+        PdfGrid pdfGrid = new PdfGrid();
+        pdfGrid.Columns.Add(9);
+
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "Total Students";
+        headerRow.Cells[1].Value = "Mean Total CW";
+        headerRow.Cells[2].Value = "Mean Total CW %";
+        headerRow.Cells[3].Value = "Mean Total FE";
+        headerRow.Cells[4].Value = "Mean Total FE %";
+        headerRow.Cells[5].Value = "Mean Total Marks";
+        headerRow.Cells[6].Value = "StdDev";
+        headerRow.Cells[7].Value = "Passing Rate";
+        headerRow.Cells[8].Value = "GAP CW-EX";
+
+        if (PercentageStuPerformanceData != null)
+        {
+            foreach (var item in PercentageStuPerformanceData)
+            {
+                PdfGridRow row = pdfGrid.Rows.Add();
+                row.Cells[0].Value = item.TotalStudents.ToString();
+                row.Cells[1].Value = item.MeanTotalCW.ToString("N2");
+                row.Cells[2].Value = item.MeanTotalCWPer.ToString("N2");
+                row.Cells[3].Value = item.MeanTotalFE.ToString("N2");
+                row.Cells[4].Value = item.MeanTotalFEPer.ToString("N2");
+                row.Cells[5].Value = item.MeanTotalMarks.ToString("N2");
+                row.Cells[6].Value = item.StdDev.ToString("N2");
+                row.Cells[7].Value = item.PassingRate.ToString("N2");
+                row.Cells[8].Value = item.GapCWFE.ToString("N2");
+            }
+        }
+
+        yPoscurrent = startY + (PercentageStuPerformanceData.Count() * 20);
+
+        return DrawTableWithBounds(pdfGrid, page, startY);
+    }
+
+    private float AddPLOTable(PdfDocument pdfDocument, PdfPage page, float startY)
+    {
+        PdfGrid pdfGrid = new PdfGrid();
+        int columnCount = 3 + ploTypes.Count;
+        pdfGrid.Columns.Add(columnCount);
+
+        // Set specific column widths
+        pdfGrid.Columns[0].Width = 30;  // Smaller No. column
+        pdfGrid.Columns[1].Width = 100; // Student Number
+        pdfGrid.Columns[2].Width = 150; // Student Name
+
+        // Calculate remaining width for PLO columns, leaving margin
+        float pageWidth = page.GetClientSize().Width - 40; // 40 units total margin (20 each side)
+        float remainingWidth = pageWidth - (30 + 150 + 100); // Subtract fixed column widths
+        float ploColumnWidth = remainingWidth / ploTypes.Count;
+
+        // Set PLO column widths
+        for (int i = 3; i < columnCount; i++)
+        {
+            pdfGrid.Columns[i].Width = ploColumnWidth;
+        }
+
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "No.";
+        headerRow.Cells[1].Value = "Student Number";
+        headerRow.Cells[2].Value = "Student Name";
+        for (int i = 0; i < ploTypes.Count; i++)
+        {
+            headerRow.Cells[3 + i].Value = ploTypes[i];
+        }
+
+        int rowIndex = 1;
+        foreach (var student in studentPOAssessments)
+        {
+            PdfGridRow row = pdfGrid.Rows.Add();
+            row.Cells[0].Value = rowIndex.ToString();
+            row.Cells[1].Value = student.StudentNumber;
+            row.Cells[2].Value = student.StudentName;
+            for (int i = 0; i < ploTypes.Count; i++)
+            {
+                string plo = ploTypes[i];
+                double score = GetPloScore(student, plo);
+                row.Cells[3 + i].Value = score.ToString("N2");
+            }
+            rowIndex++;
+        }
+
+        yPoscurrent = startY + (studentPOAssessments.Count() * 20);
+
+
+        return DrawTableWithBounds(pdfGrid, page, startY);
+    }
+
+    private float AddCLOTable(PdfDocument pdfDocument, PdfPage page, float startY)
+    {
+        int columnCount = 3 + cloTypes.Count;
+        PdfGrid pdfGrid = new PdfGrid();
+        pdfGrid.Columns.Add(columnCount);
+
+        // Set specific column widths
+        pdfGrid.Columns[0].Width = 30;  // Smaller No. column
+        pdfGrid.Columns[1].Width = 100; // Student Number
+        pdfGrid.Columns[2].Width = 150; // Student  Name
+
+        // Calculate remaining width for CLO columns, leaving margin
+        float pageWidth = page.GetClientSize().Width - 40; // 40 units total margin (20 each side)
+        float remainingWidth = pageWidth - (30 + 150 + 100); // Subtract fixed column widths
+        float cloColumnWidth = remainingWidth / cloTypes.Count;
+
+        // Set CLO column widths
+        for (int i = 3; i < columnCount; i++)
+        {
+            pdfGrid.Columns[i].Width = cloColumnWidth;
+        }
+
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "No.";
+        headerRow.Cells[1].Value = "Student Number";
+        headerRow.Cells[2].Value = "Student Name";
+        for (int i = 0; i < cloTypes.Count; i++)
+        {
+            headerRow.Cells[3 + i].Value = cloTypes[i];
+        }
+
+        int rowIndex = 1;
+        foreach (var student in studentCLOAssessments)
+        {
+            PdfGridRow row = pdfGrid.Rows.Add();
+            row.Cells[0].Value = rowIndex.ToString();
+            row.Cells[1].Value = student.StudentNumber;
+            row.Cells[2].Value = student.StudentName;
+            for (int i = 0; i < cloTypes.Count; i++)
+            {
+                string clo = cloTypes[i];
+                double score = GetCloScore(student, clo);
+                row.Cells[3 + i].Value = score.ToString("N2");
+            }
+            rowIndex++;
+        }
+
+        yPoscurrent = startY + (studentCLOAssessments.Count() * 20);
+
+
+        return DrawTableWithBounds(pdfGrid, page, startY);
+    }
+
+    private float AddCLOAttainmentsTable(PdfDocument pdfDocument, PdfPage page, float startY)
+    {
+        PdfGrid pdfGrid = new PdfGrid();
+        pdfGrid.Columns.Add(4);
+
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "Code";
+        headerRow.Cells[1].Value = "Average Marks (%)";
+        headerRow.Cells[2].Value = "Student Pass";
+        headerRow.Cells[3].Value = "% Of Pass";
+
+        if (CLOAttainmentsData != null)
+        {
+            foreach (var clo in CLOAttainmentsData)
+            {
+                PdfGridRow row = pdfGrid.Rows.Add();
+                row.Cells[0].Value = clo.CLOCode;
+                row.Cells[1].Value = clo.CLOAverageMarks.ToString("N2");
+                row.Cells[2].Value = clo.StudentPass.ToString();
+                row.Cells[3].Value = clo.PassPercentage.ToString("N2");
+            }
+        }
+
+        yPoscurrent = startY + (CLOAttainmentsData.Count() * 20);
+
+
+        return DrawTableWithBounds(pdfGrid, page, startY);
+    }
+
+    private float AddPLOAttainmentsTable(PdfDocument pdfDocument, PdfPage page, float startY)
+    {
+        PdfGrid pdfGrid = new PdfGrid();
+        pdfGrid.Columns.Add(4);
+
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "Code";
+        headerRow.Cells[1].Value = "Average Marks (%)";
+        headerRow.Cells[2].Value = "Student Pass";
+        headerRow.Cells[3].Value = "% Of Pass";
+
+        if (PLOAttainmentsData != null)
+        {
+            foreach (var plo in PLOAttainmentsData)
+            {
+                PdfGridRow row = pdfGrid.Rows.Add();
+                row.Cells[0].Value = plo.PLOCode;
+                row.Cells[1].Value = plo.PLOAverageMarks.ToString("N2");
+                row.Cells[2].Value = plo.StudentPass.ToString();
+                row.Cells[3].Value = plo.PassPercentage.ToString("N2");
+            }
+        }
+
+        yPoscurrent = startY + (PLOAttainmentsData.Count() * 20);
+
+
+        return DrawTableWithBounds(pdfGrid, page, startY);
+    }
+
+    private float AddGradeDistributionTable(PdfDocument pdfDocument, PdfPage page, float startY)
+    {
+        PdfGrid pdfGrid = new PdfGrid();
+        pdfGrid.Columns.Add(3);
+
+        // Center alignment for values
+        var centerAlign = new PdfStringFormat
+            {
+                Alignment = PdfTextAlignment.Center,
+                LineAlignment = PdfVerticalAlignment.Middle
+            };
+
+        // Set up header
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "Grade";
+        headerRow.Cells[1].Value = "Grade Count";
+        headerRow.Cells[2].Value = "Percentage";
+
+        // Apply center alignment to header cells
+        foreach (PdfGridCell cell in headerRow.Cells)
+        {
+            cell.Style.StringFormat = centerAlign;
+            cell.Style.CellPadding = new PdfPaddings(5, 5, 3, 3);
+        }
+
+        if (finalData != null)
+        {
+            // Add data rows
+            foreach (var distribution in finalData)
+            {
+                PdfGridRow row = pdfGrid.Rows.Add();
+                row.Cells[0].Value = distribution.GradeObtain;
+                row.Cells[1].Value = distribution.GradeCount.ToString();
+                row.Cells[2].Value = distribution.PercentageFE.ToString("N2");
+
+                // Apply center alignment and padding to each cell in the row
+                foreach (PdfGridCell cell in row.Cells)
+                {
+                    cell.Style.StringFormat = centerAlign;
+                    cell.Style.CellPadding = new PdfPaddings(5, 5, 3, 3);
+                }
+            }
+
+            // Add and style total row
+            PdfGridRow totalRow = pdfGrid.Rows.Add();
+            int sum = finalData.Sum(x => x.GradeCount);
+            totalRow.Cells[0].Value = $"Total: {sum}";
+            totalRow.Cells[0].ColumnSpan = 3;
+
+            // Style the total row
+            totalRow.Cells[0].Style.StringFormat = centerAlign;
+            totalRow.Cells[0].Style.Font = new PdfStandardFont(PdfFontFamily.TimesRoman, 10f, PdfFontStyle.Bold);
+            totalRow.Cells[0].Style.BackgroundBrush = new PdfSolidBrush(new PdfColor(240, 240, 240));
+            totalRow.Cells[0].Style.CellPadding = new PdfPaddings(5, 5, 5, 5);
+        }
+
+        yPoscurrent = startY + (finalData.Count() * 20);
+        return DrawTableWithBounds(pdfGrid, page, startY);
+    }
+
+    private void StyleHeader(PdfGridRow headerRow)
+    {
+        foreach (PdfGridCell cell in headerRow.Cells)
+        {
+            cell.Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            cell.Style.BackgroundBrush = PdfBrushes.LightGray;
+            // Add padding to header cells
+            cell.Style.CellPadding = new PdfPaddings(3, 3, 3, 3);
+        }
+    }
+
+    private void StyleGrid(PdfGrid grid)
+    {
+        // Style all cells in the grid (except headers which are handled separately)
+        foreach (PdfGridRow row in grid.Rows)
+        {
+            foreach (PdfGridCell cell in row.Cells)
+            {
+                // Add padding to regular cells
+                cell.Style.CellPadding = new PdfPaddings(3, 3, 3, 3);
+            }
+        }
+    }
+
+    private float DrawTableWithBounds(PdfGrid pdfGrid, PdfPage page, float startY)
+    {
+        // Apply styling to all cells
+        StyleGrid(pdfGrid);
+
+        var layoutFormat = new PdfLayoutFormat()
+            {
+                Layout = PdfLayoutType.Paginate,
+                Break = PdfLayoutBreakType.FitPage
+            };
+
+        var bounds = new RectangleF(
+            10,
+            startY,
+            page.GetClientSize().Width - 30,
+            float.MaxValue
+        );
+
+        PdfLayoutResult result = pdfGrid.Draw(
+            page,
+            bounds,
+            layoutFormat
+        );
+
+        return result.Bounds.Bottom + 20;
+    }
+    #endregion Export PDF
+}

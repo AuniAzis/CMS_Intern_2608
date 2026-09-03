@@ -1,0 +1,45 @@
+@using CMSWeb_Server.Areas.Identity.Pages.Account
+@inject NavigationManager NavigationManager
+
+<AuthorizeView>
+    <Authorized>
+        @{
+            var originalAdminName = context.User.FindFirst(ImpersonateModel.OriginalAdminNameClaimType)?.Value;
+        }
+        @if (!string.IsNullOrEmpty(originalAdminName))
+        {
+            <div class="impersonation-banner">
+                <div class="d-flex align-items-center justify-content-center gap-3 flex-wrap">
+                    <span class="oi oi-account-login me-1"></span>
+                    <strong>Logged in as:</strong>
+                    <span>@context.User.Identity?.Name</span>
+                    <span class="text-white-50">(originally @originalAdminName)</span>
+                    <button class="btn btn-sm btn-outline-light ms-2" @onclick="ReturnToAdmin">
+                        <span class="oi oi-x me-1"></span> Return to Admin
+                    </button>
+                </div>
+            </div>
+        }
+    </Authorized>
+</AuthorizeView>
+
+<style>
+    .impersonation-banner {
+        background: linear-gradient(90deg, #e65100, #ff8f00);
+        color: white;
+        padding: 8px 16px;
+        text-align: center;
+        font-size: 0.9rem;
+        position: sticky;
+        top: 0;
+        z-index: 1050;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+    }
+</style>
+
+@code {
+    private void ReturnToAdmin()
+    {
+        NavigationManager.NavigateTo("/Identity/Account/Impersonate?handler=Stop", forceLoad: true);
+    }
+}

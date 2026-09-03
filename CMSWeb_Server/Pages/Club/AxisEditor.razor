@@ -1,0 +1,93 @@
+@* Small reusable editor for one rubric axis's values, used by RubricGroupBuilder.razor for both the Row and Column axis. *@
+
+<div class="card shadow-sm mb-3">
+    <div class="card-body">
+        <p class="mb-2"><strong>@Axis.Axis.Name</strong> <span class="text-muted small">(@Axis.Axis.MatchMode)</span></p>
+
+        <table class="table table-sm">
+            <tbody>
+                @foreach (var value in AxisValues)
+                {
+                    <tr>
+                        <td>@value.Label</td>
+                        @if (Axis.Axis.MatchMode == "NumericRange")
+                        {
+                            <td class="text-muted small">@FormatRange(value)</td>
+                        }
+                        <td class="text-end">
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => OnDeleteValue.InvokeAsync(value.Id)">Remove</button>
+                        </td>
+                    </tr>
+                }
+                @if (!AxisValues.Any())
+                {
+                    <tr><td class="text-muted">No values yet.</td></tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="row g-2 align-items-end">
+            <div class="col">
+                <label class="form-label mb-1 small">Label</label>
+                <input class="form-control form-control-sm" @bind="NewLabel" />
+            </div>
+            @if (Axis.Axis.MatchMode == "NumericRange")
+            {
+                <div class="col">
+                    <label class="form-label mb-1 small">Min</label>
+                    <input type="number" class="form-control form-control-sm" @bind="NewMin" />
+                </div>
+                <div class="col">
+                    <label class="form-label mb-1 small">Max (blank = unbounded)</label>
+                    <input type="number" class="form-control form-control-sm" @bind="NewMax" />
+                </div>
+            }
+            <div class="col-auto">
+                <button class="btn btn-sm btn-primary" @onclick="Add" disabled="@string.IsNullOrWhiteSpace(NewLabel)">Add</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public ELERubricAxisDetailDTO Axis { get; set; }
+
+    [Parameter]
+    public List<ELERubricAxisValueDTO> AxisValues { get; set; } = new();
+
+    [Parameter]
+    public EventCallback<ELERubricAxisValueDTO> OnAddValue { get; set; }
+
+    [Parameter]
+    public EventCallback<int> OnDeleteValue { get; set; }
+
+    private string NewLabel;
+    private decimal? NewMin;
+    private decimal? NewMax;
+
+    private string FormatRange(ELERubricAxisValueDTO value)
+    {
+        if (value.MinValue.HasValue && value.MaxValue.HasValue) return $"{value.MinValue} - {value.MaxValue}";
+        if (value.MinValue.HasValue) return $">= {value.MinValue}";
+        if (value.MaxValue.HasValue) return $"<= {value.MaxValue}";
+        return string.Empty;
+    }
+
+    private async Task Add()
+    {
+        if (string.IsNullOrWhiteSpace(NewLabel)) return;
+
+        await OnAddValue.InvokeAsync(new ELERubricAxisValueDTO
+        {
+            Label = NewLabel,
+            MinValue = NewMin,
+            MaxValue = NewMax,
+            DisplayOrder = AxisValues.Count
+        });
+
+        NewLabel = string.Empty;
+        NewMin = null;
+        NewMax = null;
+    }
+}

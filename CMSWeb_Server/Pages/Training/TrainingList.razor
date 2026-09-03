@@ -1,0 +1,903 @@
+@page "/training/list"
+
+@using System.Text.Json
+@using System.Text.Json.Serialization
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+
+@inject IJSRuntime _jsRuntime
+@inject IStudentRepository _studentRepository
+@inject ITrainingApplicationRepository _trainingApplicationRepository
+@inject ITrainingCourseRepository _trainingCourseRepository
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Student, SystemAdmin, Registry, Faculty")]
+
+<div class="training-page">
+    <!-- Page Header -->
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+            <h4 class="text-primary mb-1"><span class="oi oi-list-rich me-2"></span>Training List</h4>
+            <p class="text-muted mb-0" style="font-size: 0.85rem;">Browse and register for available training programmes</p>
+        </div>
+        <div>
+            <button class="btn btn-outline-primary btn-sm" @onclick="RefreshData" disabled="@IsLoading">
+                <span class="oi oi-reload me-1"></span> Refresh
+            </button>
+        </div>
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="text-center py-5">
+            <img src="/images/loading.gif" alt="Loading">
+            <p class="text-muted mt-2">Loading training data...</p>
+        </div>
+    }
+    else
+    {
+        <!-- Summary Cards -->
+        @if (!string.IsNullOrEmpty(ApiErrorMessage))
+        {
+            <div class="alert alert-danger mb-3" style="font-size: 0.85em;">
+                <strong>API Error:</strong> @ApiErrorMessage
+            </div>
+        }
+        <div class="row mb-3 gx-2 gy-2">
+            <div class="col-6 col-md-3">
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #e8f0fe; color: #1a73e8;">
+                            <span class="oi oi-list"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@TrainingData.Count</h5>
+                        <small class="text-muted">Total</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #e6f4ea; color: #1e8e3e;">
+                            <span class="oi oi-circle-check"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@TrainingData.Count(t => t.Status == "Confirmed")</h5>
+                        <small class="text-muted">Confirmed</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #fef7e0; color: #f9ab00;">
+                            <span class="oi oi-clock"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@TrainingData.Count(t => t.Status == "Confirmed" && t.StartDate.HasValue && t.StartDate.Value > DateTime.UtcNow)</h5>
+                        <small class="text-muted">Upcoming</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #e0f2f1; color: #00897b;">
+                            <span class="oi oi-check"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@MyApplications.Count()</h5>
+                        <small class="text-muted">My Registrations</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab: Available Trainings & My Applications -->
+        <SfTab>
+            <TabItems>
+                <TabItem>
+                    <ChildContent>
+                        <TabHeader Text="Available Trainings"></TabHeader>
+                    </ChildContent>
+                    <ContentTemplate>
+                        @* ===== Desktop grid (hidden on mobile) ===== *@
+                        <div class="card border-0 shadow-sm mt-2 d-none d-md-block">
+                            <div class="card-body p-0">
+                                <SfGrid DataSource="TrainingData" AllowSorting="true" AllowPaging="true"
+                                        AllowTextWrap="true" GridLines="Syncfusion.Blazor.Grids.GridLine.Horizontal"
+                                        Width="100%">
+                                    <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Content"></GridTextWrapSettings>
+                                    <GridPageSettings PageSize="15"></GridPageSettings>
+                                    <GridColumns>
+                                        <GridColumn HeaderText="#" AllowSorting="false"
+                                                    TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="35">
+                                            <Template>
+                                                @{
+                                                    var item = context as TrainingCourseDTO;
+                                                    var index = TrainingData.IndexOf(item) + 1;
+                                                    <span class="text-muted">@index</span>
+                                                }
+                                            </Template>
+                                        </GridColumn>
+
+                                        <GridColumn HeaderText="Programme">
+                                            <Template>
+                                                @{
+                                                    var item = context as TrainingCourseDTO;
+                                                    <div>
+                                                        <div class="fw-semibold" style="color: #1a73e8; font-size: 0.85em;">@item?.ProgrammeName</div>
+                                                        <div class="mt-1">
+                                                            @if (!string.IsNullOrEmpty(item?.CategoryName))
+                                                            {
+                                                                var catColor = item.CategoryName == "Soft" ? "bg-info" : item.CategoryName == "Hard" ? "bg-warning" : "bg-secondary";
+                                                                <span class="badge @catColor text-white me-1" style="font-size: 0.65em;">@item.CategoryName</span>
+                                                            }
+                                                            @if (!string.IsNullOrEmpty(item?.TrainingType))
+                                                            {
+                                                                <span class="badge bg-light text-dark border" style="font-size: 0.65em;">@item.TrainingType</span>
+                                                            }
+                                                        </div>
+                                                    </div>
+                                                }
+                                            </Template>
+                                        </GridColumn>
+
+                                        <GridColumn HeaderText="Provider / Trainer">
+                                            <Template>
+                                                @{
+                                                    var item = context as TrainingCourseDTO;
+                                                    <div style="font-size: 0.83em;">
+                                                        <div class="fw-semibold">@item?.Provider</div>
+                                                        @if (!string.IsNullOrEmpty(item?.Trainers))
+                                                        {
+                                                            <small class="text-muted">@item.Trainers</small>
+                                                        }
+                                                    </div>
+                                                }
+                                            </Template>
+                                        </GridColumn>
+
+                                        <GridColumn HeaderText="Schedule" Width="145">
+                                            <Template>
+                                                @{
+                                                    var item = context as TrainingCourseDTO;
+                                                    <div style="font-size: 0.8em;">
+                                                        @if (item?.ExternalId == 0)
+                                                        {
+                                                            <div><span class="text-success">&#9658;</span> @FormatLocalDateTime(item?.SessionStart)</div>
+                                                            <div><span class="text-danger">&#9658;</span> @FormatLocalDateTime(item?.SessionEnd)</div>
+                                                        }
+                                                        else
+                                                        {
+                                                            <div><span class="text-success">&#9658;</span> @ToMYT(item?.StartDate)</div>
+                                                            <div><span class="text-danger">&#9658;</span> @ToMYT(item?.EndDate)</div>
+                                                            @if (item?.SessionStart.HasValue == true && item?.SessionEnd.HasValue == true)
+                                                            {
+                                                                <div class="mt-1" style="font-size: 0.9em;">
+                                                                    <span class="oi oi-clock me-1" style="color: #1a73e8;"></span>
+                                                                    <span>@FormatSessionTime(item.SessionStart) - @FormatSessionTime(item.SessionEnd)</span>
+                                                                </div>
+                                                            }
+                                                            <small class="text-muted">@item?.Duration day(s)</small>
+                                                        }
+                                                    </div>
+                                                }
+                                            </Template>
+                                        </GridColumn>
+
+                                        <GridColumn HeaderText="Venue" Width="110">
+                                            <Template>
+                                                @{
+                                                    var item = context as TrainingCourseDTO;
+                                                    <div style="font-size: 0.83em;">
+                                                        <div class="fw-semibold">@item?.Venue</div>
+                                                        <small class="text-muted">@item?.Location</small>
+                                                    </div>
+                                                }
+                                            </Template>
+                                        </GridColumn>
+
+                                        <GridColumn HeaderText="Pax" Width="55" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                            <Template>
+                                                @{
+                                                    var item = context as TrainingCourseDTO;
+                                                    var applied = AppliedCountMap.ContainsKey(item.Id) ? AppliedCountMap[item.Id] : 0;
+                                                    var remaining = item.StudentMaxPax - applied;
+                                                    var paxColor = remaining <= 0 ? "text-danger" : remaining <= 5 ? "text-warning" : "text-success";
+                                                    <div>
+                                                        <span class="fw-bold @paxColor">@remaining</span>
+                                                        <div><small class="text-muted">/ @item?.StudentMaxPax</small></div>
+                                                    </div>
+                                                }
+                                            </Template>
+                                        </GridColumn>
+
+                                        <GridColumn HeaderText="Status" Width="85" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                            <Template>
+                                                @{
+                                                    var item = context as TrainingCourseDTO;
+                                                    var statusClass = GetStatusBadgeClass(item?.Status);
+                                                    <div>
+                                                        <span class="badge rounded-pill @statusClass" style="font-size: 0.7em;">@item?.Status</span>
+                                                    </div>
+                                                }
+                                            </Template>
+                                        </GridColumn>
+
+                                        <GridColumn HeaderText="Action" Width="85" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                            <Template>
+                                                @{
+                                                    var item = context as TrainingCourseDTO;
+                                                    var isOpen = item?.ProgressStatus == "Open";
+                                                    var isConfirmed = item?.Status == "Confirmed";
+                                                    var alreadyApplied = MyApplications.Any(a => a.TrainingId == item?.Id);
+                                                    var now = DateTime.UtcNow;
+                                                    var regDuePassed = item?.RegDue.HasValue == true && now > item.RegDue.Value;
+                                                    var appliedCount = AppliedCountMap.ContainsKey(item.Id) ? AppliedCountMap[item.Id] : 0;
+                                                    var isFull = appliedCount >= item.StudentMaxPax;
+
+                                                    if (alreadyApplied)
+                                                    {
+                                                        <span class="badge bg-success rounded-pill" style="font-size: 0.72em;">
+                                                            <span class="oi oi-check me-1"></span>Registered
+                                                        </span>
+                                                    }
+                                                    else if ((!isOpen && !isConfirmed) || !IsStudent)
+                                                    {
+                                                        <span class="text-muted" style="font-size: 0.75em;">-</span>
+                                                    }
+                                                    else if (regDuePassed)
+                                                    {
+                                                        <span class="badge bg-secondary rounded-pill" style="font-size: 0.68em;">Closed</span>
+                                                    }
+                                                    else if (isFull)
+                                                    {
+                                                        <span class="badge bg-danger rounded-pill" style="font-size: 0.68em;">Full</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <button class="btn btn-primary btn-sm" style="font-size: 0.75em;"
+                                                                @onclick="() => ApplyForTraining(item)" disabled="@IsApplying">
+                                                            Register
+                                                        </button>
+                                                    }
+                                                }
+                                            </Template>
+                                        </GridColumn>
+                                    </GridColumns>
+                                </SfGrid>
+                            </div>
+                        </div>
+
+                        @* ===== Mobile card view (hidden on desktop) ===== *@
+                        <div class="d-block d-md-none mt-2">
+                            @if (!TrainingData.Any())
+                            {
+                                <div class="text-center py-4">
+                                    <span class="oi oi-inbox" style="font-size: 2rem; color: #ccc;"></span>
+                                    <p class="text-muted mt-2">No trainings available.</p>
+                                </div>
+                            }
+                            else
+                            {
+                                @foreach (var (item, idx) in TrainingData.Select((t, i) => (t, i)))
+                                {
+                                    var applied = AppliedCountMap.ContainsKey(item.Id) ? AppliedCountMap[item.Id] : 0;
+                                    var remaining = item.StudentMaxPax - applied;
+                                    var paxColor = remaining <= 0 ? "text-danger" : remaining <= 5 ? "text-warning" : "text-success";
+                                    var statusClass = GetStatusBadgeClass(item.Status);
+
+                                    var isOpen = item.ProgressStatus == "Open";
+                                    var isConfirmed = item.Status == "Confirmed";
+                                    var alreadyApplied = MyApplications.Any(a => a.TrainingId == item.Id);
+                                    var now = DateTime.UtcNow;
+                                    var regDuePassed = item.RegDue.HasValue && now > item.RegDue.Value;
+                                    var isFull = applied >= item.StudentMaxPax;
+
+                                    <div class="training-mobile-card shadow-sm">
+                                        <div class="d-flex justify-content-between align-items-start mb-1">
+                                            <div class="fw-semibold" style="color: #1a73e8; font-size: 0.9em; flex: 1;">
+                                                @(idx + 1). @item.ProgrammeName
+                                            </div>
+                                            <span class="badge rounded-pill @statusClass ms-2" style="font-size: 0.68em; white-space: nowrap;">@item.Status</span>
+                                        </div>
+
+                                        <div class="mb-2">
+                                            @if (!string.IsNullOrEmpty(item.CategoryName))
+                                            {
+                                                var catColor = item.CategoryName == "Soft" ? "bg-info" : item.CategoryName == "Hard" ? "bg-warning" : "bg-secondary";
+                                                <span class="badge @catColor text-white me-1" style="font-size: 0.65em;">@item.CategoryName</span>
+                                            }
+                                            @if (!string.IsNullOrEmpty(item.TrainingType))
+                                            {
+                                                <span class="badge bg-light text-dark border" style="font-size: 0.65em;">@item.TrainingType</span>
+                                            }
+                                        </div>
+
+                                        <div class="training-mobile-fields">
+                                            <div class="training-mobile-field">
+                                                <div class="training-mobile-label"><span class="oi oi-briefcase me-1"></span>Provider</div>
+                                                <div>@item.Provider</div>
+                                                @if (!string.IsNullOrEmpty(item.Trainers))
+                                                {
+                                                    <small class="text-muted">@item.Trainers</small>
+                                                }
+                                            </div>
+                                            <div class="training-mobile-field">
+                                                <div class="training-mobile-label"><span class="oi oi-calendar me-1"></span>Schedule</div>
+                                                <div style="font-size: 0.85em;">
+                                                    @if (item.ExternalId == 0)
+                                                    {
+                                                        <div><span class="text-success">&#9658;</span> @FormatLocalDateTime(item.SessionStart)</div>
+                                                        <div><span class="text-danger">&#9658;</span> @FormatLocalDateTime(item.SessionEnd)</div>
+                                                    }
+                                                    else
+                                                    {
+                                                        <div><span class="text-success">&#9658;</span> @ToMYT(item.StartDate)</div>
+                                                        <div><span class="text-danger">&#9658;</span> @ToMYT(item.EndDate)</div>
+                                                        @if (item.SessionStart.HasValue && item.SessionEnd.HasValue)
+                                                        {
+                                                            <div class="mt-1">
+                                                                <span class="oi oi-clock me-1" style="color: #1a73e8;"></span>
+                                                                @FormatSessionTime(item.SessionStart) - @FormatSessionTime(item.SessionEnd)
+                                                            </div>
+                                                        }
+                                                        <small class="text-muted">@item.Duration day(s)</small>
+                                                    }
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="training-mobile-fields">
+                                            <div class="training-mobile-field">
+                                                <div class="training-mobile-label"><span class="oi oi-map-marker me-1"></span>Venue</div>
+                                                <div>@item.Venue</div>
+                                                @if (!string.IsNullOrEmpty(item.Location))
+                                                {
+                                                    <small class="text-muted">@item.Location</small>
+                                                }
+                                            </div>
+                                            <div class="training-mobile-field">
+                                                <div class="training-mobile-label"><span class="oi oi-people me-1"></span>Slots</div>
+                                                <div>
+                                                    <span class="fw-bold @paxColor">@remaining</span>
+                                                    <span class="text-muted">/ @item.StudentMaxPax</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="training-mobile-actions">
+                                            @if (alreadyApplied)
+                                            {
+                                                <span class="badge bg-success rounded-pill" style="font-size: 0.78em;">
+                                                    <span class="oi oi-check me-1"></span>Registered
+                                                </span>
+                                            }
+                                            else if ((!isOpen && !isConfirmed) || !IsStudent)
+                                            {
+                                                <span class="text-muted" style="font-size: 0.8em;">-</span>
+                                            }
+                                            else if (regDuePassed)
+                                            {
+                                                <span class="badge bg-secondary rounded-pill" style="font-size: 0.75em;">Closed</span>
+                                            }
+                                            else if (isFull)
+                                            {
+                                                <span class="badge bg-danger rounded-pill" style="font-size: 0.75em;">Full</span>
+                                            }
+                                            else
+                                            {
+                                                <button class="btn btn-primary btn-sm" @onclick="() => ApplyForTraining(item)" disabled="@IsApplying">
+                                                    Register
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </ContentTemplate>
+                </TabItem>
+
+                <TabItem>
+                    <ChildContent>
+                        <TabHeader Text="@($"My Registrations ({MyApplications.Count()})")"></TabHeader>
+                    </ChildContent>
+                    <ContentTemplate>
+                        <div class="mt-2">
+                            @if (!MyApplications.Any())
+                            {
+                                <div class="text-center py-5">
+                                    <span class="oi oi-inbox" style="font-size: 2.5rem; color: #ccc;"></span>
+                                    <p class="text-muted mt-2">No registrations yet. Browse the Available Trainings tab to register.</p>
+                                </div>
+                            }
+                            else
+                            {
+                                @foreach (var item in MyApplications)
+                                {
+                                    var appStatusClass = GetApplicationStatusBadge(item.Status);
+                                    <div class="card border-0 shadow-sm mb-2 app-card">
+                                        <div class="card-body py-3 px-3">
+                                            <div class="row align-items-center gy-2">
+                                                <div class="col-12 col-md-5">
+                                                    <div class="fw-bold" style="color: #1a73e8; font-size: 0.92em;">@item.ProgrammeName</div>
+                                                    <div class="mt-1">
+                                                        @if (!string.IsNullOrEmpty(item.TrainingType))
+                                                        {
+                                                            <span class="badge bg-light text-dark border me-1" style="font-size: 0.68em;">@item.TrainingType</span>
+                                                        }
+                                                        <span class="badge rounded-pill @appStatusClass" style="font-size: 0.7em;">@item.Status</span>
+                                                    </div>
+                                                </div>
+                                                <div class="col-6 col-md-3">
+                                                    <div style="font-size: 0.8em;">
+                                                        <div class="text-muted mb-1"><span class="oi oi-briefcase me-1"></span>@item.Provider</div>
+                                                        <div class="text-muted"><span class="oi oi-map-marker me-1"></span>@item.Venue</div>
+                                                    </div>
+                                                </div>
+                                                <div class="col-6 col-md-2">
+                                                    <div style="font-size: 0.78em;">
+                                                        <div><span class="text-success">&#9658;</span> @ToMYT(item.TrainingStartDate)</div>
+                                                        <div><span class="text-danger">&#9658;</span> @ToMYT(item.TrainingEndDate)</div>
+                                                        @{
+                                                            var training = TrainingData.FirstOrDefault(t => t.Id == item.TrainingId);
+                                                        }
+                                                        @if (training?.ExternalId == 0)
+                                                        {
+                                                            <div><span class="text-success">&#9658;</span> @FormatLocalDateTime(training?.SessionStart)</div>
+                                                            <div><span class="text-danger">&#9658;</span> @FormatLocalDateTime(training?.SessionEnd)</div>
+                                                        }
+                                                        else
+                                                        {
+                                                            <div><span class="text-success">&#9658;</span> @ToMYT(item.TrainingStartDate)</div>
+                                                            <div><span class="text-danger">&#9658;</span> @ToMYT(item.TrainingEndDate)</div>
+                                                            @if (training?.SessionStart.HasValue == true && training?.SessionEnd.HasValue == true)
+                                                            {
+                                                                <div class="mt-1">
+                                                                    <span class="oi oi-clock me-1" style="color: #1a73e8;"></span>
+                                                                    <span>@FormatSessionTime(training.SessionStart) - @FormatSessionTime(training.SessionEnd)</span>
+                                                                </div>
+                                                            }
+                                                        }
+                                                    </div>
+                                                </div>
+                                                <div class="col-12 col-md-2 text-md-end">
+                                                    <small class="text-muted d-block mb-1">@item.CreatedDate.ToString("dd MMM yyyy")</small>
+                                                    @if (item.Status == "Registered" || item.Status == "Applied" || item.Status == "Approved")
+                                                    {
+                                                        <button class="btn btn-outline-danger btn-sm" style="font-size: 0.72em;"
+                                                                @onclick="() => CancelApplication(item)">
+                                                            Cancel
+                                                        </button>
+                                                    }
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </ContentTemplate>
+                </TabItem>
+            </TabItems>
+        </SfTab>
+    }
+</div>
+
+<!-- Confirm Apply Dialog -->
+<SfDialog @ref="confirmApplyDialog" Width="420px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogTemplates>
+        <Header>Confirm Registration</Header>
+        <Content>
+            <div>
+                <p>Are you sure you want to register for this training?</p>
+                @if (SelectedTraining != null)
+                {
+                    <div class="p-3 bg-light rounded">
+                        <div class="fw-bold mb-1" style="color: #1a73e8;">@SelectedTraining.ProgrammeName</div>
+                        <small class="text-muted d-block">Provider: @SelectedTraining.Provider</small>
+                        <small class="text-muted d-block">Date: @ToMYT(SelectedTraining.StartDate) - @ToMYT(SelectedTraining.EndDate)</small>
+                        <small class="text-muted d-block">Venue: @SelectedTraining.Venue</small>
+                        @{
+                            var selApplied = AppliedCountMap.ContainsKey(SelectedTraining.Id) ? AppliedCountMap[SelectedTraining.Id] : 0;
+                            var selRemaining = SelectedTraining.StudentMaxPax - selApplied;
+                        }
+                        <small class="text-muted d-block">Available Slots: <b class="@(selRemaining <= 3 ? "text-danger" : "text-success")">@selRemaining</b> / @SelectedTraining.StudentMaxPax</small>
+                        @if (SelectedTraining.RegDue.HasValue)
+                        {
+                            <small class="text-muted d-block">Registration Deadline: <b>@ToMYT(SelectedTraining.RegDue)</b></small>
+                        }
+                    </div>
+                }
+            </div>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmApply" Content="Yes, Register" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@CancelApplyDialog" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<style>
+    .training-page {
+        padding: 5px;
+        max-width: 100%;
+        overflow-x: hidden;
+    }
+
+    .summary-card {
+        border-radius: 10px;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .summary-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1) !important;
+    }
+
+    .summary-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.9rem;
+        margin: 0 auto;
+    }
+
+    .e-grid .e-headercell {
+        background-color: #f8f9fa !important;
+        font-weight: 600 !important;
+        font-size: 0.8rem !important;
+        color: #495057 !important;
+    }
+
+    .e-grid .e-rowcell {
+        font-size: 0.83rem !important;
+        padding: 8px 10px !important;
+        vertical-align: middle !important;
+    }
+
+    .e-grid .e-row:hover .e-rowcell {
+        background-color: #f0f6ff !important;
+    }
+
+    .e-grid {
+        border: none !important;
+        border-radius: 0 0 10px 10px;
+        overflow: hidden;
+    }
+
+    .e-grid .e-content {
+        overflow-x: hidden !important;
+    }
+
+    .e-grid .e-gridheader {
+        overflow: hidden !important;
+    }
+
+    .card {
+        border-radius: 10px;
+    }
+
+    .app-card {
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+        border-left: 3px solid #1a73e8 !important;
+    }
+
+    .app-card:hover {
+        transform: translateX(3px);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08) !important;
+    }
+
+    /* Mobile training cards */
+    .training-mobile-card {
+        border: 1px solid #e9ecef;
+        border-left: 3px solid #1a73e8;
+        border-radius: .5rem;
+        padding: .85rem;
+        margin-bottom: .75rem;
+        background: #fff;
+    }
+
+    .training-mobile-fields {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .25rem .75rem;
+        margin-bottom: .5rem;
+    }
+
+    .training-mobile-field {
+        flex: 1 1 45%;
+        min-width: 120px;
+        font-size: 0.85em;
+        margin-bottom: .25rem;
+    }
+
+    .training-mobile-label {
+        font-size: .78em;
+        color: #6c757d;
+        margin-bottom: .1rem;
+    }
+
+    .training-mobile-actions {
+        margin-top: .5rem;
+        padding-top: .5rem;
+        border-top: 1px solid #f0f0f0;
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+    }
+</style>
+
+@code {
+    public bool IsLoading { get; set; }
+    public bool IsApplying { get; set; }
+    public bool IsStudent { get; set; }
+    public List<TrainingCourseDTO> TrainingData { get; set; } = new List<TrainingCourseDTO>();
+    public List<TrainingApplicationDTO> MyApplications { get; set; } = new List<TrainingApplicationDTO>();
+    private string ApiErrorMessage { get; set; }
+    private Dictionary<int, int> AppliedCountMap { get; set; } = new Dictionary<int, int>();
+    private TrainingCourseDTO SelectedTraining { get; set; }
+    private StudentDTO CurrentStudent { get; set; }
+    private SfDialog confirmApplyDialog;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await GetCurrentUser();
+        await LoadTrainingData();
+        await LoadMyApplications();
+        await LoadAppliedCounts();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task RefreshData()
+    {
+        TrainingData.Clear();
+        MyApplications.Clear();
+        AppliedCountMap.Clear();
+        IsLoading = true;
+        StateHasChanged();
+
+        await LoadTrainingData();
+        await LoadMyApplications();
+        await LoadAppliedCounts();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    #region Apply Logic
+
+    private async Task ApplyForTraining(TrainingCourseDTO training)
+    {
+        SelectedTraining = training;
+        await confirmApplyDialog.ShowAsync();
+    }
+
+    private async Task ConfirmApply()
+    {
+        if (SelectedTraining == null || CurrentStudent == null) return;
+
+        IsApplying = true;
+        await confirmApplyDialog.HideAsync();
+        StateHasChanged();
+
+        try
+        {
+            // Check reg_due deadline (MYT)
+            if (SelectedTraining.RegDue.HasValue)
+            {
+                var nowMyt = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, MalaysiaTimeZone);
+                var regDueMyt = TimeZoneInfo.ConvertTimeFromUtc(SelectedTraining.RegDue.Value.ToUniversalTime(), MalaysiaTimeZone);
+                if (nowMyt > regDueMyt)
+                {
+                    await _jsRuntime.InvokeVoidAsync("alert", "Registration deadline has passed for this training.");
+                    IsApplying = false;
+                    return;
+                }
+            }
+
+            // Check if already applied
+            var existing = await _trainingApplicationRepository.GetByStudentAndTrainingId(CurrentStudent.Id, SelectedTraining.Id);
+            if (existing != null)
+            {
+                await _jsRuntime.InvokeVoidAsync("alert", "You have already registered for this training.");
+                IsApplying = false;
+                return;
+            }
+
+            // Check available pax
+            var currentCount = await _trainingApplicationRepository.GetActiveCountByTrainingId(SelectedTraining.Id);
+            if (currentCount >= SelectedTraining.StudentMaxPax)
+            {
+                await _jsRuntime.InvokeVoidAsync("alert", "This training is full. No more slots available.");
+                AppliedCountMap[SelectedTraining.Id] = currentCount;
+                IsApplying = false;
+                StateHasChanged();
+                return;
+            }
+
+            var application = new TrainingApplicationDTO
+            {
+                StudentId = CurrentStudent.Id,
+                TrainingId = SelectedTraining.Id,
+                ProgrammeName = SelectedTraining.ProgrammeName,
+                TrainingType = SelectedTraining.TrainingType,
+                Provider = SelectedTraining.Provider,
+                TrainingStartDate = SelectedTraining.StartDate,
+                TrainingEndDate = SelectedTraining.EndDate,
+                Venue = SelectedTraining.Venue,
+                Status = "Registered",
+                CreatedByUserId = currentUserId
+            };
+
+            await _trainingApplicationRepository.Create(application);
+            await LoadMyApplications();
+
+            // Update applied count
+            AppliedCountMap[SelectedTraining.Id] = currentCount + 1;
+
+            await _jsRuntime.InvokeAsync<object>("alert", "Successfully registered for: " + SelectedTraining.ProgrammeName);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Error applying: " + ex.Message);
+            await _jsRuntime.InvokeAsync<object>("alert", "Failed to register. Please try again.");
+        }
+
+        IsApplying = false;
+        SelectedTraining = null;
+        StateHasChanged();
+    }
+
+    private async Task CancelApplyDialog()
+    {
+        await confirmApplyDialog.HideAsync();
+        SelectedTraining = null;
+    }
+
+    private async Task CancelApplication(TrainingApplicationDTO application)
+    {
+        application.Status = "Cancelled";
+        application.UpdatedByUserId = currentUserId;
+        await _trainingApplicationRepository.Update(application);
+        await LoadMyApplications();
+
+        // Update applied count
+        if (AppliedCountMap.ContainsKey(application.TrainingId))
+        {
+            AppliedCountMap[application.TrainingId] = Math.Max(0, AppliedCountMap[application.TrainingId] - 1);
+        }
+
+        StateHasChanged();
+    }
+
+    #endregion
+
+    #region Load Data
+
+    private async Task LoadAppliedCounts()
+    {
+        foreach (var training in TrainingData)
+        {
+            var count = await _trainingApplicationRepository.GetActiveCountByTrainingId(training.Id);
+            AppliedCountMap[training.Id] = count;
+        }
+    }
+
+    private async Task LoadMyApplications()
+    {
+        if (CurrentStudent != null && CurrentStudent.Id > 0)
+        {
+            MyApplications = (await _trainingApplicationRepository.GetByStudentId(CurrentStudent.Id))
+                .Where(a => a.Status != "Cancelled")
+                .ToList();
+        }
+    }
+
+    private async Task LoadTrainingData()
+    {
+        ApiErrorMessage = null;
+        try
+        {
+            TrainingData = (await _trainingCourseRepository.GetAll())
+                .Where(t => t.Status == "Confirmed")
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            ApiErrorMessage = $"{ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    #endregion
+
+    #region Helpers
+
+    private static readonly TimeZoneInfo MalaysiaTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Singapore Standard Time");
+
+    private string ToMYT(DateTime? utcDate, string format = "dd MMM yyyy")
+    {
+        if (!utcDate.HasValue) return "-";
+        var dt = DateTime.SpecifyKind(utcDate.Value, DateTimeKind.Utc);
+        return TimeZoneInfo.ConvertTimeFromUtc(dt, MalaysiaTimeZone).ToString(format);
+    }
+
+    private string FormatLocalDateTime(DateTime? date)
+    {
+        if (!date.HasValue) return "-";
+        return date.Value.ToString("dd MMM yyyy, hh:mm tt");
+    }
+
+    private string FormatSessionTime(DateTime? utcDate)
+    {
+        if (!utcDate.HasValue) return "-";
+        var dt = DateTime.SpecifyKind(utcDate.Value, DateTimeKind.Utc);
+        return TimeZoneInfo.ConvertTimeFromUtc(dt, MalaysiaTimeZone).ToString("hh:mm tt");
+    }
+
+    private string GetStatusBadgeClass(string status)
+    {
+        return status?.ToLower() switch
+        {
+            "confirmed" => "bg-success",
+            "pending" => "bg-warning text-dark",
+            "cancelled" => "bg-danger",
+            "completed" => "bg-primary",
+            _ => "bg-secondary"
+        };
+    }
+
+    private string GetProgressBadgeClass(string progress)
+    {
+        return progress?.ToLower() switch
+        {
+            "open" => "bg-success",
+            "closed" => "bg-secondary",
+            "in progress" => "bg-info text-dark",
+            "completed" => "bg-primary",
+            _ => "bg-light text-dark border"
+        };
+    }
+
+    private string GetApplicationStatusBadge(string status)
+    {
+        return status?.ToLower() switch
+        {
+            "registered" or "applied" or "approved" => "bg-success",
+            "cancelled" => "bg-secondary",
+            _ => "bg-light text-dark border"
+        };
+    }
+
+    #endregion
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentUser()
+    {
+        var authState = await AuthenticationState;
+        var user = authState.User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        if (authState.User.IsInRole("Student"))
+        {
+            IsStudent = true;
+            CurrentStudent = await _studentRepository.GetByStudentVitroxEmail(currentUserEmail);
+        }
+    }
+    #endregion
+}

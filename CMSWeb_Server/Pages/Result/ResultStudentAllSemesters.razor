@@ -1,0 +1,603 @@
+@page "/resultstudentallsemesters/{id:int}"
+@using Microsoft.AspNetCore.Identity
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@using Syncfusion.Drawing
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IClassRepository _classRepository
+@inject ICourseRepository _courseRepository
+@inject IStudentRepository _studentRepository
+@inject ISemesterRepository _semesterRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IFinalResultRepository _finalResultRepository
+@inject IIntakeRepository _intakeRepository
+@inject IResultSlipDataRepository _resultSlipDataRepository
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@inject IJSRuntime JS
+
+<h3>Student Result - All Semesters</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else if (!_isAuthorized)
+{
+    <div class="alert alert-danger">You do not have permission to view this page. This page is restricted to HOP and Exam roles only.</div>
+}
+else
+{
+    <div style="max-width:1300px">
+        <div class="card shadow-sm mb-4">
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <h5>Name: @Student.FormalName</h5>
+                        <h5>Student ID: @Enrollment.StudentNumber</h5>
+                    </div>
+                    <div class="col-md-6">
+                        <h5>Programme: @Programme.Name</h5>
+                        <h5>Year of Admission: @AdmissionSemester.Name</h5>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @if (SemesterResults != null && SemesterResults.Any())
+        {
+            @foreach (var semResult in SemesterResults)
+            {
+                <div class="card shadow-sm mb-4">
+                    <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0">@semResult.SemesterName — Semester @semResult.SequenceNumber</h5>
+                        <div>
+                            @if (semResult.EnrollmentClassData.Any() && semResult.ShowGpaCgpa)
+                            {
+                                <span class="badge bg-light text-dark me-2">GPA: @semResult.GPA.ToString("N2")</span>
+                                @if (semResult.SequenceNumber > 1)
+                                {
+                                    <span class="badge bg-light text-dark me-2">CGPA: @semResult.CGPA.ToString("N2")</span>
+                                }
+                                <span class="badge @(semResult.Status == "Pass" ? "bg-success" : semResult.Status == "Warning" ? "bg-warning text-dark" : "bg-danger")">
+                                    @semResult.Status
+                                </span>
+                            }
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        @if (semResult.EnrollmentClassData.Any())
+                        {
+                            <SfGrid DataSource="@semResult.EnrollmentClassData" AutoGenerateColumns="false">
+                                <GridColumns>
+                                    <GridColumn Field=@nameof(EnrollmentClassDTO.Code) HeaderText="Course Code" Width="100"></GridColumn>
+                                    <GridColumn Field=@nameof(EnrollmentClassDTO.CourseName) HeaderText="Course Name" Width="200"></GridColumn>
+                                    <GridColumn Field=@nameof(EnrollmentClassDTO.CreditHour) HeaderText="Credit Hour" Width="80" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                                    <GridColumn Field=@nameof(EnrollmentClassDTO.GradeObtain) HeaderText="Grade" Width="80" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                                    <GridColumn Field=@nameof(EnrollmentClassDTO.GradePointObtain) HeaderText="Grade Point" Width="80" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Format="N2"></GridColumn>
+                                    <GridColumn Field=@nameof(EnrollmentClassDTO.Remarks) HeaderText="Remark" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                                </GridColumns>
+                            </SfGrid>
+                            <div class="px-3 py-2">
+                                <div class="row">
+                                    <div class="col-md-3"><strong>Total Credit Hours:</strong> @semResult.TotalCH</div>
+                                    @if (semResult.ShowGpaCgpa)
+                                    {
+                                        <div class="col-md-3"><strong>GPA:</strong> @semResult.GPA.ToString("N2")</div>
+                                        @if (semResult.SequenceNumber > 1)
+                                        {
+                                            <div class="col-md-3"><strong>CGPA:</strong> @semResult.CGPA.ToString("N2")</div>
+                                            <div class="col-md-3"><strong>Overall Status:</strong> @semResult.OverallStatus</div>
+                                        }
+                                    }
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="p-3 text-muted">No results available for this semester.</div>
+                        }
+                    </div>
+                </div>
+            }
+
+            @* Overall Summary *@
+            @if (SemesterResults.Any(s => s.EnrollmentClassData.Any()))
+            {
+                var lastWithData = SemesterResults.LastOrDefault(s => s.EnrollmentClassData.Any());
+                if (lastWithData != null)
+                {
+                    <div class="card shadow-sm mb-4 border-dark">
+                        <div class="card-header bg-dark text-white">
+                            <h5 class="mb-0">Overall Summary</h5>
+                        </div>
+                        <div class="card-body">
+                            <div class="row">
+                                <div class="col-md-3"><strong>Latest CGPA:</strong> @lastWithData.CGPA.ToString("N2")</div>
+                                <div class="col-md-3"><strong>Overall Status:</strong> @lastWithData.OverallStatus</div>
+                                <div class="col-md-3"><strong>Total Semesters:</strong> @SemesterResults.Count(s => s.EnrollmentClassData.Any())</div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            }
+        }
+        else
+        {
+            <div class="alert alert-info">No semester data found for this student.</div>
+        }
+
+        <div class="d-flex justify-content-between align-items-center mt-3 mb-5">
+            <NavLink href="resultstudent" class="btn btn-secondary">Back to Student Result List</NavLink>
+            @if (_canPrint)
+            {
+                <div class="d-flex align-items-center">
+                    @if (IsGeneratingPdf)
+                    {
+                        <span class="mini-spinner spin me-2"></span>
+                    }
+                    <SfButton Content="Print PDF" CssClass="e-primary" IconCss="e-icons e-print" Disabled="@IsGeneratingPdf" @onclick="PrintPdf"></SfButton>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; } // enrollment id
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private bool IsLoading { get; set; } = true;
+    private bool _isAuthorized = false;
+    private bool _canPrint = false;
+    private bool IsGeneratingPdf { get; set; }
+
+    public EnrollmentDTO Enrollment = new EnrollmentDTO();
+    public StudentDTO Student = new StudentDTO();
+    public SemesterDTO AdmissionSemester = new SemesterDTO();
+    private ProgrammeDTO Programme = new ProgrammeDTO();
+
+    public IEnumerable<ClassDTO> classData { get; set; }
+    public IEnumerable<SemesterDTO> SemesterSeq { get; set; }
+
+    private List<SemesterResultViewModel> SemesterResults = new();
+    private bool excludeMpu = false; // Flag to exclude MPU courses from GPA/CGPA for intake Jan 2026+
+
+    // Helper to check if a course is an MPU course (by course code prefix)
+    private bool IsMpuCourse(string courseCode)
+        => !string.IsNullOrWhiteSpace(courseCode) && courseCode.Trim().StartsWith("MPU", StringComparison.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        // Check authorization - HOP or Exam roles
+        var authState = await AuthenticationState;
+        var user = authState.User;
+        _isAuthorized = user.IsInRole("HOP") || user.IsInRole("Exam") || user.IsInRole("SystemAdmin") || user.IsInRole("Registry") || user.IsInRole("HOS");
+        _canPrint = user.IsInRole("HOP") || user.IsInRole("HOS") || user.IsInRole("Registry") || user.IsInRole("SystemAdmin");
+
+        if (_isAuthorized && Id != 0)
+        {
+            await LoadAllData();
+        }
+
+        IsLoading = false;
+    }
+
+    private async Task LoadAllData()
+    {
+        Enrollment = await _enrollmentRepository.Get(Id);
+        Student = await _studentRepository.Get(Enrollment.StudentId);
+        AdmissionSemester = await _semesterRepository.Get(Enrollment.SemesterId.Value);
+        Programme = await _programmeRepository.Get(Enrollment.ProgrammeId.Value);
+        classData = await _classRepository.GetAll();
+        SemesterSeq = (await _semesterRepository.GetSemesterWithSeqLatest(Student.Id, Id))
+            .OrderBy(s => s.SequenceNumber).ToList();
+
+        // Determine if MPU courses should be excluded from GPA/CGPA (intake Jan 2026 onwards)
+        if (Enrollment.IntakeId.HasValue)
+        {
+            var allIntakes = await _intakeRepository.GetLookup();
+            if (allIntakes != null && allIntakes.Any())
+            {
+                var jan2026Intake = allIntakes.FirstOrDefault(i =>
+                {
+                    var name = (i.Name ?? "").ToUpperInvariant().Replace(" ", "");
+                    var code = (i.Code ?? "").ToUpperInvariant().Replace(" ", "");
+                    return name.Contains("JAN2026") || name.Contains("JANUARY2026")
+                        || code.Contains("JAN2026") || code.Contains("JANUARY2026")
+                        || code == "2601";
+                });
+
+                if (jan2026Intake != null && Enrollment.IntakeId.Value >= jan2026Intake.IntakeId)
+                {
+                    excludeMpu = true;
+                }
+            }
+        }
+
+        var industrialOnlySemesterIds = new HashSet<int>();
+        // Accumulate all transferred MPU course codes across semesters (for CGPA calculation)
+        var allTransferredMpuCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var sem in SemesterSeq)
+        {
+            var vm = new SemesterResultViewModel
+            {
+                SemesterId = sem.Id,
+                SemesterName = sem.Name,
+                SequenceNumber = sem.SequenceNumber
+            };
+
+            var enrollmentClassData = (await _enrollmentClassRepository.GetStudentResultBySemv2(Enrollment.StudentId, sem.Id, Id)).ToList();
+
+            // For intake Jan 2026+, zero out display values for MPU courses NOT included in GPA (IsTransfered = false)
+            if (excludeMpu)
+            {
+                foreach (var item in enrollmentClassData)
+                {
+                    if (IsMpuCourse(item.Code) && !item.IsTransfered)
+                    {
+                        item.CreditHour = 0;
+                        item.GradePointObtain = 0;
+                        item.GPxCH = 0;
+                    }
+                }
+            }
+
+            // Track transferred MPU courses from this semester for cumulative CGPA
+            foreach (var item in enrollmentClassData.Where(e => IsMpuCourse(e.Code) && e.IsTransfered))
+            {
+                allTransferredMpuCodes.Add(item.Code);
+            }
+
+            vm.EnrollmentClassData = enrollmentClassData;
+
+            if (!enrollmentClassData.Any())
+            {
+                // Skip semesters with no enrolled class data
+                continue;
+            }
+
+            // Check effective credit hours for GPA calculation (exclude non-transferred MPU for intake Jan 2026+)
+            int effectiveCH;
+            if (excludeMpu)
+            {
+                effectiveCH = enrollmentClassData.Where(e => !IsMpuCourse(e.Code) || e.IsTransfered).Sum(x => x.CreditHour);
+            }
+            else
+            {
+                effectiveCH = enrollmentClassData.Sum(x => x.CreditHour);
+            }
+
+            if (effectiveCH == 0)
+            {
+                vm.TotalCH = enrollmentClassData.Sum(x => x.CreditHour);
+                vm.GPA = 0;
+                vm.CGPA = 0;
+                vm.ShowGpaCgpa = false;
+                vm.Status = "";
+                vm.OverallStatus = "";
+                SemesterResults.Add(vm);
+                continue;
+            }
+
+            // Read GPA and CGPA from ResultSlipData table
+            var resultSlipData = await _resultSlipDataRepository.Get(Enrollment.StudentId, sem.Id);
+            if (resultSlipData != null && resultSlipData.Id != 0)
+            {
+                vm.GPA = resultSlipData.GPA;
+                vm.CGPA = resultSlipData.CGPA ?? 0;
+            }
+            else
+            {
+                // Fallback: calculate if no ResultSlipData exists
+                var hasIndustrial = enrollmentClassData.Any(e => e.CourseName == "Industrial Training");
+                var nonIndustrialCourses = enrollmentClassData.Where(e => e.CourseName != "Industrial Training").ToList();
+                var hasOtherCourses = nonIndustrialCourses.Any();
+
+                var previousSemester = SemesterSeq
+                    .OrderBy(s => s.SequenceNumber)
+                    .FirstOrDefault(s => s.SequenceNumber == sem.SequenceNumber - 1);
+
+                bool industrialCompletedPreviously = false;
+                IEnumerable<FinalResultDTO> previousCumulative = Enumerable.Empty<FinalResultDTO>();
+                if (previousSemester != null)
+                {
+                    previousCumulative = await _finalResultRepository.GetStudentResultByCumulativeSemesterFinalResut(Enrollment.StudentId, Id, previousSemester.Id) ?? Enumerable.Empty<FinalResultDTO>();
+                    industrialCompletedPreviously = previousCumulative.Any(r => r.CourseName == "Industrial Training");
+                }
+
+                if (hasIndustrial && !hasOtherCourses && industrialCompletedPreviously)
+                {
+                    // Industrial-only semester (already completed earlier)
+                    industrialOnlySemesterIds.Add(sem.Id);
+                    var prevAcademic = previousCumulative.Where(r => r.CourseName != "Industrial Training").ToList();
+                    // Exclude MPU from calculation for intake Jan 2026+, but keep transferred MPU marked for GPA
+                    if (excludeMpu)
+                    {
+                        prevAcademic = prevAcademic.Where(r => !IsMpuCourse(r.CourseCode) || allTransferredMpuCodes.Contains(r.CourseCode ?? "")).ToList();
+                    }
+                    double cumulativeGPxCH = prevAcademic.Sum(x => x.GPxCH);
+                    int cumulativeCH = prevAcademic.Sum(x => x.CreditHour);
+                    vm.GPA = 2.00;
+                    vm.CGPA = cumulativeCH == 0 ? 0 : Math.Round(cumulativeGPxCH / cumulativeCH, 2, MidpointRounding.AwayFromZero);
+                }
+                else if (hasIndustrial && !hasOtherCourses)
+                {
+                    // Industrial-only current semester
+                    industrialOnlySemesterIds.Add(sem.Id);
+                    int cumulativeSemesterId = previousSemester?.Id ?? sem.Id;
+                    var cumulativeResults = await _finalResultRepository.GetStudentResultByCumulativeSemesterFinalResut(Enrollment.StudentId, Id, cumulativeSemesterId);
+                    var bestFinals = PickBestAttempts(cumulativeResults, sem.Id).ToList();
+                    // Exclude MPU from CGPA calculation for intake Jan 2026+, but keep transferred MPU marked for GPA
+                    if (excludeMpu)
+                    {
+                        bestFinals = bestFinals.Where(r => !IsMpuCourse(r.CourseCode) || allTransferredMpuCodes.Contains(r.CourseCode ?? "")).ToList();
+                    }
+                    double cgpaSum = bestFinals.Sum(x => x.GPxCH);
+                    int cgpaCH = bestFinals.Sum(x => x.CreditHour);
+                    vm.GPA = 2.00;
+                    vm.CGPA = cgpaCH == 0 ? 0 : Math.Round(cgpaSum / cgpaCH, 2, MidpointRounding.AwayFromZero);
+                }
+                else
+                {
+                    // Normal or mixed semester
+                    bool priorIndustrialOnly = industrialOnlySemesterIds.Any(id =>
+                        SemesterSeq.Any(s => s.Id == id && s.SequenceNumber < sem.SequenceNumber));
+
+                    var calculationSet = hasIndustrial ? nonIndustrialCourses : enrollmentClassData;
+                    // Exclude MPU from GPA calculation for intake Jan 2026+, but keep transferred MPU marked for GPA
+                    if (excludeMpu)
+                    {
+                        calculationSet = calculationSet.Where(e => !IsMpuCourse(e.Code) || e.IsTransfered).ToList();
+                    }
+                    double gpaSum = Math.Round(calculationSet.Sum(x => x.GPxCH), 2, MidpointRounding.AwayFromZero);
+                    int gpaCH = calculationSet.Sum(x => x.CreditHour);
+
+                    var cumulativeResults = await _finalResultRepository.GetStudentResultByCumulativeSemesterFinalResut(Enrollment.StudentId, Id, sem.Id);
+
+                    if (hasIndustrial || priorIndustrialOnly)
+                    {
+                        cumulativeResults = cumulativeResults.Where(x => x.CourseName != "Industrial Training").ToList();
+                    }
+
+                    var bestFinals = PickBestAttempts(cumulativeResults, sem.Id).ToList();
+                    // Exclude MPU from CGPA calculation for intake Jan 2026+, but keep all transferred MPU (from any semester)
+                    if (excludeMpu)
+                    {
+                        bestFinals = bestFinals.Where(r => !IsMpuCourse(r.CourseCode) || allTransferredMpuCodes.Contains(r.CourseCode ?? "")).ToList();
+                    }
+                    double cgpaSum = bestFinals.Sum(x => x.GPxCH);
+                    int cgpaCH = bestFinals.Sum(x => x.CreditHour);
+
+                    vm.GPA = gpaCH == 0 ? 0 : Math.Round(gpaSum / gpaCH, 2, MidpointRounding.AwayFromZero);
+                    vm.CGPA = cgpaCH == 0 ? 0 : Math.Round(cgpaSum / cgpaCH, 2, MidpointRounding.AwayFromZero);
+                }
+            }
+
+            vm.TotalCH = excludeMpu
+                ? enrollmentClassData.Where(e => !IsMpuCourse(e.Code) || e.IsTransfered).Sum(x => x.CreditHour)
+                : enrollmentClassData.Sum(x => x.CreditHour);
+            vm.Status = DetermineStatus(vm.GPA);
+            vm.OverallStatus = DetermineStatus(vm.CGPA);
+
+            SemesterResults.Add(vm);
+        }
+    }
+
+    private IEnumerable<FinalResultDTO> PickBestAttempts(IEnumerable<FinalResultDTO> finals, int currentSemId)
+    {
+        if (finals == null) return Enumerable.Empty<FinalResultDTO>();
+
+        int GetSemesterIdForClass(int classId) =>
+            classData?.FirstOrDefault(c => c.Id == classId)?.SemesterId ?? 0;
+
+        return finals
+            .GroupBy(r => r.CourseId)
+            .Select(g =>
+            {
+                if (g.Count() == 1) return g.First();
+
+                // If any attempt in the current semester is a retake, use it (retake replaces old result)
+                var currentRetake = g.FirstOrDefault(x => x.IsRetake && GetSemesterIdForClass(x.ClassId) == currentSemId);
+                if (currentRetake != null) return currentRetake;
+
+                if (g.All(x => x.IsRetake))
+                {
+                    var current = g.FirstOrDefault(x => GetSemesterIdForClass(x.ClassId) == currentSemId);
+                    if (current != null) return current;
+                }
+
+                return g
+                    .OrderByDescending(x => x.GradePoint)
+                    .ThenByDescending(x => x.GPxCH)
+                    .ThenByDescending(x => x.ClassId)
+                    .First();
+            });
+    }
+
+    private static string DetermineStatus(double value)
+    {
+        if (value >= 2.00) return "Pass";
+        if (value <= 1.49) return "Fail";
+        return "Warning";
+    }
+
+    private async Task PrintPdf()
+    {
+        if (IsGeneratingPdf) return;
+        IsGeneratingPdf = true;
+        StateHasChanged();
+
+        try
+        {
+            using var pdfDocument = new PdfDocument();
+            var currentPage = pdfDocument.Pages.Add();
+            float pageWidth = currentPage.GetClientSize().Width;
+            float pageHeight = currentPage.GetClientSize().Height;
+
+            var titleFont = new PdfStandardFont(PdfFontFamily.Helvetica, 16, PdfFontStyle.Bold);
+            var subFont = new PdfStandardFont(PdfFontFamily.Helvetica, 10);
+            var subBoldFont = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            var semHeaderFont = new PdfStandardFont(PdfFontFamily.Helvetica, 12, PdfFontStyle.Bold);
+            var headerRowFont = new PdfStandardFont(PdfFontFamily.Helvetica, 9, PdfFontStyle.Bold);
+            var rowFont = new PdfStandardFont(PdfFontFamily.Helvetica, 9);
+
+            float y = 0;
+            currentPage.Graphics.DrawString("STUDENT RESULT - ALL SEMESTERS", titleFont, PdfBrushes.Black, new PointF(0, y));
+            y += 25;
+
+            currentPage.Graphics.DrawString($"Name: {Student.FormalName}", subBoldFont, PdfBrushes.Black, new PointF(0, y));
+            currentPage.Graphics.DrawString($"Programme: {Programme.Name}", subBoldFont, PdfBrushes.Black, new PointF(pageWidth / 2, y));
+            y += 15;
+            currentPage.Graphics.DrawString($"Student ID: {Enrollment.StudentNumber}", subFont, PdfBrushes.Black, new PointF(0, y));
+            currentPage.Graphics.DrawString($"Year of Admission: {AdmissionSemester.Name}", subFont, PdfBrushes.Black, new PointF(pageWidth / 2, y));
+            y += 25;
+
+            var layoutFormat = new PdfLayoutFormat { Layout = PdfLayoutType.Paginate };
+
+            foreach (var semResult in SemesterResults.Where(s => s.EnrollmentClassData.Any()))
+            {
+                if (y + 40 > pageHeight)
+                {
+                    currentPage = pdfDocument.Pages.Add();
+                    y = 0;
+                }
+
+                string headerLine = $"{semResult.SemesterName} - Semester {semResult.SequenceNumber}";
+                if (semResult.ShowGpaCgpa)
+                {
+                    headerLine += $"   GPA: {semResult.GPA:N2}";
+                    if (semResult.SequenceNumber > 1)
+                        headerLine += $"   CGPA: {semResult.CGPA:N2}";
+                    headerLine += $"   Status: {semResult.Status}";
+                }
+                currentPage.Graphics.DrawString(headerLine, semHeaderFont, PdfBrushes.Black, new PointF(0, y));
+                y += 20;
+
+                var grid = new PdfGrid();
+                grid.Columns.Add(6);
+                SetColumnWidths(grid, pageWidth, new[] { 0.12f, 0.38f, 0.12f, 0.12f, 0.12f, 0.14f });
+
+                var header = grid.Headers.Add(1)[0];
+                header.Cells[0].Value = "Code";
+                header.Cells[1].Value = "Course Name";
+                header.Cells[2].Value = "Credit Hour";
+                header.Cells[3].Value = "Grade";
+                header.Cells[4].Value = "Grade Point";
+                header.Cells[5].Value = "Remark";
+                StyleHeaderRow(header, headerRowFont);
+
+                foreach (var course in semResult.EnrollmentClassData)
+                {
+                    var row = grid.Rows.Add();
+                    row.Cells[0].Value = course.Code;
+                    row.Cells[1].Value = course.CourseName;
+                    row.Cells[2].Value = course.CreditHour.ToString();
+                    row.Cells[3].Value = course.GradeObtain;
+                    row.Cells[4].Value = course.GradePointObtain.ToString("N2");
+                    row.Cells[5].Value = course.Remarks;
+                    StyleDataRow(row, rowFont, 0, 2, 3, 4);
+                }
+
+                var result = grid.Draw(currentPage, new PointF(0, y), layoutFormat);
+                currentPage = result.Page;
+                y = result.Bounds.Bottom + 8;
+
+                string summaryLine = $"Total Credit Hours: {semResult.TotalCH}";
+                if (semResult.ShowGpaCgpa)
+                {
+                    summaryLine += $"    GPA: {semResult.GPA:N2}";
+                    if (semResult.SequenceNumber > 1)
+                        summaryLine += $"    CGPA: {semResult.CGPA:N2}    Overall Status: {semResult.OverallStatus}";
+                }
+
+                if (y + 15 > pageHeight)
+                {
+                    currentPage = pdfDocument.Pages.Add();
+                    y = 0;
+                }
+                currentPage.Graphics.DrawString(summaryLine, subFont, PdfBrushes.Black, new PointF(0, y));
+                y += 25;
+            }
+
+            var lastWithData = SemesterResults.LastOrDefault(s => s.EnrollmentClassData.Any());
+            if (lastWithData != null)
+            {
+                if (y + 60 > pageHeight)
+                {
+                    currentPage = pdfDocument.Pages.Add();
+                    y = 0;
+                }
+
+                currentPage.Graphics.DrawString("OVERALL SUMMARY", semHeaderFont, PdfBrushes.Black, new PointF(0, y));
+                y += 20;
+                string overallLine = $"Latest CGPA: {lastWithData.CGPA:N2}    Overall Status: {lastWithData.OverallStatus}    Total Semesters: {SemesterResults.Count(s => s.EnrollmentClassData.Any())}";
+                currentPage.Graphics.DrawString(overallLine, subFont, PdfBrushes.Black, new PointF(0, y));
+            }
+
+            using var ms = new MemoryStream();
+            pdfDocument.Save(ms);
+            var fileName = $"{Student.FormalName} {Enrollment.StudentNumber} - All Semesters Result.pdf";
+            await JS.SaveAs(fileName, ms.ToArray());
+        }
+        finally
+        {
+            IsGeneratingPdf = false;
+            StateHasChanged();
+        }
+    }
+
+    private void SetColumnWidths(PdfGrid grid, float availableWidth, float[] weights)
+    {
+        for (int c = 0; c < grid.Columns.Count; c++)
+            grid.Columns[c].Width = availableWidth * weights[c];
+    }
+
+    private void StyleHeaderRow(PdfGridRow header, PdfStandardFont font)
+    {
+        foreach (PdfGridCell cell in header.Cells)
+        {
+            cell.Style.Font = font;
+            cell.Style.BackgroundBrush = new PdfSolidBrush(new PdfColor(44, 62, 80));
+            cell.Style.TextBrush = PdfBrushes.White;
+            cell.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center, LineAlignment = PdfVerticalAlignment.Middle };
+        }
+    }
+
+    private void StyleDataRow(PdfGridRow row, PdfStandardFont font, params int[] centerCols)
+    {
+        for (int c = 0; c < row.Cells.Count; c++)
+        {
+            row.Cells[c].Style.Font = font;
+            row.Cells[c].StringFormat = new PdfStringFormat
+            {
+                Alignment = centerCols.Contains(c) ? PdfTextAlignment.Center : PdfTextAlignment.Left,
+                LineAlignment = PdfVerticalAlignment.Middle
+            };
+        }
+    }
+
+    public class SemesterResultViewModel
+    {
+        public int SemesterId { get; set; }
+        public string SemesterName { get; set; } = string.Empty;
+        public int SequenceNumber { get; set; }
+        public List<EnrollmentClassDTO> EnrollmentClassData { get; set; } = new();
+        public int TotalCH { get; set; }
+        public double GPA { get; set; }
+        public double CGPA { get; set; }
+        public string Status { get; set; } = string.Empty;
+        public string OverallStatus { get; set; } = string.Empty;
+        public bool ShowGpaCgpa { get; set; } = true;
+    }
+}

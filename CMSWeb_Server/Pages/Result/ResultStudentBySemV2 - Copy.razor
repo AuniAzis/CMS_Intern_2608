@@ -1,0 +1,1298 @@
+@page "/resultstudentbysem2_copy_1/10/{id:int}"
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@inject Microsoft.JSInterop.IJSRuntime JS
+@inject IJSRuntime _jsRuntime
+
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IPloResultRepository _ploResultRepository
+@inject IClassRepository _classRepository
+@inject ICourseRepository _courseRepository
+@inject IStudentRepository _studentRepository
+@inject IPloTypeRepository _ploTypeRepository
+@inject ISemesterRepository _semesterRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IFinalResultRepository _finalResultRepository
+@inject IIntakeRepository _intakeRepository
+@inject IResultSlipDataRepository _resultSlipDataRepository
+
+<h3>Result Student By Semester</h3>
+
+<div style="max-width:1200px">
+    <div class="row">
+        <h5>Name :  @Student.FormalName</h5>
+    </div>
+    <div class="row">
+        <h5>Student ID :  @Enrollment.StudentNumber</h5>
+    </div>
+    <div class="row">
+        <h5>Programme :  @Programme.Name</h5>
+    </div>
+    <div class="row">
+        <div class="col-2">
+            <h5>Select Semester : </h5>
+        </div>
+        <div class="col-4">
+            <SfDropDownList Placeholder="Select Semester" FloatLabelType="@FloatLabelType.Never"
+            ID="SemesterId"
+            DataSource="semesterLookupData" TItem="SemesterLookup"
+            AllowFiltering="true"
+            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+            TValue="int?">
+                <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                </DropDownListFieldSettings>
+                <DropDownListEvents ValueChange="ValueChange" TItem="SemesterLookup" TValue="int?"></DropDownListEvents>
+            </SfDropDownList>
+        </div>
+    </div>
+    <br />
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else
+    {
+        @if (ShowStatus)
+        {
+            <div>
+                <h5>Enrolled Subject</h5>
+
+                <SfGrid @ref="EnrollClassGrid" DataSource="EnrollmentClassData">
+                    <GridColumns>
+                        <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(EnrollmentClassDTO.Code) HeaderText="Course Code" Width="40"></GridColumn>
+                        <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(EnrollmentClassDTO.CourseName) HeaderText="Course Name" Width="80"></GridColumn>
+                        <GridColumn AllowEditing="false" Field=@nameof(EnrollmentClassDTO.CreditHour) HeaderText="Credit Hour" Width="30" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                        @* <GridColumn AllowEditing="false" Field=@nameof(EnrollmentClassDTO.TotalScore) HeaderText="Score" Width="30" TextAlign="TextAlign.Center"></GridColumn> *@
+                        <GridColumn AllowEditing="false" Field=@nameof(EnrollmentClassDTO.GradeObtain) HeaderText="Grade" Width="30" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                        <GridColumn AllowEditing="false" Field=@nameof(EnrollmentClassDTO.GradePointObtain) HeaderText="Grade Point" Width="30" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Format="N2"></GridColumn>
+                        <GridColumn AllowEditing="false" Field=@nameof(EnrollmentClassDTO.Remarks) HeaderText="Remark" Width="30" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+
+                    </GridColumns>
+                    <GridAggregates>
+                        <GridAggregate>
+                            <GridAggregateColumns>
+                                <GridAggregateColumn Field=@nameof(EnrollmentClassDTO.CourseName) Type="AggregateType.Sum" Format="C2">
+                                    <FooterTemplate>
+                                        @{
+
+                                            <div>
+                                                <p>Total</p>
+                                            </div>
+                                        }
+                                    </FooterTemplate>
+                                </GridAggregateColumn>
+                                <GridAggregateColumn Field=@nameof(EnrollmentClassDTO.CreditHour) Type="AggregateType.Sum" Format="C2">
+                                    <FooterTemplate>
+                                        @{
+
+                                            <div>
+                                                <p>@totalCH.ToString()</p>
+                                            </div>
+                                        }
+                                    </FooterTemplate>
+                                </GridAggregateColumn>
+                            </GridAggregateColumns>
+                        </GridAggregate>
+                    </GridAggregates>
+                </SfGrid>
+                <br />
+                <hr />
+                @if (_showGpaCgpa)
+                {
+                <div class="row">
+                    <div class="col-md-2">
+                        <p><b>GPA</b></p>
+                    </div>
+                    <div class="col-md-4">
+                        <p><b>: @finalGPA.ToString("N2")</b></p>
+                    </div>
+                    @if (semCount != 1)
+                    {
+                        <div class="col-md-2">
+                            <p><b>CGPA</b></p>
+                        </div>
+                        <div class="col-md-4">
+                            <p><b>: @finalCGPA.ToString("N2")</b></p>
+                        </div>
+                    }
+
+
+                </div>
+                <div class="row">
+                    <div class="col-md-2">
+                        <p><b>STATUS</b></p>
+                    </div>
+                    <div class="col-md-4">
+                        <p><b>: @status</b></p>
+                    </div>
+                    @if (semCount != 1)
+                    {
+                        <div class="col-md-2">
+                            <p><b>OVERALL STATUS</b></p>
+                        </div>
+                        <div class="col-md-4">
+                            <p><b>: @overallstatus</b></p>
+                        </div>
+                    }
+
+                </div>
+                }
+
+                <div class="row">
+                    <div class="col-md-3">
+                        <NavLink href="resultstudent" class="btn btn-secondary">Back to Student Result list</NavLink>
+                    </div>
+                    <div class="col-md-4">
+                        <SfButton Content="List Students Enrolled This Semester" CssClass="e-primary" IconCss="e-icons e-people" @onclick="onListEnrolledStudents"></SfButton>
+                    </div>
+                    <div class="col-md-2">
+                    </div>
+                    <div class="col-md-3">
+                        <SfButton Content="Print Statement of Results" CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onPrintSlip"></SfButton>
+                    </div>
+                </div>
+
+                @if (ShowEnrolledStudents)
+                {
+                    <br />
+                    <hr />
+                    <h5>Students Enrolled in @selectedSemester?.Name</h5>
+                    @if (IsLoadingEnrolledStudents)
+                    {
+                        <div class="text-center">
+                            <img src="/images/loading.gif">
+                        </div>
+                    }
+                    else
+                    {
+                        <SfGrid DataSource="EnrolledStudentsInSemester" AllowPaging="true">
+                            <GridPageSettings PageSize="20"></GridPageSettings>
+                            <GridColumns>
+                                <GridColumn Field=@nameof(EnrolledStudentRow.StudentNumber) HeaderText="Student Number" Width="100"></GridColumn>
+                                <GridColumn Field=@nameof(EnrolledStudentRow.FormalName) HeaderText="Name" Width="150"></GridColumn>
+                                <GridColumn Field=@nameof(EnrolledStudentRow.ProgrammeName) HeaderText="Programme" Width="120"></GridColumn>
+                                <GridColumn HeaderText="Action" Width="80" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                    <Template>
+                                        @{
+                                            var enrolledRow = context as EnrolledStudentRow;
+                                        }
+                                        <SfButton Content="Download PDF" CssClass="e-primary e-small" Disabled="@(downloadingEnrollmentId == enrolledRow.EnrollmentId)" @onclick="() => onDownloadStudentPdf(enrolledRow)"></SfButton>
+                                    </Template>
+                                </GridColumn>
+                            </GridColumns>
+                        </SfGrid>
+                    }
+                }
+            </div>
+        }
+        else
+        {
+            <h5>Please select semester.</h5>
+        }
+
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; } //enrolmentid
+
+    public SfGrid<EnrollmentClassDTO> EnrollClassGrid;
+    public IEnumerable<EnrollmentClassDTO> EnrollmentClassData { get; set; } = new List<EnrollmentClassDTO>();
+    public IEnumerable<EnrollmentClassDTO> EnrollmentClassDataWithIndustrial { get; set; } = new List<EnrollmentClassDTO>();
+    public IEnumerable<EnrollmentClassDTO> EnrollmentSummarySemester { get; set; } = new List<EnrollmentClassDTO>();
+    public IEnumerable<FinalResultDTO> FinalResultSummarySemester { get; set; } = new List<FinalResultDTO>();
+    public IEnumerable<FinalResultDTO> FinalResultSummarySemesterRetake { get; set; } = new List<FinalResultDTO>();
+    public IEnumerable<FinalResultDTO> FinalResultSummarySemesterWithIndustrial { get; set; } = new List<FinalResultDTO>();
+    public IEnumerable<CourseLookup> courseData { get; set; }
+    public IEnumerable<ClassDTO> classData { get; set; }
+    public IEnumerable<CourseDTO> courseDTOData { get; set; }
+    public IEnumerable<SemesterLookup> semesterLookupData { get; set; }
+    public IEnumerable<SemesterDTO> SemesterSeq { get; set; }
+
+    public EnrollmentClassDTO EnrollmentClass = new EnrollmentClassDTO();
+    public EnrollmentDTO Enrollment = new EnrollmentDTO();
+    public StudentDTO Student = new StudentDTO();
+    public SemesterDTO Semester = new SemesterDTO();
+    public SemesterDTO selectedSemester = new SemesterDTO();
+    public ClassDTO Class = new ClassDTO();
+    public CourseDTO Course = new CourseDTO();
+    private ProgrammeDTO Programme = new ProgrammeDTO();
+
+    private double GPA;
+    private double CGPA;
+    private double finalGPA;
+    private decimal finalGPA3;
+    private double finalCGPA;
+    private int totalCH;
+    private int totalAllCH;
+    private string status;
+    private string overallstatus;
+    private int semCount;
+    private HashSet<int> industrialOnlySemesterIds = new();
+    private bool excludeMpu = false;
+    private bool _showGpaCgpa = true;
+
+    // Helper to check if a course is an MPU course (by course code prefix)
+    private bool IsMpuCourse(string courseCode)
+        => !string.IsNullOrWhiteSpace(courseCode) && courseCode.Trim().StartsWith("MPU", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsLoading { get; set; }
+    public bool ShowStatus { get; set; } = false;
+    private bool IsFinalExamAvailable { get; set; } = false;
+
+    public bool ShowEnrolledStudents { get; set; } = false;
+    public bool IsLoadingEnrolledStudents { get; set; } = false;
+    public List<EnrolledStudentRow> EnrolledStudentsInSemester { get; set; } = new();
+    private int? downloadingEnrollmentId = null;
+
+    public class EnrolledStudentRow
+    {
+        public int StudentId { get; set; }
+        public int EnrollmentId { get; set; }
+        public string StudentNumber { get; set; }
+        public string FormalName { get; set; }
+        public string ProgrammeName { get; set; }
+    }
+
+    private class StudentSemesterPdfContext
+    {
+        public StudentDTO Student { get; set; }
+        public EnrollmentDTO Enrollment { get; set; }
+        public SemesterDTO AdmissionSemester { get; set; }
+        public ProgrammeDTO Programme { get; set; }
+        public SemesterDTO SelectedSemester { get; set; }
+        public IEnumerable<EnrollmentClassDTO> EnrollmentClassData { get; set; }
+        public int SemCount { get; set; }
+        public int TotalCH { get; set; }
+        public double FinalGPA { get; set; }
+        public double FinalCGPA { get; set; }
+        public string Status { get; set; }
+        public string OverallStatus { get; set; }
+    }
+
+    // Helper: pick best attempt per course
+    private IEnumerable<FinalResultDTO> PickBestAttempts(IEnumerable<FinalResultDTO> finals, int currentSemId)
+    {
+        if (finals == null) return Enumerable.Empty<FinalResultDTO>();
+
+        int GetSemesterIdForClass(int classId) =>
+            classData?.FirstOrDefault(c => c.Id == classId)?.SemesterId ?? 0;
+
+        return finals
+            .GroupBy(r => r.CourseId)
+            .Select(g =>
+            {
+                if (g.Count() == 1) return g.First();
+
+                var currentRetake = g.FirstOrDefault(x => x.IsRetake && GetSemesterIdForClass(x.ClassId) == currentSemId);
+                if (currentRetake != null) return currentRetake;
+
+                if (g.All(x => x.IsRetake))
+                {
+                    var current = g.FirstOrDefault(x => GetSemesterIdForClass(x.ClassId) == currentSemId);
+                    if (current != null) return current;
+                }
+
+                return g
+                    .OrderByDescending(x => x.GradePoint)
+                    .ThenByDescending(x => x.GPxCH)
+                    .ThenByDescending(x => x.ClassId)
+                    .First();
+            });
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await LoadData();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task LoadData()
+    {
+        if (Id != 0)
+        {
+            Enrollment = await _enrollmentRepository.Get(Id);
+            Student = await _studentRepository.Get(Enrollment.StudentId);
+            Semester = await _semesterRepository.Get(Enrollment.SemesterId.Value);
+            courseData = await _courseRepository.GetLookup();
+            classData = await _classRepository.GetAll();
+            Programme = await _programmeRepository.Get(Enrollment.ProgrammeId.Value);
+            semesterLookupData = await _semesterRepository.GetLookupEnrolledLatest(Student.Id,Id);
+            SemesterSeq = await _semesterRepository.GetSemesterWithSeqLatest(Student.Id, Id);
+
+            // Determine if MPU courses should be excluded from GPA/CGPA (intake Jan 2026 onwards)
+            if (Enrollment.IntakeId.HasValue)
+            {
+                var allIntakes = await _intakeRepository.GetLookup();
+                if (allIntakes != null && allIntakes.Any())
+                {
+                    var jan2026Intake = allIntakes.FirstOrDefault(i =>
+                    {
+                        var name = (i.Name ?? "").ToUpperInvariant().Replace(" ", "");
+                        var code = (i.Code ?? "").ToUpperInvariant().Replace(" ", "");
+                        return name.Contains("JAN2026") || name.Contains("JANUARY2026")
+                            || code.Contains("JAN2026") || code.Contains("JANUARY2026")
+                            || code == "2601";
+                    });
+
+                    if (jan2026Intake != null && Enrollment.IntakeId.Value >= jan2026Intake.IntakeId)
+                    {
+                        excludeMpu = true;
+                    }
+                }
+            }
+        }
+    }
+
+    public async void ValueChange(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, SemesterLookup> args)
+    {
+        selectedSemester = await _semesterRepository.Get(args.ItemData.SemesterId);
+        foreach (var sem in SemesterSeq)
+        {
+            if (sem.Id == selectedSemester.Id)
+            {
+                semCount = sem.SequenceNumber;
+            }
+        }
+
+        EnrollmentClassData = await _enrollmentClassRepository.GetStudentResultBySemv2(Enrollment.StudentId, args.ItemData.SemesterId, Id);
+
+        // For intake Jan 2026+, zero out display values for MPU courses NOT included in GPA (IsTransfered = false)
+        if (excludeMpu)
+        {
+            foreach (var item in EnrollmentClassData)
+            {
+                if (IsMpuCourse(item.Code) && !item.IsTransfered)
+                {
+                    item.CreditHour = 0;
+                    item.GradePointObtain = 0;
+                    item.GPxCH = 0;
+                }
+            }
+        }
+
+        // Check if effective credit hours is 0 (only excluded MPU courses) � hide GPA/CGPA
+        _showGpaCgpa = true;
+        if (excludeMpu)
+        {
+            int effectiveCH = EnrollmentClassData.Where(e => !IsMpuCourse(e.Code) || e.IsTransfered).Sum(x => x.CreditHour);
+            if (effectiveCH == 0 && EnrollmentClassData.Any())
+            {
+                _showGpaCgpa = false;
+                totalCH = 0;
+                finalGPA = 0;
+                finalCGPA = 0;
+                status = "";
+                overallstatus = "";
+                ShowStatus = true;
+                StateHasChanged();
+                return;
+            }
+        }
+
+        if (!EnrollmentClassData.Any())
+        {
+            GPA = 0; CGPA = 0; finalGPA = 0; finalCGPA = 0; totalCH = 0; totalAllCH = 0;
+            status = string.Empty; overallstatus = string.Empty;
+            ShowStatus = false;
+            StateHasChanged();
+            return;
+        }
+
+        // Try to read GPA/CGPA from ResultSlipData table first
+        var resultSlipData = await _resultSlipDataRepository.Get(Enrollment.StudentId, args.ItemData.SemesterId);
+        if (resultSlipData != null && resultSlipData.Id != 0)
+        {
+            finalGPA = resultSlipData.GPA;
+            finalCGPA = resultSlipData.CGPA ?? 0;
+            totalCH = EnrollmentClassData.Sum(x => x.CreditHour);
+            totalAllCH = totalCH;
+
+            status = DetermineStatus(finalGPA);
+            overallstatus = DetermineStatus(finalCGPA);
+            ShowStatus = true;
+            StateHasChanged();
+            return;
+        }
+
+        // Fallback: calculate if no ResultSlipData exists
+        var previousSemester = SemesterSeq?
+            .OrderBy(s => s.SequenceNumber)
+            .FirstOrDefault(s => s.SequenceNumber == semCount - 1);
+
+        var hasIndustrial = EnrollmentClassData.Any(e => e.CourseName == "Industrial Training");
+        var nonIndustrialCourses = EnrollmentClassData.Where(e => e.CourseName != "Industrial Training").ToList();
+        var hasOtherCourses = nonIndustrialCourses.Any();
+
+        if (hasIndustrial && !hasOtherCourses)
+        {
+            // Industrial-only semester
+            if (previousSemester != null)
+            {
+                if (!industrialOnlySemesterIds.Contains(selectedSemester.Id))
+                    industrialOnlySemesterIds.Add(selectedSemester.Id);
+                EnrollmentClassDataWithIndustrial = await _enrollmentClassRepository.GetStudentResultBySemv2(Enrollment.StudentId, previousSemester.Id);
+            }
+            else
+            {
+                EnrollmentClassDataWithIndustrial = Enumerable.Empty<EnrollmentClassDTO>();
+            }
+
+            GPA = Math.Round(EnrollmentClassDataWithIndustrial.Sum(x => x.GPxCH), 2);
+            totalCH = EnrollmentClassData.Sum(x => x.CreditHour);
+
+            int cumulativeSemesterId = previousSemester?.Id ?? args.ItemData.SemesterId;
+            FinalResultSummarySemesterWithIndustrial = await _finalResultRepository.GetStudentResultByCumulativeSemesterFinalResut(Enrollment.StudentId, Id, cumulativeSemesterId);
+
+            var bestIndustrialFinals = PickBestAttempts(FinalResultSummarySemesterWithIndustrial, selectedSemester.Id).ToList();
+            if (excludeMpu)
+            {
+                var mpuIncluded = EnrollmentClassData
+                    .Where(e => IsMpuCourse(e.Code) && e.IsTransfered)
+                    .Select(e => e.Code)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                bestIndustrialFinals = bestIndustrialFinals.Where(r => !IsMpuCourse(r.CourseCode) || mpuIncluded.Contains(r.CourseCode ?? "")).ToList();
+            }
+            CGPA = bestIndustrialFinals.Sum(x => x.GPxCH);
+            totalAllCH = bestIndustrialFinals.Sum(x => x.CreditHour);
+
+            finalGPA = 2.00;
+            finalCGPA = (totalAllCH == 0) ? 0 : Math.Round(CGPA / totalAllCH, 2, MidpointRounding.AwayFromZero);
+        }
+        else
+        {
+            // Normal or mixed semester
+            var calculationSet = hasIndustrial ? nonIndustrialCourses : EnrollmentClassData.ToList();
+            if (excludeMpu)
+            {
+                calculationSet = calculationSet.Where(e => !IsMpuCourse(e.Code) || e.IsTransfered).ToList();
+            }
+            GPA = Math.Round(calculationSet.Sum(x => x.GPxCH), 2);
+            totalCH = calculationSet.Sum(x => x.CreditHour);
+
+            FinalResultSummarySemester = await _finalResultRepository.GetStudentResultByCumulativeSemesterFinalResut(Enrollment.StudentId, Id, args.ItemData.SemesterId);
+
+            if (hasIndustrial || industrialOnlySemesterIds.Any(id => SemesterSeq.Any(s => s.Id == id && s.SequenceNumber < semCount)))
+            {
+                FinalResultSummarySemester = FinalResultSummarySemester.Where(x => x.CourseName != "Industrial Training").ToList();
+            }
+
+            var bestFinals = PickBestAttempts(FinalResultSummarySemester, selectedSemester.Id).ToList();
+            if (excludeMpu)
+            {
+                var mpuIncluded = EnrollmentClassData
+                    .Where(e => IsMpuCourse(e.Code) && e.IsTransfered)
+                    .Select(e => e.Code)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                bestFinals = bestFinals.Where(r => !IsMpuCourse(r.CourseCode) || mpuIncluded.Contains(r.CourseCode ?? "")).ToList();
+            }
+            CGPA = bestFinals.Sum(x => x.GPxCH);
+            totalAllCH = bestFinals.Sum(x => x.CreditHour);
+
+            finalGPA = (totalCH == 0) ? 0 : Math.Round(GPA / totalCH, 2, MidpointRounding.AwayFromZero);
+            finalCGPA = (totalAllCH == 0) ? 0 : Math.Round(CGPA / totalAllCH, 2, MidpointRounding.AwayFromZero);
+        }
+
+        status = DetermineStatus(finalGPA);
+        overallstatus = DetermineStatus(finalCGPA);
+        ShowStatus = true;
+        StateHasChanged();
+    }
+
+    private static string DetermineStatus(double value)
+    {
+        if (value >= 2.00) return "Pass";
+        if (value <= 1.49) return "Fail";
+        return "Warning";
+    }
+
+    async Task onListEnrolledStudents()
+    {
+        if (selectedSemester == null || selectedSemester.Id == 0) return;
+
+        IsLoadingEnrolledStudents = true;
+        ShowEnrolledStudents = true;
+        StateHasChanged();
+
+        var pairs = await _enrollmentClassRepository.GetStudentEnrolledSemester(selectedSemester.Id);
+
+        var rows = new List<EnrolledStudentRow>();
+        foreach (var pair in pairs)
+        {
+            var enrollment = await _enrollmentRepository.Get(pair.EnrollmentId);
+            var student = await _studentRepository.Get(pair.StudentId);
+            string programmeName = "";
+            if (enrollment.ProgrammeId.HasValue)
+            {
+                var programme = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+                programmeName = programme?.Name ?? "";
+            }
+
+            rows.Add(new EnrolledStudentRow
+            {
+                StudentId = pair.StudentId,
+                EnrollmentId = pair.EnrollmentId,
+                StudentNumber = enrollment.StudentNumber,
+                FormalName = student.FormalName,
+                ProgrammeName = programmeName
+            });
+        }
+
+        EnrolledStudentsInSemester = rows.OrderBy(r => r.FormalName).ToList();
+        IsLoadingEnrolledStudents = false;
+        StateHasChanged();
+    }
+
+    async Task onDownloadStudentPdf(EnrolledStudentRow row)
+    {
+        if (row == null || selectedSemester == null || downloadingEnrollmentId != null) return;
+
+        downloadingEnrollmentId = row.EnrollmentId;
+        StateHasChanged();
+
+        try
+        {
+            var ctx = await ComputeStudentSemesterContext(row.StudentId, row.EnrollmentId, selectedSemester.Id);
+            GenerateResultPdf(ctx);
+        }
+        finally
+        {
+            downloadingEnrollmentId = null;
+            StateHasChanged();
+        }
+    }
+
+    // Standalone per-student GPA/CGPA computation, mirroring ValueChange's calculation but
+    // parameterised so it can run for any enrolled student rather than only the page's current one.
+    // Unlike ValueChange, this does not track industrialOnlySemesterIds across navigations, since
+    // it is evaluated fresh per download rather than accumulated over a browsing session.
+    private async Task<StudentSemesterPdfContext> ComputeStudentSemesterContext(int studentId, int enrollmentId, int semesterId)
+    {
+        var ctx = new StudentSemesterPdfContext
+        {
+            Enrollment = await _enrollmentRepository.Get(enrollmentId),
+            Student = await _studentRepository.Get(studentId)
+        };
+        ctx.AdmissionSemester = await _semesterRepository.Get(ctx.Enrollment.SemesterId.Value);
+        ctx.Programme = await _programmeRepository.Get(ctx.Enrollment.ProgrammeId.Value);
+        ctx.SelectedSemester = await _semesterRepository.Get(semesterId);
+
+        var semesterSeq = await _semesterRepository.GetSemesterWithSeqLatest(studentId, enrollmentId);
+
+        bool excludeMpuLocal = false;
+        if (ctx.Enrollment.IntakeId.HasValue)
+        {
+            var allIntakes = await _intakeRepository.GetLookup();
+            if (allIntakes != null && allIntakes.Any())
+            {
+                var jan2026Intake = allIntakes.FirstOrDefault(i =>
+                {
+                    var name = (i.Name ?? "").ToUpperInvariant().Replace(" ", "");
+                    var code = (i.Code ?? "").ToUpperInvariant().Replace(" ", "");
+                    return name.Contains("JAN2026") || name.Contains("JANUARY2026")
+                        || code.Contains("JAN2026") || code.Contains("JANUARY2026")
+                        || code == "2601";
+                });
+
+                if (jan2026Intake != null && ctx.Enrollment.IntakeId.Value >= jan2026Intake.IntakeId)
+                {
+                    excludeMpuLocal = true;
+                }
+            }
+        }
+
+        int semCountLocal = 0;
+        foreach (var sem in semesterSeq)
+        {
+            if (sem.Id == ctx.SelectedSemester.Id)
+            {
+                semCountLocal = sem.SequenceNumber;
+            }
+        }
+        ctx.SemCount = semCountLocal;
+
+        var enrollmentClassData = await _enrollmentClassRepository.GetStudentResultBySemv2(studentId, semesterId, enrollmentId);
+
+        if (excludeMpuLocal)
+        {
+            foreach (var item in enrollmentClassData)
+            {
+                if (IsMpuCourse(item.Code) && !item.IsTransfered)
+                {
+                    item.CreditHour = 0;
+                    item.GradePointObtain = 0;
+                    item.GPxCH = 0;
+                }
+            }
+        }
+        ctx.EnrollmentClassData = enrollmentClassData;
+
+        if (excludeMpuLocal)
+        {
+            int effectiveCH = enrollmentClassData.Where(e => !IsMpuCourse(e.Code) || e.IsTransfered).Sum(x => x.CreditHour);
+            if (effectiveCH == 0 && enrollmentClassData.Any())
+            {
+                ctx.TotalCH = 0;
+                ctx.FinalGPA = 0;
+                ctx.FinalCGPA = 0;
+                ctx.Status = "";
+                ctx.OverallStatus = "";
+                return ctx;
+            }
+        }
+
+        if (!enrollmentClassData.Any())
+        {
+            ctx.TotalCH = 0;
+            ctx.FinalGPA = 0;
+            ctx.FinalCGPA = 0;
+            ctx.Status = string.Empty;
+            ctx.OverallStatus = string.Empty;
+            return ctx;
+        }
+
+        var resultSlipData = await _resultSlipDataRepository.Get(studentId, semesterId);
+        if (resultSlipData != null && resultSlipData.Id != 0)
+        {
+            ctx.FinalGPA = resultSlipData.GPA;
+            ctx.FinalCGPA = resultSlipData.CGPA ?? 0;
+            ctx.TotalCH = enrollmentClassData.Sum(x => x.CreditHour);
+            ctx.Status = DetermineStatus(ctx.FinalGPA);
+            ctx.OverallStatus = DetermineStatus(ctx.FinalCGPA);
+            return ctx;
+        }
+
+        var previousSemester = semesterSeq?
+            .OrderBy(s => s.SequenceNumber)
+            .FirstOrDefault(s => s.SequenceNumber == semCountLocal - 1);
+
+        var hasIndustrial = enrollmentClassData.Any(e => e.CourseName == "Industrial Training");
+        var nonIndustrialCourses = enrollmentClassData.Where(e => e.CourseName != "Industrial Training").ToList();
+        var hasOtherCourses = nonIndustrialCourses.Any();
+
+        double gpaLocal, cgpaLocal;
+        int totalCHLocal, totalAllCHLocal;
+
+        if (hasIndustrial && !hasOtherCourses)
+        {
+            IEnumerable<EnrollmentClassDTO> withIndustrial = previousSemester != null
+                ? await _enrollmentClassRepository.GetStudentResultBySemv2(studentId, previousSemester.Id)
+                : Enumerable.Empty<EnrollmentClassDTO>();
+
+            gpaLocal = Math.Round(withIndustrial.Sum(x => x.GPxCH), 2);
+            totalCHLocal = enrollmentClassData.Sum(x => x.CreditHour);
+
+            int cumulativeSemesterId = previousSemester?.Id ?? semesterId;
+            var finalResultSummary = await _finalResultRepository.GetStudentResultByCumulativeSemesterFinalResut(studentId, enrollmentId, cumulativeSemesterId);
+
+            var bestIndustrialFinals = PickBestAttempts(finalResultSummary, ctx.SelectedSemester.Id).ToList();
+            if (excludeMpuLocal)
+            {
+                var mpuIncluded = enrollmentClassData
+                    .Where(e => IsMpuCourse(e.Code) && e.IsTransfered)
+                    .Select(e => e.Code)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                bestIndustrialFinals = bestIndustrialFinals.Where(r => !IsMpuCourse(r.CourseCode) || mpuIncluded.Contains(r.CourseCode ?? "")).ToList();
+            }
+            cgpaLocal = bestIndustrialFinals.Sum(x => x.GPxCH);
+            totalAllCHLocal = bestIndustrialFinals.Sum(x => x.CreditHour);
+
+            ctx.TotalCH = totalCHLocal;
+            ctx.FinalGPA = 2.00;
+            ctx.FinalCGPA = (totalAllCHLocal == 0) ? 0 : Math.Round(cgpaLocal / totalAllCHLocal, 2, MidpointRounding.AwayFromZero);
+        }
+        else
+        {
+            var calculationSet = hasIndustrial ? nonIndustrialCourses : enrollmentClassData.ToList();
+            if (excludeMpuLocal)
+            {
+                calculationSet = calculationSet.Where(e => !IsMpuCourse(e.Code) || e.IsTransfered).ToList();
+            }
+            gpaLocal = Math.Round(calculationSet.Sum(x => x.GPxCH), 2);
+            totalCHLocal = calculationSet.Sum(x => x.CreditHour);
+
+            var finalResultSummary = await _finalResultRepository.GetStudentResultByCumulativeSemesterFinalResut(studentId, enrollmentId, semesterId);
+
+            if (hasIndustrial)
+            {
+                finalResultSummary = finalResultSummary.Where(x => x.CourseName != "Industrial Training").ToList();
+            }
+
+            var bestFinals = PickBestAttempts(finalResultSummary, ctx.SelectedSemester.Id).ToList();
+            if (excludeMpuLocal)
+            {
+                var mpuIncluded = enrollmentClassData
+                    .Where(e => IsMpuCourse(e.Code) && e.IsTransfered)
+                    .Select(e => e.Code)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                bestFinals = bestFinals.Where(r => !IsMpuCourse(r.CourseCode) || mpuIncluded.Contains(r.CourseCode ?? "")).ToList();
+            }
+            cgpaLocal = bestFinals.Sum(x => x.GPxCH);
+            totalAllCHLocal = bestFinals.Sum(x => x.CreditHour);
+
+            ctx.TotalCH = totalCHLocal;
+            ctx.FinalGPA = (totalCHLocal == 0) ? 0 : Math.Round(gpaLocal / totalCHLocal, 2, MidpointRounding.AwayFromZero);
+            ctx.FinalCGPA = (totalAllCHLocal == 0) ? 0 : Math.Round(cgpaLocal / totalAllCHLocal, 2, MidpointRounding.AwayFromZero);
+        }
+
+        ctx.Status = DetermineStatus(ctx.FinalGPA);
+        ctx.OverallStatus = DetermineStatus(ctx.FinalCGPA);
+        return ctx;
+    }
+
+    async void onPrintSlip()
+    {
+        var ctx = new StudentSemesterPdfContext
+        {
+            Student = Student,
+            Enrollment = Enrollment,
+            AdmissionSemester = Semester,
+            Programme = Programme,
+            SelectedSemester = selectedSemester,
+            EnrollmentClassData = EnrollmentClassData,
+            SemCount = semCount,
+            TotalCH = totalCH,
+            FinalGPA = finalGPA,
+            FinalCGPA = finalCGPA,
+            Status = status,
+            OverallStatus = overallstatus
+        };
+        GenerateResultPdf(ctx);
+    }
+
+    private void GenerateResultPdf(StudentSemesterPdfContext ctx)
+    {
+        //Create a PDF document.
+        PdfDocument pdfDocument = new PdfDocument();
+        //Add a new page to the PDF.
+        PdfPage page = pdfDocument.Pages.Add();
+
+        //Add the header at the top.
+        RectangleF bounds = new RectangleF(0, 0, pdfDocument.Pages[0].GetClientSize().Width, 700);
+        PdfPageTemplateElement header = new PdfPageTemplateElement(bounds);
+        pdfDocument.Template.Top = header;
+
+        //Load image from disc
+        // string logofilename = @$"{Environment.CurrentDirectory}/wwwroot/images/1vclg_logo.png";
+        string logofilename = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "1vclg_logo.png");
+        FileStream logoStream = new(logofilename, FileMode.Open, FileAccess.Read);
+        PdfImage image = new PdfBitmap(logoStream);
+
+        //Draw the image in the header.
+        header.Graphics.DrawImage(image, new PointF(210, 0), new SizeF(100, 80));
+
+        //font format
+        PdfStandardFont companyaNameFont = new(PdfFontFamily.Helvetica, 18, PdfFontStyle.Bold);
+        PdfStringFormat stringFormat = new();
+
+        stringFormat.Alignment = PdfTextAlignment.Center;
+
+        //Header
+        string addressText = "STATEMENT OF RESULTS";
+        header.Graphics.DrawString(addressText, companyaNameFont, PdfBrushes.Black, new RectangleF(0, 90, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        #region Student details
+        //Create a new PdfGrid.
+        PdfGrid pdfGrid = new PdfGrid();
+
+        //Add two columns.
+        pdfGrid.Columns.Add(4);
+        pdfGrid.Columns[0].Width = 85;
+        pdfGrid.Columns[1].Width = 210;
+        pdfGrid.Columns[2].Width = 120;
+
+        //Create an instance of PdfGridRowStyle.
+        PdfGridRowStyle pdfGridRowStyle = new PdfGridRowStyle();
+        pdfGridRowStyle.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10);
+        pdfGridRowStyle.TextBrush = PdfBrushes.Black;
+
+        //Add rows.
+        PdfGridRow pdfGridRow1 = pdfGrid.Rows.Add();
+        pdfGridRow1.Cells[0].Value = " STUDENT NAME";
+        pdfGridRow1.Cells[1].Value = ": " + ctx.Student.FormalName + " (NRIC:" + ctx.Student.NRIC + ")";
+        pdfGridRow1.Cells[2].Value = " SEMESTER";
+        pdfGridRow1.Cells[3].Value = ": " + ctx.SelectedSemester.Name + " SEMESTER " + ctx.SemCount;
+        pdfGridRow1.Cells[0].Style.Borders.Right = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGridRow1.Cells[1].Style.Borders.Left = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGridRow1.Cells[2].Style.Borders.Right = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGridRow1.Cells[3].Style.Borders.Left = new PdfPen(PdfBrushes.Transparent, 1f);
+
+        PdfGridRow pdfGridRow2 = pdfGrid.Rows.Add();
+        pdfGridRow2.Cells[0].Value = " STUDENT NO";
+        pdfGridRow2.Cells[1].Value = ": " + ctx.Enrollment.StudentNumber;
+        pdfGridRow2.Cells[2].Value = " YEAR OF ADMISSION";
+        pdfGridRow2.Cells[3].Value = ": " + ctx.AdmissionSemester.Name;
+        pdfGridRow2.Cells[0].Style.Borders.Right = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGridRow2.Cells[1].Style.Borders.Left = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGridRow2.Cells[2].Style.Borders.Right = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGridRow2.Cells[3].Style.Borders.Left = new PdfPen(PdfBrushes.Transparent, 1f);
+
+        PdfGridRow pdfGridRow3 = pdfGrid.Rows.Add();
+        pdfGridRow3.Cells[0].Value = " PROGRAMME";
+        pdfGridRow3.Cells[1].Value = ": " + ctx.Programme.Name;
+        pdfGridRow3.Cells[2].Value = " TOTAL NO OF COURSE";
+        pdfGridRow3.Cells[3].Value = ": " + ctx.EnrollmentClassData.Count();
+        pdfGridRow3.Cells[0].Style.Borders.Right = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGridRow3.Cells[1].Style.Borders.Left = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGridRow3.Cells[2].Style.Borders.Right = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGridRow3.Cells[3].Style.Borders.Left = new PdfPen(PdfBrushes.Transparent, 1f);
+
+        //Set style for the PdfGridRow.
+        pdfGrid.Rows[0].Style = pdfGridRowStyle;
+        pdfGrid.Rows[1].Style = pdfGridRowStyle;
+        pdfGrid.Rows[2].Style = pdfGridRowStyle;
+
+        // Set position and size for drawing the PdfGrid inside the header template
+        RectangleF gridPosition = new RectangleF(0, 120, header.Width, 200); // Adjust coordinates and size as needed
+                                                                             // Draw the PdfGrid inside the header template
+        pdfGrid.Draw(header.Graphics, gridPosition);
+        #endregion Student details
+
+        #region Course details
+        //Create a new PdfGrid.
+        PdfGrid pdfGrid1 = new PdfGrid();
+
+        //Add two columns.
+        pdfGrid1.Columns.Add(5);
+        pdfGrid1.Columns[0].Width = 80;
+        pdfGrid1.Columns[2].Width = 60;
+        pdfGrid1.Columns[3].Width = 60;
+        pdfGrid1.Columns[4].Width = 80;
+
+        //Create an instance of PdfGridRowStyle.
+        PdfGridRowStyle pdfGridRowStyle1 = new PdfGridRowStyle();
+        pdfGridRowStyle1.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10);
+        pdfGridRowStyle1.TextBrush = PdfBrushes.Black;
+
+
+        // Create an instance of PdfGridCellStyle for center alignment.
+        PdfGridCellStyle headerCellStyle = new PdfGridCellStyle();
+        headerCellStyle.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10);
+        headerCellStyle.StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Center };
+
+        // PdfGridCellStyle cellStyle2 = new PdfGridCellStyle();
+        // cellStyle2.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10);
+        // //cellStyle.StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Center };
+
+
+
+        //Add Header
+        pdfGrid1.Headers.Add(1);
+        PdfGridRow pdfGridHeader = pdfGrid1.Headers[0];
+        pdfGridHeader.Cells[0].Value = "CODE";
+        pdfGridHeader.Cells[1].Value = "COURSE NAME";
+        pdfGridHeader.Cells[2].Value = "GRADE";
+        pdfGridHeader.Cells[3].Value = "CREDIT HOURS";
+        pdfGridHeader.Cells[4].Value = "REMARKS";
+
+        // Set style for the header row.
+        foreach (PdfGridCell cell in pdfGridHeader.Cells)
+        {
+            cell.Style = headerCellStyle;
+        }
+
+        if (ctx.EnrollmentClassData.Count() > 0)
+        {
+            foreach (var item in ctx.EnrollmentClassData)
+            {
+                PdfGridRow pdfGrid1Row1 = pdfGrid1.Rows.Add();
+                pdfGrid1Row1.Cells[0].Value = " " + item.Code;
+                pdfGrid1Row1.Cells[1].Value = " " + item.CourseName;
+                pdfGrid1Row1.Cells[2].Value = " " + item.GradeObtain;
+                pdfGrid1Row1.Cells[3].Value = " " + item.CreditHour;
+                pdfGrid1Row1.Cells[4].Value = " " + item.Remarks;
+
+                // Set specific cell alignment.
+                pdfGrid1Row1.Cells[0].Style = new PdfGridCellStyle()
+                    {
+                        StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Center },
+                        Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10),
+                        Borders =
+                        {
+                            Top = new PdfPen(PdfBrushes.Transparent, 1f),
+                            Bottom = new PdfPen(PdfBrushes.Transparent, 1f),
+                            Right = new PdfPen(PdfBrushes.Transparent, 1f)
+                        }
+                    };
+
+                pdfGrid1Row1.Cells[1].Style = new PdfGridCellStyle()
+                    {
+                        StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Left },
+                        Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10),
+                        Borders =
+                        {
+                            All = new PdfPen(PdfBrushes.Transparent, 1f)
+                        }
+                    };
+                pdfGrid1Row1.Cells[2].Style = new PdfGridCellStyle()
+                    {
+                        StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Center },
+                        Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10),
+                        Borders =
+                        {
+                            All = new PdfPen(PdfBrushes.Transparent, 1f)
+                        }
+                    };
+                pdfGrid1Row1.Cells[3].Style = new PdfGridCellStyle()
+                    {
+                        StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Center },
+                        Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10),
+                        Borders =
+                        {
+                            All = new PdfPen(PdfBrushes.Transparent, 1f)
+                        }
+                    };
+
+                pdfGrid1Row1.Cells[4].Style = new PdfGridCellStyle()
+                    {
+                        StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Left },
+                        Font = new PdfStandardFont(PdfFontFamily. Helvetica, 10),
+                        Borders =
+                        {
+                            Top = new PdfPen(PdfBrushes.Transparent, 1f),
+                            Bottom = new PdfPen(PdfBrushes.Transparent, 1f),
+                            Left = new PdfPen(PdfBrushes.Transparent, 1f)
+                        }
+                    };
+            }
+        }
+
+        PdfGridRow lastRow = pdfGrid1.Rows.Add();
+        lastRow.Cells[1].Value = " TOTAL";
+        lastRow.Cells[3].Value = " " + ctx.TotalCH;
+
+        lastRow.Cells[0].Style = new PdfGridCellStyle()
+            {
+                Borders =
+                        {
+                            Right = new PdfPen(PdfBrushes.Transparent, 1f)
+                        }
+            };
+
+        lastRow.Cells[1].Style = new PdfGridCellStyle()
+            {
+                StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Left },
+                Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold),
+                Borders =
+                        {
+                            Right = new PdfPen(PdfBrushes.Transparent, 1f),
+                            Left = new PdfPen(PdfBrushes.Transparent, 1f)
+                        }
+            };
+
+        lastRow.Cells[2].Style = new PdfGridCellStyle()
+            {
+                Borders =
+                        {
+                            Right = new PdfPen(PdfBrushes.Transparent, 1f),
+                            Left = new PdfPen(PdfBrushes.Transparent, 1f)
+                        }
+            };
+
+        lastRow.Cells[3].Style = new PdfGridCellStyle()
+            {
+                StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Center },
+                Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10),
+                Borders =
+                        {
+                            Right = new PdfPen(PdfBrushes.Transparent, 1f),
+                            Left = new PdfPen(PdfBrushes.Transparent, 1f)
+                        }
+            };
+
+
+        lastRow.Cells[4].Style = new PdfGridCellStyle()
+            {
+                Borders =
+                        {
+                            Left = new PdfPen(PdfBrushes.Transparent, 1f)
+                        }
+            };
+
+
+        // Calculate the total height of the rows in the grid
+        float totalRowHeight = 0f;
+        foreach (PdfGridRow row in pdfGrid.Rows)
+        {
+            totalRowHeight += row.Height;
+        }
+
+        // If there are any additional spacings or margins, add them here
+        float additionalSpace = 20f; // Adjust this value as needed
+
+        // Calculate the approximate height of the grid
+        float gridHeight = totalRowHeight + additionalSpace;
+
+        // Set position and size for drawing the PdfGrid inside the header template
+        RectangleF gridPosition1 = new RectangleF(0, gridPosition.Y + gridHeight, header.Width, 200); // Adjust coordinates as needed
+
+        // Draw the PdfGrid inside the header template
+        pdfGrid1.Draw(header.Graphics, gridPosition1);
+
+
+        // Set position and size for drawing the PdfGrid inside the header template
+        // RectangleF gridPosition1 = new RectangleF(0, 210, header.Width, 200); // Adjust coordinates and size as needed
+        //                                                                       // Draw the PdfGrid inside the header template
+        // pdfGrid1.Draw(header.Graphics, gridPosition1);
+
+        #endregion Course details
+
+        #region gpa details
+        //Create a new PdfGrid.
+        PdfGrid pdfGrid2 = new PdfGrid();
+
+        //Add two columns.
+        pdfGrid2.Columns.Add(4);
+        // pdfGrid1.Columns[0].Width = 80;
+        // pdfGrid1.Columns[2].Width = 60;
+        // pdfGrid1.Columns[3].Width = 60;
+        // pdfGrid1.Columns[4].Width = 80;
+
+        //Create an instance of PdfGridRowStyle.
+        PdfGridRowStyle pdfGridRowStyle2 = new PdfGridRowStyle();
+        pdfGridRowStyle1.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10);
+        pdfGridRowStyle1.TextBrush = PdfBrushes.Black;
+
+       
+            //Add rows.
+        PdfGridRow pdfGrid2Row1 = pdfGrid2.Rows.Add();
+        if (ctx.EnrollmentClassData.Any(e => e.CourseName != "Industrial Training"))
+        {
+            pdfGrid2Row1.Cells[0].Value = " GPA";
+            pdfGrid2Row1.Cells[1].Value = " " + ctx.FinalGPA.ToString("N2");
+            if (ctx.SemCount != 1)
+            {
+                pdfGrid2Row1.Cells[2].Value = " CGPA";
+                pdfGrid2Row1.Cells[3].Value = " " + ctx.FinalCGPA.ToString("N2");
+            }
+
+        }
+        pdfGrid2Row1.Cells[0].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+        pdfGrid2Row1.Cells[1].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10);
+        pdfGrid2Row1.Cells[2].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+        pdfGrid2Row1.Cells[3].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10);
+        pdfGrid2Row1.Cells[0].Style.Borders.Right = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row1.Cells[0].Style.Borders.Bottom = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row1.Cells[1].Style.Borders.Left = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row1.Cells[1].Style.Borders.Bottom = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row1.Cells[2].Style.Borders.Right = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row1.Cells[2].Style.Borders.Bottom = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row1.Cells[3].Style.Borders.Left = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row1.Cells[3].Style.Borders.Bottom = new PdfPen(PdfBrushes.Transparent, 1f);
+       
+
+
+        PdfGridRow pdfGrid2Row2 = pdfGrid2.Rows.Add();
+        pdfGrid2Row2.Cells[0].Value = " STATUS";
+        pdfGrid2Row2.Cells[1].Value = " " + ctx.Status;
+        if (ctx.SemCount != 1)
+        {
+            pdfGrid2Row2.Cells[2].Value = " OVERALL STATUS";
+            pdfGrid2Row2.Cells[3].Value = " " + ctx.OverallStatus;
+        }
+        pdfGrid2Row2.Cells[0].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+        pdfGrid2Row2.Cells[1].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10);
+        pdfGrid2Row2.Cells[2].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+        pdfGrid2Row2.Cells[3].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10);
+        pdfGrid2Row2.Cells[0].Style.Borders.Right = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row2.Cells[0].Style.Borders.Top = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row2.Cells[1].Style.Borders.Top = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row2.Cells[1].Style.Borders.Right = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row2.Cells[1].Style.Borders.Left = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row2.Cells[2].Style.Borders.Right = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row2.Cells[2].Style.Borders.Top = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row2.Cells[3].Style.Borders.Left = new PdfPen(PdfBrushes.Transparent, 1f);
+        pdfGrid2Row2.Cells[3].Style.Borders.Top = new PdfPen(PdfBrushes.Transparent, 1f);
+
+        // Calculate the total height of the rows in the grid
+        float totalRowHeight1 = 0f;
+        foreach (PdfGridRow row in pdfGrid1.Rows)
+        {
+            totalRowHeight1 += row.Height;
+        }
+
+        // If there are any additional spacings or margins, add them here
+        float additionalSpace1 = 40f; // Adjust this value as needed
+
+        // Calculate the approximate height of the grid
+        float gridHeight1 = totalRowHeight1 + additionalSpace1;
+
+        // Set position and size for drawing the PdfGrid inside the header template
+        RectangleF gridPosition2 = new RectangleF(0, gridPosition1.Y + gridHeight1, header.Width, 200); // Adjust coordinates as needed
+
+        // Draw the PdfGrid inside the header template
+        pdfGrid2.Draw(header.Graphics, gridPosition2);
+
+        #endregion gpa details
+
+        #region Mark details
+
+        //font format
+        PdfStandardFont comFont = new(PdfFontFamily.Helvetica, 10);
+
+        //Header
+        string comText = "THIS IS COMPUTER GENERATED NO SIGNATURE REQUIRED";
+        header.Graphics.DrawString(comText, comFont, PdfBrushes.Black, new RectangleF(0, 490, page.GetClientSize().Width, page.GetClientSize().Height));
+
+        PdfStandardFont noteFont = new(PdfFontFamily.Helvetica, 8, PdfFontStyle.Bold);
+
+        //Header
+        string noteText = "Explanatory Notes on Grading Scheme";
+        header.Graphics.DrawString(noteText, noteFont, PdfBrushes.Black, new RectangleF(0, 510, page.GetClientSize().Width, page.GetClientSize().Height));
+
+        //Create a new PdfGrid.
+        PdfGrid pdfGridNote = new PdfGrid();
+
+        //Add two columns.
+        pdfGridNote.Columns.Add(7);
+        // pdfGrid1.Columns[0].Width = 80;
+        // pdfGrid1.Columns[2].Width = 60;
+        // pdfGrid1.Columns[3].Width = 60;
+        // pdfGrid1.Columns[4].Width = 80;
+
+        //Create an instance of PdfGridRowStyle.
+        PdfGridRowStyle pdfGridNoteRowStyle = new PdfGridRowStyle();
+        pdfGridNoteRowStyle.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 8, PdfFontStyle.Bold);
+        pdfGridNoteRowStyle.TextBrush = PdfBrushes.Black;
+
+        //Add rows.
+        PdfGridRow pdfGridNoteRow = pdfGridNote.Rows.Add();
+        pdfGridNoteRow.Cells[0].Value = "Marks";
+        pdfGridNoteRow.Cells[1].Value = "Grade";
+        pdfGridNoteRow.Cells[2].Value = "Grade Point";
+        pdfGridNoteRow.Cells[4].Value = "Marks";
+        pdfGridNoteRow.Cells[5].Value = "Grade";
+        pdfGridNoteRow.Cells[6].Value = "Grade Point";
+
+        PdfGridRow pdfGridNoteRow1 = pdfGridNote.Rows.Add();
+        pdfGridNoteRow1.Cells[0].Value = "80 - 100";
+        pdfGridNoteRow1.Cells[1].Value = "A";
+        pdfGridNoteRow1.Cells[2].Value = "4.00";
+        pdfGridNoteRow1.Cells[4].Value = "40 - 44";
+        pdfGridNoteRow1.Cells[5].Value = "D+";
+        pdfGridNoteRow1.Cells[6].Value = "1.33";
+
+        PdfGridRow pdfGridNoteRow2 = pdfGridNote.Rows.Add();
+        pdfGridNoteRow2.Cells[0].Value = "75 - 79";
+        pdfGridNoteRow2.Cells[1].Value = "A-";
+        pdfGridNoteRow2.Cells[2].Value = "3.67";
+        pdfGridNoteRow2.Cells[4].Value = "35 - 39";
+        pdfGridNoteRow2.Cells[5].Value = "D";
+        pdfGridNoteRow2.Cells[6].Value = "1.00";
+
+        PdfGridRow pdfGridNoteRow3 = pdfGridNote.Rows.Add();
+        pdfGridNoteRow3.Cells[0].Value = "70 - 74";
+        pdfGridNoteRow3.Cells[1].Value = "B+";
+        pdfGridNoteRow3.Cells[2].Value = "3.33";
+        pdfGridNoteRow3.Cells[4].Value = "0 - 34";
+        pdfGridNoteRow3.Cells[5].Value = "E";
+        pdfGridNoteRow3.Cells[6].Value = "0.00";
+
+        PdfGridRow pdfGridNoteRow4 = pdfGridNote.Rows.Add();
+        pdfGridNoteRow4.Cells[0].Value = "65 - 69";
+        pdfGridNoteRow4.Cells[1].Value = "B";
+        pdfGridNoteRow4.Cells[2].Value = "3.00";
+        pdfGridNoteRow4.Cells[4].Value = "Resit & Pass";
+        pdfGridNoteRow4.Cells[5].Value = "*C";
+        pdfGridNoteRow4.Cells[6].Value = "2.00";
+
+        PdfGridRow pdfGridNoteRow5 = pdfGridNote.Rows.Add();
+        pdfGridNoteRow5.Cells[0].Value = "60 - 64";
+        pdfGridNoteRow5.Cells[1].Value = "B-";
+        pdfGridNoteRow5.Cells[2].Value = "2.67";
+        pdfGridNoteRow5.Cells[4].Value = "Exemption";
+        pdfGridNoteRow5.Cells[5].Value = "EX";
+        pdfGridNoteRow5.Cells[6].Value = "-";
+
+        PdfGridRow pdfGridNoteRow6 = pdfGridNote.Rows.Add();
+        pdfGridNoteRow6.Cells[0].Value = "55 - 59";
+        pdfGridNoteRow6.Cells[1].Value = "C+";
+        pdfGridNoteRow6.Cells[2].Value = "2.33";
+        pdfGridNoteRow6.Cells[4].Value = "Credit Transfer";
+        pdfGridNoteRow6.Cells[5].Value = "CT";
+        pdfGridNoteRow6.Cells[6].Value = "-";
+
+        PdfGridRow pdfGridNoteRow7 = pdfGridNote.Rows.Add();
+        pdfGridNoteRow7.Cells[0].Value = "50 - 54";
+        pdfGridNoteRow7.Cells[1].Value = "C";
+        pdfGridNoteRow7.Cells[2].Value = "2.00";
+        pdfGridNoteRow7.Cells[4].Value = "Barred";
+        pdfGridNoteRow7.Cells[5].Value = "BR";
+        pdfGridNoteRow7.Cells[6].Value = "-";
+
+        PdfGridRow pdfGridNoteRow8 = pdfGridNote.Rows.Add();
+        pdfGridNoteRow8.Cells[0].Value = "45 - 49";
+        pdfGridNoteRow8.Cells[1].Value = "C-";
+        pdfGridNoteRow8.Cells[2].Value = "1.67";
+        pdfGridNoteRow8.Cells[4].Value = "Pass";
+        pdfGridNoteRow8.Cells[5].Value = "P";
+        pdfGridNoteRow8.Cells[6].Value = "-";
+
+        PdfGridRow pdfGridNoteRow9 = pdfGridNote.Rows.Add();
+        pdfGridNoteRow9.Cells[0].Value = "";
+        pdfGridNoteRow9.Cells[1].Value = "";
+        pdfGridNoteRow9.Cells[2].Value = "";
+        pdfGridNoteRow9.Cells[4].Value = "Fail";
+        pdfGridNoteRow9.Cells[5].Value = "F";
+        pdfGridNoteRow9.Cells[6].Value = "-";
+
+        // Iterate through each row
+        foreach (PdfGridRow row in pdfGridNote.Rows)
+        {
+            // Iterate through each cell in the row
+            foreach (PdfGridCell cell in row.Cells)
+            {
+                // Set cell border to transparent
+                cell.Style.Borders.All = new PdfPen(PdfBrushes.Transparent, 1f);
+            }
+
+            // Center align text in the cell at index 1
+            row.Cells[1].StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Center };
+            row.Cells[2].StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Center };
+            row.Cells[5].StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Center };
+            row.Cells[6].StringFormat = new PdfStringFormat() { Alignment = PdfTextAlignment.Center };
+        }
+
+        // Iterate through each row
+        foreach (PdfGridRow row in pdfGridNote.Rows)
+        {
+            // Iterate through each cell in the row
+            foreach (PdfGridCell cell in row.Cells)
+            {
+                // Set cell border to transparent
+                cell.Style.Borders.All = new PdfPen(PdfBrushes.Transparent, 1f);
+            }
+        }
+
+        // // Set position and size for drawing the PdfGrid inside the header template
+        RectangleF gridNotePosition = new RectangleF(0, 525, header.Width, 200); // Adjust coordinates as needed
+
+        //Set style for the PdfGridRow.
+        pdfGridNote.Rows[0].Style = pdfGridNoteRowStyle;
+
+        // // Draw the PdfGrid inside the header template
+        pdfGridNote.Draw(header.Graphics, gridNotePosition);
+
+        #endregion Mark details
+
+
+        MemoryStream memoryStream = new MemoryStream();
+
+        // Save the PDF document.
+        pdfDocument.Save(memoryStream);
+
+        // Download the PDF document
+        var filename = JS.SaveAs(ctx.Student.FormalName + " " + ctx.Enrollment.StudentNumber + "_S" + ctx.SemCount + ".pdf", memoryStream.ToArray());
+
+        //await LoadFiles(filename);
+    }
+}

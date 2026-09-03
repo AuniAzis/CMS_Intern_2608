@@ -1,0 +1,1639 @@
+@page "/assessmentresultlist/{id:int}"
+
+@inject IAssessmentResultRepository _assessmentResultRepository
+@inject IAssessmentRepository _assessmentRepository
+@inject IAssessmentTypeRepository _assessmentTypeRepository
+@inject IStudentRepository _studentRepository
+@inject ICourseRepository _courseRepository
+@inject IClassRepository _classRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IGradeSchemeRepository _gradeSchemeRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IPloTypeRepository _ploTypeRepository
+@inject ICloTypeRepository _cloTypeRepository
+@inject IFinalResultRepository _finalResultRepository
+@inject ISemesterRepository _semesterRepository
+@inject IUserRepository _userRepository
+@inject IAttendanceLetterRepository _attendanceLetterRepository
+@inject IGpaCgpaRecalculationService _gpaCgpaRecalculationService
+
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject IUserRepository _userRepository
+
+
+<h3>Assessment Result List - @ClassData.Name</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    @* <div style="max-width:1100px"> *@
+    <div>
+        @if (plocount == 0)
+        {
+            <div class="row">
+                <div class="col-md-6">
+                    <SfButton Content="Auto Generate Student List" CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onGenerateListClick"></SfButton>
+                    <SfButton Content="Go to Class Details" CssClass="e-primary" IconCss="e-icons e-arrow-right" @onclick="onClickClassDetails"></SfButton>
+                </div>
+            </div>
+        }
+
+        <br />
+        <div class="scroll-x">
+            <SfGrid DataSource="@studentAssessments" AutoGenerateColumns="false" AllowScrolling="true" Width="100%">
+                <GridColumns>
+                    <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                    TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="50">
+                        <Template>
+                            @{
+                                var val = GetRowCounterStudent(context as StudentAssessment);
+                                @val.Result
+                            }
+                        </Template>
+                    </GridColumn>
+                    <GridColumn Field="StudentName" HeaderText="Student Name" Width="150" TextAlign="TextAlign.Left"></GridColumn>
+                    <GridColumn Field="StudentNumber" HeaderText="Student Number" Width="150" TextAlign="TextAlign.Left"></GridColumn>
+                    @foreach (var assessmentType in assessmentTypes)
+                    {
+                        var weightage = assessmentTypeWeightage.ContainsKey(assessmentType) ? assessmentTypeWeightage[assessmentType] : 0;
+                        <GridColumn HeaderText="@($"{assessmentType} ({weightage}%)")" Width="120" TextAlign="TextAlign.Left">
+                            <Template>
+                                @{
+                                    var student = (context as StudentAssessment);
+                                    <span>@GetAssessmentScore(student, assessmentType)</span>
+                                }
+                            </Template>
+                        </GridColumn>
+                    }
+                </GridColumns>
+            </SfGrid>
+        </div>
+
+        <SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+            <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+            <DialogTemplates>
+                <Header> Delete Record</Header>
+                <Content> You are about to Delete a Record @selectedRowData ?</Content>
+            </DialogTemplates>
+            <DialogButtons>
+                <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+                <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+            </DialogButtons>
+        </SfDialog>
+        <br />
+        @if (plocount != 0 && unEnrollStudentCount != 0)
+        {
+            <h4>Student not in list</h4>
+            <SfGrid @ref="SfTableGridExtra" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" DataSource="extraEnrollClassData">
+                <GridEvents CommandClicked="OnCommandClickedExtra"
+                TValue="EnrollmentClassDTO">
+                </GridEvents>
+                <GridColumns>
+                    <GridForeignColumn HeaderText="Student Number" TValue="StudentLookup"
+                    Field="@nameof(EnrollmentClassDTO.StudentId)"
+                    ForeignDataSource="studentData"
+                    ForeignKeyValue="StudentNumber"
+                    AllowEditing=false Width="160">
+                    </GridForeignColumn>
+                    <GridForeignColumn HeaderText="Student Name" TValue="StudentLookup"
+                    Field="@nameof(EnrollmentClassDTO.StudentId)"
+                    ForeignDataSource="studentData"
+                    ForeignKeyValue="FormalName"
+                    AllowEditing=false Width="160">
+                    </GridForeignColumn>
+                    <GridColumn HeaderText="Action" Width="130px">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Add to class", CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+
+                    </GridColumn>
+                </GridColumns>
+            </SfGrid>
+        }
+    </div>
+
+    if (IsBtnVisible == true)
+    {
+        <button class="btn btn-primary" @onclick="@showDialogUpdate">Update All Mark</button>
+    }
+
+    <br />
+    <br />
+
+    if (FinalResitList.Count() > 0 && (DateTime.UtcNow.AddHours(8) - semCurrent.StartDate).TotalDays <= 25 )
+    {
+        <h3>Resit Student List</h3>
+        <div style="max-width:1100px">
+            <div class="scroll-x">
+                <SfGrid DataSource="@studentAssessmentsResit" AutoGenerateColumns="false" AllowScrolling="true" Width="100%">
+                    <GridColumns>
+                        <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                        TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="25">
+                            <Template>
+                                @{
+                                    var val = GetRowCounterResit(context as StudentAssessment);
+                                    @val.Result
+                                }
+                            </Template>
+                        </GridColumn>
+                        <GridColumn Field="StudentName" HeaderText="Student Name" Width="150" TextAlign="TextAlign.Left"></GridColumn>
+                        <GridColumn Field="StudentNumber" HeaderText="Student Number" Width="150" TextAlign="TextAlign.Left"></GridColumn>
+                        @foreach (var assessmentType in assessmentTypesResit)
+                        {
+                            <GridColumn HeaderText="@assessmentType" Width="120" TextAlign="TextAlign.Left">
+                                <Template>
+                                    @{
+                                        var student = (context as StudentAssessment);
+                                        <span>@GetAssessmentScoreResit(student, assessmentType)</span>
+                                    }
+                                </Template>
+                            </GridColumn>
+                        }
+                    </GridColumns>
+                </SfGrid>
+            </div>
+        </div>
+
+        <button class="btn btn-primary" @onclick="@showDialogResit">Update Resit Mark</button>
+        <br />
+        <br />
+    }
+
+
+    <SfAccordion>
+        <AccordionItems>
+
+            <AccordionItem Header="Assessment List">
+                <ContentTemplate>
+                    <SfGrid @ref="SfTableGridAssessment" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                    DataSource="AssessmentDataList">
+
+                        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Dialog" AllowAdding="false" AllowEditing="false" AllowDeleting="false">
+
+                        </GridEditSettings>
+
+                        <GridEvents CommandClicked="OnCommandClickedAssessment"
+                        TValue="AssessmentDTO">
+                        </GridEvents>
+
+                        <GridColumns>
+                            <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(AssessmentDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+                            <GridForeignColumn HeaderText="Assessment Type" TValue="AssessmentTypeLookup"
+                            Field="@nameof(AssessmentDTO.AssessmentTypeId)"
+                            ForeignDataSource="assessmentTypeLookupData"
+                            ForeignKeyValue="Name" Width="230px">
+
+                            </GridForeignColumn>
+                            <GridColumn HeaderText="Score" Field="@nameof(AssessmentDTO.Score)"></GridColumn>
+                            <GridColumn HeaderText="Weightage" Field="@nameof(AssessmentDTO.ScoreOf100)"></GridColumn>
+                            <GridForeignColumn HeaderText="CLO Type" TValue="CloTypeLookup"
+                            Field="@nameof(AssessmentDTO.CloTypeId)"
+                            ForeignDataSource="cloTypeDataLookup"
+                            ForeignKeyValue="Code" Width="230px">
+
+                            </GridForeignColumn>
+                            @if (ProgrammeData.SchoolId != 1)
+                            {
+                                <GridForeignColumn HeaderText="PLO Type" TValue="PloTypeLookup"
+                                Field="@nameof(AssessmentDTO.PloTypeId)"
+                                ForeignDataSource="ploTypeDataLookup"
+                                ForeignKeyValue="Code" Width="230px">
+
+                                </GridForeignColumn>
+                            }
+                            else
+                            {
+                                <GridForeignColumn HeaderText="PO Type" TValue="PloTypeLookup"
+                                Field="@nameof(AssessmentDTO.PloTypeId)"
+                                ForeignDataSource="ploTypeDataLookup"
+                                ForeignKeyValue="Code" Width="230px">
+
+                                </GridForeignColumn>
+                            }
+
+                             @if (IsBtnVisible == false)
+                            {
+                                <GridColumn HeaderText="Actions" Width="110">
+                                <GridCommandColumns>
+                                    <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                                    </GridCommandColumn>
+                                    <GridCommandColumn Type="CommandButtonType.Save"
+                                    ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-update",
+                                                CssClass = "e-flat"
+                                            })">
+                                    </GridCommandColumn>
+                                    <GridCommandColumn Type="CommandButtonType.Cancel"
+                                    ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-cancel-icon",
+                                                CssClass = "e-flat"
+                                            })">
+                                    </GridCommandColumn>
+                                </GridCommandColumns>
+                            </GridColumn>
+                            }
+                            
+                        </GridColumns>
+                        <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+                    </SfGrid>
+                </ContentTemplate>
+            </AccordionItem>
+
+            <AccordionItem Header="Result Summary">
+                <ContentTemplate>
+                    <SfGrid @ref="SfTableGridFinal" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                    DataSource="FinalResultList" Toolbar="@toolbar" PdfQueryCellInfo="OnPdfQueryCellInfo">
+
+                        <GridEvents CommandClicked="OnCommandClickedSum"
+                        OnActionBegin="ActionBeginHandlerSum"
+                        OnToolbarClick="ToolbarBtnClickHandlerSum"
+                        OnRecordClick="RecordClickHandlerSum"
+                        PdfQueryCellInfoEvent="PdfQueryCellInfoHandlerSum"
+                        ExcelQueryCellInfoEvent="ExcelQueryCellInfoHandlerSum"
+                        RowDataBound="RowBound"
+                        TValue="FinalResultDTO">
+                        </GridEvents>
+
+                        <GridColumns>
+                            <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                            TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="25">
+                                <Template>
+                                    @{
+                                        var val = GetRowCounterResultFinal(context as FinalResultDTO);
+                                        @val.Result
+                                    }
+                                </Template>
+                            </GridColumn>
+                            <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(FinalResultDTO.Id) HeaderText="ID" Width="80" Visible="false"></GridColumn>
+                            <GridColumn AllowAdding="false" Field=@nameof(FinalResultDTO.StudentNumber) HeaderText="Student Number" Width="160"></GridColumn>
+                            <GridForeignColumn HeaderText="Student Name" TValue="StudentLookup"
+                            Field="@nameof(FinalResultDTO.StudentId)"
+                            ForeignDataSource="studentData"
+                            ForeignKeyValue="FormalName"
+                            AllowEditing="false" Width="160">
+                            </GridForeignColumn>
+                            <GridColumn AllowAdding="false" Field=@nameof(FinalResultDTO.FinalCW) HeaderText="Total CW" Format="N1" Width="80" TextAlign="TextAlign.Center"></GridColumn>
+                            @if (IsFinalExamAvailable == true)
+                            {
+                                <GridColumn AllowAdding="false" Field=@nameof(FinalResultDTO.FinalFE) HeaderText="Total FE" Format="N1" Width="80" TextAlign="TextAlign.Center"></GridColumn>
+                            }
+                            <GridColumn AllowAdding="false" Field=@nameof(FinalResultDTO.FinalMarks) HeaderText="Total Marks" Width="80" TextAlign="TextAlign.Center"></GridColumn>
+                            <GridColumn AllowAdding="false" Field=@nameof(FinalResultDTO.Grade) HeaderText="Grade" Width="80" TextAlign="TextAlign.Center"></GridColumn>
+                            <GridColumn AllowAdding="false" Field=@nameof(FinalResultDTO.GradePoint) HeaderText="Grade Point" Format="N2" Width="80" TextAlign="TextAlign.Center"></GridColumn>
+                            <GridColumn HeaderText="Attempt" Width="80" TextAlign="TextAlign.Center">
+                                <Template>
+                                    @{
+                                        var row = (context as FinalResultDTO);
+                                        var attemptCount = CourseAttemptCounts.ContainsKey(row.StudentId) ? CourseAttemptCounts[row.StudentId] : 1;
+                                        var color = attemptCount == 1 ? "green" : attemptCount == 2 ? "orange" : "red";
+                                        <span style="color: @color; font-weight: bold;">@attemptCount</span>
+                                    }
+                                </Template>
+                            </GridColumn>
+                            @if (IsBtnVisible == false)
+                            {
+                                 <GridColumn HeaderText="Edit" Width="80">
+                                <GridCommandColumns>
+                                    <GridCommandColumn ButtonOption="@(
+                                new CommandButtonOptions() { Content = "Edit", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                                    </GridCommandColumn>
+                                </GridCommandColumns>
+                            </GridColumn>                                 
+                            }
+
+                        </GridColumns>
+                        <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+                    </SfGrid>
+                </ContentTemplate>
+            </AccordionItem>
+        </AccordionItems>
+    </SfAccordion>
+    <br />
+    <NavLink href="class" class="btn btn-secondary">Back</NavLink>
+    <NavLink href="@($"reportassessmentclass/{Id}")" class="btn btn-secondary">Report</NavLink>
+
+    @*<NavLink onclick="history.back()" class="btn btn-secondary">Back</NavLink>*@
+
+    <SfDialog @ref="updateMarkDioalog" Width="1000px" Visible="false" ShowCloseIcon="true" IsModal="true">
+        <DialogEvents Closed="closeDialogUpdate"></DialogEvents>
+        <DialogTemplates>
+            <Header>
+        </Header>
+            <Content>
+                @{
+                    var types = AssessmentResultListDetails?.Select(x => x.AssessmentTypeName).Distinct().OrderBy(x => x).ToList() ?? new List<string>();
+                    var students = AssessmentResultListDetails?.DistinctBy(st => st.StudentId).OrderBy(t => t.StudentNumber).ToList() ?? new List<AssessmentResultDTO>();
+                    var totalWeightage = assessmentTypeWeightage.Values.Sum();
+                    var isWeightageValid = Math.Abs(totalWeightage - 100) <= 0.01;
+                }
+
+                @if (!isWeightageValid)
+                {
+                    <div class="alert alert-warning" role="alert">
+                        <strong>&#9888; Warning:</strong> Total assessment weightage is <strong>@totalWeightage%</strong>. It must be exactly <strong>100%</strong> before saving marks.
+                    </div>
+                }
+
+                <div class="table-responsive">
+                    <table class="table table-striped table-sm">
+                        <thead>
+                            <tr>
+                                <th>Student Name</th>
+                                <th>Student Number</th>
+                                @foreach (var t in types)
+                                {
+                                    var w = assessmentTypeWeightage.ContainsKey(t) ? assessmentTypeWeightage[t] : 0;
+                                    <th>@t (@w%)</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var stu in students)
+                            {
+                                <tr>
+                                    <td>@stu.StudentName</td>
+                                    <td>@stu.StudentNumber</td>
+                                    @foreach (var t in types)
+                                    {
+                                        var rec = AssessmentResultListDetails.FirstOrDefault(r => r.StudentId == stu.StudentId && r.AssessmentTypeName == t);
+                                        <td style="min-width:140px;">
+                                            @if (rec != null)
+                                            {
+                                                <SfNumericTextBox TValue="double" Decimals="1" Format="N1"
+                                                                 @bind-Value="rec.Mark1st"
+                                                                 ShowClearButton="true" ShowSpinButton="true"
+                                                                 ValidateDecimalOnType="true">
+                                                    <NumericTextBoxEvents TValue="double" ValueChange="stMarkerChange"></NumericTextBoxEvents>
+                                                </SfNumericTextBox>
+                                            }
+                                            else
+                                            {
+                                                <span>-</span>
+                                            }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton OnClick="@SaveMarksDialogClick" Content="Save Marks" IsPrimary="true"></DialogButton>
+            <DialogButton OnClick="@closeDialogUpdate" Content="Cancel"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+
+    <SfDialog @ref="releaseMarkDioalog" Width="750px" Visible="false" ShowCloseIcon="true" IsModal="true">
+        <DialogEvents Closed="closeDialogRelease"></DialogEvents>
+        <DialogTemplates>
+            <Header></Header>
+            <Content>
+                <div class="form-row">
+                    @foreach (var item in ResultSummarytableData.DistinctBy(st => st.StudentId).OrderBy(t => t.StudentNumber))
+                    {
+                        <div class="row">
+                            <div class="col-md-12">
+                                <p>@item.StudentNumber - @item.StudentName Total Marks: @item.TotalMarks @item.GradePointObtain (@item.GradeObtain)</p>
+                            </div>
+                        </div>
+                    }
+
+                </div>
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton OnClick="@ReleaseResultDialogClick" Content="Confirm" IsPrimary="true"></DialogButton>
+            <DialogButton OnClick="@closeDialogRelease" Content="Cancel"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+
+    <SfDialog @ref="resitMarkDioalog" Width="1000px" Visible="false" ShowCloseIcon="true" IsModal="true">
+        <DialogEvents Closed="closeDialogResit"></DialogEvents>
+        <DialogTemplates>
+            <Header></Header>
+            <Content>
+                @{
+                    var resitTypes = ReturnedDataResit?
+                        .Where(r => r.IsFinalExam == true || r.IsAllowResit == true)
+                        .Select(x => x.AssessmentTypeName).Distinct().OrderBy(x => x).ToList() ?? new List<string>();
+                    var resitStudents = ReturnedDataResit?
+                        .DistinctBy(st => st.StudentId).OrderBy(t => t.StudentNumber).ToList() ?? new List<AssessmentResultDTO>();
+                }
+
+                <div class="table-responsive">
+                    <table class="table table-striped table-sm">
+                        <thead>
+                            <tr>
+                                <th>Student Name</th>
+                                <th>Student Number</th>
+                                @foreach (var t in resitTypes)
+                                {
+                                    var rec = ReturnedDataResit.FirstOrDefault(r => r.AssessmentTypeName == t);
+                                    var pct = rec != null ? rec.Percentage : 0;
+                                    <th>@t (@pct%)</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var stu in resitStudents)
+                            {
+                                <tr>
+                                    <td>@stu.StudentName</td>
+                                    <td>@stu.StudentNumber</td>
+                                    @foreach (var t in resitTypes)
+                                    {
+                                        var rec = ReturnedDataResit.FirstOrDefault(r => r.StudentId == stu.StudentId && r.AssessmentTypeName == t);
+                                        <td style="min-width:140px;">
+                                            @if (rec != null)
+                                            {
+                                                <SfNumericTextBox TValue="double" Decimals="1" Format="N1"
+                                                                 @bind-Value="rec.MarkResit"
+                                                                 ShowClearButton="true" ShowSpinButton="true"
+                                                                 ValidateDecimalOnType="true">
+                                                    <NumericTextBoxEvents TValue="double" ValueChange="stMarkerChange"></NumericTextBoxEvents>
+                                                </SfNumericTextBox>
+                                            }
+                                            else
+                                            {
+                                                <span>-</span>
+                                            }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton OnClick="@SaveResitMarksDialogClick" Content="Save Marks" IsPrimary="true"></DialogButton>
+            <DialogButton OnClick="@closeDialogResit" Content="Cancel"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+}
+
+<style>
+    .is-resit {
+    background-color: rgb(173, 216, 230);
+    }
+
+    .is-retake {
+    background-color: rgb(255, 204, 203);
+    }
+    
+    .is-resit-passed {
+    background-color: greenyellow;
+    }
+
+    .is-barred {
+    background-color: rgb(255, 165, 0);
+    }
+
+    .scroll-x {
+        overflow-x: auto;
+    }
+</style>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private SfGrid<AssessmentResultDTO>? SfTableGrid { get; set; }
+    private SfGrid<FinalResultDTO>? SfTableGridFinal { get; set; }
+    private SfGrid<EnrollmentClassDTO>? SfTableGridExtra { get; set; }
+    private SfGrid<AssessmentDTO>? SfTableGridAssessment { get; set; }
+    public IEnumerable<AssessmentResultDTO> ResultSummarytableData { get; set; }
+    public IEnumerable<AssessmentResultDTO> ResultSummarytableDataResit { get; set; }
+    public IEnumerable<EnrollmentClassDTO> extraEnrollClassData { get; set; }
+    public IEnumerable<AssessmentResultDTO> AssessmentResultData { get; set; }
+    public IEnumerable<AssessmentResultDTO> AssessmentResultListDetails { get; set; }
+    public IEnumerable<AssessmentResultDTO> AssessmentResultListStudent { get; set; }
+    public IEnumerable<StudentLookup> studentData { get; set; }
+    public IEnumerable<EnrollmentClassDTO> enrollmentclasslist { get; set; }
+    public IEnumerable<AssessmentDTO> AssessmentDataList { get; set; }
+    public IEnumerable<AssessmentTypeLookup> assessmentTypeLookupData { get; set; }
+    public IEnumerable<CloTypeLookup> cloTypeDataLookup { get; set; }
+    public IEnumerable<PloTypeLookup> ploTypeDataLookup { get; set; }
+    public IEnumerable<FinalResultDTO> FinalResultList { get; set; }
+    public IEnumerable<FinalResultDTO> FinalResitList { get; set; }
+    private Dictionary<int, int> CourseAttemptCounts { get; set; } = new Dictionary<int, int>();
+
+    private AssessmentResultDTO AssessmentResult = new AssessmentResultDTO();
+    private AssessmentResultDTO CalculatedData = new AssessmentResultDTO();
+    private ClassDTO ClassData = new ClassDTO();
+    private CourseDTO CourseData = new CourseDTO();
+    private ProgrammeDTO ProgrammeData = new ProgrammeDTO();
+    private AssessmentResultDTO AssessmentResultPerStudent = new AssessmentResultDTO();
+    private EnrollmentClassDTO ExtraStudentData = new EnrollmentClassDTO();
+    private AssessmentTypeDTO AssessmentTypeData = new AssessmentTypeDTO();
+    private AssessmentDTO AssessmentClassData = new AssessmentDTO();
+    private StudentDTO StudentData = new StudentDTO();
+    private SemesterDTO semCurrent = new SemesterDTO();
+    private SemesterDTO semDetails = new SemesterDTO();
+    private FinalResultDTO FinalResultData = new FinalResultDTO();
+    private int ResolvedGradeSchemeId;
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; } = false;
+    private int plocount { get; set; }
+    private int unEnrollStudentCount { get; set; }
+    private DialogSettings DialogParams = new DialogSettings { Width = "450px", Height = "550px", EnableResize = true };
+    private double RowIndex { get; set; }
+    private int AssessmentResultId { get; set; }
+    int index2 = 0;
+
+    public string ReportHeader = "";
+    public List<PdfHeaderFooterContent> HeaderContent;
+    private string lecturerName = "";
+
+    private bool IsBtnVisible { get; set; } = true;
+    private bool IsFinalExamAvailable { get; set; } = false;
+    private HashSet<int> _barredStudentIds = new HashSet<int>();
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    private List<object> toolbarsum = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    private List<StudentAssessment> studentAssessments;
+    private List<string> assessmentTypes;
+    private Dictionary<string, double> assessmentTypeWeightage = new Dictionary<string, double>();
+
+    public int RowCounter = 0;
+
+    public async Task<int> GetRowCounterStudent(StudentAssessment val)
+    {
+        RowCounter = studentAssessments.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    public async Task<int> GetRowCounterResultSummary(AssessmentResultDTO val)
+    {
+        RowCounter = ResultSummarytableData.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    public async Task<int> GetRowCounterResultFinal(FinalResultDTO val)
+    {
+        RowCounter = FinalResultList.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    public async Task<int> GetRowCounterResit(StudentAssessment val)
+    {
+        RowCounter = studentAssessmentsResit.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        studentData = await _studentRepository.GetLookup();
+        await GetCurrentAndAllUsers();
+        await LoadMainData();
+        await LoadUnenrolledStudent();
+        await LoadAssessmentList();
+
+        SfTableGrid?.Refresh();
+        SfTableGridFinal?.Refresh();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        semCurrent = await _semesterRepository.GetCurrentSem();
+        ClassData = await _classRepository.Get(Id);
+        semDetails = await _semesterRepository.Get(ClassData.SemesterId);
+        CourseData = await _courseRepository.Get(ClassData.CourseId);
+        ProgrammeData = await _programmeRepository.Get(CourseData.ProgrammeId);
+        ResolvedGradeSchemeId = await _gradeSchemeRepository.ResolveGradeSchemeIdForProgrammeSemester(ProgrammeData.Id, ClassData.SemesterId);
+        AssessmentResultData = await _assessmentResultRepository.GetAllWithFullMarksWithClassId(Id, ResolvedGradeSchemeId); //ok
+        ResultSummarytableData = AssessmentResultData.GroupBy(s => s.StudentId).Select(s => s.FirstOrDefault());
+        AssessmentResultListDetails = await _assessmentResultRepository.GetAssessmentReports(Id); //ok
+
+        if (ResultSummarytableData.Any(x => x.TotalFE != 0))
+        {
+            IsFinalExamAvailable = true;
+        }
+
+        extraEnrollClassData = await _enrollmentClassRepository.GetUnenrollStudent(Id); //ok
+        FinalResultList = await _finalResultRepository.GetAllByClassId(Id);
+        CourseAttemptCounts = await _finalResultRepository.GetCourseAttemptCountsByClassId(Id);
+        _barredStudentIds = await _attendanceLetterRepository.GetBarredStudentIdsByClassId(Id);
+        plocount = ResultSummarytableData.Count();
+        unEnrollStudentCount = extraEnrollClassData.Count();
+
+        FinalResitList = await _finalResultRepository.GetAllResitByClassId(Id);
+        if (FinalResitList.Count() > 0)
+        {
+            await LoadResitStudent();
+        }
+
+        lecturerName = await _userRepository.GetDerivedName(ClassData.LecturerId);
+        ReportHeader = ClassData.Name.ToString() + " (" + lecturerName + ")";
+
+        if (semCurrent.Id > ClassData.SemesterId)
+        {
+            IsBtnVisible = false;
+        }
+
+        if (string.Equals(currentUserEmail, "shao-wan.lee@vitrox.edu.my", StringComparison.OrdinalIgnoreCase) || string.Equals(currentUserEmail, "nurul-auni.azis@vitrox.edu.my", StringComparison.OrdinalIgnoreCase))
+        {
+            IsBtnVisible = true;
+        }
+        else if (ProgrammeData.Code.Trim() == "DCS")
+        {
+            if (DateTime.UtcNow.AddHours(8) > semDetails.CloseDateDCS)
+            {
+                IsBtnVisible = false;
+            }
+        }
+        else if (ProgrammeData.Code.Trim() == "DBS")
+        {
+            if (DateTime.UtcNow.AddHours(8) > semDetails.CloseDateDBS)
+            {
+                IsBtnVisible = false;
+            }
+        }
+        else if (ProgrammeData.Code.Trim() == "DMTE")
+        {
+            if (DateTime.UtcNow.AddHours(8) > semDetails.CloseDateDMTE)
+            {
+                IsBtnVisible = false;
+            }
+        }
+        else
+        {
+            if (DateTime.UtcNow.AddHours(8) > semDetails.CloseDateDEEE)
+            {
+                IsBtnVisible = false;
+            }
+        }
+    }
+
+    public async Task LoadAssessmentList()
+    {
+        ploTypeDataLookup = await _ploTypeRepository.GetLookup();
+        cloTypeDataLookup = await _cloTypeRepository.GetLookup();
+        AssessmentDataList = await _assessmentRepository.GetAllByClassId(Id);
+        assessmentTypeLookupData = await _assessmentTypeRepository.GetLookup();
+    }
+
+    public async Task LoadUnenrolledStudent()
+    {
+        var rawdata = await _assessmentResultRepository.GetAssessmentReports(Id);
+        studentAssessments = rawdata != null ? await TransformData(rawdata) : new List<StudentAssessment>();
+
+        // Build weightage lookup from raw data
+        if (rawdata != null)
+        {
+            assessmentTypeWeightage = rawdata
+                .GroupBy(r => r.AssessmentTypeName)
+                .ToDictionary(g => g.Key, g => g.First().Percentage);
+        }
+    }
+
+
+    //test
+    private async Task<List<StudentAssessment>> TransformData(IEnumerable<AssessmentResultDTO> rawData)
+    {
+        // Extract unique assessment types
+        assessmentTypes = rawData.Select(r => r.AssessmentTypeName).Distinct().ToList();
+
+        // Group data by StudentName and create StudentAssessment objects
+        var groupedData = rawData
+            .GroupBy(ar => new { ar.StudentId, ar.StudentName, ar.StudentNumber })
+            .Select(g => new StudentAssessment
+                {
+                    StudentId = g.Key.StudentId,
+                    StudentName = g.Key.StudentName,
+                    StudentNumber = g.Key.StudentNumber,
+                    Assessments = g.GroupBy(r => r.AssessmentTypeName)
+                                       .ToDictionary(grp => grp.Key, grp => grp.First().Mark1st) // Handle duplicates
+                }).ToList();
+
+        foreach (var student in groupedData)
+        {
+            foreach (var assessmentType in assessmentTypes)
+            {
+                if (!student.Assessments.ContainsKey(assessmentType))
+                {
+                    AssessmentTypeData = await _assessmentTypeRepository.GetByName(assessmentType);
+                    AssessmentClassData = await _assessmentRepository.GetByAssessmentTypeClass(AssessmentTypeData.Id, Id);
+                    AssessmentResult.AssessementId = AssessmentClassData.Id;
+                    AssessmentResult.ClassId = Id;
+                    AssessmentResult.StudentId = student.StudentId;
+
+                    await _assessmentResultRepository.Create(AssessmentResult);
+                }
+            }
+        }
+        return groupedData;
+    }
+
+    private double GetAssessmentScore(StudentAssessment student, string assessmentType)
+    {
+        return student.Assessments.ContainsKey(assessmentType) ? student.Assessments[assessmentType] : 0;
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<AssessmentResultDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+    }
+
+    public async void ActionBeginHandlerSum(ActionEventArgs<FinalResultDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<AssessmentResultDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("assessmentresult/edit/" + args.RowData.StudentId + "/" + Id);
+        }
+
+    }
+
+    public async void OnCommandClickedSum(CommandClickEventArgs<FinalResultDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "Edit")
+        {
+            _navigationManager.NavigateTo("assessmentresult/edit/" + args.RowData.StudentId + "/" + Id);
+        }
+
+    }
+
+    public async void OnCommandClickedExtra(CommandClickEventArgs<EnrollmentClassDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "Add to class")
+        {
+            ExtraStudentData = await _enrollmentClassRepository.Get(args.RowData.Id);
+            AssessmentDataList = await _assessmentRepository.GetAllByCourseIdClassId(ClassData.CourseId, Id);
+            if (AssessmentDataList.Count() > 0)
+            {
+
+                foreach (var item in AssessmentDataList)
+                {
+                    AssessmentResult.ClassId = Id;
+                    AssessmentResult.AssessementId = item.Id;
+                    AssessmentResult.StudentId = ExtraStudentData.StudentId;
+                    await _assessmentResultRepository.Create(AssessmentResult);
+                }
+                await _jsRuntime.ToastrSuccess("Record created successfully.");
+            }
+            await LoadMainData();
+            await LoadUnenrolledStudent();
+            SfTableGridAssessment?.Refresh();
+            SfTableGrid?.Refresh();
+            SfTableGridExtra?.Refresh();
+            SfTableGridFinal?.Refresh();
+            StateHasChanged();
+        }
+    }
+
+
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        // Prepare PDF header content: add static title and existing dynamic report header
+        HeaderContent = new List<PdfHeaderFooterContent>
+        {
+            new PdfHeaderFooterContent()
+            {
+                Type = ContentType.Text,
+                Value = "Student Result Summary",
+                Position = new PdfPosition() { X = 0, Y = 30 },
+                Style = new PdfContentStyle() { TextBrushColor = "#000000", FontSize = 16 }
+            },
+            new PdfHeaderFooterContent()
+            {
+                Type = ContentType.Text,
+                Value = ReportHeader,
+                Position = new PdfPosition() { X = 0, Y = 55 },
+                Style = new PdfContentStyle() { TextBrushColor = "#000000", FontSize = 13 }
+            }
+        };
+
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            ExcelExportProperties ExportProperties = new ExcelExportProperties();
+            ExportProperties.IncludeHiddenColumn = true;
+            ExportProperties.FileName = "Student Result Summary" + DateTime.UtcNow.AddHours(8).ToString("dd/MM/yy") + ".xlsx";
+            await SfTableGrid.ExcelExport(ExportProperties);
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            PdfExportProperties PDFExportProperties = new PdfExportProperties();
+            PdfHeader Header = new PdfHeader()
+                {
+                    FromTop = 0,
+                    Height = 130,
+                    Contents = HeaderContent
+                };
+            PDFExportProperties.Header = Header;
+            PDFExportProperties.IncludeHiddenColumn = false;
+            PDFExportProperties.IncludeTemplateColumn = true;
+            PDFExportProperties.PageOrientation = Syncfusion.Blazor.Grids.PageOrientation.Landscape;
+            PDFExportProperties.FileName = "Student Result Summary " + DateTime.UtcNow.AddHours(8).ToString("dd/MM/yy") + ".pdf";
+            await SfTableGrid.PdfExport(PDFExportProperties);
+        }
+    }
+
+    public async void ToolbarBtnClickHandlerSum(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        HeaderContent = new List<PdfHeaderFooterContent>
+        {
+            new PdfHeaderFooterContent()
+            {
+                Type = ContentType.Text,
+                Value = "Student Result Summary",
+                Position = new PdfPosition() { X = 0, Y = 30 },
+                Style = new PdfContentStyle() { TextBrushColor = "#000000", FontSize = 16 }
+            },
+            new PdfHeaderFooterContent()
+            {
+                Type = ContentType.Text,
+                Value = ReportHeader,
+                Position = new PdfPosition() { X = 0, Y = 55 },
+                Style = new PdfContentStyle() { TextBrushColor = "#000000", FontSize = 13 }
+            }
+        };
+
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            ExcelExportProperties ExportProperties = new ExcelExportProperties();
+            ExportProperties.IncludeHiddenColumn = true;
+            ExportProperties.IncludeTemplateColumn = true;
+            ExportProperties.FileName = "Student Result Summary" + DateTime.UtcNow.AddHours(8).ToString("dd/MM/yy") + ".xlsx";
+            await SfTableGridFinal.ExcelExport(ExportProperties);
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            PdfExportProperties PDFExportProperties = new PdfExportProperties();
+            PdfHeader Header = new PdfHeader()
+                {
+                    FromTop = 0,
+                    Height = 130,
+                    Contents = HeaderContent
+                };
+            PDFExportProperties.Header = Header;
+            PDFExportProperties.IncludeHiddenColumn = false;
+            PDFExportProperties.IncludeTemplateColumn = true;
+            PDFExportProperties.PageOrientation = Syncfusion.Blazor.Grids.PageOrientation.Landscape;
+            PDFExportProperties.FileName = "Student Result Summary " + DateTime.UtcNow.AddHours(8).ToString("dd/MM/yy") + ".pdf";
+            await SfTableGridFinal.PdfExport(PDFExportProperties);
+        }
+    }
+
+    private void PdfQueryCellInfoHandler(PdfQueryCellInfoEventArgs<AssessmentResultDTO> args)
+    {
+        if (args.Column.HeaderText == "No.")
+        {
+            args.Cell.Value = GetRowCounterResultSummary(args.Data).Result.ToString();
+            args.Column.Width = "30";
+        }
+    }
+
+    private void PdfQueryCellInfoHandlerSum(PdfQueryCellInfoEventArgs<FinalResultDTO> args)
+    {
+        if (args.Column.HeaderText == "No.")
+        {
+            args.Cell.Value = GetRowCounterResultFinal(args.Data).Result.ToString();
+            args.Column.Width = "30";
+        }
+        else if (args.Column.HeaderText == "Attempt")
+        {
+            var attemptCount = CourseAttemptCounts.ContainsKey(args.Data.StudentId) ? CourseAttemptCounts[args.Data.StudentId] : 1;
+            args.Cell.Value = attemptCount.ToString();
+        }
+    }
+
+    private void ExcelQueryCellInfoHandlerSum(ExcelQueryCellInfoEventArgs<FinalResultDTO> args)
+    {
+        if (args.Column.HeaderText == "Attempt")
+        {
+            var attemptCount = CourseAttemptCounts.ContainsKey(args.Data.StudentId) ? CourseAttemptCounts[args.Data.StudentId] : 1;
+            args.Cell.Value = attemptCount.ToString();
+        }
+    }
+
+    private async void onClickClassDetails()
+    {
+        _navigationManager.NavigateTo("class/edit/" + Id);
+    }
+    private async void onGenerateListClick()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        studentData = await _studentRepository.GetLookup();
+
+        AssessmentDataList = await _assessmentRepository.GetAllByCourseIdClassId(ClassData.CourseId, Id);
+        enrollmentclasslist = await _enrollmentClassRepository.GetAllEnrollmentByClassId(Id);
+        if (AssessmentDataList.Count() > 0)
+        {
+            foreach (var item in AssessmentDataList)
+            {
+                AssessmentResult.ClassId = Id;
+                AssessmentResult.AssessementId = item.Id;
+                foreach (var enrol in enrollmentclasslist)
+                {
+                    AssessmentResult.StudentId = enrol.StudentId;
+                    await _assessmentResultRepository.Create(AssessmentResult);
+                }
+            }
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+        }
+        else
+        {
+            await _jsRuntime.ToastrError("No PLO/PO for this course. Please manage course");
+        }
+        await LoadMainData();
+        await LoadUnenrolledStudent();
+        SfTableGrid?.Refresh();
+        SfTableGridFinal?.Refresh();
+        VisibleProp = false;
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async void RecordClickHandler(RecordClickEventArgs<AssessmentResultDTO> args)
+    {
+        RowIndex = args.RowIndex;
+        AssessmentResultId = Convert.ToInt32(RowIndex);
+        AssessmentResultPerStudent = await _assessmentResultRepository.Get(AssessmentResultId);
+        AssessmentResultListStudent = await _assessmentResultRepository.GetAllByClassStudentId(Id, AssessmentResultPerStudent.StudentId);
+    }
+
+    public async void RecordClickHandlerSum(RecordClickEventArgs<FinalResultDTO> args)
+    {
+        RowIndex = args.RowIndex;
+        AssessmentResultId = Convert.ToInt32(RowIndex);
+        AssessmentResultPerStudent = await _assessmentResultRepository.Get(AssessmentResultId);
+        AssessmentResultListStudent = await _assessmentResultRepository.GetAllByClassStudentId(Id, AssessmentResultPerStudent.StudentId);
+    }
+
+    public void stMarkerChange(Syncfusion.Blazor.Inputs.ChangeEventArgs<double> args)
+    {
+        StateHasChanged();
+    }
+
+    public void RowBound(RowDataBoundEventArgs<FinalResultDTO> args)
+    {
+        if (args.Data.Grade == "BR")
+        {
+            args.Row.AddClass(new string[] { "is-barred" });
+        }
+        else if (args.Data.IsResit == true && args.Data.Grade == "*C")
+        {
+            args.Row.AddClass(new string[] { "is-resit-passed" });
+        }
+        else if (args.Data.IsResit == true && args.Data.IsRetake == false)
+        {
+            args.Row.AddClass(new string[] { "is-resit" });
+        }
+        else if (args.Data.IsRetake == true && args.Data.IsResit == false)
+        {
+            args.Row.AddClass(new string[] { "is-retake" });
+        }
+        else if(args.Data.IsRetake == true && args.Data.IsResit == true)
+        {
+            args.Row.AddClass(new string[] { "is-retake" });
+        }
+    }
+
+    #region update mark
+
+    SfDialog updateMarkDioalog;
+
+    public async void showDialogUpdate()
+    {
+        await updateMarkDioalog.ShowAsync();
+    }
+
+    public void closeDialogUpdate()
+    {
+        updateMarkDioalog.HideAsync();
+    }
+
+    private async void SaveMarksDialogClick()
+    {
+        IsLoading = true;
+        foreach (var item in AssessmentResultListDetails)
+        {
+            AssessmentResult = item;
+            AssessmentResult.Mark1st = item.Mark1st;
+            AssessmentResult.Result1st = Math.Round(item.Mark1st / item.Score * item.Percentage, 1, MidpointRounding.AwayFromZero);
+            AssessmentResult.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            await _assessmentResultRepository.Update(AssessmentResult);
+        }
+        await updateMarkDioalog.HideAsync();
+        await LoadMainData();
+        foreach (var item in ResultSummarytableData)
+        {
+            CalculatedData.StudentId = item.StudentId;
+            CalculatedData.ClassId = Id;
+            CalculatedData.TotalCW = item.TotalCW;
+            CalculatedData.TotalFE = item.TotalFE;
+            CalculatedData.TotalMarks = item.TotalMarks;
+            CalculatedData.GradeObtain = item.GradeObtain;
+            CalculatedData.GradePointObtain = item.GradePointObtain;
+            CalculatedData.WeightCW = item.WeightCW;
+            CalculatedData.WeightFE = item.WeightFE;
+            await UpdateFinalResult(CalculatedData);
+        }
+
+        // AUTO-RECALCULATE GPA/CGPA for all students in this class
+        await _gpaCgpaRecalculationService.RecalculateForClassAsync(Id);
+
+        await LoadUnenrolledStudent();
+        await LoadMainData();
+
+        SfTableGridAssessment?.Refresh();
+        SfTableGrid?.Refresh();
+        SfTableGridFinal?.Refresh();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task UpdateFinalResult(AssessmentResultDTO objDTO)
+    {
+        int studentId = objDTO.StudentId;
+        int classId = objDTO.ClassId;
+
+        // Centralize current time and exam start check
+        var nowLocal = DateTime.UtcNow.AddHours(8);
+        bool isExamStarted = semCurrent.ExamStartDate <= nowLocal;
+        bool isBarred = _barredStudentIds.Contains(studentId);
+
+        FinalResultData = await _finalResultRepository.Get(studentId, classId);
+
+        if (FinalResultData.Id == 0)
+        {
+            // Create new final result
+            FinalResultData.StudentId = studentId;
+            FinalResultData.ClassId = classId;
+            FinalResultData.FinalCW = objDTO.TotalCW;
+            FinalResultData.FinalFE = objDTO.TotalFE;
+            FinalResultData.FinalMarks = objDTO.TotalMarks;
+            FinalResultData.Grade = objDTO.GradeObtain;
+            FinalResultData.GradePoint = objDTO.GradePointObtain;
+
+            if (isBarred)
+            {
+                FinalResultData.Grade = "BR";
+                FinalResultData.GradePoint = 0.00;
+                FinalResultData.IsResit = false;
+                FinalResultData.IsRetake = true;
+            }
+            else if (ProgrammeData.Code.Trim() == "DBS" && isExamStarted && !CourseData.Code.Trim().Contains("MPU"))
+            {
+                if (objDTO.TotalMarks >= 50)
+                {
+                    var passlimitFE = objDTO.WeightFE / 2;
+                    if (objDTO.TotalFE < passlimitFE)
+                    {
+                        FinalResultData.IsResit = true;
+                        FinalResultData.IsRetake = false;
+                        FinalResultData.Grade = "C-";
+                        FinalResultData.GradePoint = 1.67;
+                    }
+                    else
+                    {
+                        FinalResultData.IsResit = false;
+                        FinalResultData.IsRetake = false;
+                    }
+                }
+                else
+                {
+                    if (objDTO.TotalMarks > 44.9)
+                    {
+                       var passlimitFE = objDTO.WeightFE / 2;
+                       if (objDTO.TotalFE < passlimitFE)
+                        {
+                            FinalResultData.IsResit = true;
+                            FinalResultData.IsRetake = false;
+                            FinalResultData.Grade = "C-";
+                            FinalResultData.GradePoint = 1.67;
+                        } 
+                    }
+                    else
+                    {
+                        FinalResultData.IsRetake = true;
+                        FinalResultData.IsResit = false;
+
+                    }
+                }
+            }
+            else if (ProgrammeData.Code.Trim() == "DBS" && isExamStarted)
+            {
+                if (objDTO.TotalMarks >= 50)
+                {
+                    FinalResultData.IsResit = false;
+                    FinalResultData.IsRetake = false;
+                }
+                else
+                {
+                    FinalResultData.IsRetake = true;
+                    FinalResultData.IsResit = false;
+                }
+            }
+            else if (CourseData.Name.Trim().Contains("Industrial Training"))
+            {
+                if (objDTO.TotalMarks >= 50)
+                {
+                    FinalResultData.Grade = "P";
+                    FinalResultData.GradePoint = 2.00;
+                    FinalResultData.IsResit = false;
+                    FinalResultData.IsRetake = false;
+                }
+                else
+                {
+                    FinalResultData.Grade = "F";
+                    FinalResultData.GradePoint = 0.00;
+                    FinalResultData.IsRetake = true;
+                    FinalResultData.IsResit = false;
+                }
+            }
+            else
+            {
+                if (objDTO.TotalMarks >= 45 && objDTO.TotalMarks <= 49)
+                {
+                    FinalResultData.IsResit = true;
+                    FinalResultData.IsRetake = false;
+                }
+                else if (objDTO.TotalMarks <= 44.9)
+                {
+                    FinalResultData.IsRetake = true;
+                    FinalResultData.IsResit = false;
+                }
+                else
+                {
+                    FinalResultData.IsResit = false;
+                    FinalResultData.IsRetake = false;
+                }
+            }
+
+            FinalResultData = await _finalResultRepository.Create(FinalResultData);
+        }
+        else
+        {
+            // Update existing final result
+            FinalResultData.FinalCW = objDTO.TotalCW;
+            FinalResultData.FinalFE = objDTO.TotalFE;
+
+            if (isBarred)
+            {
+                FinalResultData.FinalMarks = objDTO.TotalMarks;
+                FinalResultData.Grade = "BR";
+                FinalResultData.GradePoint = 0.00;
+                FinalResultData.IsResit = false;
+                FinalResultData.IsRetake = true;
+            }
+            else if (ProgrammeData.Code.Trim() == "DBS" && isExamStarted && !CourseData.Code.Trim().Contains("MPU"))
+            {
+                if (objDTO.TotalMarks >= 50)
+                {
+                    var passlimitFE = objDTO.WeightFE / 2;
+                    if (objDTO.TotalFE < passlimitFE)
+                    {
+                        FinalResultData.IsResit = true;
+                        FinalResultData.IsRetake = false;
+                        FinalResultData.Grade = "C-";
+                        FinalResultData.GradePoint = 1.67;
+                    }
+                    else
+                    {
+                        FinalResultData.IsResit = false;
+                        FinalResultData.IsRetake = false;
+                        FinalResultData.Grade = objDTO.GradeObtain;
+                        FinalResultData.GradePoint = objDTO.GradePointObtain;
+                    }
+                }
+               
+                else
+                {
+                    if (objDTO.TotalMarks > 44.9)
+                    {
+                       var passlimitFE = objDTO.WeightFE / 2;
+                       if (objDTO.TotalFE < passlimitFE)
+                        {
+                            FinalResultData.IsResit = true;
+                            FinalResultData.IsRetake = false;
+                            FinalResultData.Grade = "C-";
+                            FinalResultData.GradePoint = 1.67;
+                        } 
+                    }
+                    else
+                    {
+                        FinalResultData.IsRetake = true;
+                        FinalResultData.IsResit = false;
+                        FinalResultData.Grade = objDTO.GradeObtain;
+                        FinalResultData.GradePoint = objDTO.GradePointObtain;
+                    }
+                    
+                }
+
+                FinalResultData.FinalMarks = objDTO.TotalMarks;
+            }
+            else if (CourseData.Name.Trim().Contains("Industrial Training"))
+            {
+                if (objDTO.TotalMarks >= 50)
+                {
+                    FinalResultData.Grade = "P";
+                    FinalResultData.GradePoint = 2.00;
+                    FinalResultData.IsResit = false;
+                    FinalResultData.IsRetake = false;
+                }
+                else
+                {
+                    FinalResultData.Grade = "F";
+                    FinalResultData.GradePoint = 0.00;
+                    FinalResultData.IsRetake = true;
+                    FinalResultData.IsResit = false;
+                }
+                    FinalResultData.FinalMarks = objDTO.TotalMarks;
+
+            }
+            else
+            {
+                if (isExamStarted)
+                {
+                    if (objDTO.TotalMarks >= 45 && objDTO.TotalMarks <= 49)
+                    {
+                        FinalResultData.IsResit = true;
+                        FinalResultData.IsRetake = false;
+                    }
+                    else if (objDTO.TotalMarks <= 44.9)
+                    {
+                        FinalResultData.IsRetake = true;
+                        FinalResultData.IsResit = false;
+                    }
+                    else
+                    {
+                        FinalResultData.IsResit = false;
+                        FinalResultData.IsRetake = false;
+                    }
+
+                    FinalResultData.Grade = objDTO.GradeObtain;
+                    FinalResultData.GradePoint = objDTO.GradePointObtain;
+                    FinalResultData.FinalMarks = objDTO.TotalMarks;
+                }
+                else
+                {
+                    // Before exam starts, only update running total marks
+                    FinalResultData.FinalMarks = objDTO.TotalMarks;
+                }
+            }
+
+            FinalResultData = await _finalResultRepository.Update(FinalResultData);
+        }
+    }
+
+    public async void OnCommandClickedAssessment(CommandClickEventArgs<AssessmentDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("assessmentbyid/edit/" + Id + "/" + args.RowData.Id);
+        }
+    }
+    #endregion update mark
+
+    #region release result
+
+    SfDialog releaseMarkDioalog;
+
+    public void showDialogRelease()
+    {
+        releaseMarkDioalog.ShowAsync();
+    }
+
+    public void closeDialogRelease()
+    {
+        releaseMarkDioalog.HideAsync();
+    }
+
+    private async void ReleaseResultDialogClick()
+    {
+        IsLoading = true;
+        foreach (var item in ResultSummarytableData)
+        {
+            CalculatedData.StudentId = item.StudentId;
+            CalculatedData.ClassId = Id;
+            CalculatedData.TotalCW = item.TotalCW;
+            CalculatedData.TotalFE = item.TotalFE;
+            CalculatedData.TotalMarks = item.TotalMarks;
+            CalculatedData.GradeObtain = item.GradeObtain;
+            CalculatedData.GradePointObtain = item.GradePointObtain;
+            CalculatedData.WeightCW = item.WeightCW;
+            CalculatedData.WeightFE = item.WeightFE;
+            await UpdateFinalResult(CalculatedData);
+        }
+        await releaseMarkDioalog.HideAsync();
+        await LoadMainData();
+
+        await LoadUnenrolledStudent();
+        SfTableGridAssessment?.Refresh();
+        SfTableGrid?.Refresh();
+        SfTableGridFinal?.Refresh();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    #endregion release result
+
+    #region resit
+
+    private List<StudentAssessment> studentAssessmentsResit;
+    private List<AssessmentResultDTO> studentresitList = new List<AssessmentResultDTO>();
+    public IEnumerable<AssessmentResultDTO> rawdataresit { get; set; }
+    public IEnumerable<AssessmentResultDTO> rawdataresitList { get; set; }
+    public List<AssessmentResultDTO> ReturnedDataResit { get; set; } = new List<AssessmentResultDTO>();
+
+    private List<string> assessmentTypesResit;
+
+    public async Task LoadResitStudent()
+    {
+
+        foreach (var item in FinalResitList)
+        {
+            rawdataresitList = await _assessmentResultRepository.GetAssessmentReportsResit(Id, item.StudentId);
+            ReturnedDataResit.AddRange(rawdataresitList);
+        }
+
+        ReturnedDataResit = ReturnedDataResit
+        .GroupBy(r => new { r.StudentId, r.AssessmentTypeName, r.MarkResit })
+        .Select(g => g.First())
+        .ToList();
+
+        studentAssessmentsResit = ReturnedDataResit.Any()
+           ? await TransformDataResit(ReturnedDataResit.ToList())
+           : new List<StudentAssessment>();
+    }
+
+    private async Task<List<StudentAssessment>> TransformDataResit(IEnumerable<AssessmentResultDTO> rawdataresit)
+    {
+        // Extract unique assessment types
+        assessmentTypesResit = rawdataresit.Where(r => r.IsFinalExam == true || r.IsAllowResit == true).Select(r => r.AssessmentTypeName).Distinct().ToList();
+        // Group data by StudentName and create StudentAssessment objects
+
+        var distinctdata = rawdataresit
+        .GroupBy(r => new { r.StudentId, r.AssessmentTypeName, r.MarkResit })
+        .Select(g => g.First())
+        .ToList();
+
+        var groupedData = distinctdata
+        .GroupBy(ar => new { ar.StudentId, ar.StudentName, ar.StudentNumber })
+        .Select(g => new StudentAssessment
+            {
+                StudentId = g.Key.StudentId,
+                StudentName = g.Key.StudentName,
+                StudentNumber = g.Key.StudentNumber,
+                Assessments = g.ToDictionary(r => r.AssessmentTypeName, r => r.MarkResit)
+            }).ToList();
+
+        foreach (var student in groupedData)
+        {
+            foreach (var assessmentType in assessmentTypesResit)
+            {
+                if (!student.Assessments.ContainsKey(assessmentType))
+                {
+                    AssessmentTypeData = await _assessmentTypeRepository.GetByName(assessmentType);
+                    AssessmentClassData = await _assessmentRepository.GetByAssessmentTypeClass(AssessmentTypeData.Id, Id);
+                    AssessmentResult.AssessementId = AssessmentClassData.Id;
+                    AssessmentResult.ClassId = Id;
+                    AssessmentResult.StudentId = student.StudentId;
+                    await _assessmentResultRepository.Create(AssessmentResult);
+                }
+            }
+        }
+        return groupedData;
+    }
+
+    private double GetAssessmentScoreResit(StudentAssessment student, string assessmentType)
+    {
+        return student.Assessments.ContainsKey(assessmentType) ? student.Assessments[assessmentType] : 0;
+    }
+
+    SfDialog resitMarkDioalog;
+
+    public void showDialogResit()
+    {
+        resitMarkDioalog.ShowAsync();
+    }
+
+    public void closeDialogResit()
+    {
+        resitMarkDioalog.HideAsync();
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<StudentAssessment> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                foreach (var item in AssessmentResultListDetails)
+                {
+                    AssessmentResult = item;
+                    AssessmentResult.Mark1st = item.Mark1st;
+                    AssessmentResult.Result1st = Math.Round(item.Mark1st / item.Score * item.Percentage, 1, MidpointRounding.AwayFromZero);
+                    AssessmentResult.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                    await _assessmentResultRepository.Update(AssessmentResult);
+                }
+            }
+        }
+    }
+
+    private async Task SaveResitMarksDialogClick()
+    {
+        IsLoading = true;
+        // First update each resit mark row
+        foreach (var item in ReturnedDataResit)
+        {
+            AssessmentResult = item;
+            AssessmentResult.MarkResit = item.MarkResit;
+            AssessmentResult.ResultResit = Math.Round(item.MarkResit / item.Score * item.Percentage, 1, MidpointRounding.AwayFromZero);
+            AssessmentResult.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            await _assessmentResultRepository.UpdateResitMark(AssessmentResult);
+        }
+
+        // Reload aggregated assessment results so totals reflect new resit marks
+        AssessmentResultData = await _assessmentResultRepository.GetAllWithFullMarksWithClassId(Id, ResolvedGradeSchemeId);
+
+        // Recalculate and persist final result rows for affected students
+        foreach (var item in ReturnedDataResit)
+        {
+            FinalResultData = await _finalResultRepository.Get(item.StudentId, Id);
+
+            // Get summary (CW/FE/Total/Grade) after resit update
+            ResultSummarytableDataResit = AssessmentResultData.Where(s => s.StudentId == item.StudentId)
+                                                              .GroupBy(s => s.StudentId)
+                                                              .Select(s => s.FirstOrDefault());
+            var summary = ResultSummarytableDataResit.FirstOrDefault();
+            if (summary == null)
+            {
+                continue; // nothing to update
+            }
+
+            FinalResultData.StudentId = item.StudentId;
+            FinalResultData.ClassId = Id;
+            FinalResultData.FinalCW = summary.TotalCW;
+            FinalResultData.FinalFE = summary.TotalFE;
+            FinalResultData.FinalMarks = summary.TotalMarks;
+            FinalResultData.Grade = summary.GradeObtain;
+            FinalResultData.GradePoint = summary.GradePointObtain;
+
+            if (item.AssessmentTypeName == "Final Exam" || item.IsAllowResit)
+            {
+                if (FinalResultData.FinalMarks >= 50)
+                {
+                    if (ProgrammeData.Code.Trim() == "DBS" && item.AssessmentTypeName == "Final Exam")
+                    {
+                        // Must also pass min FE (half of FE weight) else C- & retake
+                        var resitFE = summary.TotalFE; // use already calculated FE marks
+                        var requiredFE = item.Percentage / 2; // Half of FE weight
+                        if (resitFE < requiredFE)
+                        {
+                            FinalResultData.IsRetake = true;
+                            FinalResultData.Grade = "C-";
+                            FinalResultData.GradePoint = 1.67;
+                        }
+                        else
+                        {
+                            FinalResultData.FinalMarks = 50; // cap at 50 for resit pass
+                            FinalResultData.IsResit = true;
+                            FinalResultData.IsRetake = false;
+                            FinalResultData.Grade = "*C";
+                            FinalResultData.GradePoint = 2.00;
+                        }
+                    }
+                    else
+                    {
+                        FinalResultData.FinalMarks = 50; // cap at 50 for resit pass
+                        FinalResultData.IsResit = true;
+                        FinalResultData.IsRetake = false;
+                        FinalResultData.Grade = "*C";
+                        FinalResultData.GradePoint = 2.00;
+                    }
+                }
+                else
+                {
+                    // Still failed after resit -> retake
+                    FinalResultData.IsRetake = true;
+                    FinalResultData.IsResit = true;
+                }
+                FinalResultData = await _finalResultRepository.Update(FinalResultData);
+            }
+        }
+
+        // AUTO-RECALCULATE GPA/CGPA for all students in this class
+        await _gpaCgpaRecalculationService.RecalculateForClassAsync(Id);
+
+        await resitMarkDioalog.HideAsync();
+        await LoadUnenrolledStudent();
+        await LoadResitStudent();
+        await LoadMainData();
+        SfTableGridAssessment?.Refresh();
+        SfTableGrid?.Refresh();
+        SfTableGridFinal?.Refresh();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    #endregion resit
+
+
+    #region DELETE_CONFIRMATION
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<SemesterDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _assessmentResultRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    private void HandleButtonClick()
+    {
+        // Handle button click logic here
+        Console.WriteLine("Button clicked!");
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail;
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+
+    }
+
+    #endregion USER MANAGEMENT
+}

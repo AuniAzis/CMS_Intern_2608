@@ -1,0 +1,331 @@
+@page "/studentcourseplo/{id:int}"
+@page "/studentcourseplo"
+
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject ICourseRepository _courseRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IPloTypeRepository _ploTypeRepository
+@inject IAssessmentRepository _assessmentRepository
+@inject IAssessmentResultRepository _assessmentResultRepository
+@inject ISemesterRepository _semesterRepository
+@inject IClassRepository _classRepository
+@inject IIntakeRepository _intakeRepository
+
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+
+@using Microsoft.AspNetCore.Identity
+@inject IUserRepository _userRepository
+@inject UserManager<IdentityUser> UserManager
+
+
+<h3>Student Course PLO Summary</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1400px">
+        @if (!HideFromStudent)
+        {
+            <div class="row">
+                <div class="col-md-4">
+                    <SfDropDownList Placeholder="Select Student" FloatLabelType="@FloatLabelType.Auto"
+                    @bind-Value="@filterStudentId" ID="StudentId"
+                    DataSource="studentLookupData" TItem="StudentLookup"
+                    AllowFiltering="true"
+                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                    TValue="int?">
+                        <DropDownListFieldSettings Text="FormalName" Value="StudentId">
+                        </DropDownListFieldSettings>
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-2" style="margin-top:24px">
+                    <SfButton Content="Load" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                </div>
+            </div>
+            <br />
+        }
+
+        @if (StudentData != null && StudentData.Id > 0)
+        {
+            <div class="card mb-3">
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <p><strong>Student Name:</strong> @StudentData.FormalName</p>
+                            <p><strong>Student Number:</strong> @EnrollmentData?.StudentNumber</p>
+                        </div>
+                        <div class="col-md-6">
+                            <p><strong>Programme:</strong> @ProgrammeData?.Name</p>
+                            <p><strong>Intake:</strong> @IntakeName</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (HasLoadedData)
+        {
+            @if (!courseData.Any())
+            {
+                <div class="alert alert-warning">
+                    <i class="e-icons e-warning"></i> No course data found for the selected student.
+                </div>
+            }
+            else
+            {
+                <h5>Courses Taken and PLO Mapping</h5>
+                <SfGrid DataSource="@courseData" AllowPaging="true" AllowSorting="true" AllowFiltering="true">
+                    <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Excel"></GridFilterSettings>
+                    <GridPageSettings PageSize="20"></GridPageSettings>
+                    <GridColumns>
+                        <GridColumn HeaderText="No." Width="60" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                            <Template>
+                                @{
+                                    var index = courseData.ToList().IndexOf((StudentCoursePLO)context) + 1;
+                                    @index
+                                }
+                            </Template>
+                        </GridColumn>
+                        <GridColumn Field="SemesterName" HeaderText="Semester" Width="120"></GridColumn>
+                        <GridColumn Field="CourseCode" HeaderText="Course Code" Width="100"></GridColumn>
+                        <GridColumn Field="CourseName" HeaderText="Course Name" Width="200"></GridColumn>
+                        <GridColumn Field="Grade" HeaderText="Grade" Width="80" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                        <GridColumn Field="CreditHour" HeaderText="CH" Width="60" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                        @foreach (var plo in ploTypes)
+                        {
+                            <GridColumn HeaderText="@plo" Width="70" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                <Template>
+                                    @{
+                                        var course = (context as StudentCoursePLO);
+                                        var score = GetPloScore(course, plo);
+                                    }
+                                    @if (score > 0)
+                                    {
+                                        <span class="badge bg-success">@score.ToString("N2")</span>
+                                    }
+                                </Template>
+                            </GridColumn>
+                        }
+                    </GridColumns>
+                </SfGrid>
+            }
+        }
+    </div>
+    <br />
+    @if (!HideFromStudent)
+    {
+        <NavLink href="poaverage" class="btn btn-secondary">Back</NavLink>
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; } // programmeId (optional)
+
+    public IEnumerable<StudentCoursePLO> courseData { get; set; } = Enumerable.Empty<StudentCoursePLO>();
+    public IEnumerable<StudentLookup> studentLookupData { get; set; } = Enumerable.Empty<StudentLookup>();
+    private IEnumerable<PloTypeDTO> PLOTypeData { get; set; } = Enumerable.Empty<PloTypeDTO>();
+    private ProgrammeDTO ProgrammeData = new ProgrammeDTO();
+    private StudentDTO StudentData = new StudentDTO();
+    private EnrollmentDTO EnrollmentData = new EnrollmentDTO();
+    private string IntakeName = string.Empty;
+
+    public bool IsLoading { get; set; }
+    public bool HasLoadedData { get; set; } = false;
+    public bool HideFromStudent { get; set; } = false;
+    private List<string> ploTypes = new List<string>();
+
+    private int? filterStudentId = null;
+
+    // DTO for course PLO data
+    public class StudentCoursePLO
+    {
+        public int ClassId { get; set; }
+        public int CourseId { get; set; }
+        public string CourseCode { get; set; } = string.Empty;
+        public string CourseName { get; set; } = string.Empty;
+        public int CreditHour { get; set; }
+        public string Grade { get; set; } = string.Empty;
+        public double GradePoint { get; set; }
+        public int SemesterId { get; set; }
+        public string SemesterName { get; set; } = string.Empty;
+        public Dictionary<string, double> PLOScores { get; set; } = new Dictionary<string, double>();
+    }
+
+    private double GetPloScore(StudentCoursePLO course, string ploCode)
+    {
+        if (course?.PLOScores == null) return 0;
+        return course.PLOScores.TryGetValue(ploCode, out var score) ? score : 0;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await GetCurrentUser();
+
+        // Load PLO types
+        PLOTypeData = await _ploTypeRepository.GetAll();
+        ploTypes = PLOTypeData.Select(p => p.Code).OrderBy(p =>
+        {
+            if (p != null && p.StartsWith("PLO"))
+            {
+                if (int.TryParse(p.Substring(3), out int num))
+                {
+                    return num;
+                }
+            }
+            return 999;
+        }).ToList();
+
+        // If not student, load student lookup
+        if (!HideFromStudent)
+        {
+            if (Id > 0)
+            {
+                studentLookupData = await _studentRepository.GetLookupByProgramme(Id);
+                ProgrammeData = await _programmeRepository.Get(Id);
+            }
+            else
+            {
+                studentLookupData = await _studentRepository.GetLookup();
+            }
+        }
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task onFilter(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        if (filterStudentId == null || filterStudentId == 0) return;
+
+        IsLoading = true;
+        StateHasChanged();
+
+        StudentData = await _studentRepository.Get(filterStudentId.Value);
+        EnrollmentData = await _enrollmentRepository.GetLatestEnrollmentByStudentID(filterStudentId.Value);
+
+        if (EnrollmentData?.ProgrammeId != null)
+        {
+            ProgrammeData = await _programmeRepository.Get(EnrollmentData.ProgrammeId.Value);
+        }
+
+        // Get intake name
+        if (EnrollmentData?.IntakeId != null)
+        {
+            var intake = await _intakeRepository.GetById(EnrollmentData.IntakeId.Value);
+            IntakeName = intake?.Name ?? "";
+        }
+
+        await LoadCourseData();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadCourseData()
+    {
+        if (StudentData == null || StudentData.Id == 0) return;
+
+        // Get all enrollment classes for the student
+        var enrollmentClasses = await _enrollmentClassRepository.GetAllEnrollmentByStudentId(StudentData.Id);
+        var courseList = new List<StudentCoursePLO>();
+
+        foreach (var ec in enrollmentClasses)
+        {
+            // Get course details
+            var course = await _courseRepository.Get(ec.CourseId);
+            
+            // Get PLO scores from AssessmentResult for this class and student
+            var ploResults = await _assessmentResultRepository.GetOverallPOByClass(ec.ClassId);
+            var ploScores = new Dictionary<string, double>();
+            
+            if (ploResults != null && ploResults.Any())
+            {
+                // Filter for this student and get their PLO scores
+                var studentPloResults = ploResults.Where(r => r.StudentId == StudentData.Id);
+                foreach (var result in studentPloResults)
+                {
+                    if (!string.IsNullOrEmpty(result.PloCode) && !ploScores.ContainsKey(result.PloCode))
+                    {
+                        ploScores[result.PloCode] = result.POpercent;
+                    }
+                }
+            }
+
+            // Get class/semester info
+            var classInfo = await _classRepository.Get(ec.ClassId);
+            SemesterDTO semester = null;
+            if (classInfo != null && classInfo.SemesterId > 0)
+            {
+                semester = await _semesterRepository.Get(classInfo.SemesterId);
+            }
+
+            courseList.Add(new StudentCoursePLO
+            {
+                ClassId = ec.ClassId,
+                CourseId = ec.CourseId,
+                CourseCode = course?.Code ?? "",
+                CourseName = course?.Name ?? "",
+                CreditHour = course?.CreditHour ?? 0,
+                Grade = ec.GradeObtain ?? "",
+                GradePoint = ec.GradePointObtain,
+                SemesterId = semester?.Id ?? 0,
+                SemesterName = semester?.Name ?? "",
+                PLOScores = ploScores
+            });
+        }
+
+        courseData = courseList.OrderBy(c => c.SemesterId).ThenBy(c => c.CourseCode).ToList();
+
+        HasLoadedData = true;
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+        var authState = await AuthenticationState;
+
+        if (authState.User.IsInRole("Student"))
+        {
+            HideFromStudent = true;
+            StudentData = await _studentRepository.GetByStudentVitroxEmail(currentUserEmail);
+            EnrollmentData = await _enrollmentRepository.GetLatestEnrollmentByStudentID(StudentData.Id);
+            
+            if (EnrollmentData?.ProgrammeId != null)
+            {
+                ProgrammeData = await _programmeRepository.Get(EnrollmentData.ProgrammeId.Value);
+            }
+
+            // Get intake name
+            if (EnrollmentData?.IntakeId != null)
+            {
+                var intake = await _intakeRepository.GetById(EnrollmentData.IntakeId.Value);
+                IntakeName = intake?.Name ?? "";
+            }
+            
+            await LoadCourseData();
+        }
+    }
+    #endregion USER MANAGEMENT
+}

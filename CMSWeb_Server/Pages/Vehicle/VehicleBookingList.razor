@@ -1,0 +1,262 @@
+﻿@page "/vehiclebooking"
+
+@inject IJSRuntime _jsRuntime
+@inject IVehicleBookingRepository _vehicleBookingRepository
+@inject IUserRepository _userRepository
+
+@inject NavigationManager _navigationManager
+
+@using System.Linq
+@using Microsoft.AspNetCore.Identity;
+@inject UserManager<IdentityUser> UserManager
+<h3>Vehicle Booking List</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+        <div class="mb-2">
+            <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+        </div>
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+            DataSource="tableData">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"></GridEditSettings>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    CommandClicked="OnCommandClicked"
+                    TValue="VehicleBookingDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(VehicleBookingDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                <GridColumn HeaderText="Vehicle" Field="@nameof(VehicleBookingDTO.VehicleDetailId)"></GridColumn>              
+
+                
+                <GridForeignColumn HeaderText="Borrower" TValue="UserLookup" AllowEditing="true"
+                               Field="@nameof(VehicleBookingDTO.UserId)"
+                               ForeignDataSource="UserIdEmailLookup" ForeignKeyValue="DerivedName">
+                    </GridForeignColumn>
+               
+                        <GridColumn HeaderText="Borrower(Vitrox)" Field="@nameof(VehicleBookingDTO.BorrowerVitrox)"></GridColumn>
+
+                    
+
+                <GridColumn HeaderText="Date Start" Field="@nameof(VehicleBookingDTO.DateStart)"></GridColumn>
+                <GridColumn HeaderText="Date Return" Field="@nameof(VehicleBookingDTO.DateReturn)"></GridColumn>
+                @*<GridColumn HeaderText="Status" Field="@nameof(VehicleBookingDTO.Status)"></GridColumn>*@
+                <GridColumn HeaderText="Purpose" Field="@nameof(VehicleBookingDTO.Purpose)"></GridColumn>
+
+                <GridColumn HeaderText="Edit" Width="80">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+                @*<GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-delete",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-update",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-cancel-icon",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>*@
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private SfGrid<VehicleBookingDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<VehicleBookingDTO> tableData { get; set; }
+
+    //Define toolbar items
+    //private List<object> toolbar = new List<object>
+    //{
+    //    "Add", "Update", "Cancel", "Search", "ExcelExport", "PdfExport"
+    //};
+
+    private bool VisibleProp { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        await GetCurrentAndAllUsers();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        tableData = await _vehicleBookingRepository.GetAll();
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("vehiclebooking/create");
+    }
+
+
+    public async void ActionBeginHandler(ActionEventArgs<VehicleBookingDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _vehicleBookingRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                await _vehicleBookingRepository.Update(args.Data);
+            }
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<VehicleBookingDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("vehiclebooking/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<VehicleBookingDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    tableData = await _vehicleBookingRepository.GetAll();
+                }
+                catch (Exception)
+                {
+                }
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<SemesterDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _vehicleBookingRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+    #endregion USER MANAGEMENT
+}

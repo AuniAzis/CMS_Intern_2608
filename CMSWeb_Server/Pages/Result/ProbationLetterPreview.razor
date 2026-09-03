@@ -1,0 +1,557 @@
+@page "/result/probation-letter-preview"
+@using Microsoft.AspNetCore.Identity
+@using System.Text.RegularExpressions
+
+@inject IResultSlipDataRepository _resultSlipDataRepository
+@inject ISemesterRepository _semesterRepository
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ISchoolRepository _schoolRepository
+@inject IUserRepository _userRepository
+@inject IExtendedEmailSender _emailSender
+@inject IConfiguration _configuration
+@inject IJSRuntime JS
+@inject UserManager<IdentityUser> UserManager
+
+<h3 class="mb-3">?? Probation Letter Preview & Send</h3>
+
+@* ===== TEST MODE BANNER ===== *@
+@if (_testMode)
+{
+    <div class="alert alert-warning border-warning d-flex align-items-center mb-3">
+        <strong class="me-2">?? TEST MODE ACTIVE</strong>
+        <span>All emails will be sent to: <strong>@_testEmail</strong> instead of actual recipients.</span>
+        <input type="text" class="form-control form-control-sm ms-3" style="max-width:300px;" @bind="_testEmail" placeholder="Test email address" />
+        <button class="btn btn-sm btn-outline-dark ms-2" @onclick="() => _testMode = false">Disable Test Mode</button>
+    </div>
+}
+else
+{
+    <div class="alert alert-info border-info d-flex align-items-center mb-3">
+        <span>?? <strong>LIVE MODE</strong> — Emails will be sent to actual students and CC recipients.</span>
+        <button class="btn btn-sm btn-outline-warning ms-2" @onclick="() => _testMode = true">Enable Test Mode</button>
+    </div>
+}
+
+@* ===== SEMESTER FILTER ===== *@
+<div class="card mb-3">
+    <div class="card-body py-3">
+        <div class="row align-items-end g-3">
+            <div class="col-md-4">
+                <label class="form-label fw-semibold text-muted small mb-1">Semester</label>
+                <select class="form-select" @bind="_selectedSemesterId">
+                    <option value="0">-- Select Semester --</option>
+                    @if (_semesterLookup != null)
+                    {
+                        @foreach (var sem in _semesterLookup)
+                        {
+                            <option value="@sem.SemesterId">@sem.Name</option>
+                        }
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-primary" @onclick="LoadData" disabled="@(_loading || _sending)">
+                    ?? Load Students
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="mt-2">Loading probation data...</p>
+    </div>
+}
+else if (_selectedSemesterId == 0)
+{
+    <div class="alert alert-secondary">Please select a semester and click <strong>Load Students</strong>.</div>
+}
+else if (_semester == null)
+{
+    <div class="alert alert-warning">Semester not found.</div>
+}
+else
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <strong>Semester:</strong> @_semester.Name &nbsp;|&nbsp;
+            <strong>Result Date:</strong> @_semester.ResultDate.ToString("dd MMM yyyy HH:mm") &nbsp;|&nbsp;
+            <strong>GPA Threshold:</strong> &lt; 2.00 &nbsp;|&nbsp;
+            <strong>Total Students:</strong> @_rows.Count &nbsp;|&nbsp;
+            <span class="text-danger"><strong>Issues:</strong> @_rows.Count(r => r.HasIssue)</span>
+        </div>
+    </div>
+
+    @if (!_rows.Any())
+    {
+        <div class="alert alert-info">No students found requiring probation letters for this semester.</div>
+    }
+    else
+    {
+        <div class="mb-3">
+            <button class="btn btn-primary me-2" @onclick="LoadData" disabled="@_sending">
+                ?? Refresh
+            </button>
+            <button class="btn btn-success me-2" @onclick="SendAllLetters" disabled="@(_sending || _rows.Any(r => r.HasIssue))">
+                ?? Send All (@_rows.Count(r => !r.Sent && !r.AlreadySent) pending)
+            </button>
+            @if (_rows.Any(r => r.HasIssue))
+            {
+                <span class="text-danger ms-2">?? Fix all issues before sending. Students with missing/invalid emails cannot receive letters.</span>
+            }
+        </div>
+
+        @if (!string.IsNullOrEmpty(_statusMessage))
+        {
+            <div class="alert @(_statusIsError ? "alert-danger" : "alert-success") alert-dismissible fade show">
+                @_statusMessage
+                <button type="button" class="btn-close" @onclick="() => _statusMessage = null"></button>
+            </div>
+        }
+
+        <div class="table-responsive">
+            <table class="table table-bordered table-sm table-hover align-middle" style="font-size: 0.85rem;">
+                <thead class="table-dark">
+                    <tr>
+                        <th>#</th>
+                        <th>Student Name</th>
+                        <th>Student No</th>
+                        <th>Programme</th>
+                        <th>GPA</th>
+                        <th>CGPA</th>
+                        <th>TO (Student Email)</th>
+                        <th>CC: HOP</th>
+                        <th>CC: HOS</th>
+                        <th>CC: Registry</th>
+                        <th>Issues</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var (row, idx) in _rows.Select((r, i) => (r, i)))
+                    {
+                        <tr class="@(row.HasIssue ? "table-danger" : row.Sent ? "table-success" : "")">
+                            <td>@(idx + 1)</td>
+                            <td>@row.StudentName</td>
+                            <td>@row.StudentNumber</td>
+                            <td>@row.ProgrammeName</td>
+                            <td>@row.GPA.ToString("N2")</td>
+                            <td>@((row.CGPA ?? 0).ToString("N2"))</td>
+                            <td class="@(string.IsNullOrWhiteSpace(row.StudentEmail) || !IsValidEmail(row.StudentEmail) ? "text-danger fw-bold" : "")">
+                                @(string.IsNullOrWhiteSpace(row.StudentEmail) ? "? MISSING" : row.StudentEmail)
+                            </td>
+                            <td class="@(string.IsNullOrWhiteSpace(row.HopEmail) ? "text-warning" : "")">
+                                @(string.IsNullOrWhiteSpace(row.HopEmail) ? "?? N/A" : row.HopEmail)
+                            </td>
+                            <td class="@(string.IsNullOrWhiteSpace(row.HosEmail) ? "text-warning" : "")">
+                                @(string.IsNullOrWhiteSpace(row.HosEmail) ? "?? N/A" : row.HosEmail)
+                            </td>
+                            <td>
+                                @if (row.RegistryEmails.Any())
+                                {
+                                    @string.Join(", ", row.RegistryEmails)
+                                }
+                                else
+                                {
+                                    <span class="text-warning">?? N/A</span>
+                                }
+                            </td>
+                            <td>
+                                @if (row.Issues.Any())
+                                {
+                                    @foreach (var issue in row.Issues)
+                                    {
+                                        <span class="badge bg-danger me-1">@issue</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="badge bg-success">OK</span>
+                                }
+                            </td>
+                            <td>
+                                @if (row.Sent)
+                                {
+                                    <span class="badge bg-success">? Sent</span>
+                                }
+                                else if (row.AlreadySent)
+                                {
+                                    <span class="badge bg-secondary">Already Sent</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-warning text-dark">Pending</span>
+                                }
+                            </td>
+                            <td>
+                                @if (!row.Sent && !row.AlreadySent && !row.HasIssue)
+                                {
+                                    <button class="btn btn-sm btn-outline-primary"
+                                            @onclick="() => SendSingleLetter(row)"
+                                            disabled="@(_sending)">
+                                        Send
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private bool _loading = false;
+    private bool _sending = false;
+    private string _statusMessage;
+    private bool _statusIsError;
+    private SemesterDTO _semester;
+    private List<ProbationRow> _rows = new();
+    private List<string> _registryEmails = new();
+    private IEnumerable<SemesterLookup> _semesterLookup;
+    private int _selectedSemesterId = 0;
+
+    // ===== TEST MODE: Set to true to redirect all emails to TEST_EMAIL =====
+    // TODO: Remove before deploying to production
+    private bool _testMode = true;
+    private string _testEmail = "nurul-auni.azis@vitrox.edu.my";
+    // ========================================================================
+
+    protected override async Task OnInitializedAsync()
+    {
+        _semesterLookup = await _semesterRepository.GetLookup();
+    }
+
+    private async Task LoadData()
+    {
+        if (_selectedSemesterId == 0) return;
+
+        _loading = true;
+        _rows.Clear();
+        _statusMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            _semester = await _semesterRepository.Get(_selectedSemesterId);
+            if (_semester == null || _semester.Id == 0)
+            {
+                _semester = null;
+                return;
+            }
+
+            // Load registry emails from config
+            var registryConfig = _configuration.GetValue<string>("RegistryEmails");
+            _registryEmails = string.IsNullOrWhiteSpace(registryConfig)
+                ? new List<string>()
+                : registryConfig.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(e => e.Trim()).Where(e => IsValidEmail(e)).ToList();
+
+            // Also load registry role emails
+            var registryUsers = await UserManager.GetUsersInRoleAsync("Registry");
+            var registryRoleEmails = registryUsers
+                .Where(u => !string.IsNullOrWhiteSpace(u.Email) && IsValidEmail(u.Email))
+                .Select(u => u.Email)
+                .Distinct()
+                .ToList();
+
+            // Merge both sources
+            foreach (var e in registryRoleEmails)
+            {
+                if (!_registryEmails.Contains(e, StringComparer.OrdinalIgnoreCase))
+                    _registryEmails.Add(e);
+            }
+
+            // Get ALL result slips for this semester and filter by GPA < 2.00 (strict less than)
+            var allResults = await _resultSlipDataRepository.GetAllBySemester(_semester.Id);
+            var studentsForProbation = allResults
+                .Where(r => r.GPA < 2.00 && r.GPA > 0)
+                .ToList();
+
+            if (!studentsForProbation.Any())
+                return;
+
+            foreach (var resultSlip in studentsForProbation)
+            {
+                var row = new ProbationRow
+                {
+                    StudentId = resultSlip.StudentId,
+                    SemesterId = resultSlip.SemesterId,
+                    GPA = resultSlip.GPA,
+                    CGPA = resultSlip.CGPA,
+                    AlreadySent = resultSlip.ProbationLetterSentDate.HasValue
+                };
+
+                // Student
+                var student = await _studentRepository.Get(resultSlip.StudentId);
+                if (student != null)
+                {
+                    row.StudentName = student.FormalName ?? "Unknown";
+                    row.StudentEmail = student.VitroxEmail;
+                    row.Student = student;
+                }
+                else
+                {
+                    row.StudentName = $"Student #{resultSlip.StudentId}";
+                    row.Issues.Add("Student not found");
+                }
+
+                // Enrollment
+                var enrollment = await _enrollmentRepository.GetByStudentIDActivePending(resultSlip.StudentId);
+                if (enrollment != null)
+                {
+                    row.StudentNumber = enrollment.StudentNumber;
+                    row.Enrollment = enrollment;
+
+                    // Programme & HOP
+                    if (enrollment.ProgrammeId.HasValue)
+                    {
+                        var programme = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+                        if (programme != null)
+                        {
+                            row.ProgrammeName = programme.Name;
+                            row.Programme = programme;
+
+                            if (programme.HOPId.HasValue)
+                            {
+                                row.HopEmail = await _userRepository.GetEmail(programme.HOPId.Value);
+                            }
+                        }
+                    }
+
+                    // School & HOS
+                    if (enrollment.SchoolId.HasValue)
+                    {
+                        var school = await _schoolRepository.Get(enrollment.SchoolId.Value);
+                        if (school?.HOSId != null)
+                        {
+                            row.HosEmail = await _userRepository.GetEmail(school.HOSId.Value);
+                        }
+                    }
+                }
+                else
+                {
+                    row.Issues.Add("No active enrollment");
+                }
+
+                row.RegistryEmails = _registryEmails;
+
+                // Validate student email (required)
+                if (string.IsNullOrWhiteSpace(row.StudentEmail))
+                {
+                    row.Issues.Add("Missing student email");
+                }
+                else if (!IsValidEmail(row.StudentEmail))
+                {
+                    row.Issues.Add($"Invalid student email: {row.StudentEmail}");
+                }
+
+                _rows.Add(row);
+            }
+        }
+        catch (Exception ex)
+        {
+            _statusMessage = $"Error loading data: {ex.Message}";
+            _statusIsError = true;
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SendSingleLetter(ProbationRow row)
+    {
+        if (row.HasIssue || row.Sent || row.AlreadySent) return;
+
+        _sending = true;
+        StateHasChanged();
+
+        try
+        {
+            var ccEmails = BuildCcList(row);
+
+            // In test mode, create a clone of the student with overridden email and clear CC
+            StudentDTO studentToSend = row.Student;
+            if (_testMode && !string.IsNullOrWhiteSpace(_testEmail))
+            {
+                studentToSend = CloneStudentWithTestEmail(row.Student);
+                ccEmails = new List<string>(); // No CC in test mode
+            }
+
+            var emailResult = await _emailSender.SendProbationLetterAsync(
+                studentToSend, row.Enrollment, row.Programme, _semester, row.GPA, row.CGPA ?? 0, ccEmails);
+
+            if (emailResult.Success)
+            {
+                if (!_testMode)
+                {
+                    var nowMYT = DateTime.UtcNow.AddHours(8);
+                    await _resultSlipDataRepository.UpdateProbationLetterSentDate(row.StudentId, row.SemesterId, nowMYT);
+                }
+                row.Sent = true;
+                _statusMessage = _testMode
+                    ? $"? [TEST] Probation letter for {row.StudentName} sent to {_testEmail}."
+                    : $"? Probation letter sent to {row.StudentName}.";
+                _statusIsError = false;
+            }
+            else
+            {
+                _statusMessage = $"? Failed to send to {row.StudentName}: {emailResult.ErrorMessage}";
+                _statusIsError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            _statusMessage = $"? Error sending to {row.StudentName}: {ex.Message}";
+            _statusIsError = true;
+        }
+        finally
+        {
+            _sending = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SendAllLetters()
+    {
+        if (_rows.Any(r => r.HasIssue))
+        {
+            _statusMessage = "Cannot send: there are students with issues. Please fix them first.";
+            _statusIsError = true;
+            return;
+        }
+
+        var pending = _rows.Where(r => !r.Sent && !r.AlreadySent).ToList();
+        if (!pending.Any())
+        {
+            _statusMessage = "No pending letters to send.";
+            _statusIsError = false;
+            return;
+        }
+
+        _sending = true;
+        StateHasChanged();
+
+        int success = 0, fail = 0;
+
+        foreach (var row in pending)
+        {
+            try
+            {
+                var ccEmails = BuildCcList(row);
+
+                // In test mode, override student email and clear CC
+                StudentDTO studentToSend = row.Student;
+                if (_testMode && !string.IsNullOrWhiteSpace(_testEmail))
+                {
+                    studentToSend = CloneStudentWithTestEmail(row.Student);
+                    ccEmails = new List<string>();
+                }
+
+                var emailResult = await _emailSender.SendProbationLetterAsync(
+                    studentToSend, row.Enrollment, row.Programme, _semester, row.GPA, row.CGPA ?? 0, ccEmails);
+
+                if (emailResult.Success)
+                {
+                    if (!_testMode)
+                    {
+                        var nowMYT = DateTime.UtcNow.AddHours(8);
+                        await _resultSlipDataRepository.UpdateProbationLetterSentDate(row.StudentId, row.SemesterId, nowMYT);
+                    }
+                    row.Sent = true;
+                    success++;
+                }
+                else
+                {
+                    fail++;
+                }
+            }
+            catch
+            {
+                fail++;
+            }
+
+            StateHasChanged();
+        }
+
+        _sending = false;
+        var modeLabel = _testMode ? "[TEST] " : "";
+        _statusMessage = $"{modeLabel}Send complete. ? Success: {success}, ? Failed: {fail}";
+        _statusIsError = fail > 0;
+        StateHasChanged();
+    }
+
+    private List<string> BuildCcList(ProbationRow row)
+    {
+        var cc = new List<string>();
+        if (!string.IsNullOrWhiteSpace(row.HopEmail) && IsValidEmail(row.HopEmail))
+            cc.Add(row.HopEmail);
+        if (!string.IsNullOrWhiteSpace(row.HosEmail) && IsValidEmail(row.HosEmail))
+            cc.Add(row.HosEmail);
+        cc.AddRange(row.RegistryEmails);
+        return cc.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    /// Creates a shallow copy of the student DTO with VitroxEmail overridden to the test email.
+    /// This ensures the original student object is not modified.
+    /// </summary>
+    private StudentDTO CloneStudentWithTestEmail(StudentDTO original)
+    {
+        // Use MemberwiseClone-like approach via manual copy of relevant fields
+        var clone = new StudentDTO();
+        // Copy all properties via reflection to avoid missing new fields
+        foreach (var prop in typeof(StudentDTO).GetProperties())
+        {
+            if (prop.CanRead && prop.CanWrite)
+            {
+                prop.SetValue(clone, prop.GetValue(original));
+            }
+        }
+        clone.VitroxEmail = _testEmail;
+        return clone;
+    }
+
+    private static bool IsValidEmail(string email)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return false;
+        var idx = email.IndexOf('@');
+        if (idx <= 0 || idx >= email.Length - 1) return false;
+        var domain = email.Substring(idx + 1);
+        if (!domain.Contains('.') || domain.StartsWith('.') || domain.EndsWith('.')) return false;
+        if (email == "-" || email == "." || email.Contains(" ")) return false;
+        return true;
+    }
+
+    private class ProbationRow
+    {
+        public int StudentId { get; set; }
+        public int SemesterId { get; set; }
+        public string StudentName { get; set; } = "";
+        public string StudentNumber { get; set; } = "";
+        public string ProgrammeName { get; set; } = "";
+        public double GPA { get; set; }
+        public double? CGPA { get; set; }
+        public string StudentEmail { get; set; }
+        public string HopEmail { get; set; }
+        public string HosEmail { get; set; }
+        public List<string> RegistryEmails { get; set; } = new();
+        public List<string> Issues { get; set; } = new();
+        public bool HasIssue => Issues.Any();
+        public bool Sent { get; set; }
+        public bool AlreadySent { get; set; }
+
+        // Full objects for sending
+        public StudentDTO Student { get; set; }
+        public EnrollmentDTO Enrollment { get; set; }
+        public ProgrammeDTO Programme { get; set; }
+    }
+}

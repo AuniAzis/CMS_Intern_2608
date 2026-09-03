@@ -1,0 +1,502 @@
+﻿@page "/crmschool"
+@inject ICrmSchoolRepository _crmSchoolRepository
+@inject NavigationManager _navigationManager
+@using System.Linq
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@attribute [Authorize(Roles = "Marketing, Counseling, SLDNRegistry")]
+@inject IJSRuntime _jsRuntime
+
+
+<h3>School List</h3>
+
+ @if (IsLoading)
+{
+    <div class="loading-container">
+        <img src="/images/loading.gif" alt="Loading">
+    </div>
+
+}
+else
+{
+    <div class="row my-3">
+        <SfCheckBox Label="Partner Schools Only" @bind-Checked="@onlyShowPartnerSchools" @onchange="OnIsPartnerSchoolChange"></SfCheckBox>
+    </div>
+    <div style="max-width:1100px">
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" 
+            DataSource="tableData" Toolbar="@toolbar">
+
+                <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true">
+              <HeaderTemplate>
+                    <span>@(GetDialogHeaderText(context as CrmSchoolDTO))</span>
+                </HeaderTemplate>
+                <FooterTemplate>
+                    <SfButton OnClick="@Save" IsPrimary = "true">@DialogButtonCaption</SfButton>
+                    <SfButton OnClick="@Cancel">Cancel</SfButton>
+                </FooterTemplate>
+            </GridEditSettings>
+
+            <GridEvents 
+                OnBatchSave = "OnBatchUpdateHandler" 
+                CommandClicked="OnCommandClicked" 
+                OnToolbarClick="ToolbarBtnClickHandler" 
+                OnActionBegin="ActionBeginHandler" 
+                OnActionComplete="ActionCompleteHandler" 
+                TValue="CrmSchoolDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(CrmSchoolDTO.Id) HeaderText="ID" Width="20"></GridColumn>
+
+                <GridColumn HeaderText="Name" Field="@nameof(CrmSchoolDTO.Name)" Width="150px"></GridColumn>
+
+                <GridColumn Field=@nameof(CrmSchoolDTO.State) HeaderText="State" Width="80px">
+                    <EditTemplate>
+                        <SfDropDownList DataSource="StateList" 
+                                        TItem="string" 
+                                        TValue="string" 
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        @bind-Value="((context as CrmSchoolDTO).State)">
+                        </SfDropDownList>
+                    </EditTemplate>
+                </GridColumn>
+
+                <GridColumn HeaderText="Partner?" 
+                            Field="@nameof(CrmSchoolDTO.IsPartnerSchool)"
+                            DisplayAsCheckBox="true" 
+                            Width="50px"  
+                            TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                </GridColumn>
+
+                <GridColumn HeaderText="Leads..." Width="50px">
+                    <Template>
+                        @{
+                            <div>
+                                <a href="@($"/crmlead?school={(context as CrmSchoolDTO).Id}")">Leads...</a>
+                            </div>
+                        }
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Quick Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type = "CommandButtonType.Edit"
+                                ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-edit",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type = "CommandButtonType.Delete"
+                                ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-delete",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type = "CommandButtonType.Save"
+                                ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-update",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type = "CommandButtonType.Cancel"
+                                ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-cancel-icon",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+    <br />
+    <br />
+    <br />
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<SfDialog Width="400px" IsModal="true" Visible="showDialog">
+    <DialogTemplates>
+        <Header>Confirmation</Header>
+        <Content>
+            <p>There are similar names in the database:</p>
+            @foreach (var name in similarNames)
+            {
+                <p>@name</p>
+            }
+            <h5>Do you wish to continue adding a new school?</h5>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmContinue" Content="Yes" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@CancelClose" Content="No"></DialogButton>
+    </DialogButtons>
+
+</SfDialog>
+
+
+
+
+@code {
+
+    public bool IsLoading { get; set; } = true;
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+    private bool onlyShowPartnerSchools = false;
+
+    private SfGrid<CrmSchoolDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<CrmSchoolDTO> tableData { get; set; }
+    private CrmSchoolDTO addedSchool;
+
+    private bool showDialog = false;
+    private List<string> similarNames = new List<string>();
+
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> { 
+        "Add", "Update", "Cancel", "Search","ExcelExport","PdfExport"
+    };
+
+    IEnumerable<String> StateList = new List<String>()
+    {
+        "Pulau Pinang",
+        "Kedah",
+        "Perlis",
+        "Perak",
+        "Selangor",
+        "Kelantan",
+        "Terengganu",
+        "Pahang",
+        "Negeri Sembilan",
+        "Johor",
+        "Sabah",
+        "Sarawak",
+        "Labuan",
+        "Kuala Lumpur WP",
+        "Melaka"
+    };
+
+    public class StateLookup
+    {  
+        public string State { get; set; }
+        public string Text { get; set; }
+    }
+    List<StateLookup> stateData = new List<StateLookup> {
+        new StateLookup() { State= "PP", Text= "Pulau Pinang" },
+        new StateLookup() { State= "KD", Text= "Kedah" },
+        new StateLookup() { State= "PL", Text= "Perlis" },
+        new StateLookup() { State= "PR", Text= "Perak" },
+        new StateLookup() { State= "SL", Text= "Selangor" },
+        new StateLookup() { State= "KT", Text= "Kelantan" },
+        new StateLookup() { State= "TR", Text= "Terengganu" },
+        new StateLookup() { State= "PH", Text= "Pahang" },
+        new StateLookup() { State= "NS", Text= "Negeri Sembilan" },
+        new StateLookup() { State= "JH", Text= "Johor" },
+        new StateLookup() { State= "SB", Text= "Sabah" },
+        new StateLookup() { State= "SW", Text= "Sarawak" },
+        new StateLookup() { State= "LB", Text= "Labuan" },
+        new StateLookup() { State= "KL", Text= "Kuala Lumpur WP" },
+        new StateLookup() { State= "ML", Text= "Melaka" },
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadSchoolGridData();
+        await GetCurrentAndAllUsers();
+    }
+
+    private async Task OnIsPartnerSchoolChange(Microsoft.AspNetCore.Components.ChangeEventArgs args)
+    {
+        await LoadSchoolGridData();
+    }
+
+    public async Task LoadSchoolGridData()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        StateHasChanged();
+        if (!onlyShowPartnerSchools) //show all data
+        {
+            
+            tableData = await _crmSchoolRepository.GetAll();
+        }
+        else
+        {
+            tableData = await _crmSchoolRepository.GetAll_IsPartnerSchool();
+        }
+        VisibleProp = false;
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+
+    public async void ActionBeginHandler(ActionEventArgs<CrmSchoolDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            var newName = args.Data.Name.ToLower();
+            similarNames = tableData.Where(s => s.Name.ToLower().Contains(newName))
+                                    .Select(s => s.Name)
+                                    .ToList();
+
+            if (args.Action == "Add" && similarNames.Any())
+            {
+                addedSchool = args.Data;
+                showDialog = true;
+                StateHasChanged();
+            }
+
+            else
+            {
+                args.Data.CreatedByUserId = currentUserId;
+                await _crmSchoolRepository.Create(args.Data);
+                await _jsRuntime.ToastrSuccess("Record created successfully.");
+            }
+        }
+
+        else if (args.Action == "Edit")
+        {
+            args.Data.UpdatedByUserId = currentUserId;
+            args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            await _crmSchoolRepository.Update(args.Data);
+            await _jsRuntime.ToastrSuccess("Record updated successfully.");
+
+        }
+
+        //else if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        //{
+        //    await _crmSchoolRepository.Delete(args.Data.Id);
+        //}
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<CrmSchoolDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                tableData = await _crmSchoolRepository.GetAll();
+                SfTableGrid?.Refresh();
+            }
+        }       
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if(args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+        else if(args.Item.Id == "XmlExport")
+        {
+            Console.Write("Export to Xml functionality");
+        }
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<CrmSchoolDTO> args)
+    {
+        if(args.CommandColumn.ButtonOption.Content == "O1")
+        {
+            Console.Write("Custom Operation 1");
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private string GetDialogHeaderText(CrmSchoolDTO obj)
+    {
+        if(obj.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add school";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {obj.Name}";
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<CrmSchoolDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach(CrmSchoolDTO programme in addedRecords)
+        {
+            await _crmSchoolRepository.Create(programme);
+        }
+        foreach(CrmSchoolDTO programme in updatedRecords)
+        {
+            await _crmSchoolRepository.Update(programme);
+        }
+        foreach(CrmSchoolDTO programme in deletedRecords)
+        {
+            await _crmSchoolRepository.Delete(programme.Id);
+        }
+    }    
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<SchoolDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _crmSchoolRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        tableData = await _crmSchoolRepository.GetAll();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail;
+
+    class UserDropdownLookup
+    {
+        public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+        public string Email { get; set; }
+        public string Name { get; set; }
+    }
+
+    private List<UserDropdownLookup> UserIdEmailLookup = new List<UserDropdownLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users
+        List<UserDropdownLookup> userListUnsorted = new List<UserDropdownLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserDropdownLookup ulk = new UserDropdownLookup();
+            ulk.AssignedToUserId = new Guid(u.Id);
+            ulk.Email = u.Email;
+            userListUnsorted.Add(ulk);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+    }
+    #endregion USER MANAGEMENT
+
+    private async Task ConfirmContinue()
+    {
+        showDialog = false;
+
+        StateHasChanged();
+        if (addedSchool != null)
+        {
+            addedSchool.CreatedByUserId = currentUserId;
+            await _crmSchoolRepository.Create(addedSchool);
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+        }
+    }
+
+    private async Task CancelClose()
+    {
+        showDialog = false;
+        StateHasChanged();
+        // Cancel operation
+    }
+
+    #region PAGING ROW COUNT OPTIONS ===============================================================
+    // paging row count
+    private bool dataGridPagingAllow = true;
+    private int dataGridPagingRowCount = 20;
+
+    private class DataGridPageSizeOption
+    {
+        public int RowCount { get; set; }
+        public string Text { get; set; }
+    }
+    List<DataGridPageSizeOption> pagingSizeOptionData = new List<DataGridPageSizeOption> {
+        new DataGridPageSizeOption() { RowCount = 20, Text= "Show 20 records" },
+        new DataGridPageSizeOption() { RowCount = 50, Text= "Show 50 rows" },
+        new DataGridPageSizeOption() { RowCount = 100, Text= "Show 100 rows" },
+        new DataGridPageSizeOption() { RowCount = 0, Text= "Show all (slow)" },
+    };
+
+    private void pagingValueChangeHandler(ChangeEventArgs<int, DataGridPageSizeOption> args)
+    {
+        if (args.ItemData.RowCount == 0) // show all
+        {
+            dataGridPagingAllow = false;
+            StateHasChanged();
+        }
+        else
+        {
+            dataGridPagingAllow = true;
+            dataGridPagingRowCount = args.ItemData.RowCount;
+            StateHasChanged();
+        }
+    }
+    #endregion PAGING ROW COUNT OPTIONS
+}

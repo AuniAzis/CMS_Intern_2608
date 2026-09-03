@@ -1,0 +1,93 @@
+﻿@page "/visitortest"
+
+@using System.Globalization
+@using Syncfusion.Blazor.Calendars
+
+<SfDateRangePicker TValue="DateTime" Placeholder="Visit Date" FloatLabelType="@FloatLabelType.Auto"
+                   @bind-StartDate="@VisitorEvent.StartDate" @bind-EndDate="@VisitorEvent.EndDate"
+                   Enabled="IsVisible">
+    <DateRangePickerEvents TValue="DateTime" ValueChange="OnDateRangeChange"></DateRangePickerEvents>
+</SfDateRangePicker>
+
+<SfMultiSelect TItem="VisitorDay" TValue="int[]" Placeholder="Visit Day" Mode="VisualMode.CheckBox" DataSource="@FilteredVisitorDayData" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@SelectedDays" Enabled="IsVisible">
+    <MultiSelectFieldSettings Value="VisitorDayId" Text="VisitorDayText"></MultiSelectFieldSettings>
+</SfMultiSelect>
+
+@code {
+    private class VisitorDay
+    {
+        public int VisitorDayId { get; set; }
+        public string VisitorDayText { get; set; }
+    }
+
+    private List<VisitorDay> VisitorDayData { get; set; }
+    private List<VisitorDay> FilteredVisitorDayData { get; set; }
+
+    private VisitorEventDTO VisitorEvent = new VisitorEventDTO();
+
+    private int[] SelectedDays { get; set; }
+    private bool IsVisible { get; set; } = true;
+
+    protected override void OnInitialized()
+    {
+        // Initialize the VisitorDayData list with all days of the week
+        VisitorDayData = new List<VisitorDay>
+        {
+            new VisitorDay { VisitorDayId = 0, VisitorDayText = "Sunday" },
+            new VisitorDay { VisitorDayId = 1, VisitorDayText = "Monday" },
+            new VisitorDay { VisitorDayId = 2, VisitorDayText = "Tuesday" },
+            new VisitorDay { VisitorDayId = 3, VisitorDayText = "Wednesday" },
+            new VisitorDay { VisitorDayId = 4, VisitorDayText = "Thursday" },
+            new VisitorDay { VisitorDayId = 5, VisitorDayText = "Friday" },
+            new VisitorDay { VisitorDayId = 6, VisitorDayText = "Saturday" }
+        };
+
+        // Initially, set the FilteredVisitorDayData list to be the same as VisitorDayData
+        string day = DateTime.Now.DayOfWeek.ToString();
+        FilteredVisitorDayData = VisitorDayData.Where(x => x.VisitorDayText == day).ToList();
+    }
+
+    public void OnDateRangeChange(RangePickerEventArgs<DateTime> args)    
+    {
+        List<string> TestDayData = new List<string>();
+        string day = args.StartDate.DayOfWeek.ToString();
+        int totalday = Convert.ToInt32(args.DaySpan);
+
+        if(args.DaySpan >= 1)
+        {
+            for(int i = 1; i <= totalday; i++)
+            {
+                DateTime newdate = args.StartDate.AddDays(i - 1);
+                TestDayData.Add(newdate.DayOfWeek.ToString());
+            }
+        }
+
+        FilteredVisitorDayData = VisitorDayData.Where(x => x.VisitorDayText == day).ToList();
+        List<VisitorDay> dayNames = new List<VisitorDay>();
+        FilteredVisitorDayData.Clear();
+        foreach(var item in TestDayData)
+        {
+            dayNames = VisitorDayData.Where(x => x.VisitorDayText == item).ToList();
+            FilteredVisitorDayData.AddRange(dayNames);
+            
+            //FilteredVisitorDayData = VisitorDayData.Where(x => x.VisitorDayText == item).ToList();
+        }
+
+       
+    }
+
+    private DateTime GetDateTimeForDay(VisitorDay day)
+    {
+        // A helper method to convert the VisitorDay object to a DateTime object
+        // You will need to implement your own logic here based on your requirements
+        DateTimeFormatInfo dateFormat = CultureInfo.CurrentCulture.DateTimeFormat;
+        DayOfWeek selectedDayOfWeek = (DayOfWeek)Enum.Parse(typeof(DayOfWeek), day.VisitorDayText);
+        int currentDayOfWeek = (int)DateTime.Now.DayOfWeek;
+        int selectedDay = (int)selectedDayOfWeek;
+        int daysToAdd = selectedDay - currentDayOfWeek;
+        if (daysToAdd <= 0) daysToAdd += 7;
+        DateTime dateTimeForDay = DateTime.Now.AddDays(daysToAdd);
+        return DateTime.Parse(dateTimeForDay.ToShortDateString() + " " + dateFormat.ShortTimePattern);
+    }
+}
+

@@ -1,0 +1,264 @@
+﻿@page "/librarylist"
+@inject ILibItemRepository _libItemRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+@using CMS_Common;
+
+<h3>Library Item List</h3>
+
+@if (IsLoading)
+{
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+}
+else
+{
+        <div style="min-width:1100px">
+        @*<div style="max-width:1100px">*@
+
+        <div class="row mb-2">
+            <div class="col-md-4">
+                <input class="form-control" placeholder="Search by Title, Call Number, Author, Publisher, ISBN" @oninput="OnSearchInput" value="@SearchText" />
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-secondary" @onclick="ClearSearch">Clear</button>
+            </div>
+        </div>
+
+        <SfGrid @ref="SfTableGrid" AllowSorting="true" AllowFiltering="true" AllowPaging="true"
+            DataSource="filteredData">
+
+                <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+                <GridColumns>
+                    <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                        TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right" AutoFit="true" Width="80">
+                        <Template>
+                            @{ var item = context as LibItemDTO; }
+                            @GetRowNumber(item!)
+                        </Template>
+                    </GridColumn>
+                @*<GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(LibItemDTO.Id) HeaderText="ID" Width="80" ></GridColumn>*@
+
+                    <GridColumn HeaderText="Title" Field="@nameof(LibItemDTO.Title)" AllowFiltering="true">                    
+                        <Template>
+                            @{ var library = context as LibItemDTO; }
+                            <span title="@library!.Title" style="font-size:14px">@library!.Title</span>
+                        </Template>
+                    </GridColumn>                    
+                    <GridColumn HeaderText="ShortTitle" Field="@nameof(LibItemDTO.ShortTitle)">
+                        <Template>
+                            @{ var library = context as LibItemDTO; }
+                            <span title="@library!.ShortTitle" style="font-size:14px">@library!.ShortTitle</span>
+                        </Template>
+                    </GridColumn>
+                    <GridColumn HeaderText="CallNumber" Field="@nameof(LibItemDTO.CallNumber)">
+                        <Template>
+                            @{ var library = context as LibItemDTO; }
+                            <span title="@library!.CallNumber" style="font-size:14px">@library!.CallNumber</span>
+                        </Template>
+                    </GridColumn>
+                    <GridColumn HeaderText="Authors" Field="@nameof(LibItemDTO.Authors)">
+                        <Template>
+                            @{ var library = context as LibItemDTO; }
+                            <span title="@library!.Authors" style="font-size:14px">@library!.Authors</span>
+                        </Template>
+                    </GridColumn>
+                    <GridColumn HeaderText="Year" Field="@nameof(LibItemDTO.Year)"></GridColumn>
+                    <GridColumn HeaderText="Publisher" Field="@nameof(LibItemDTO.Publisher)">
+                        <Template>
+                            @{ var library = context as LibItemDTO; }
+                            <span title="@library!.Publisher" style="font-size:14px">@library!.Publisher</span>
+                        </Template>
+                    </GridColumn>
+                    <GridColumn HeaderText="ISBN" Field="@nameof(LibItemDTO.ISBN)"></GridColumn>
+                    <GridColumn HeaderText="Available" Field="@nameof(LibItemDTO.CurrentQuantity)"></GridColumn>
+
+                    <GridColumn HeaderText="   ">
+                        <Template>
+                            @{ var obj = context as LibItemDTO; }
+                            <div>
+                                <a href="@($"/AboutBook/{obj!.Id}")">View More/Borrow </a>
+                            </div>
+                        </Template>
+                    </GridColumn>
+
+                </GridColumns>  
+                <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+            </SfGrid>
+        </div>
+}
+
+
+
+@code {
+    public bool IsLoading { get; set; } = true;
+
+    public int? typeId;
+
+    //private int DeleteProgrammeId { get; set; } = 0;
+    //private IEnumerable<CrmEventCategoryDTO> Programmes { get; set; } = new List<CrmEventCategoryDTO>();
+
+    private SfGrid<LibItemDTO>? SfTableGrid { get; set; }
+
+    // Use List for faster index and virtualization
+    public List<LibItemDTO> tableData { get; set; } = new();
+    private List<LibItemDTO> filteredData { get; set; } = new();
+
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+
+    // Precomputed index map for fast row numbering
+    private Dictionary<int, int> indexMap = new();
+
+    private string SearchText { get; set; } = string.Empty;
+    private const string SearchStorageKey = "LibraryList_Search";
+    private bool isDataLoaded = false;
+    private bool applySavedSearchPending = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        // Get URL query string data
+        var uri = _navigationManager.ToAbsoluteUri(_navigationManager.Uri);
+        if (QueryHelpers.ParseQuery(uri.Query).TryGetValue("type", out var _stringValue))
+        {
+            if (!string.IsNullOrWhiteSpace(_stringValue) && int.TryParse(_stringValue, out var parsed))
+            {
+                typeId = parsed;
+                tableData = (await _libItemRepository.GetAllWithTypeId(parsed)).ToList();
+            }
+            else
+            {
+                tableData = (await _libItemRepository.GetAll()).ToList();
+            }
+        }
+        else
+        {
+            tableData = (await _libItemRepository.GetAll()).ToList();
+        }
+
+        isDataLoaded = true;
+
+        // If we already have a saved search pending from OnAfterRender, apply it now; else show all
+        if (applySavedSearchPending && !string.IsNullOrWhiteSpace(SearchText))
+        {
+            ApplySearchFilter();
+        }
+        else
+        {
+            filteredData = tableData.ToList();
+            RebuildIndexMap();
+        }
+
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var savedSearch = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", SearchStorageKey);
+                if (!string.IsNullOrWhiteSpace(savedSearch))
+                {
+                    SearchText = savedSearch;
+                    if (isDataLoaded)
+                    {
+                        ApplySearchFilter();
+                    }
+                    else
+                    {
+                        applySavedSearchPending = true;
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
+    private void RebuildIndexMap()
+    {
+        indexMap = new Dictionary<int, int>(filteredData.Count);
+        for (int i = 0; i < filteredData.Count; i++)
+        {
+            indexMap[filteredData[i].Id] = i + 1; // store 1-based index
+        }
+    }
+
+    private async void OnSearchInput(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SearchText = e?.Value?.ToString() ?? string.Empty;
+        ApplySearchFilter();
+        try
+        {
+            if (string.IsNullOrWhiteSpace(SearchText))
+                await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey);
+            else
+                await _jsRuntime.InvokeVoidAsync("localStorage.setItem", SearchStorageKey, SearchText);
+        }
+        catch { }
+    }
+
+    private async void ClearSearch()
+    {
+        SearchText = string.Empty;
+        ApplySearchFilter();
+        try { await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey); } catch { }
+    }
+
+    private void ApplySearchFilter()
+    {
+        if (string.IsNullOrWhiteSpace(SearchText))
+        {
+            filteredData = tableData.ToList();
+        }
+        else
+        {
+            var term = SearchText.Trim();
+            filteredData = tableData.Where(x =>
+                Contains(x.Title, term) ||
+                Contains(x.CallNumber, term) ||
+                Contains(x.Authors, term) ||
+                Contains(x.Publisher, term) ||
+                Contains(x.ISBN, term)
+            ).ToList();
+        }
+
+        // refresh row numbers according to filtered list
+        RebuildIndexMap();
+        SfTableGrid?.Refresh();
+        StateHasChanged();
+    }
+
+    private static bool Contains(string? source, string term)
+    {
+        if (string.IsNullOrEmpty(source)) return false;
+        return source.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        if (typeId != null)  // Lib Item Type is specified
+        {
+            _navigationManager.NavigateTo("libitem/create?type=" + typeId);
+        }
+        else
+        {
+            _navigationManager.NavigateTo("libitem/create");
+        }
+    }
+
+    // Fast, synchronous row number lookup
+    private int GetRowNumber(LibItemDTO val)
+    {
+        if (val == null) return 0;
+        return indexMap.TryGetValue(val.Id, out var num) ? num : 0;
+    } 
+}

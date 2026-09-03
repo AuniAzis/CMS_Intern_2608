@@ -1,0 +1,848 @@
+@page "/student/selfenrollment"
+
+@using Microsoft.AspNetCore.Identity
+@using System.Linq
+
+@inject IJSRuntime _jsRuntime
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ISemesterCourseOfferedRepository _semesterCourseOfferedRepository
+@inject IStudentCourseSelectionRepository _studentCourseSelectionRepository
+@inject IClassRepository _classRepository
+@inject ICourseRepository _courseRepository
+@inject ISemesterRepository _semesterRepository
+@inject IIntakeRepository _intakeRepository
+@inject IExtendedEmailSender _extendedEmailSender
+@inject IUserRepository _userRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+
+@attribute [Authorize(Roles = "Student")]
+
+<h3>Course Enrollment</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else if (ErrorMessage != null)
+{
+    <div class="alert alert-danger">@ErrorMessage</div>
+}
+else
+{
+    <!-- Student Info Card -->
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-3"><strong>Student ID:</strong> @StudentNumber</div>
+                <div class="col-md-3"><strong>Name:</strong> @Student?.FormalName</div>
+                <div class="col-md-3"><strong>Programme:</strong> @ProgrammeName</div>
+                <div class="col-md-3"><strong>Intake:</strong> @IntakeName</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Semester Selection -->
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label fw-bold">Select Semester</label>
+                    <SfDropDownList Placeholder="Select Semester" FloatLabelType="@FloatLabelType.Never"
+                                    DataSource="semesterLookupData" TItem="SemesterLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int?">
+                        <DropDownListFieldSettings Text="Name" Value="SemesterId" />
+                        <DropDownListEvents ValueChange="OnSemesterChanged" TItem="SemesterLookup" TValue="int?" />
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-4 pt-2">
+                    @if (SelectedSemesterId.HasValue)
+                    {
+                        var totalEnrolled = enrolledClassData.Count + selectedCourseData.Count;
+                        <span class="badge bg-info fs-6">
+                            @totalEnrolled enrolled course(s) this semester
+                        </span>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (SelectedSemesterId.HasValue)
+    {
+        @if (IsSelfRegistrationClosed)
+        {
+            <div class="alert alert-warning">
+                <span class="oi oi-lock-locked me-1"></span>
+                <strong>Self-registration period has ended</strong> (closed on @selectedSemesterDetails?.SelfRegistrationEndDate.ToString("dd MMM yyyy")).
+                You can no longer enroll or drop courses. Please contact Registry for assistance.
+            </div>
+        }
+
+        <!-- Offered Courses for this Semester -->
+        @if (offeredCourseRows.Any())
+        {
+            <div class="card mb-3">
+                <div class="card-header">
+                    <strong>Courses Offered This Semester</strong>
+                    <span class="badge bg-secondary ms-2">@offeredCourseRows.Count course(s) | @offeredCourseRows.Sum(c => c.CreditHour) credit hours</span>
+                </div>
+                <div class="card-body p-0">
+                    <table class="table table-bordered table-hover mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width:40px">#</th>
+                                <th style="width:120px">Course Code</th>
+                                <th>Course Name</th>
+                                <th style="width:100px" class="text-center">Credit Hour</th>
+                                <th style="width:220px" class="text-center">Available Class</th>
+                                <th style="width:140px" class="text-center">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @{ int rowNum = 1; }
+                            @foreach (var row in offeredCourseRows)
+                            {
+                                var courseId = row.CourseId;
+                                var availableClasses = GetAvailableClassesForCourse(courseId);
+                                var enrolledClass = GetEnrolledClassForCourse(courseId);
+                                var isEnrolledInClass = enrolledClass != null;
+                                var isSelectedCourse = IsCourseSelected(courseId);
+                                var isEnrolledOrSelected = isEnrolledInClass || isSelectedCourse;
+
+                                <tr class="@(isEnrolledOrSelected ? "table-success" : "")">
+                                    <td>@(rowNum++)</td>
+                                    <td><code>@row.CourseCode</code></td>
+                                    <td>@row.CourseName</td>
+                                    <td class="text-center">@row.CreditHour</td>
+                                    <td class="text-center">
+                                        @if (isEnrolledInClass)
+                                        {
+                                            <span class="text-success fw-bold">
+                                                <span class="oi oi-check me-1"></span>@enrolledClass.ClassName
+                                            </span>
+                                        }
+                                        else if (isSelectedCourse)
+                                        {
+                                            @if (availableClasses.Any())
+                                            {
+                                                <div>
+                                                    <span class="badge bg-success mb-1"><span class="oi oi-check me-1"></span>Course Selected</span>
+                                                    <div class="small text-muted">Class available — select below to upgrade</div>
+                                                    <select class="form-select form-select-sm mt-1"
+                                                            @onchange="(Microsoft.AspNetCore.Components.ChangeEventArgs e) => OnClassSelected(courseId, e)">
+                                                        <option value="">-- Select Class --</option>
+                                                        @foreach (var cls in availableClasses)
+                                                        {
+                                                            <option value="@cls.Id">@cls.Name</option>
+                                                        }
+                                                    </select>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-success"><span class="oi oi-check me-1"></span>Course Selected</span>
+                                                <div class="small text-muted">Class not yet created</div>
+                                            }
+                                        }
+                                        else if (availableClasses.Any())
+                                        {
+                                            <select class="form-select form-select-sm"
+                                                    @onchange="(Microsoft.AspNetCore.Components.ChangeEventArgs e) => OnClassSelected(courseId, e)">
+                                                <option value="">-- Select Class --</option>
+                                                @foreach (var cls in availableClasses)
+                                                {
+                                                    <option value="@cls.Id">@cls.Name</option>
+                                                }
+                                            </select>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted fst-italic small">No class created yet</span>
+                                        }
+                                    </td>
+                                    <td class="text-center">
+                                        @if (isEnrolledInClass)
+                                        {
+                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => UnenrollClass(enrolledClass)"
+                                                    disabled="@(IsProcessing || IsSelfRegistrationClosed)">
+                                                <span class="oi oi-x me-1"></span>Drop
+                                            </button>
+                                        }
+                                        else if (isSelectedCourse && availableClasses.Any())
+                                        {
+                                            <div class="btn-group-vertical btn-group-sm">
+                                                <button class="btn btn-sm btn-primary" @onclick="() => UpgradeToClassEnroll(courseId)"
+                                                        disabled="@(IsProcessing || IsSelfRegistrationClosed || !selectedClassIds.ContainsKey(courseId))">
+                                                    <span class="oi oi-plus me-1"></span>Enroll Class
+                                                </button>
+                                                <button class="btn btn-sm btn-outline-danger mt-1" @onclick="() => DropCourseSelection(courseId)"
+                                                        disabled="@(IsProcessing || IsSelfRegistrationClosed)">
+                                                    <span class="oi oi-x me-1"></span>Drop
+                                                </button>
+                                            </div>
+                                        }
+                                        else if (isSelectedCourse)
+                                        {
+                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DropCourseSelection(courseId)"
+                                                    disabled="@(IsProcessing || IsSelfRegistrationClosed)">
+                                                <span class="oi oi-x me-1"></span>Drop
+                                            </button>
+                                        }
+                                        else if (availableClasses.Any())
+                                        {
+                                            <button class="btn btn-sm btn-primary" @onclick="() => EnrollSelectedClass(courseId)"
+                                                    disabled="@(IsProcessing || IsSelfRegistrationClosed || !selectedClassIds.ContainsKey(courseId))">
+                                                <span class="oi oi-plus me-1"></span>Enroll
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => SelectCourseOnly(courseId)"
+                                                    disabled="@(IsProcessing || IsSelfRegistrationClosed)">
+                                                <span class="oi oi-check me-1"></span>Select Course
+                                            </button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="alert alert-info">
+                No courses have been offered for this semester yet. Please check back later or contact your HOP.
+            </div>
+        }
+
+        <!-- My Enrolled/Selected Courses This Semester -->
+        @if (enrolledClassData.Any() || selectedCourseData.Any())
+        {
+            <div class="card mb-3">
+                <div class="card-header bg-success text-white">
+                    <strong>My Enrolled Courses This Semester</strong>
+                    @{
+                        var totalCourses = enrolledClassData.Count + selectedCourseData.Count;
+                        var totalCH = enrolledClassData.Sum(x => x.CreditHour) + selectedCourseData.Sum(x => x.CreditHour);
+                    }
+                    <span class="badge bg-light text-dark ms-2">@totalCourses course(s) | @totalCH credit hours</span>
+                </div>
+                <div class="card-body p-0">
+                    <table class="table table-bordered mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width:40px">#</th>
+                                <th style="width:120px">Course Code</th>
+                                <th>Course / Class Name</th>
+                                <th style="width:100px" class="text-center">Credit Hour</th>
+                                <th style="width:120px" class="text-center">Type</th>
+                                <th style="width:120px" class="text-center">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @{ int enrolledRowNum = 1; }
+                            @foreach (var ec in enrolledClassData)
+                            {
+                                <tr>
+                                    <td>@(enrolledRowNum++)</td>
+                                    <td>@ec.CourseCode</td>
+                                    <td>@ec.ClassName</td>
+                                    <td class="text-center">@ec.CreditHour</td>
+                                    <td class="text-center"><span class="badge bg-primary">Class</span></td>
+                                    <td class="text-center">
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => UnenrollClass(ec)"
+                                                disabled="@(IsProcessing || IsSelfRegistrationClosed)">
+                                            <span class="oi oi-x me-1"></span>Drop
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                            @foreach (var sc in selectedCourseData)
+                            {
+                                <tr class="table-warning">
+                                    <td>@(enrolledRowNum++)</td>
+                                    <td>@sc.CourseCode</td>
+                                    <td>@sc.CourseName <span class="text-muted small">(awaiting class)</span></td>
+                                    <td class="text-center">@sc.CreditHour</td>
+                                    <td class="text-center"><span class="badge bg-warning text-dark">Course Only</span></td>
+                                    <td class="text-center">
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DropCourseSelection(sc.CourseId)"
+                                                disabled="@(IsProcessing || IsSelfRegistrationClosed)">
+                                            <span class="oi oi-x me-1"></span>Drop
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+    }
+}
+
+<!-- Confirm Unenroll Dialog -->
+<SfDialog @ref="confirmUnenrollDialog" Width="400px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogTemplates>
+        <Header>Confirm Drop Course</Header>
+        <Content>
+            <p>Are you sure you want to drop <strong>@unenrollClassName</strong>?</p>
+            <p class="text-muted">You can re-enroll later if a class is still available.</p>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmUnenroll" Content="Yes, Drop" IsPrimary="true" CssClass="e-danger"></DialogButton>
+        <DialogButton OnClick="@CancelUnenroll" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    private bool IsLoading { get; set; } = true;
+    private bool IsProcessing { get; set; }
+    private string? ErrorMessage { get; set; }
+
+    private StudentDTO? Student { get; set; }
+    private EnrollmentDTO? Enrollment { get; set; }
+    private string ProgrammeName { get; set; } = "-";
+    private string IntakeName { get; set; } = "-";
+    private string StudentNumber { get; set; } = "-";
+    private int? SelectedSemesterId { get; set; }
+
+    private IEnumerable<SemesterLookup> semesterLookupData { get; set; } = new List<SemesterLookup>();
+    private List<EnrollmentClassDTO> allEnrolledClasses { get; set; } = new List<EnrollmentClassDTO>();
+    private List<EnrollmentClassDTO> enrolledClassData { get; set; } = new List<EnrollmentClassDTO>();
+    private List<ClassDTO> availableClassesForSemester { get; set; } = new List<ClassDTO>();
+    private Dictionary<int, int> selectedClassIds { get; set; } = new Dictionary<int, int>();
+
+    // Offered courses from SemesterCourseOffered table
+    private List<OfferedCourseRow> offeredCourseRows { get; set; } = new List<OfferedCourseRow>();
+
+    // Student course selections (course-only, no class yet)
+    private List<StudentCourseSelectionDTO> selectedCourseData { get; set; } = new List<StudentCourseSelectionDTO>();
+
+    // Self-registration period
+    private SemesterDTO? selectedSemesterDetails { get; set; }
+    private bool IsSelfRegistrationClosed => selectedSemesterDetails != null
+        && DateTime.UtcNow.AddHours(8) > selectedSemesterDetails.SelfRegistrationEndDate
+        && selectedSemesterDetails.SelfRegistrationEndDate != default;
+
+    // Unenroll dialog
+    private SfDialog? confirmUnenrollDialog;
+    private EnrollmentClassDTO? unenrollTarget;
+    private string unenrollClassName = "";
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        try
+        {
+            var user = (await AuthenticationState).User;
+            var currentUser = await UserManager.GetUserAsync(user);
+            if (currentUser == null)
+            {
+                ErrorMessage = "Unable to identify current user. Please log in again.";
+                return;
+            }
+            currentUserId = new Guid(currentUser.Id);
+            currentUserEmail = currentUser.Email;
+
+            Student = await _studentRepository.GetByStudentVitroxEmail(currentUserEmail);
+            if (Student == null || Student.Id == 0)
+            {
+                ErrorMessage = "No student record found for your account. Please contact Registry.";
+                return;
+            }
+
+            Enrollment = await _enrollmentRepository.GetLatestEnrollmentByStudentID(Student.Id);
+            if (Enrollment == null || Enrollment.Id == 0 || !Enrollment.ProgrammeId.HasValue)
+            {
+                ErrorMessage = "No active enrollment found. Please contact Registry.";
+                return;
+            }
+
+            if (Enrollment.Status != "Active" && Enrollment.Status != "Pending")
+            {
+                ErrorMessage = $"Your enrollment status is '{Enrollment.Status}'. Only Active or Pending students can enroll in classes.";
+                return;
+            }
+
+            var programme = await _programmeRepository.Get(Enrollment.ProgrammeId.Value);
+            ProgrammeName = programme?.Name ?? "-";
+            StudentNumber = Enrollment.StudentNumber ?? Student?.StudentNumber ?? "-";
+
+            if (Enrollment.IntakeId.HasValue)
+            {
+                var intake = await _intakeRepository.GetById(Enrollment.IntakeId.Value);
+                IntakeName = intake?.Name ?? intake?.Code ?? "-";
+            }
+
+            allEnrolledClasses = (await _enrollmentClassRepository.GetAllEnrollmentByStudentId(Student.Id)).ToList();
+            semesterLookupData = await _semesterRepository.GetLookupCurrent();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"An error occurred while loading your data: {ex.Message}";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task OnSemesterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, SemesterLookup> args)
+    {
+        SelectedSemesterId = args.Value;
+        selectedClassIds.Clear();
+
+        if (!SelectedSemesterId.HasValue)
+        {
+            offeredCourseRows.Clear();
+            enrolledClassData.Clear();
+            selectedCourseData.Clear();
+            availableClassesForSemester.Clear();
+            StateHasChanged();
+            return;
+        }
+
+        IsProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            await LoadSemesterData();
+        }
+        finally
+        {
+            IsProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadSemesterData()
+    {
+        if (!SelectedSemesterId.HasValue || Enrollment == null || !Enrollment.ProgrammeId.HasValue) return;
+
+        selectedSemesterDetails = await _semesterRepository.Get(SelectedSemesterId.Value);
+
+        // Load offered courses from SemesterCourseOffered table
+        offeredCourseRows.Clear();
+        availableClassesForSemester.Clear();
+
+        var offeredItems = (await _semesterCourseOfferedRepository.GetByProgrammeSemesterIntake(
+            Enrollment.ProgrammeId.Value, SelectedSemesterId.Value)).ToList();
+
+        foreach (var offered in offeredItems)
+        {
+            var course = await _courseRepository.Get(offered.CourseId);
+            if (course == null) continue;
+
+            var classes = (await _classRepository.GetAllByCourseSem(offered.CourseId, SelectedSemesterId.Value)).ToList();
+            availableClassesForSemester.AddRange(classes);
+
+            offeredCourseRows.Add(new OfferedCourseRow
+            {
+                CourseId = offered.CourseId,
+                CourseCode = course.Code ?? "",
+                CourseName = course.Name ?? "",
+                CreditHour = course.CreditHour
+            });
+        }
+
+        // Load student's course-only selections for this semester
+        selectedCourseData = (await _studentCourseSelectionRepository.GetByStudentAndSemester(
+            Student.Id, SelectedSemesterId.Value)).ToList();
+
+        // Enrich course selections with course details
+        foreach (var sc in selectedCourseData)
+        {
+            if (string.IsNullOrEmpty(sc.CourseCode) || string.IsNullOrEmpty(sc.CourseName))
+            {
+                var course = await _courseRepository.Get(sc.CourseId);
+                if (course != null)
+                {
+                    sc.CourseCode = course.Code ?? "";
+                    sc.CourseName = course.Name ?? "";
+                    sc.CreditHour = course.CreditHour;
+                }
+            }
+        }
+
+        // Reload enrolled classes and filter to this semester
+        allEnrolledClasses = (await _enrollmentClassRepository.GetAllEnrollmentByStudentId(Student.Id)).ToList();
+        enrolledClassData = new List<EnrollmentClassDTO>();
+
+        foreach (var ec in allEnrolledClasses)
+        {
+            var cls = await _classRepository.Get(ec.ClassId);
+            if (cls != null && cls.SemesterId == SelectedSemesterId.Value)
+            {
+                if (string.IsNullOrEmpty(ec.CourseCode) || ec.CreditHour == 0)
+                {
+                    var course = await _courseRepository.Get(cls.CourseId);
+                    if (course != null)
+                    {
+                        if (string.IsNullOrEmpty(ec.CourseCode))
+                            ec.CourseCode = course.Code;
+                        if (string.IsNullOrEmpty(ec.CourseName))
+                            ec.CourseName = course.Name;
+                        if (ec.CreditHour == 0)
+                            ec.CreditHour = course.CreditHour;
+                    }
+                }
+                if (ec.CourseId == 0)
+                    ec.CourseId = cls.CourseId;
+
+                enrolledClassData.Add(ec);
+            }
+        }
+
+        // Remove course selections that already have a class enrollment (auto-cleanup)
+        var enrolledCourseIds = enrolledClassData.Select(e => e.CourseId).ToHashSet();
+        var toRemove = selectedCourseData.Where(s => enrolledCourseIds.Contains(s.CourseId)).ToList();
+        foreach (var item in toRemove)
+        {
+            await _studentCourseSelectionRepository.Delete(item.Id);
+            selectedCourseData.Remove(item);
+        }
+    }
+
+    private List<ClassDTO> GetAvailableClassesForCourse(int courseId)
+    {
+        return availableClassesForSemester.Where(c => c.CourseId == courseId).ToList();
+    }
+
+    private EnrollmentClassDTO? GetEnrolledClassForCourse(int courseId)
+    {
+        foreach (var ec in enrolledClassData)
+        {
+            if (ec.CourseId == courseId) return ec;
+        }
+        foreach (var ec in enrolledClassData)
+        {
+            var cls = availableClassesForSemester.FirstOrDefault(c => c.Id == ec.ClassId);
+            if (cls != null && cls.CourseId == courseId) return ec;
+        }
+        return null;
+    }
+
+    private bool IsCourseSelected(int courseId)
+    {
+        return selectedCourseData.Any(s => s.CourseId == courseId);
+    }
+
+    private void OnClassSelected(int courseId, Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int classId) && classId > 0)
+            selectedClassIds[courseId] = classId;
+        else
+            selectedClassIds.Remove(courseId);
+    }
+
+    /// <summary>
+    /// Select a course when no class is available yet.
+    /// </summary>
+    private async Task SelectCourseOnly(int courseId)
+    {
+        if (Enrollment == null || !SelectedSemesterId.HasValue) return;
+
+        IsProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            // Check if already selected
+            if (IsCourseSelected(courseId))
+            {
+                await _jsRuntime.ToastrError("You have already selected this course.");
+                return;
+            }
+
+            var dto = new StudentCourseSelectionDTO
+            {
+                StudentId = Student.Id,
+                EnrollmentId = Enrollment.Id,
+                CourseId = courseId,
+                SemesterId = SelectedSemesterId.Value,
+                ProgrammeId = Enrollment.ProgrammeId.Value,
+                CreatedDate = DateTime.UtcNow.AddHours(8),
+                CreatedByUserId = currentUserId
+            };
+
+            await _studentCourseSelectionRepository.Create(dto);
+            await _jsRuntime.ToastrSuccess("Course selected successfully. You will be assigned to a class once it is created.");
+            await LoadSemesterData();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Failed to select course: {ex.Message}");
+        }
+        finally
+        {
+            IsProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>
+    /// Drop a course-only selection.
+    /// </summary>
+    private async Task DropCourseSelection(int courseId)
+    {
+        if (!SelectedSemesterId.HasValue) return;
+
+        IsProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            await _studentCourseSelectionRepository.DeleteByStudentSemesterCourse(Student.Id, SelectedSemesterId.Value, courseId);
+            await _jsRuntime.ToastrSuccess("Course selection dropped successfully.");
+            await LoadSemesterData();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Failed to drop course selection: {ex.Message}");
+        }
+        finally
+        {
+            IsProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>
+    /// Upgrade from course-only selection to class enrollment (when class becomes available).
+    /// </summary>
+    private async Task UpgradeToClassEnroll(int courseId)
+    {
+        if (!selectedClassIds.TryGetValue(courseId, out int classId)) return;
+        if (Enrollment == null) return;
+
+        IsProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            // Create class enrollment
+            var newEnrollClass = new EnrollmentClassDTO
+            {
+                EnrollmentId = Enrollment.Id,
+                ClassId = classId,
+                StudentId = Student.Id,
+                CreatedBy = currentUserId,
+                CreatedDate = DateTime.UtcNow.AddHours(8)
+            };
+
+            await _enrollmentClassRepository.Create(newEnrollClass);
+
+            // Remove the course-only selection (auto-cleanup will also handle this)
+            await _studentCourseSelectionRepository.DeleteByStudentSemesterCourse(Student.Id, SelectedSemesterId.Value, courseId);
+
+            await _jsRuntime.ToastrSuccess("Successfully enrolled in class.");
+            selectedClassIds.Remove(courseId);
+            await LoadSemesterData();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Failed to enroll in class: {ex.Message}");
+        }
+        finally
+        {
+            IsProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task EnrollSelectedClass(int courseId)
+    {
+        if (!selectedClassIds.TryGetValue(courseId, out int classId)) return;
+        if (Enrollment == null) return;
+
+        IsProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            var existing = allEnrolledClasses.FirstOrDefault(ec => ec.ClassId == classId);
+            if (existing != null)
+            {
+                await _jsRuntime.ToastrError("You are already enrolled in this class.");
+                return;
+            }
+
+            var newEnrollClass = new EnrollmentClassDTO
+            {
+                EnrollmentId = Enrollment.Id,
+                ClassId = classId,
+                StudentId = Student.Id,
+                CreatedBy = currentUserId,
+                CreatedDate = DateTime.UtcNow.AddHours(8)
+            };
+
+            await _enrollmentClassRepository.Create(newEnrollClass);
+            await _jsRuntime.ToastrSuccess("Successfully enrolled in class.");
+
+            selectedClassIds.Remove(courseId);
+            await LoadSemesterData();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Failed to enroll: {ex.Message}");
+        }
+        finally
+        {
+            IsProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task UnenrollClass(EnrollmentClassDTO ec)
+    {
+        unenrollTarget = ec;
+        unenrollClassName = ec.ClassName ?? ec.CourseName ?? $"Class #{ec.ClassId}";
+        await confirmUnenrollDialog.ShowAsync();
+    }
+
+    private async Task ConfirmUnenroll()
+    {
+        if (unenrollTarget == null) return;
+
+        IsProcessing = true;
+        await confirmUnenrollDialog.HideAsync();
+        StateHasChanged();
+
+        try
+        {
+            var droppedClassId = unenrollTarget.ClassId;
+            var droppedClassName = unenrollTarget.ClassName ?? unenrollTarget.CourseName ?? $"Class #{droppedClassId}";
+            var droppedCourseCode = unenrollTarget.CourseCode ?? "";
+
+            await _enrollmentClassRepository.Delete(unenrollTarget.Id);
+            await _jsRuntime.ToastrSuccess($"Dropped {unenrollClassName} successfully.");
+
+            try
+            {
+                await SendDropNotificationEmail(droppedClassId, droppedClassName, droppedCourseCode);
+            }
+            catch
+            {
+                // Silently ignore email failures
+            }
+
+            await LoadSemesterData();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Failed to drop class: {ex.Message}");
+        }
+        finally
+        {
+            unenrollTarget = null;
+            IsProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SendDropNotificationEmail(int classId, string className, string courseCode)
+    {
+        if (Student == null || Enrollment == null) return;
+
+        var classInfo = await _classRepository.Get(classId);
+        if (classInfo == null) return;
+
+        ProgrammeDTO? programme = null;
+        if (Enrollment.ProgrammeId.HasValue)
+        {
+            programme = await _programmeRepository.Get(Enrollment.ProgrammeId.Value);
+        }
+
+        string? hopEmail = null;
+        if (programme?.HOPId != null)
+        {
+            hopEmail = await _userRepository.GetEmail(programme.HOPId.Value);
+        }
+
+        string? lecturerEmail = null;
+        if (classInfo.LecturerId != Guid.Empty)
+        {
+            lecturerEmail = await _userRepository.GetEmail(classInfo.LecturerId);
+        }
+
+        var examUsers = await UserManager.GetUsersInRoleAsync("Exam");
+        var examEmails = examUsers
+            .Where(u => !string.IsNullOrWhiteSpace(u.Email))
+            .Select(u => u.Email!)
+            .Distinct()
+            .ToList();
+
+        var toRecipients = new List<string>();
+        if (!string.IsNullOrWhiteSpace(hopEmail))
+            toRecipients.Add(hopEmail);
+        if (!string.IsNullOrWhiteSpace(lecturerEmail) && !toRecipients.Contains(lecturerEmail))
+            toRecipients.Add(lecturerEmail);
+
+        if (!toRecipients.Any()) return;
+
+        var ccList = examEmails.Where(e => !toRecipients.Contains(e)).ToList();
+
+        var studentName = Student.FormalName ?? "Student";
+        var studentNumber = StudentNumber ?? "-";
+        var programmeName = ProgrammeName ?? "-";
+        var semesterName = selectedSemesterDetails?.Name ?? "-";
+
+        var subject = $"[CMS] Course Dropped - {studentName} ({studentNumber}) - {courseCode} {className}";
+
+        var htmlBody = $@"<html><body>
+            <p>Dear Sir/Madam,</p>
+            <p>This is to notify you that the following student has <strong>dropped a course</strong> via self-enrollment.</p>
+            <table style='border-collapse:collapse;width:100%;' border='1' cellpadding='6'>
+                <tr><td style='width:180px'><b>Student Name</b></td><td>{System.Net.WebUtility.HtmlEncode(studentName)}</td></tr>
+                <tr><td><b>Student No</b></td><td>{System.Net.WebUtility.HtmlEncode(studentNumber)}</td></tr>
+                <tr><td><b>Programme</b></td><td>{System.Net.WebUtility.HtmlEncode(programmeName)}</td></tr>
+                <tr><td><b>Semester</b></td><td>{System.Net.WebUtility.HtmlEncode(semesterName)}</td></tr>
+                <tr><td><b>Course Code</b></td><td>{System.Net.WebUtility.HtmlEncode(courseCode)}</td></tr>
+                <tr><td><b>Class Dropped</b></td><td>{System.Net.WebUtility.HtmlEncode(className)}</td></tr>
+                <tr><td><b>Date/Time</b></td><td>{DateTime.UtcNow.AddHours(8):dd MMM yyyy, hh:mm tt} (MYT)</td></tr>
+            </table>
+            <p>Please take note and follow up if necessary.</p>
+            <p><i>This is an auto-generated email from CMS. Please do not reply to this email.</i></p>
+        </body></html>";
+
+        var ccString = ccList.Any() ? string.Join(",", ccList) : null;
+        foreach (var recipient in toRecipients)
+        {
+            await _extendedEmailSender.SendEmailAsync("nurul-auni.azis@vitrox.com", subject, htmlBody, "nurul-auni.azis@vitrox.com");
+        }
+    }
+
+    private async Task CancelUnenroll()
+    {
+        unenrollTarget = null;
+        await confirmUnenrollDialog.HideAsync();
+    }
+
+    public class OfferedCourseRow
+    {
+        public int CourseId { get; set; }
+        public string CourseCode { get; set; } = "";
+        public string CourseName { get; set; } = "";
+        public int CreditHour { get; set; }
+    }
+}

@@ -1,0 +1,1444 @@
+﻿@page "/tktticketupsert/create"
+@page "/tktticketupsert/edit/{id:int}"
+@inject ITktTicketRepository _tktTicketRepository
+@inject ITktCategoryRepository _tktCategoryRepository
+@inject ITktTicketUpdateRepository _tktTicketUpdateRepository
+@inject IStudentAccommodationRepository _studentAccommodationRepository
+@inject IAccommodationRepository _accommodationRepository
+@inject IStudentRepository _studentRepository
+@inject IUserRepository _userRepository
+@inject IFileStorageRepository _fileStorageRepository
+@inject IEmailSender _emailSender
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.Identity.UI.Services
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@inject IJSRuntime _jsRuntime
+@using CMS_Common
+@using System.Linq
+@using System.Text.RegularExpressions;
+
+
+@attribute [Authorize(Roles = "SystemAdmin, Student")]
+
+<div class="row my-2" style="max-width:1100px">
+    <h3 class="card-title text-primary mb-3 ml-3">Raise a New Ticket: </h3>
+    @if (showAdminComponents)
+    {
+        <p style="font-size:90%; color:Dimgrey;"><b>Reminder: </b>Please <b> Close</b> the ticket under <b>Status</b> once it is completed! </p>
+    }
+    <hr />
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="CurrentTicket" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+                <div class="container-fluid">
+                    <div class="row">
+                        <div class="col-md-8">
+                            <span class="label.e-float-text" style="color:red;"><b>*</b></span>
+                            <span class="label.e-float-text" style="color:Dimgrey;"><b>Ticket Title:</b></span><br />
+                            <SfTextBox Placeholder="Provide a simple title. . .  (5-100 characters)"
+                                       FloatLabelType="@FloatLabelType.Never"
+                                       ShowClearButton=true
+                                       @bind-Value="@CurrentTicket.Title"
+                                       Enabled=editableOnCreate>
+                            </SfTextBox>
+                            <ValidationMessage For="() => CurrentTicket.Title"></ValidationMessage>
+                        </div>
+
+                        <div class="col-md-4">
+                            <span class="label.e-float-text" style="color:Dimgrey;"><b>Priority:</b></span><br />
+                            <SfDropDownList TItem="Priority" TValue="int?"
+                                            ID="PriorityId"
+                                            Placeholder="Select Priority"
+                                            DataSource="@Priorities"
+                                            @bind-Value="@CurrentTicket.Priority"
+                                            Enabled=editableOnCreate
+                                            FloatLabelType="@FloatLabelType.Never">
+                                <DropDownListFieldSettings Text="PriorityName" Value="PriorityId"></DropDownListFieldSettings>
+                            </SfDropDownList>
+                            <ValidationMessage For="() => CurrentTicket.Priority"></ValidationMessage>
+                        </div>
+
+                    </div><br>
+
+                    <div class="row">
+                        <div class="col-md-4">
+                            <span class="label.e-float-text" style="color:red;"><b>*</b></span>
+                            <span class="label.e-float-text" style="color:Dimgrey;"><b>Category:</b></span>
+                            <SfDropDownList Placeholder="            -----   Select a category   -----"
+                                            @bind-value="@CurrentTicket.TktCategoryId"
+                                            FloatLabelType="@FloatLabelType.Never"
+                                            ID="TktCategoryId"
+                                            AllowFiltering="false"
+                                            DataSource="tktCategoryLookupData"
+                                            TItem="TktCategoryLookup"
+                                            TValue="int"
+                                            Enabled=editableOnCreate>
+                                <DropDownListFieldSettings Text="Name"
+                                                           Value="TktCategoryId">
+                                </DropDownListFieldSettings>
+                                @*<DropDownListEvents ></DropDownListEvents>*@
+                            </SfDropDownList>
+                            <ValidationMessage For="() => CurrentTicket.TktCategoryId"></ValidationMessage>
+                        </div>
+
+                        <div class="col-md-4">
+                            <span class="label.e-float-text" style="color:Dimgrey;"><b>Status:</b></span>
+                            <InputSelect @bind-Value="CurrentTicket.Status" class="form-select" disabled="@editableWhenNotClosed2">
+                                <option value="Open" selected>Open</option>
+                                <option value="Pending"> Pending </option>
+                                <option value="Closed">Closed</option>
+                                <option value="Withdrawn" disabled="disabled">Withdrawn</option>
+                            </InputSelect>
+                        </div>
+
+                        <div class="col-md-4">
+                            <span class="label.e-float-text" style="color:Dimgrey;"><b>Next Action By:</b></span>
+                            <SfDatePicker TValue="DateTime?"
+                                          Placeholder="Next action by"
+                                          FloatLabelType="@FloatLabelType.Never"
+                                          Format="d/M/yyyy h:mm tt"
+                                          Start="@CalendarView.Decade"
+                            @bind-Value="@CurrentTicket.DateOfNextAction"
+                                          Enabled="editableWhenNotClosed">
+                            </SfDatePicker>
+                            <ValidationMessage For="() => CurrentTicket.DateOfNextAction"></ValidationMessage>
+                        </div>
+                    </div><br>
+
+                    @if (showWithdrawalReason)
+                    {
+                        <div class="row">
+                            <div class="col-md-12">
+                                <span class="label.e-float-text" style="color:Dimgrey;"><b>Reason of Withdrawal:</b></span><br />
+                                <SfTextBox Placeholder="Reason of Withdrawal..."
+                                           FloatLabelType="@FloatLabelType.Never"
+                                           Value="@CurrentTicket.Remarks"
+                                           Enabled=editableOnCreate>
+                                </SfTextBox>
+                            </div>
+                        </div>
+                        <br>
+                    }
+
+                    @if (CurrentTicket.TktCategoryId == 9)
+                    {
+                        <div class="row">
+                            <div class="col-md-6">
+                                <span class="label.e-float-text" style="color:Dimgrey;"><b>Location</b></span><br />
+                                <SfTextBox Placeholder="Location"
+                                           FloatLabelType="@FloatLabelType.Never"
+                                           Value="@BuildingUnit"
+                                           Enabled=editableOnCreate>
+                                </SfTextBox>
+                            </div>
+                        </div>
+                        <br>
+                    }
+
+                    <div class="row">
+                        <div class="col-md-12">
+                            <div class="multiline">
+                                <span class="label.e-float-text" style="color:red;"><b>*</b></span>
+                                <span class="label.e-float-text" style="color:Dimgrey;"><b>Description:</b></span><br />
+                                <SfTextBox CssClass="multiline" Multiline=true
+                                           Placeholder="Describe your situation here. . .  (10-2000 characters)"
+                                           FloatLabelType="@FloatLabelType.Never"
+                                           ShowClearButton=true
+                                           @bind-value="@CurrentTicket.Description"
+                                           Enabled=editableOnCreate>
+                                </SfTextBox>
+                                <ValidationMessage For="() => CurrentTicket.Description"></ValidationMessage>
+                            </div>
+                        </div>
+                    </div>
+
+                    <br><br>
+
+                    <div class="row">
+                        <div class="col-md-4">
+                            <span class="label.e-float-text" style="color:Dimgrey;"><b>Created By:</b></span><br />
+                            <SfTextBox Placeholder="Name"
+                                       FloatLabelType="@FloatLabelType.Never"
+                                       @bind-Value="@CreatedByUserDerivedName"
+                                       Readonly=true
+                                       Enabled=false>
+                            </SfTextBox>
+                        </div>
+
+                        <div class="col-md-4">
+                            <span class="label.e-float-text" style="color:Dimgrey;"><b>Created On:</b></span><br />
+                            <SfDateTimePicker TValue="DateTime?"
+                                              Value="@CurrentTicket.CreatedDate"
+                                              Format="dd MMM yyyy, hh:mm tt"
+                                              Enabled=false>
+                            </SfDateTimePicker>
+                        </div>
+
+                        <div class="col-md-4">
+                            <span class="label.e-float-text" style="color:Dimgrey;"><b>Last Updated On:</b></span><br />
+                            <SfDateTimePicker TValue="DateTime?"
+                                              Value="@TicketUpdate.UpdatedDate"
+                                              Format="dd MMM yyyy, hh:mm tt"
+                                              Enabled=false>
+                            </SfDateTimePicker>
+                        </div>
+                    </div>
+
+                    <br>
+
+                    @if (editableOnCreate)
+                    {
+                        <!-- File Upload Button -->
+                        <div class="col-md-6">
+                            <div class="file-upload-container">
+                                <h6 class="mb-3">File Attachments (Optional, Max 3 Files)</h6>
+                                <p class="text-muted small mb-3">
+                                    Max file size: 2MB<br>
+                                    Accepted formats: .jpg, .jpeg, .png, .gif, .pdf, .doc, .docx, .xls, .xlsx, .ppt, .pptx, .txt, .rtf
+                                </p>
+                                @for (int i = 0; i < 3; i++)
+                                {
+                                    int index = i;
+                                    <div class="file-upload-item mb-3">
+                                        <label for="@($"file-upload-{index}")" class="btn btn-outline-primary me-2">
+                                            Upload File @(index + 1)
+                                        </label>
+                                        <InputFile id="@($"file-upload-{index}")" hidden disabled="@editableOnCreate2" OnChange="@(e => LoadFile(e, index))" accept=".jpeg,.jpg,.png,.gif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.rtf" />
+                                        @if (!string.IsNullOrEmpty(FileNames[index]))
+                                        {
+                                            <span class="selected-file-name">@FileNames[index]</span>
+                                            <button type="button" class="btn btn-sm btn-outline-danger ms-2" @onclick="@(() => RemoveFile(index))">
+                                                X
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">No file selected</span>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    <!-- FILE UPLOAD GRID (START) -->
+
+                    @*<SfGrid @ref="FileGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                            DataSource="FileData">
+
+                        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal"
+                                          AllowAdding="false"
+                                          AllowEditing="false"
+                                          AllowDeleting="true">
+                        </GridEditSettings>
+
+                        <GridEvents OnActionBegin="ActionBeginHandler"
+                                    CommandClicked="OnCommandClicked"
+                                    TValue="TktFileStorageDTO">
+                        </GridEvents>
+
+                        <GridColumns>
+                            <GridColumn IsPrimaryKey="true"
+                                        Visible="false"
+                                        AllowAdding="false"
+                                        Field=@nameof(TktFileStorageDTO.Id)
+                                        HeaderText="ID" Width="80">
+                            </GridColumn>
+
+                            <GridColumn HeaderText="File Attachments" Field="@nameof(TktFileStorageDTO.FileName)"></GridColumn>
+
+                            <GridColumn HeaderText="View" Width="160">
+                                <GridCommandColumns>
+                                    <GridCommandColumn ButtonOption="@(
+                                                new CommandButtonOptions() { Content = " ", IconCss = "e-icons e-eye", CssClass = "e-flat" })">
+                                    </GridCommandColumn>
+                                </GridCommandColumns>
+                            </GridColumn>
+                        </GridColumns>
+                    </SfGrid>*@
+
+                    <!-- Buttons -->
+                    <br><br>
+                    <div class="row">
+                        <div class="form-group py-2">
+                            <div class="row">
+                                <div class="col-sm-12 col-md-auto">
+                                    <!-- Return Button -->
+                                    <SfButton Type="button"
+                                              @onclick="@NavigateBackToList"
+                                              CssClass="e-primary mb-2">
+                                        Return
+                                    </SfButton>
+                                </div>
+
+                                @if (CurrentTicket.IsClosed == false)
+                                {
+                                    @if (showStudentComponent)
+                                    {
+                                        <div class="col-sm-12 col-md-auto">
+                                            <SfButton Content="@SubmitOrUpdateCaption"
+                                                    CssClass="e-success mb-2"  
+                                                    Type="button"
+                                                    @onclick="@onSubmitOrUpdateButtonClick">
+                                            </SfButton>
+                                        </div>
+
+                                        <div class="col-11">
+                                            <SfDialog Width="500px" IsModal="true" ShowCloseIcon="true" @bind-Visible="showSubmitConfirmationDialog">
+                                                @if (CurrentTicket.Id == 0)
+                                                {
+                                                    <DialogTemplates>
+                                                        <Header>
+                                                            Raise a ticket:
+                                                        </Header>
+                                                        <Content>
+                                                            Click "OK" to submit your ticket.
+                                                        </Content>
+                                                    </DialogTemplates>
+                                                }
+                                                @if (CurrentTicket.Id != 0)
+                                                {
+                                                    <DialogTemplates>
+                                                        <Header>
+                                                            Update Ticket:
+                                                        </Header>
+                                                        <Content>
+                                                            Click "OK" to Update the ticket.
+                                                        </Content>
+                                                    </DialogTemplates>
+                                                }
+
+                                                <DialogButtons>
+                                                    <DialogButton Content="Ok"
+                                                    @onclick="@SubmitUpdateValidation">
+                                                    </DialogButton>
+                                                    <DialogButton Content="Cancel"
+                                                    @onclick="@closeSubmitorUpdateConfirmationDialog">
+                                                    </DialogButton>
+                                                </DialogButtons>
+                                            </SfDialog>
+                                        </div>
+                                    }
+                                }
+
+                                @if (showWithdrawButton)
+                                {
+                                    <div class="col-11">
+                                        <div class="col-sm-12 col-md-auto">
+                                            <SfButton Content="Withdraw"
+                                                      Type="button"
+                                            @onclick="@onWithdrawButtonClick"
+                                                      CssClass="e-danger">
+                                            </SfButton>
+                                        </div>
+
+                                        <SfDialog Width="500px" IsModal="true" ShowCloseIcon="true" @bind-Visible="showWithdrawDialog">
+                                            <DialogTemplates>
+                                                <Header>
+                                                    <span class="label.e-float-text" style="color:red;"><b>*</b></span>
+                                                    Withdraw ticket:
+                                                </Header>
+                                                <Content>
+                                                    <SfTextBox Placeholder="Provide a  short reason... (Please enter 10 to 200 Characters)"
+                                                               FloatLabelType="@FloatLabelType.Never"
+                                                               @bind-value="@CurrentTicket.Remarks"
+                                                               Multiline=true
+                                                               ShowClearButton=true>
+                                                    </SfTextBox>
+                                                </Content>
+                                            </DialogTemplates>
+                                            <ValidationMessage For="() => CurrentTicket.Remarks"></ValidationMessage>
+
+                                            <DialogButtons>
+                                                <DialogButton Content="Submit"
+                                                @onclick="@statusChangeToWithdraw">
+                                                </DialogButton>
+                                                <DialogButton Content="Cancel"
+                                                @onclick="@closeWithdrawDialog">
+                                                </DialogButton>
+                                            </DialogButtons>
+                                        </SfDialog>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </EditForm>
+
+            <!-- UPDATES GRID -->
+            @*@if (ShowUpdateGrid)
+            {
+                <br />
+                <br />
+                <div class="container-fluid">
+                    <hr>
+                    <h3>Updates:</h3>
+                    <br>
+
+                    @if (showAdminComponents) //Add Update 
+                    {
+                        <div class="mb-2">
+                            <SfButton Content="Add Update" CssClass="e-success" IconCss="e-icons e-plus" @onclick="onAddUpdateClick"></SfButton>
+                        </div>    
+                    
+
+                        <SfDialog @bind-Visible="showUpdateDialog" Width="800px" ShowCloseIcon="true" IsModal="true">
+                            <DialogTemplates>
+                                <Header>
+                                    <h2>Add New Update:</h2>
+                                </Header>
+                                <Content>
+                                    <div class="control-section resize">
+                                        <SfRichTextEditor ID="Description"
+                                                            @bind-Value="@TicketUpdate.Description"
+                                                            Placeholder="Insert updates here (Minimum 5 characters)"
+                                                            EnableResize="true"
+                                                            ShowCharCount="true"
+                                                            Enabled="true"
+                                                            Width="100%">
+                                        <RichTextEditorToolbarSettings Items="@sfRichTextToolbar" EnableFloating="false">
+                                            </RichTextEditorToolbarSettings>
+                                        </SfRichTextEditor>
+                                    </div>
+
+                                    <div class="row">
+                                        <div class="col-md-4">
+                                            <span class="label.e-float-text" style="color:Dimgrey;"><b>Created By:</b></span><br />
+                                            <SfTextBox Placeholder="Name"
+                                                       FloatLabelType="@FloatLabelType.Never"
+                                                        @bind-Value="@CreatedByUserDerivedName"
+                                                       Readonly=true
+                                                       Enabled=false>
+                                            </SfTextBox>
+                                        </div>
+
+                                        <div class="col-md-4">
+                                            <span class="label.e-float-text" style="color:Dimgrey;"><b>Updated On:</b></span><br />
+                                            <SfDateTimePicker TValue="DateTime?"
+                                                              Value="@TicketUpdate.CreatedDate"
+                                                              Format="d/M/yyyy h:mm tt"
+                                                              Enabled=false>
+                                            </SfDateTimePicker>
+                                        </div>
+                                    </div>
+                                </Content>
+                            </DialogTemplates>
+
+                            <DialogButtons>
+                                <DialogButton Content="Submit"
+                                    @onclick="@AddUpdateRecord">
+                                </DialogButton>
+                                <DialogButton Content="Cancel"
+                                    @onclick="@closeUpdateDialog">
+                                </DialogButton>
+                            </DialogButtons>
+                        </SfDialog>
+                        <br />
+                    }
+
+                    <SfGrid @ref="SfUpdateGrid" AllowExcelExport="true"
+                            AllowPdfExport="true"
+                            AllowSorting="false"
+                            DataSource="updateData"
+                            >
+
+                        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal"
+                                          AllowAdding="showAdminComponents"
+                                          AllowEditing="showOnlySystemAdminComponents"
+                                          AllowDeleting="showOnlySystemAdminComponents">
+
+                            <HeaderTemplate>
+                                <span>@(GetDialogHeaderText(context as TktTicketUpdateDTO))</span>
+                            </HeaderTemplate>
+
+                            <FooterTemplate>
+                                <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                                <SfButton OnClick="@Cancel">Cancel</SfButton>
+                            </FooterTemplate>
+                        </GridEditSettings>
+
+                        <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                                    CommandClicked="OnCommandClicked"
+                                    OnToolbarClick="ToolbarBtnClickHandler"
+                                    OnActionBegin="ActionBeginHandler"
+                                    OnActionComplete="ActionCompleteHandler"
+                                    RowSelected="RowSelectHandler"
+                                    TValue="TktTicketUpdateDTO">
+                        </GridEvents>
+
+                        <GridColumns>
+                            <GridColumn Field=@nameof(TktTicketDTO.Id) HeaderText="ID"
+                                        IsPrimaryKey="true"
+                                        Visible="false"
+                                        AllowAdding="false">
+                            </GridColumn>
+
+                            <GridColumn HeaderText="No." Type="ColumnType.Number"
+                                        AllowFiltering="false"
+                                        AllowEditing="false"
+                                        AllowSorting="false"
+                                        TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"
+                                        Width="5%">
+                                <Template>
+                                    @{
+                                        var rowNumber = GetRowCounter(context as TktTicketUpdateDTO);
+                                        <text>@rowNumber</text>
+                                    }
+                                </Template>
+                            </GridColumn>
+
+                            <GridForeignColumn HeaderText="Updated by"
+                                               TValue="UserLookup"
+                                               Field="@nameof(TktTicketUpdateDTO.CreatedByUserId)"
+                                               ForeignDataSource="UserIdEmailLookup"
+                                               ForeignKeyValue="Email"
+                                               Width="18%">
+                                <EditTemplate>
+                                    <SfDropDownList @bind-value="@((context as TktTicketUpdateDTO).CreatedByUserId)"
+                                                    Enabled="false"
+                                                    ID="CreatedByUserId"
+                                                    AllowFiltering="true"
+                                                    DataSource="UserIdEmailLookup"
+                                                    TItem="UserLookup"
+                                                    TValue="Guid?">
+                                        <DropDownListFieldSettings Text="Email"
+                                                                   Value="CreatedByUserId">
+                                        </DropDownListFieldSettings>
+                                    </SfDropDownList>
+                                </EditTemplate>
+                            </GridForeignColumn>
+
+                            <GridColumn Field=@nameof(TktTicketUpdateDTO.Description)
+                                        HeaderText="Description"
+                                        DisableHtmlEncode="false"
+                                        Width="45%">
+                                <Template>
+                                    @{
+                                        var description = (context as TktTicketUpdateDTO).Description;
+                                    }
+                                    <div style="white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word;">
+                                        @((MarkupString)description)
+                                    </div>
+                                </Template>
+                                <EditTemplate>
+                                    <div class="control-section resize">
+                                        <SfRichTextEditor ID="Description"
+                                                          @bind-value="@((context as TktTicketUpdateDTO).Description)"
+                                                          Placeholder="Insert updates here"
+                                                          EnableResize="false"
+                                                          ShowCharCount="true"
+                                                          Height="300px"
+                                                          Width="100%">
+                                            <RichTextEditorToolbarSettings Items="@sfRichTextToolbar">
+                                            </RichTextEditorToolbarSettings>
+                                        </SfRichTextEditor>
+                                        <ValidationMessage For="() => (context as TktTicketUpdateDTO).Description"></ValidationMessage>
+                                    </div>
+                                </EditTemplate>
+                            </GridColumn>
+
+
+                            <GridColumn HeaderText="Updated on" Field=@nameof(TktTicketUpdateDTO.UpdatedDate)
+                                        Width="12%" Format="d/M/yyyy h:mm tt">
+                                <EditTemplate>
+                                    <SfDatePicker TValue="DateTime?"
+                                                  @bind-Value="@((context as TktTicketUpdateDTO).UpdatedDate)"
+                                                  FloatLabelType="@FloatLabelType.Auto"
+                                                  Format="d/M/yyyy h:mm tt"
+                                                  Start="@CalendarView.Year"
+                                                  Enabled="false"
+                                                  Readonly="true">
+                                    </SfDatePicker>
+                                    <ValidationMessage For="() => (context as TktTicketUpdateDTO).UpdatedDate"></ValidationMessage>
+                                </EditTemplate>
+                            </GridColumn>
+                        </GridColumns>
+
+                        <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+                    </SfGrid>
+                </div>
+            }*@
+            <br />
+
+            <br />
+
+            <br />
+        }
+    </div>
+</div>
+
+<head>
+    <style>
+
+        .multiline {
+            width: 100%;
+            height: 300px;
+            resize: none;
+        }
+
+        .e-richtexteditor {
+            width: 100%;
+        @*min-width: 200px;*@ min-height: 300px;
+            max-height: 600px;
+        }
+
+        .control-section.resize .e-popup.e-popup-open.e-dialog {
+            max-height: 500px !important;
+            max-width: 100%;
+        }
+
+        /* File Upload */
+        .file-upload-container {
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 15px;
+            background-color: #f8f9fa;
+        }
+        .file-upload-item {
+            display: flex;
+            align-items: center;
+        }
+        .selected-file-name {
+            max-width: 200px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+
+
+@code {
+
+    #region ======= DECLARATIONS ===========
+    [Parameter]
+    public int Id { get; set; }
+    private string CreatedByUserDerivedName = "";
+
+    //Grid
+    private IEnumerable<TktCategoryLookup> tktCategoryLookupData { get; set; }
+    private TktTicketDTO CurrentTicket = new TktTicketDTO();
+    private IEnumerable<AccommodationDTO> Accommodation { get; set; }
+    private StudentAccommodationDTO StudentAccommodation = new StudentAccommodationDTO();
+    private StudentDTO Student = new StudentDTO();
+
+    //Page Components
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+    private bool ShowUpdateGrid = false; //Show update Grid if Update mode
+    private string ActionTitle { get; set; } = "Create"; //set title as create or view+update
+    private string SubmitOrUpdateCaption { get; set; } = "Submit"; //button
+
+    //Components
+    private string StudentEmail { get; set; }
+    private string BuildingUnit { get; set; }
+    private string UpdateDescription { get; set; }
+    private DateTime currentTime = DateTime.UtcNow.AddHours(8);
+
+
+    //Authorisation
+    private bool editableOnCreate = true; //set editable when create, non-editable when update
+    private bool editableOnCreate2 = false; //set editable when create, non-editable when update (for file-upload)
+    private bool editableWhenNotClosed = true; //Only editable if ticket is open
+    private bool editableWhenNotClosed2 = false; // used for Status selection authority, default: disabled=false
+    private bool showAdminComponents = true; //show components/ allow edit for admin, hide from students, eg. FileUploads Grid
+    private bool showOnlySystemAdminComponents = false; //show components for System admin only
+    private bool showStudentComponent = true; //show component for student when create, hide when edit
+
+    //Withdraw Tickets
+    private bool showWithdrawButton = false; //show the withdraw button for student, hide when closed
+    private bool showWithdrawDialog = false; //Pop the dialog when click Withdraw button
+    private bool showSubmitConfirmationDialog = false; //Pop dialog for submit confirmation
+    private bool showWithdrawalReason = false; //Only show if the with status is withdraw
+
+    //Priority
+    public class Priority
+    {
+        public int PriorityId { get; set; }
+        public string PriorityName { get; set; }
+    }
+    IEnumerable<Priority> Priorities = new[]
+    {
+        new Priority() { PriorityId = 1, PriorityName = "High" },
+        new Priority() { PriorityId = 2, PriorityName = "Medium" },
+        new Priority() { PriorityId = 3, PriorityName = "Low" }
+    };
+
+
+    private IEnumerable<int> priorityList = new List<int>()
+    {
+        1,
+        2,
+        3
+    };
+
+    private string CMSLink = "https://vacms.azurewebsites.net/";
+    private string CMSTicketLink_Student = "https://vacms.azurewebsites.net/tktticketstudentlist";
+    private string CMSTicketLink_Admin = "https://vacms.azurewebsites.net/tktticketadminlist";
+
+    private async Task NavigateBackToList()
+    {
+        var authState = await AuthenticationState; //Check if the user is student
+        if (authState.User.IsInRole("Student"))
+        {
+            _navigationManager.NavigateTo("tktticketstudentlist");
+        }
+        else
+        {
+            _navigationManager.NavigateTo("tktticketadminlist");
+        }
+
+        IsLoading = false;
+        VisibleProp = false;
+
+        StateHasChanged();
+    }
+
+    private async Task NavigateBackToList2(int ticketId)
+    {
+        var authState = await AuthenticationState; //Check if the user is student
+        if (authState.User.IsInRole("Student"))
+        {
+            _navigationManager.NavigateTo($"/tktticket/details/{ticketId}");
+        }
+        else
+        {
+            _navigationManager.NavigateTo("tktticketadminlist");
+        }
+        IsLoading = false;
+        VisibleProp = false;
+        StateHasChanged();
+    }
+
+    #endregion ======= DECLARATIONS =========
+
+    #region ======= VALIDATION =========
+    private async void onSubmitOrUpdateButtonClick()
+    {
+        showSubmitConfirmationDialog = true;
+    }
+
+    private async void closeSubmitorUpdateConfirmationDialog()
+    {
+        showSubmitConfirmationDialog = false;
+    }
+
+    private async Task SubmitUpdateValidation()
+    {
+        //custom upsert validation needed due to confirmation dialog overrides EditForm
+        if (CurrentTicket.Title == null)
+        {
+            await _jsRuntime.ToastrError("Title cannot be empty!");
+        }
+        else if (CurrentTicket.Title.Length < 5)
+        {
+            await _jsRuntime.ToastrError("Title must be at least 5 characters!");
+        }
+        else if (CurrentTicket.Title.Length > 100)
+        {
+            await _jsRuntime.ToastrError("Title cannot be more than 100 characters!");
+        }
+        else if (CurrentTicket.Description == null)
+        {
+            await _jsRuntime.ToastrError("Description cannot be empty!");
+        }
+        else if (CurrentTicket.Description.Length < 10)
+        {
+            await _jsRuntime.ToastrError("Description must be at least 10 characters!");
+        }
+        else if (CurrentTicket.Description.Length > 2000)
+        {
+            await _jsRuntime.ToastrError("Description cannot be more than 2000 characters!");
+        }
+        else if (CurrentTicket.TktCategoryId == 0)
+        {
+            await _jsRuntime.ToastrError("Please choose a category!");
+        }
+        else
+        {
+            await UpsertRecord();
+        }
+        showSubmitConfirmationDialog = false;
+    }
+    #endregion ======= VALIDATION =========
+
+    #region ======= WITHDRAW TICKET =========
+    private async void closeWithdrawDialog()
+    {
+        showWithdrawDialog = false;
+    }
+
+    private async void onWithdrawButtonClick()
+    {
+        showWithdrawDialog = true;
+    }
+
+    private async Task statusChangeToWithdraw()
+    {
+        if (CurrentTicket.Remarks == null)
+        {
+            await _jsRuntime.ToastrError("Reason of withdrawal cannot be empty!");
+        }
+        else if ((CurrentTicket.Remarks.Length < 10) || (CurrentTicket.Remarks.Length > 200))
+        {
+            await _jsRuntime.ToastrError("Reason of withdrawal must be within 10 to 200 characters!");
+        }
+        else
+        {
+            CurrentTicket.Status = "Withdrawn";
+            CurrentTicket.IsClosed = true;
+            showWithdrawDialog = false;
+
+            await _tktTicketRepository.Update(CurrentTicket);
+            await _jsRuntime.ToastrSuccess("Ticket Withdrawn successfully.");
+
+
+            SfUpdateGrid?.Refresh();
+
+            IsLoading = false;
+
+            StateHasChanged();
+
+            NavigateBackToList();
+        }
+    }
+    #endregion ======= WITHDRAW TICKET =========
+
+    #region ========== GRID CRUD LOGIC ===============
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        await GetCurrentUser();
+
+        await GetCurrentAndAllUsers();
+
+        await LoadRecord();
+
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+
+    private async Task LoadRecord() //decides if user wants to update or create a new ticket, and ShowFollowUp Grid
+    {
+        IsLoading = true;
+
+        StateHasChanged();
+
+        tktCategoryLookupData = await _tktCategoryRepository.GetLookup();
+        var authState = await AuthenticationState; //Check if the user is student
+
+        if (Id != 0) // updating a ticket, id already exist
+        {
+
+            ActionTitle = "Follow Up";
+            SubmitOrUpdateCaption = "Update";
+            CurrentTicket = await _tktTicketRepository.GetById(Id);
+
+            if (CurrentTicket.TktCategoryId == 9)
+            {
+                StudentEmail = await _userRepository.GetEmail(CurrentTicket.RaisedByUserId.Value);
+                Student = await _studentRepository.GetByStudentVitroxEmail(StudentEmail);
+                StudentAccommodation = await _studentAccommodationRepository.GetByStudentId(Student.Id);
+                Accommodation = await _accommodationRepository.GetBuildingUnitById(StudentAccommodation.AccommodationId);
+                BuildingUnit = Accommodation.Select(x => x.BuildingUnit).FirstOrDefault();
+            }
+
+            //get the derived name instead of id of createdByUserId
+            CreatedByUserDerivedName = await _userRepository.GetDerivedName(CurrentTicket.RaisedByUserId.Value);
+            CreatedByUserDerivedName = Regex.Replace(CreatedByUserDerivedName, ",", "");
+
+            if (authState.User.IsInRole("Student"))
+            {
+                showStudentComponent = false;
+                ActionTitle = "Updates";
+
+                if (CurrentTicket.IsClosed == false) //if user=student && ticket is closed, hide withdraw button
+                {
+                    showWithdrawButton = true;
+                }
+            }
+
+            if (CurrentTicket.IsClosed == true || authState.User.IsInRole("Student"))
+            {
+                editableWhenNotClosed = false;
+                editableWhenNotClosed2 = true;
+            }
+
+            if (CurrentTicket.Status == "Withdrawn")
+            {
+                showWithdrawalReason = true;
+            }
+
+            ShowUpdateGrid = true;
+            editableOnCreate = false;
+            editableOnCreate2 = true;
+
+            await LoadFileGridData();
+        }
+        else // creating a new ticket, id = 0
+        {
+            if (authState.User.IsInRole("Student"))
+            {
+                editableWhenNotClosed = false;
+                editableWhenNotClosed2 = true;
+            }
+
+            CurrentTicket.RaisedByUserId = currentUserId;
+
+            ShowUpdateGrid = false;
+        }
+
+
+        await LoadUpdateGridData();
+        SfUpdateGrid?.Refresh();
+
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+
+    private async Task TicketStatusHandler()
+    {
+        if (CurrentTicket.Status == "Closed" /*|| Ticket.Status == "Withdrawn"*/)
+        {
+            CurrentTicket.IsClosed = true;
+        }
+        else
+        {
+            CurrentTicket.IsClosed = false;
+        }
+
+        var assignedUser = await _tktCategoryRepository.GetById(CurrentTicket.TktCategoryId);
+        CurrentTicket.AssignedToUserId = assignedUser.AspNetUserId_PIC;
+        StateHasChanged();
+
+    }
+
+    private async Task UpsertRecord()
+    {
+        await TicketStatusHandler();
+
+        if (CurrentTicket.Id == 0) // create new ticket
+        {
+            CurrentTicket.TktRefNum = await GenerateTktRefNum(CurrentTicket.TktCategoryId);
+
+            // Create the ticket with TktRefNum already set
+            CurrentTicket.CreatedDate = currentTime;
+            CurrentTicket.UpdatedDate = currentTime;
+            CurrentTicket = await _tktTicketRepository.Create(CurrentTicket);
+            Id = CurrentTicket.Id;
+            
+            await UploadFiles();
+            await ResetSelectedFiles();
+            await _jsRuntime.ToastrSuccess("Ticket created successfully.");
+            IsLoading = true;
+            VisibleProp = true;
+            StateHasChanged();
+
+            _ = SendTicketEmail(isNewTicket: true); // Not awaiting email, to direct navigate
+
+            await NavigateBackToList2(CurrentTicket.Id);
+        }
+        else
+        {
+            await _tktTicketRepository.Update(CurrentTicket);
+            await _jsRuntime.ToastrSuccess("Ticket updated successfully.");
+            StateHasChanged();
+            await SendTicketEmail(isNewTicket: false);
+        }
+    }
+
+    private async Task<string> GenerateTktRefNum(int categoryId)
+    {
+        var TktCategory = await _tktCategoryRepository.GetById(categoryId);
+        string tktCategory_ShortName = TktCategory?.ShortName ?? "UNK"; // Default to "UNK" if ShortName is null
+
+        
+        string createdDate = currentTime.ToString("ddMMyyyyHHmm");
+
+        int tempId = await _tktTicketRepository.GetNextId();
+        return $"{tktCategory_ShortName}_{createdDate}_{tempId}";
+    }
+
+    private async Task SendTicketEmail(bool isNewTicket)
+    {
+        string email, subject, body;
+
+                    //await _fileStorageRepository.UploadToAzure_ModifiedName(SelectedFiles[i], newFileName);
+                    //tktFile.FileName = newFileName;
+
+
+        if (isNewTicket)
+        {
+            email = await _userRepository.GetEmail(CurrentTicket.AssignedToUserId.Value);
+            subject = "[CMS]: New Ticket Raised";
+            body = $"A new ticket categorized as {CurrentTicket.TktCategory} has been created and assigned to you. Please visit the <a href='{CMSTicketLink_Admin}'>CMS portal</a> to review and take the necessary actions.";
+        }
+        else
+        {
+            email = await _userRepository.GetEmail(CurrentTicket.RaisedByUserId.Value);
+            subject = "[CMS]: Ticket Updated";
+            body = $"An update has been made to your ticket titled <i><b>{CurrentTicket.Title}</b></i>. Please visit the <a href='{CMSTicketLink_Student}'>CMS portal</a> to view the details and any further instructions.";
+        }
+
+        body += "<br><br><i> This is an auto generated email. Please do not reply to this email.</i>";
+
+        await _emailSender.SendEmailAsync(email, subject, body);
+    }
+
+    #endregion ========== GRID CRUD LOGIC ===============
+
+    #region ============ FILE UPLOAD ==============
+    private TktFileStorageDTO TktFile = new TktFileStorageDTO();
+    public IEnumerable<TktFileStorageDTO> FileData { get; set; } = new List<TktFileStorageDTO>();
+    public SfGrid<TktFileStorageDTO> FileGrid;
+
+    public string Azure_FileURL { get; set; } = "";
+    private string[] FileNames = new string[3];
+    private IBrowserFile[] SelectedFiles = new IBrowserFile[3];
+
+    public async Task LoadFileGridData()
+    {
+        if (Id != 0)
+        {
+            FileData = await _fileStorageRepository.GetAllFileWithTicketId(Id);  //here studentId is actually TicketId
+        }
+    }
+
+    private async Task LoadFile(InputFileChangeEventArgs e, int index)
+    {
+        var file = e.File;
+        System.IO.FileInfo fileInfo = new System.IO.FileInfo(file.Name);
+
+        if (file.Size > 2000000) //5mb
+        {
+            await _jsRuntime.ToastrError("File exceeds size limit of 2MB");
+        }
+        else if (!new[] { ".jpg", ".jpeg", ".png", ".gif", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".rtf", ".odt", ".ods", ".odp" }.Contains(fileInfo.Extension.ToLower()))
+        {
+            await _jsRuntime.ToastrError("Invalid file format!");
+        }
+        else //file correct
+        {
+            FileNames[index] = file.Name;
+            SelectedFiles[index] = file;
+            StateHasChanged();
+        }
+    }
+
+    private async Task UploadFiles()
+    {
+        for (int i = 0; i < SelectedFiles.Length; i++)
+        {
+            if (SelectedFiles[i] != null)
+            {
+                var tktFile = new TktFileStorageDTO
+                    {
+                        TicketId = CurrentTicket.Id,
+                        CreatedByUserId = currentUserId,
+                        FileName = FileNames[i]
+                    };
+
+                int isAvailable = FileData.Count(e => e.FileName == FileNames[i]);  
+                if (isAvailable == 0)
+                {
+                    var originalFileName = Path.GetFileNameWithoutExtension(SelectedFiles[i].Name);
+                    var fileExtension = Path.GetExtension(SelectedFiles[i].Name);
+                    var newFileName = $"{CurrentTicket.TktRefNum}_F{i + 1}{fileExtension}";
+
+                    await _fileStorageRepository.UploadToAzure_ModifiedName(SelectedFiles[i], newFileName);
+                    tktFile.FileName = newFileName;
+
+                    await _fileStorageRepository.CreateTkt(tktFile);
+                    await _jsRuntime.ToastrSuccess($"File {i + 1} uploaded");
+                }
+                else
+                {
+                    await _jsRuntime.ToastrError($"Duplicate file name for File {i + 1}.");
+                }
+            }
+        }
+    }
+
+    private async Task ResetSelectedFiles()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            SelectedFiles[i] = null;
+            FileNames[i] = null;
+        }
+        StateHasChanged();
+    }
+
+    private void RemoveFile(int index)
+    {
+        FileNames[index] = null;
+        SelectedFiles[index] = null;
+        StateHasChanged();
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<TktFileStorageDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == " ")
+        {
+            var name = args.RowData.FileName;
+            //callfile(name);
+            Azure_FileURL = _fileStorageRepository.ShowUrlAzure(name);
+
+            await _jsRuntime.InvokeVoidAsync("open", Azure_FileURL, "_blank");
+            var newUrl = Azure_FileURL.Replace(" ", "%20");
+            Console.WriteLine(newUrl);
+        }
+    }
+    #endregion ========== FILE UPLOAD =============
+
+    #region ============= TKTUPDATE GRID ==================
+    // For TktUpdate grid
+    private SfGrid<TktTicketUpdateDTO>? SfUpdateGrid { get; set; }
+    public IEnumerable<TktTicketUpdateDTO> updateData { get; set; } //data source
+                                                                    //private TktTicketUpdateDTO Update = new TktTicketUpdateDTO();
+    private TktTicketUpdateDTO TicketUpdate = new TktTicketUpdateDTO();
+
+    //numbering system
+    public int RowCounter = 0;
+    //public async Task<int> GetRowCounter(TktTicketUpdateDTO val)
+    //{
+    //    RowCounter = updateData.IndexOf(val);
+    //    return RowCounter + 1;
+    //}
+
+    public int GetRowCounter(TktTicketUpdateDTO val)
+    {
+        int index = updateData.IndexOf(val);
+        int totalCount = updateData.Count();
+        return totalCount - index; // Gives descending order number
+    }
+
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object>
+    {
+        "Add", "Update", "Cancel", "Search","ExcelExport","PdfExport"
+        //, new ItemModel(){ Text = "XML Export", TooltipText ="Export Data to XML", PrefixIcon = "e-click", Id = "XmlExport" }
+    };
+
+    //Define SfRichTextEditor toolbar
+    public List<ToolbarItemModel> sfRichTextToolbar { get; set; } = new List<ToolbarItemModel>()
+    {
+        new ToolbarItemModel() { Command = ToolbarCommand.Bold },
+        new ToolbarItemModel() { Command = ToolbarCommand.Italic },
+        new ToolbarItemModel() { Command = ToolbarCommand.Underline },
+        new ToolbarItemModel() { Command = ToolbarCommand.Formats },
+        new ToolbarItemModel() { Command = ToolbarCommand.NumberFormatList},
+        new ToolbarItemModel() { Command = ToolbarCommand.BulletFormatList },
+        new ToolbarItemModel() { Command = ToolbarCommand.CreateTable },
+        new ToolbarItemModel() { Command = ToolbarCommand.CreateLink },
+        new ToolbarItemModel() { Command = ToolbarCommand.FullScreen }
+    };
+
+
+    private bool showUpdateButton = false; //show Add Update button for admin
+    private bool showUpdateDialog = false;
+
+    private void onAddUpdateClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        TicketUpdate = new TktTicketUpdateDTO();
+        showUpdateDialog = true;
+    }
+
+    private async void closeUpdateDialog()
+    {
+        showUpdateDialog = false;
+    }
+
+    private async Task EditableUpdateTable()
+    {
+        var authState = await AuthenticationState; //Check if the user is student
+        if (authState.User.IsInRole("Student"))
+        {
+            showAdminComponents = false;
+        }
+        if (authState.User.IsInRole("SystemAdmin"))
+        {
+            showOnlySystemAdminComponents = true;
+        }
+    }
+
+    public async Task LoadUpdateGridData()
+    {
+        await EditableUpdateTable();
+
+        if (Id != 0) //edit
+        {
+            IEnumerable<TktTicketUpdateDTO> unorderedData = await _tktTicketUpdateRepository.GetAllWithTktTicketId(Id);
+            updateData = unorderedData.OrderByDescending(o => o.UpdatedDate).ToList();
+
+            if (updateData.Count() != 0) //to prevent null exception thrown
+            {
+                //Get the latest date, to display for Last Updated
+                TicketUpdate = unorderedData.Where(x => x.TktTicketId == Id).OrderByDescending(o => o.UpdatedDate).FirstOrDefault();
+            }
+            else
+            {
+                TicketUpdate.UpdatedDate = null;
+            }
+        }
+        else //create
+        {
+            TicketUpdate.UpdatedDate = null;
+        }
+    }
+
+    public async void StatusToPendingAfterUpdate()
+    {
+        CurrentTicket.Status = "Pending";
+        await _tktTicketRepository.Update(CurrentTicket);
+        await _jsRuntime.ToastrSuccess("Ticket updated successfully.");
+
+        StateHasChanged();
+    }
+
+    private async Task AddUpdateRecord()
+    {
+        if (string.IsNullOrWhiteSpace(TicketUpdate.Description))
+        {
+            await _jsRuntime.ToastrError("Description cannot be empty!");
+            return; 
+        }
+
+        if (TicketUpdate.Description.Length < 12) // < 12 because sfrichtexteditor has p tags with 7 characters
+        {
+            await _jsRuntime.ToastrError("Description must be more than 5 characters!");
+            return; 
+        }
+
+        TicketUpdate.CreatedByUserId = currentUserId;
+
+        StatusToPendingAfterUpdate();
+
+        TicketUpdate.UpdatedDate = DateTime.UtcNow.AddHours(8);
+        TicketUpdate.CreatedDate = DateTime.UtcNow.AddHours(8);
+
+        if (TicketUpdate.TktTicketId == null && Id != 0)
+        {
+            TicketUpdate.TktTicketId = Id;
+        }
+
+        await _tktTicketUpdateRepository.Create(TicketUpdate);
+        closeUpdateDialog();
+        await LoadUpdateGridData();
+        SfUpdateGrid?.Refresh();
+    }
+
+
+
+    public async void ActionBeginHandler(ActionEventArgs<TktTicketUpdateDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.ToString() == "Add") // set default values when user add a new record.
+        {
+            args.Data.CreatedByUserId = currentUserId; // default to current user
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                StatusToPendingAfterUpdate();
+                // default values
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                args.Data.CreatedDate = DateTime.UtcNow.AddHours(8);
+
+                if (args.Data.TktTicketId == null && Id != 0)
+                {
+                    args.Data.TktTicketId = Id;
+                }
+                await _tktTicketUpdateRepository.Create(args.Data);
+                //await _tktTicketRepository.Update(args.Data);
+
+            }
+            else if (args.Action == "Edit")
+            {
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                await _tktTicketUpdateRepository.Update(args.Data);
+            }
+
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<TktTicketUpdateDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) || args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Refresh))
+        {
+            if (args.Action == "Add")
+            {
+                await LoadUpdateGridData();
+                SfUpdateGrid?.Refresh();
+            }
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfUpdateGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfUpdateGrid.ExportToPdfAsync();
+        }
+        //else if (args.Item.Id == "XmlExport")
+        //{
+        //    Console.Write("Export to Xml functionality");
+        //}
+    }
+
+
+    //-- edit delete buttons --
+    public async void OnCommandClicked(CommandClickEventArgs<TktTicketUpdateDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "O1")
+        {
+            Console.Write("Custom Operation 1");
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    //-- header caption --
+    private string GetDialogHeaderText(TktTicketUpdateDTO obj)
+    {
+        if (obj.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Issue";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {obj.Description}";
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfUpdateGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfUpdateGrid.EndEditAsync();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<TktTicketUpdateDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach (TktTicketUpdateDTO obj in addedRecords)
+        {
+            await _tktTicketUpdateRepository.Create(obj);
+        }
+        foreach (TktTicketUpdateDTO obj in updatedRecords)
+        {
+            await _tktTicketUpdateRepository.Update(obj);
+        }
+        foreach (TktTicketUpdateDTO obj in deletedRecords)
+        {
+            await _tktTicketUpdateRepository.Delete(obj.Id);
+        }
+
+    }
+    #endregion
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<TktTicketUpdateDTO> Args)
+    {
+        selectedRowData = Args.Data.Description;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _tktTicketUpdateRepository.Delete((int)selectedRowId);   // delete from appropriate repository
+        await confirmDeleteDialog.HideAsync();
+        await LoadUpdateGridData();                              // reload data for the SfGrid
+        SfUpdateGrid?.Refresh();
+        enableDeleteConfirmation = true;
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private string currentUserEmail;
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+
+    #endregion USER MANAGEMENT
+
+
+}
+

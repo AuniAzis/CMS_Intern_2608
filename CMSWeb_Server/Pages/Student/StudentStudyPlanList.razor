@@ -1,0 +1,764 @@
+@page "/student/studyplan/{StudentId:int}"
+
+@inject IJSRuntime _jsRuntime
+@inject IStudentStudyPlanRepository _studentStudyPlanRepository
+@inject IStudentRepository _studentRepository
+@inject ICourseRepository _courseRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IProgrammePlanRepository _programmePlanRepository
+@inject NavigationManager _navigationManager
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, Marketing, Counseling, HOP, HOS, TeachingAsistant")]
+
+<h3>Student Study Plan</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <!-- Student Info Card -->
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-3"><strong>Student ID:</strong> @student?.StudentNumber</div>
+                <div class="col-md-3"><strong>Name:</strong> @student?.FormalName</div>
+                <div class="col-md-3"><strong>Programme:</strong> @programmeName</div>
+                <div class="col-md-3"><strong>Study Duration:</strong> @studyDuration</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Copy from Programme Plan -->
+    @if (!studyPlanItems.Any())
+    {
+        <div class="alert alert-info">
+            No study plan records yet. You can add courses manually using the <b>Add Course</b> button, or copy from the programme default plan.
+        </div>
+        @if (programmePlanAvailable)
+        {
+            <button class="btn btn-outline-primary mb-3" @onclick="CopyFromProgrammePlan">
+                <span class="oi oi-clipboard me-1"></span> Copy from Programme Plan
+            </button>
+        }
+    }
+
+    <!-- Semester Tabs -->
+    @for (int seq = 1; seq <= totalSemesters; seq++)
+    {
+        var semSeq = seq;
+        var semesterCourses = studyPlanItems.Where(x => x.SemesterSequence == semSeq).ToList();
+        var totalCredits = semesterCourses.Sum(x => x.CreditHour);
+
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong>Semester @semSeq</strong>
+                <div>
+                    <span class="badge bg-secondary me-2">@semesterCourses.Count course(s) | @totalCredits credit hours</span>
+                    <button class="btn btn-sm btn-outline-primary" @onclick="() => OpenAddDialog(semSeq)">
+                        <span class="oi oi-plus me-1"></span> Add Course
+                    </button>
+                </div>
+            </div>
+            <div class="card-body p-2">
+                @if (semesterCourses.Any())
+                {
+                    <table class="table table-bordered table-sm mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width:40px">#</th>
+                                <th style="width:120px">Course Code</th>
+                                <th>Course Name</th>
+                                <th style="width:100px" class="text-center">Credit Hour</th>
+                                <th style="width:80px" class="text-center">Elective</th>
+                                <th style="width:110px" class="text-center">Attempt</th>
+                                <th>Remarks</th>
+                                <th style="width:120px">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @{ int rowNum = 1; }
+                            @foreach (var item in semesterCourses)
+                            {
+                                <tr>
+                                    <td>@(rowNum++)</td>
+                                    <td>@item.CourseCode</td>
+                                    <td>@item.CourseName</td>
+                                    <td class="text-center">@item.CreditHour</td>
+                                    <td class="text-center">
+                                        @if (item.IsElective)
+                                        {
+                                            <span class="badge bg-info">Elective</span>
+                                        }
+                                    </td>
+                                    <td class="text-center">
+                                        @{ var attemptNo = GetAttemptNumber(item); }
+                                        @if (HasDuplicateInSameSemester(item))
+                                        {
+                                            <span class="badge bg-danger">Duplicate in Semester</span>
+                                        }
+                                        else if (attemptNo > 1)
+                                        {
+                                            <span class="badge bg-warning text-dark">Retake (@(attemptNo - 1))</span>
+                                        }
+                                    </td>
+                                    <td>@(item.Remarks ?? "-")</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => OpenEditDialog(item)">
+                                            <span class="oi oi-pencil"></span>
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteItem(item.Id)">
+                                            <span class="oi oi-trash"></span>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                else
+                {
+                    <p class="text-muted fst-italic mb-0 p-2">No courses assigned for this semester.</p>
+                }
+            </div>
+        </div>
+    }
+
+    <!-- Courses Not Yet Assigned to Any Semester -->
+    <div class="card mb-3">
+        @{ var unassignedCourses = GetUnassignedCourses(); }
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <strong>Courses Not Yet Assigned to Any Semester</strong>
+            <span class="badge bg-secondary">@unassignedCourses.Count course(s)</span>
+        </div>
+        <div class="card-body p-2">
+            @if (unassignedCourses.Any())
+            {
+                <table class="table table-bordered table-sm mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width:40px">#</th>
+                            <th style="width:120px">Course Code</th>
+                            <th>Course Name</th>
+                            <th style="width:100px" class="text-center">Credit Hour</th>
+                            <th style="width:120px">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @{ int unassignedRowNum = 1; }
+                        @foreach (var course in unassignedCourses)
+                        {
+                            <tr>
+                                <td>@(unassignedRowNum++)</td>
+                                <td>@course.CourseCode</td>
+                                <td>@course.CourseName</td>
+                                <td class="text-center">@course.CreditHour</td>
+                                <td>
+                                    <button class="btn btn-sm btn-outline-primary" @onclick="() => OpenAddDialogForUnassignedCourse(course.CourseId, course.SemSeq)">
+                                        <span class="oi oi-plus me-1"></span> Add
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <p class="text-muted fst-italic mb-0 p-2">All programme courses have been assigned to a semester.</p>
+            }
+        </div>
+    </div>
+
+    @if (actualEnrolledSemesters.Any())
+    {
+        <!-- Study Plan vs Actual Enrollment Comparison -->
+        <div class="card mb-3">
+            @{ var comparisonRows = BuildComparisonRows(); }
+            <div class="card-header">
+                <strong>Study Plan vs Actual Enrollment Comparison</strong>
+                <div class="text-muted"><small>Compares each already-enrolled semester's actual registered courses against the recorded Student Study Plan. Where they differ, the study plan should follow what was actually taken.</small></div>
+            </div>
+            <div class="card-body p-2">
+                @foreach (var row in comparisonRows)
+                {
+                    <div class="mb-3 p-2 @(row.HasMismatch ? "border border-warning rounded" : "")">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <strong>Semester @row.Seq @(!string.IsNullOrEmpty(row.SemesterName) ? $"({row.SemesterName})" : "")</strong>
+                            @if (row.HasMismatch)
+                            {
+                                <span class="badge bg-warning text-dark">Mismatch</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success">Matched</span>
+                            }
+                        </div>
+
+                        @if (row.MissingFromStudyPlan.Any())
+                        {
+                            <p class="mb-1"><strong class="text-danger">Actually taken but missing from Study Plan:</strong></p>
+                            <ul class="mb-2">
+                                @foreach (var c in row.MissingFromStudyPlan)
+                                {
+                                    <li>@c.CourseCode - @c.CourseName</li>
+                                }
+                            </ul>
+                        }
+
+                        @if (row.NotActuallyTaken.Any())
+                        {
+                            <p class="mb-1"><strong class="text-secondary">In Study Plan but not actually taken this semester (will be removed if synced):</strong></p>
+                            <ul class="mb-2">
+                                @foreach (var p in row.NotActuallyTaken)
+                                {
+                                    <li>@p.CourseCode - @p.CourseName</li>
+                                }
+                            </ul>
+                        }
+
+                        @if (row.HasMismatch)
+                        {
+                            <button class="btn btn-sm btn-outline-warning" @onclick="() => SyncStudyPlanFromActual(row.Seq)">
+                                <span class="oi oi-loop-circular me-1"></span> Follow Actual Enrollment for Semester @row.Seq
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    <div class="mt-3">
+        <NavLink href="enrollment" class="btn btn-secondary">Back to Enrollment List</NavLink>
+    </div>
+}
+
+<!-- Add/Edit Dialog -->
+<SfDialog @ref="EditDialog" Width="650px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>
+            <span class="e-icons e-edit me-2"></span> @(editingItem.Id > 0 ? "Edit" : "Add") Course to Semester @editingItem.SemesterSequence
+        </Header>
+        <Content>
+            <EditForm Model="editingItem" OnValidSubmit="SaveItem">
+                <DataAnnotationsValidator />
+
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Semester" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-Value="@editingItem.SemesterSequence"
+                                        DataSource="semesterSeqList" TItem="SemesterSeqOption"
+                                        TValue="int">
+                            <DropDownListFieldSettings Text="Display" Value="Seq" />
+                        </SfDropDownList>
+                    </div>
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Course" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-Value="@editingItem.CourseId"
+                                        DataSource="courseLookupData" TItem="CourseLookup"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        TValue="int">
+                            <DropDownListFieldSettings Text="CodeName" Value="CourseId" />
+                        </SfDropDownList>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <SfCheckBox Label="Elective Course" @bind-Checked="@editingItem.IsElective" TChecked="bool"></SfCheckBox>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-12">
+                        <SfTextBox Placeholder="Remarks (optional)" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@editingItem.Remarks" Multiline="true">
+                        </SfTextBox>
+                    </div>
+                </div>
+
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn btn-primary">
+                        @(editingItem.Id > 0 ? "Update" : "Save")
+                    </button>
+                    <button type="button" class="btn btn-secondary" @onclick="CloseDialog">Cancel</button>
+                </div>
+            </EditForm>
+        </Content>
+    </DialogTemplates>
+</SfDialog>
+
+<!-- Delete Confirmation Dialog -->
+<SfDialog @ref="DeleteConfirmDialog" Width="400px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>Confirm Delete</Header>
+        <Content>
+            <p>Are you sure you want to remove this course from the study plan?</p>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDelete" Content="Delete" IsPrimary="true" CssClass="e-danger"></DialogButton>
+        <DialogButton OnClick="@CancelDelete" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    [Parameter]
+    public int StudentId { get; set; }
+
+    public bool IsLoading { get; set; }
+
+    private SfDialog? EditDialog { get; set; }
+    private SfDialog? DeleteConfirmDialog { get; set; }
+
+    private StudentDTO? student { get; set; }
+    private string programmeName { get; set; } = "-";
+    private string studyDuration { get; set; } = "-";
+    private int totalSemesters { get; set; } = 5; // default
+    private bool programmePlanAvailable { get; set; }
+    private int? programmeId { get; set; }
+    private int? intakeId { get; set; }
+
+    private List<StudentStudyPlanDTO> studyPlanItems { get; set; } = new List<StudentStudyPlanDTO>();
+    private IEnumerable<CourseLookup> courseLookupData { get; set; } = new List<CourseLookup>();
+    private List<ProgrammePlanDTO> programmePlanTemplateItems { get; set; } = new List<ProgrammePlanDTO>();
+    private List<SemesterSeqOption> semesterSeqList { get; set; } = new List<SemesterSeqOption>();
+    private List<ActualSemesterInfo> actualEnrolledSemesters { get; set; } = new List<ActualSemesterInfo>();
+
+    private StudentStudyPlanDTO editingItem { get; set; } = new StudentStudyPlanDTO();
+    private int? deleteItemId { get; set; }
+
+    private const int MaxRetakeAttempts = 3; // max retakes allowed per course (i.e. 4 attempts total)
+
+    // Course.Code has no uniqueness constraint in the DB, so the same subject can exist as more than one
+    // Course row with the same Code but a different Id. Match on Code (falling back to Id if a course has
+    // no code) so duplicate course masters aren't treated as different courses.
+    private static string CourseKey(string? courseCode, int courseId) =>
+        !string.IsNullOrWhiteSpace(courseCode) ? courseCode.Trim().ToUpperInvariant() : $"ID:{courseId}";
+
+    private int GetAttemptNumber(StudentStudyPlanDTO item)
+    {
+        var itemKey = CourseKey(item.CourseCode, item.CourseId);
+        var sameCourseItems = studyPlanItems
+            .Where(x => CourseKey(x.CourseCode, x.CourseId) == itemKey)
+            .OrderBy(x => x.SemesterSequence)
+            .ThenBy(x => x.Id)
+            .ToList();
+
+        var index = sameCourseItems.FindIndex(x => x.Id == item.Id);
+        return index >= 0 ? index + 1 : 1;
+    }
+
+    private bool HasDuplicateInSameSemester(StudentStudyPlanDTO item)
+    {
+        var key = CourseKey(item.CourseCode, item.CourseId);
+        return studyPlanItems.Count(x => x.SemesterSequence == item.SemesterSequence
+            && CourseKey(x.CourseCode, x.CourseId) == key) > 1;
+    }
+
+    private List<ProgrammePlanDTO> GetUnassignedCourses()
+    {
+        var assignedCourseKeys = studyPlanItems.Select(x => CourseKey(x.CourseCode, x.CourseId)).ToHashSet();
+        return programmePlanTemplateItems
+            .Where(c => !assignedCourseKeys.Contains(CourseKey(c.CourseCode, c.CourseId)))
+            .GroupBy(c => CourseKey(c.CourseCode, c.CourseId))
+            .Select(g => g.First())
+            .OrderBy(c => c.CourseCode)
+            .ToList();
+    }
+
+    public class ActualSemesterInfo
+    {
+        public int Seq { get; set; }
+        public int? SemesterId { get; set; }
+        public string? SemesterName { get; set; }
+        public List<ClassInfo> Courses { get; set; } = new List<ClassInfo>();
+    }
+
+    public class SemesterComparisonRow
+    {
+        public int Seq { get; set; }
+        public string? SemesterName { get; set; }
+        public List<ClassInfo> MissingFromStudyPlan { get; set; } = new List<ClassInfo>(); // actually taken but not recorded in the study plan
+        public List<StudentStudyPlanDTO> NotActuallyTaken { get; set; } = new List<StudentStudyPlanDTO>(); // in the study plan but wasn't actually taken this semester
+        public bool HasMismatch => MissingFromStudyPlan.Any() || NotActuallyTaken.Any();
+    }
+
+    private async Task LoadActualEnrollmentHistory()
+    {
+        var allEnrollments = (await _enrollmentRepository.GetAllWithDetailsByStudentId(StudentId)).ToList();
+
+        actualEnrolledSemesters = allEnrollments
+            .Where(e => e.ClassesGroupedBySemester != null)
+            .SelectMany(e => e.ClassesGroupedBySemester)
+            .Where(sg => sg.Classes != null && sg.Classes.Any())
+            .GroupBy(sg => sg.SemesterId)
+            .Select(g => new
+            {
+                SemesterId = g.Key,
+                SemesterName = g.First().SemesterName,
+                StartDate = g.First().SemesterStartDate,
+                Courses = g.SelectMany(x => x.Classes).GroupBy(c => CourseKey(c.CourseCode, c.CourseId)).Select(cg => cg.First()).ToList()
+            })
+            .OrderBy(x => x.StartDate)
+            .Select((x, idx) => new ActualSemesterInfo
+            {
+                Seq = idx + 1,
+                SemesterId = x.SemesterId,
+                SemesterName = x.SemesterName,
+                Courses = x.Courses
+            })
+            .ToList();
+    }
+
+    private List<SemesterComparisonRow> BuildComparisonRows()
+    {
+        var rows = new List<SemesterComparisonRow>();
+        foreach (var actual in actualEnrolledSemesters)
+        {
+            var planForSeq = studyPlanItems.Where(x => x.SemesterSequence == actual.Seq).ToList();
+            var planCourseKeys = planForSeq.Select(x => CourseKey(x.CourseCode, x.CourseId)).ToHashSet();
+            var actualCourseKeys = actual.Courses.Select(c => CourseKey(c.CourseCode, c.CourseId)).ToHashSet();
+
+            rows.Add(new SemesterComparisonRow
+            {
+                Seq = actual.Seq,
+                SemesterName = actual.SemesterName,
+                MissingFromStudyPlan = actual.Courses.Where(c => !planCourseKeys.Contains(CourseKey(c.CourseCode, c.CourseId))).ToList(),
+                NotActuallyTaken = planForSeq.Where(p => !actualCourseKeys.Contains(CourseKey(p.CourseCode, p.CourseId))).ToList()
+            });
+        }
+        return rows;
+    }
+
+    private async Task SyncStudyPlanFromActual(int seq)
+    {
+        var actual = actualEnrolledSemesters.FirstOrDefault(x => x.Seq == seq);
+        if (actual == null) return;
+
+        var planForSeq = studyPlanItems.Where(x => x.SemesterSequence == seq).ToList();
+        var actualCourseKeys = actual.Courses.Select(c => CourseKey(c.CourseCode, c.CourseId)).ToHashSet();
+        var existingCourseKeys = planForSeq.Select(x => CourseKey(x.CourseCode, x.CourseId)).ToHashSet();
+
+        var toAdd = actual.Courses.Where(c => !existingCourseKeys.Contains(CourseKey(c.CourseCode, c.CourseId))).ToList();
+        var toRemove = planForSeq.Where(p => !actualCourseKeys.Contains(CourseKey(p.CourseCode, p.CourseId))).ToList();
+
+        if (!toAdd.Any() && !toRemove.Any())
+        {
+            await _jsRuntime.ToastrSuccess("Study plan already matches actual enrollment for this semester.");
+            return;
+        }
+
+        foreach (var course in toAdd)
+        {
+            await _studentStudyPlanRepository.Create(new StudentStudyPlanDTO
+            {
+                StudentId = StudentId,
+                CourseId = course.CourseId,
+                SemesterSequence = seq,
+                Remarks = "Synced from actual enrolled semester",
+                CreatedByUserId = currentUserId
+            });
+        }
+
+        foreach (var plan in toRemove)
+        {
+            await _studentStudyPlanRepository.Delete(plan.Id);
+        }
+
+        await _jsRuntime.ToastrSuccess($"Synced semester {seq}: added {toAdd.Count}, removed {toRemove.Count} course(s) to match actual enrollment.");
+        await LoadData();
+        StateHasChanged();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+
+        student = await _studentRepository.Get(StudentId);
+
+        // Get programme from enrollment - prefer the latest Active enrollment, falling back to the latest overall
+        var enrollment = await _enrollmentRepository.GetLatestActiveEnrollmentByStudentID(StudentId);
+        if (enrollment == null || enrollment.Id == 0)
+        {
+            enrollment = await _enrollmentRepository.GetLatestEnrollmentByStudentID(StudentId);
+        }
+        if (enrollment != null && !string.IsNullOrEmpty(enrollment.StudentNumber) && student != null)
+        {
+            // Student table may not have StudentNumber populated - source of truth is the Enrollment record
+            student.StudentNumber = enrollment.StudentNumber;
+        }
+        if (enrollment != null && enrollment.ProgrammeId.HasValue)
+        {
+            programmeId = enrollment.ProgrammeId.Value;
+            intakeId = enrollment.IntakeId;
+            var programme = await _programmeRepository.Get(programmeId.Value);
+            programmeName = programme?.Name ?? "-";
+
+            if (programme?.StudyDuration != null && programme.StudyDuration > 0)
+            {
+                studyDuration = $"{programme.StudyDuration} years";
+                // Each full year = 3 semesters, each remaining half year = 1 semester
+                int fullYears = (int)Math.Floor((double)programme.StudyDuration);
+                double remainder = (double)programme.StudyDuration - fullYears;
+                totalSemesters = fullYears * 3 + (remainder > 0 ? 1 : 0);
+            }
+
+            // Get courses for this programme
+            var programmeCourses = await _courseRepository.GetAllByProgramme(programmeId.Value);
+            courseLookupData = programmeCourses.Select(c => new CourseLookup
+            {
+                CourseId = c.Id,
+                Name = c.Name,
+                CodeName = $"{c.Code} - {c.Name}"
+            }).OrderBy(c => c.CodeName).ToList();
+
+            // Load the Programme Plan template assigned to this student's programme + intake
+            if (intakeId.HasValue)
+            {
+                programmePlanTemplateItems = (await _programmePlanRepository.GetByProgrammeAndIntake(programmeId.Value, intakeId.Value)).ToList();
+                programmePlanAvailable = programmePlanTemplateItems.Any();
+            }
+        }
+        else
+        {
+            // Fallback - load all courses
+            courseLookupData = await _courseRepository.GetLookupCodeName();
+        }
+
+        // Build semester sequence list
+        BuildSemesterSeqList();
+
+        await LoadData();
+        await LoadActualEnrollmentHistory();
+        IsLoading = false;
+    }
+
+    private void BuildSemesterSeqList()
+    {
+        semesterSeqList = Enumerable.Range(1, totalSemesters)
+            .Select(i => new SemesterSeqOption { Seq = i, Display = $"Semester {i}" })
+            .ToList();
+    }
+
+    private async Task LoadData()
+    {
+        var data = await _studentStudyPlanRepository.GetByStudentId(StudentId);
+        studyPlanItems = data.ToList();
+
+        // Adjust totalSemesters if there are entries beyond current max
+        if (studyPlanItems.Any())
+        {
+            var maxSeq = studyPlanItems.Max(x => x.SemesterSequence);
+            if (maxSeq > totalSemesters)
+            {
+                totalSemesters = maxSeq;
+                BuildSemesterSeqList();
+            }
+        }
+    }
+
+    private async Task OpenAddDialog(int semSeq)
+    {
+        editingItem = new StudentStudyPlanDTO
+        {
+            StudentId = StudentId,
+            SemesterSequence = semSeq
+        };
+        await EditDialog.ShowAsync();
+    }
+
+    private async Task OpenAddDialogForUnassignedCourse(int courseId, int semSeq)
+    {
+        editingItem = new StudentStudyPlanDTO
+        {
+            StudentId = StudentId,
+            CourseId = courseId,
+            SemesterSequence = semSeq > 0 ? semSeq : 1
+        };
+        await EditDialog.ShowAsync();
+    }
+
+    private async Task OpenEditDialog(StudentStudyPlanDTO item)
+    {
+        editingItem = new StudentStudyPlanDTO
+        {
+            Id = item.Id,
+            StudentId = item.StudentId,
+            CourseId = item.CourseId,
+            SemesterSequence = item.SemesterSequence,
+            IsElective = item.IsElective,
+            Remarks = item.Remarks
+        };
+        await EditDialog.ShowAsync();
+    }
+
+    private async Task SaveItem()
+    {
+        if (editingItem.CourseId <= 0)
+        {
+            await _jsRuntime.ToastrError("Please select a course.");
+            return;
+        }
+
+        if (editingItem.SemesterSequence <= 0)
+        {
+            await _jsRuntime.ToastrError("Please select a semester.");
+            return;
+        }
+
+        // Resolve the selected course's code so duplicate/retake checks match by Code, not just Id -
+        // Course.Code has no uniqueness constraint, so the same subject can exist as more than one Course row.
+        var selectedCourse = await _courseRepository.Get(editingItem.CourseId);
+        var editingKey = CourseKey(selectedCourse?.Code, editingItem.CourseId);
+
+        // Check for duplicate course in same semester
+        var existingInSemester = studyPlanItems
+            .Where(x => x.SemesterSequence == editingItem.SemesterSequence
+                        && CourseKey(x.CourseCode, x.CourseId) == editingKey
+                        && x.Id != editingItem.Id)
+            .Any();
+
+        if (existingInSemester)
+        {
+            await _jsRuntime.ToastrError("This course is already assigned to this semester.");
+            return;
+        }
+
+        var attemptCount = studyPlanItems
+            .Where(x => CourseKey(x.CourseCode, x.CourseId) == editingKey && x.Id != editingItem.Id)
+            .Count() + 1;
+
+        if (attemptCount > MaxRetakeAttempts + 1)
+        {
+            await _jsRuntime.ToastrError($"Maximum retake attempts ({MaxRetakeAttempts}) reached for this course.");
+            return;
+        }
+
+        editingItem.StudentId = StudentId;
+
+        if (editingItem.Id > 0)
+        {
+            editingItem.UpdatedByUserId = currentUserId;
+            await _studentStudyPlanRepository.Update(editingItem);
+            await _jsRuntime.ToastrSuccess("Study plan updated successfully.");
+        }
+        else
+        {
+            editingItem.CreatedByUserId = currentUserId;
+            await _studentStudyPlanRepository.Create(editingItem);
+            await _jsRuntime.ToastrSuccess("Course added to study plan.");
+        }
+
+        await LoadData();
+        await EditDialog.HideAsync();
+        StateHasChanged();
+    }
+
+    private async Task DeleteItem(int id)
+    {
+        deleteItemId = id;
+        await DeleteConfirmDialog.ShowAsync();
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (deleteItemId.HasValue)
+        {
+            await _studentStudyPlanRepository.Delete(deleteItemId.Value);
+            await _jsRuntime.ToastrSuccess("Course removed from study plan.");
+            deleteItemId = null;
+            await LoadData();
+            StateHasChanged();
+        }
+        await DeleteConfirmDialog.HideAsync();
+    }
+
+    private async Task CancelDelete()
+    {
+        deleteItemId = null;
+        await DeleteConfirmDialog.HideAsync();
+    }
+
+    private async Task CloseDialog()
+    {
+        await EditDialog.HideAsync();
+    }
+
+    private async Task CopyFromProgrammePlan()
+    {
+        if (programmeId == null || intakeId == null) return;
+
+        IsLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            // Get plan from ProgrammePlans table
+            var programmePlanItems = (await _programmePlanRepository.GetByProgrammeAndIntake(programmeId.Value, intakeId.Value)).ToList();
+
+            if (!programmePlanItems.Any())
+            {
+                await _jsRuntime.ToastrError("No programme plan found for this programme and intake.");
+                return;
+            }
+
+            foreach (var planItem in programmePlanItems)
+            {
+                // Check if already exists in student study plan
+                var exists = studyPlanItems.Any(x => x.CourseId == planItem.CourseId);
+                if (exists) continue;
+
+                await _studentStudyPlanRepository.Create(new StudentStudyPlanDTO
+                {
+                    StudentId = StudentId,
+                    CourseId = planItem.CourseId,
+                    SemesterSequence = planItem.SemSeq,
+                    IsElective = planItem.IsElective,
+                    CreatedByUserId = currentUserId
+                });
+            }
+
+            await _jsRuntime.ToastrSuccess("Courses copied from programme plan.");
+            await LoadData();
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    public class SemesterSeqOption
+    {
+        public int Seq { get; set; }
+        public string Display { get; set; } = string.Empty;
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        if (currentUser != null)
+        {
+            currentUserId = new Guid(currentUser.Id);
+        }
+    }
+    #endregion USER MANAGEMENT
+}

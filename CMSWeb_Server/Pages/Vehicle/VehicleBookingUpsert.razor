@@ -1,0 +1,318 @@
+﻿@page "/vehiclebooking/create"
+@page "/vehiclebooking/edit/{id:int}"
+@page "/vehiclebooking/view/{bookingid:int}"
+@inject IVehicleBookingRepository _vehicleBookingRepository
+@inject IVehicleDetailRepository _vehicleDetailRepository
+@inject IEmailSender _emailSender
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.Identity.UI.Services
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject IUserRepository _userRepository
+
+@inject IJSRuntime _jsRuntime
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Update Booking: @VehicleDetail.VehicleName - @User.Name</h3>
+    }
+    else if (BookingId != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">View Booking: @VehicleDetail.VehicleName</h3>
+
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Booking</h3>
+    }
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            @if (IsVisibleFacility) //IsvisibleFacility false, no need to show to staff
+            {
+                <div class="row"><h6 class="card-title mb-3 ml-3">Guideline for Student Facility Booking</h6></div>
+                <div class="row"><h6 class="card-title">1. The reservation has to be made at least 72 hours (3 days) before the event</h6></div>
+                <div class="row"><h6 class="card-title">2. The requester has to be responsible on the purpose of coordinating the use of the facility. In terms of condition of the facility</h6></div>
+            }
+            else //show this to staff
+            {
+                <div class="row"><h6 class="card-title mb-3 ml-3">Guideline to update booking</h6></div>
+                <div class="row"><h6 class="card-title">Please add the remarks if application have been reject</h6></div>
+            }
+
+            <EditForm Model="VehicleBooking" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Vehicle Detail" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@VehicleBooking.VehicleDetailId" ID="VehicleDetailId"
+                                    DataSource="vehicleDetailLookup" TItem="VehicleDetailLookup"
+                                    AllowFiltering="true" 
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int">
+                            <DropDownListFieldSettings Text="TypeName" Value="VehicleDetailId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                  Placeholder="Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy" 
+                                  @bind-Value="@VehicleBooking.DateStart" Min="VehicleBooking.DateStart"></SfDatePicker>
+                        <ValidationMessage For="() => VehicleBooking.DateStart"></ValidationMessage>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                  Placeholder="Date Return" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy" 
+                                  @bind-Value="@VehicleBooking.DateReturn" Min="VehicleBooking.DateReturn"></SfDatePicker>
+                        <ValidationMessage For="() => VehicleBooking.DateReturn"></ValidationMessage>
+                    </div>
+                </div>                
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Purpose" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@VehicleBooking.Purpose" ></SfTextBox>
+                        <ValidationMessage For="() => VehicleBooking.Purpose"></ValidationMessage>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Borrower" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-value="@VehicleBooking.UserId" ID="UserId" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    DataSource="UserIdEmailLookup" TItem="UserLookup"
+                                    TValue="Guid?">
+                            <DropDownListFieldSettings Text="DerivedName" Value="UserId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Borrower (Non-VA staff)" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@VehicleBooking.BorrowerVitrox" ></SfTextBox>
+                        <ValidationMessage For="() => VehicleBooking.BorrowerVitrox"></ValidationMessage>
+                    </div>
+                </div>
+                @if (BookingId != 0) //IsvisibleFacility false, need to be true, show to facility
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList DataSource="StatusList" TItem="string" TValue="string" AllowFiltering="true"
+                                    Placeholder="Status" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-value="@VehicleBooking.Status" 
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            bind-Value="((context as VehicleBooking).Status)">
+                            </SfDropDownList>
+                        </div>
+                    </div>
+                    <br>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfRichTextEditor Placeholder="Remark" FloatLabelType="@FloatLabelType.Auto"
+                                      @bind-Value="@VehicleBooking.Remark"></SfRichTextEditor>
+                        </div>
+                    </div>
+                }
+
+                <div class="form-group py-2">
+                    @if (BookingId == 0)
+                    {
+                        <button class="btn btn-primary">@SaveOrUpdateCaption Booking </button>
+                    }
+                    <NavLink href="vehiclebooking" class="btn btn-secondary">Back to vehicle booking list</NavLink>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    [Parameter]
+    public int BookingId { get; set; }
+
+    private VehicleBookingDTO VehicleBooking = new VehicleBookingDTO();
+    private VehicleDetailDTO VehicleDetail = new VehicleDetailDTO();
+    private UserDTO User = new UserDTO();
+
+    public IEnumerable<VehicleDetailLookup> vehicleDetailLookup{ get; set; }
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+    private bool IsValidate { get; set; } = false;
+    private bool IsVisibleFacility { get; set; } = false;
+    private string CMSLink = "https://vacms.azurewebsites.net/";
+
+    IEnumerable<String> StatusList = new List<String>()
+    {
+        "New",
+        "Approve",
+        "Reject"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await GetCurrentAndAllUsers();
+        await GetUserBasedOnRole();
+
+        await LoadRecord();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        vehicleDetailLookup = await _vehicleDetailRepository.GetLookup();
+
+        if (Id != 0) // editing a VehicleBooking record
+        {
+            SaveOrUpdateCaption = "Update";
+            VehicleBooking = await _vehicleBookingRepository.Get(Id);
+            VehicleDetail = await _vehicleDetailRepository.Get(VehicleBooking.VehicleDetailId);
+            User.Name = await _userRepository.GetDerivedName(VehicleBooking.CreatedByUserId);
+            if (VehicleBooking.Status == "New")
+            {
+                IsValidate = true;
+                //IsStudentView = fal;
+            }
+        }
+
+        if (BookingId != 0) // editing a VehicleBooking record
+        {
+            //SaveOrUpdateCaption = "Update";
+            VehicleBooking = await _vehicleBookingRepository.Get(BookingId);
+            VehicleDetail = await _vehicleDetailRepository.Get(VehicleBooking.VehicleDetailId);
+            User.Name = await _userRepository.GetDerivedName(VehicleBooking.CreatedByUserId);
+
+        }
+
+        IsLoading = false;
+        await GetUserAccess();
+
+        StateHasChanged();
+    }
+    private async Task UpsertRecord()
+    {
+        if (VehicleBooking.Id == 0)
+        {
+            //create new record
+            VehicleBooking.Status = "Approve";
+            VehicleBooking.CreatedByUserId = currentUserId;
+            VehicleBooking = await _vehicleBookingRepository.Create(VehicleBooking);
+            VehicleDetail = await _vehicleDetailRepository.Get(VehicleBooking.VehicleDetailId);
+            User.Name = await _userRepository.GetDerivedName(VehicleBooking.CreatedByUserId);
+            Id = VehicleBooking.Id;
+            IsLoading = true;
+            StateHasChanged();
+            @*foreach (var roleemail in ListUserRole)
+            {
+                await _emailSender.SendEmailAsync(roleemail, "[CMS] New Facility Booking", "New facility booking for <br><br> " + VehicleDetail.VehicleName + "<br>" + User.Name + "<br>" + VehicleBooking.DateStart.ToString("dd/MM/yyyy") + ". <br><br> Please login to  <a href=" + CMSLink + "> CMS</a> to verify it. <br><br><i> This is an auto generated email. Please do not reply to this email.</i>");
+            }*@
+
+            IsLoading = false;
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+
+            _navigationManager.NavigateTo("vehiclebooking");
+
+            StateHasChanged();
+
+
+        }
+        else // edit existing record
+        {
+            VehicleBooking.UpdatedByUserId = currentUserId;
+            await _vehicleBookingRepository.Update(VehicleBooking);
+            //User.Email = await _userRepository.GetEmail(VehicleBooking.CreatedByUserId);
+            await _jsRuntime.ToastrSuccess("Vehicle Booking record updated successfully.");
+            IsValidate = false;
+            StateHasChanged();
+            @*if (VehicleBooking.Status == "Approve")
+            {
+                await _emailSender.SendEmailAsync(User.Email, "[CMS] Facility Booking Update", "Your facility booking have been Approved, please login to <a href=" + CMSLink + "> CMS</a> to see the details.<br><br><i> This is an auto generated email. Please do not reply to this email.</i>");
+
+            }
+            else
+            {
+                await _emailSender.SendEmailAsync(User.Email, "[CMS] Facility Booking Update", "Your facility booking have been Rejected, please login to <a href=" + CMSLink + "> CMS</a> to see the details.<br><br><i> This is an auto generated email. Please do not reply to this email.</i>");
+
+            }*@
+            //await LoadRecord();
+            StateHasChanged();
+        }
+    }
+
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+
+    //private List<UserDropdownLookup> UserIdEmailLookup = new List<UserDropdownLookup>();
+    public IEnumerable<UserLookup> UserIdEmailLookup { get; set; }
+    private List<string> ListUserRole = new List<string>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+
+
+    private async Task GetUserBasedOnRole()
+    {
+        var facility = await UserManager.GetUsersInRoleAsync("Facility");
+        foreach (var item in facility)
+        {
+            ListUserRole.Add(item.Email);
+        }
+    }
+
+    private async Task GetUserAccess()
+    {
+        var authState = await AuthenticationState; //Check if the user is student
+        
+        if (authState.User.IsInRole("Facility"))
+        {
+            IsVisibleFacility = false;
+        }
+
+    }
+
+    #endregion USER MANAGEMENT
+
+}

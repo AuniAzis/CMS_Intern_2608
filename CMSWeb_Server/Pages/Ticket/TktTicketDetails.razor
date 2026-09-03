@@ -1,0 +1,1815 @@
+﻿@page "/tktticket/details/create"
+@page "/tktticket/details/{id:int}"
+@inject ITktTicketRepository _tktTicketRepository
+@inject ITktCategoryRepository _tktCategoryRepository
+@inject ITktTicketUpdateRepository _tktTicketUpdateRepository
+@inject IStudentAccommodationRepository _studentAccommodationRepository
+@inject IAccommodationRepository _accommodationRepository
+@inject IStudentRepository _studentRepository
+@inject IUserRepository _userRepository
+@inject IFileStorageRepository _fileStorageRepository
+@inject IEmailSender _emailSender
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.Identity.UI.Services
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@*@inject IFileUpload _fileUpload*@
+@inject IJSRuntime _jsRuntime
+@using CMS_Common
+@using System.Linq
+@using System.Text.RegularExpressions;
+
+@attribute [Authorize(Roles = "SystemAdmin, Finance, Registry, Counseling, Facility, CollageAdmin, Library, Student")]
+
+<div class="page-container @(CurrentTicket.Status == "Closed" ? "status-closed" : "")">
+    <div class="left-panel">
+        <div class="container-fluid p-0">
+            <div class="row align-items-center">
+                <!-- Reference Number -->
+                <div class="col-12 col-md-4 mb-2 mb-md-0 d-flex justify-content-between align-items-center">
+                    <label class="form-label mb-0" style="font-weight:500; font-size:small;">
+                        Ref. Number: @CurrentTicket.TktRefNum
+                    </label>
+
+                    <!-- Small Screen Toggle Action Buttons -->
+                    @if (CurrentTicket.Status != "Closed")
+                    {
+                        <button class="btn btn-outline-primary d-md-none" @onclick="ToggleButtonsVisibility">
+                            @(showButtons ? "Hide Actions" : "Show Actions")
+                        </button>
+                    }
+                    else
+                    {
+                        <!-- Back to List Button (Always visible in mobile when status is Closed) -->
+                        <button type="button" class="btn btn-outline-primary btn-sm d-md-none" @onclick="NavigateBackToList">Back to List</button>
+                    }
+                </div>
+
+                <!-- Buttons -->
+                <div class="col-12 col-md-8 @(showButtons || CurrentTicket.Status == "Closed" ? "d-block" : "d-none d-md-block")">
+                    <div class="d-flex flex-wrap justify-content-start justify-content-md-end gap-2">
+                        @if (CurrentTicket.Status != "Closed")
+                        {
+                            @if (hideComponentFromStudent)
+                            {
+                                <button type="button" class="btn btn-primary btn-sm" @onclick="OnAddUpdateClick">Add Update</button>
+                                <button type="button" class="btn btn-warning btn-sm" @onclick="OnWorkInProgressClick">In Progress</button>
+                                <button type="button" class="btn btn-success btn-sm" @onclick="OnClosedClick">Closed</button>
+                            }
+
+                            @if (showComponentForAdmin)
+                            {
+                                <button type="button" class="btn btn-danger btn-sm" @onclick="ShowReassignDialog">Reassign</button>
+                            }
+
+                            @if (showComponentForStudent)
+                            {
+                                <button type="button" class="btn btn-danger btn-sm" @onclick="ShowWithdrawDialog">Withdraw</button>
+                            }
+                        }
+
+                        <!-- Back to List Button -->
+                        <button type="button" class="btn btn-outline-primary btn-sm back-to-list-btn" @onclick="NavigateBackToList">Back to List</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="mt-2">
+            <SfTab ID="TicketDetailsTab" Height="550px" SelectedItem="@selectedTabIndex" SelectedItemChanged="OnTabSelected" EnablePersistence="true">
+                <TabAnimationSettings>
+                    <TabAnimationPrevious Effect="AnimationEffect.SlideLeftIn"></TabAnimationPrevious>
+                    <TabAnimationNext Effect="AnimationEffect.SlideRightIn"></TabAnimationNext>
+                </TabAnimationSettings>
+                <TabItems>
+                    <TabItem>
+                        <ChildContent>
+                            <TabHeader Text="Details"></TabHeader>
+                        </ChildContent>
+                        <ContentTemplate>
+                            <SfAccordion>
+                                <AccordionItems>
+                                    <!-- Requestor Details with CSS Grid -->
+                                    <AccordionItem Header="Requestor Details" Expanded=true>
+                                        <ContentTemplate>
+                                            <div class="grid-container">
+                                                <div class="detail">
+                                                    <p class="detail-title">Requestor:</p> <span>@RequestorName  |  @RequestorEmail</span>
+                                                </div>
+                                                <div class="detail">
+                                                    <p class="detail-title">Created Date:</p>
+                                                    <span>@CurrentTicket.CreatedDate?.ToString("dd MMM yyyy, hh:mm tt")</span>
+                                                </div>
+                                            </div>
+                                        </ContentTemplate>
+                                    </AccordionItem>
+
+                                    <!-- Ticket Status -->
+                                    <AccordionItem Header="Ticket Status" Expanded=true>
+                                        <ContentTemplate>
+                                            <div class="grid-container">
+                                                <!-- Status -->
+                                                <div class="detail">
+                                                    <p class="detail-title">Status:</p>
+                                                    @{
+                                                        var status = CurrentTicket.Status;
+                                                        var statusColor = ""; // Default color
+                                                        switch (status)
+                                                        {
+                                                            case "Open":
+                                                                statusColor = "red"; // Requires action
+                                                                break;
+                                                            case "In Progress":
+                                                                statusColor = "orange"; // In action
+                                                                break;
+                                                            case "Closed":
+                                                                statusColor = "limegreen"; // Solved
+                                                                break;
+                                                            case "Withdrawn":
+                                                                statusColor = "blue"; // Neutral
+                                                                break;
+                                                        }
+                                                    }
+                                                    <div style="display: flex; align-items: center;">
+                                                        <span class="status-icon" style="background-color: @statusColor;"></span>
+                                                        <span>@status</span>
+                                                    </div>
+                                                </div>
+
+                                                <!-- Reason Of Withdrawl -->
+                                                @if (showWithdrawalReason)
+                                                {
+                                                    <div class="detail">
+                                                        <p class="detail-title">Reason:</p><span>@CurrentTicket.Remarks</span>
+                                                    </div>
+                                                }
+                    
+                                                <!-- Priority -->
+                                                <div class="detail">
+                                                    <p class="detail-title">Priority:</p>
+                                                    @{
+                                                        var currentPriority = GetCurrentPriority();
+                                                        var priorityClass = "";
+                                                        switch (currentPriority?.PriorityName)
+                                                        {
+                                                            case "High":
+                                                                priorityClass = "priority-high";
+                                                                break;
+                                                            case "Medium":
+                                                                priorityClass = "priority-medium";
+                                                                break;
+                                                            case "Low":
+                                                                priorityClass = "priority-low";
+                                                                break;
+                                                        }
+                                                    }
+                                                    <span class="@priorityClass">@currentPriority?.PriorityName</span>
+                                                </div>
+
+                                                <!-- Next Action By -->
+                                                <div class="detail" style="display: none;">
+                                                    <p class="detail-title">Next Action By:</p> <span>@CurrentTicket.DateOfNextAction?.ToString("dd MMM yyyy")</span>
+                                                </div>
+
+                                                <!-- Assigned To -->
+                                                @if (hideComponentFromStudent)
+                                                {
+                                                    <div class="detail">
+                                                        <p class="detail-title">Assigned To:</p> <span>@AssignedToName  |  @AssignedToEmail</span>
+                                                    </div>
+                                                }
+                                            </div>
+                                        </ContentTemplate>
+                                    </AccordionItem>
+
+                                    <!-- Ticket Details -->
+                                    <AccordionItem Header="Ticket Details" Expanded=true>
+                                        <ContentTemplate>
+                                            <div class="grid-container">
+                                                <!-- Title -->
+                                                <div class="detail">
+                                                    <p class="detail-title">Title:</p> <span>@CurrentTicket.Title</span>
+                                                </div>
+                                                <!-- Category -->
+                                                <div class="detail">
+                                                    <p class="detail-title">Category:</p> <span>@TktCategoryName</span>
+                                                </div>
+                                                <!-- Building Unit -->
+                                                @if (CurrentTicket.TktCategoryId == 9)
+                                                {
+                                                    <div class="detail">
+                                                        <p class="detail-title">Location:</p> <span>@BuildingUnit</span>
+                                                    </div>
+                                                }
+                                                <!-- Description -->
+                                                <div class="detail">
+                                                    <p class="detail-title">Description:</p> <span>@CurrentTicket.Description</span>
+                                                </div>
+                                            </div>
+                                        </ContentTemplate>
+                                    </AccordionItem>
+
+                                    <!-- Attachments -->
+                                    <AccordionItem Header="Attachments" Expanded=true>
+                                        <ContentTemplate>
+                                            <div class="attachment-container">
+                                                @if (FileData != null && FileData.Any())
+                                                {
+                                                    <ul class="attachment-list">
+                                                        @foreach (var file in FileData)
+                                                        {
+                                                            <li class="attachment-item">
+                                                                <span class="attachment-icon">&#x1F5CE;</span>
+                                                                <span class="attachment-name">@file.FileName</span>
+                                                                <button class="btn btn-sm btn-outline-primary" @onclick="() => ViewFile(file.FileName)">View</button>
+                                                            </li>
+                                                        }
+                                                    </ul>
+                                                }
+                                                else
+                                                {
+                                                    <p>No attachments found.</p>
+                                                }
+                                            </div>
+                                        </ContentTemplate>
+                                    </AccordionItem>
+
+                                </AccordionItems>
+                            </SfAccordion>
+                        </ContentTemplate>
+                    </TabItem>
+                    <TabItem>
+                        <ChildContent>
+                            <TabHeader Text="Updates"></TabHeader>
+                        </ChildContent>
+                        <ContentTemplate>
+                            <div class="container mt-3">
+                                @{
+                                    int index_update = 0;
+                                }
+                                @if (CurrentTicketUpdates != null && CurrentTicketUpdates.Any())
+                                {
+                                    @foreach (var update in CurrentTicketUpdates)
+                                    {
+                                        <div class="card mb-3">
+                                            <div class="card-header">
+                                                Update @(++index_update)
+                                            </div>
+                                            <div class="card-body">
+                                                <div class="grid-container">
+                                                    <!-- Updated by -->
+                                                    <div class="detail">
+                                                        <p class="detail-title">Updated By:</p>
+                                                        @if (update.CreatedByUserId.HasValue && userNamesCache.ContainsKey(update.CreatedByUserId.Value))
+                                                        {
+                                                            <span>@userNamesCache[update.CreatedByUserId.Value].Name  |  @userNamesCache[update.CreatedByUserId.Value].Email</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span>Unknown User</span>
+                                                        }
+                                                    </div>
+                                                    <!-- Description -->
+                                                    <div class="detail">
+                                                        <p class="detail-title">Description:</p>
+                                                        <span>@((MarkupString)(update.Description ?? "No description provided"))</span>
+                                                    </div>
+
+                                                    <!-- Attachments -->
+                                                    @if (UpdateFiles != null && UpdateFiles.ContainsKey(update.Id) && UpdateFiles[update.Id] != null && UpdateFiles[update.Id].Any())
+                                                    {
+                                                        <div class="detail mt-3">
+                                                            <p class="detail-title">Attached Files:</p>
+                                                            <ul class="simple-attachment-list">
+                                                                @foreach (var file in UpdateFiles[update.Id])
+                                                                {
+                                                                    <li class="simple-attachment-item">
+                                                                        <span class="simple-attachment-icon">&#x1F5CE;</span>
+                                                                        <span class="simple-attachment-name">@(file.TKtUpdateFileName ?? "Unnamed File")</span>
+                                                                        <button class="btn btn-sm btn-outline-primary" @onclick="() => ViewFile(file.TKtUpdateFileName)">View</button>
+                                                                    </li>
+                                                                }
+                                                            </ul>
+                                                        </div>
+                                                    }
+                                                </div>
+                                            </div>
+                                            <div class="card-footer text-muted">
+                                                <small>Updated on @(update.UpdatedDate?.ToString("dd MMM yyyy, hh:mm tt") ?? "Unknown Date")</small>
+                                                <small>Ref: @(update.TktUpdateRefNum ?? "N/A")</small>
+                                            </div>
+                                        </div>
+                                    }
+                                }
+                                else
+                                {
+                                    <p>No updates available.</p>
+                                }
+                            </div>
+                        </ContentTemplate>
+                    </TabItem>
+                </TabItems>
+            </SfTab>
+        </div>
+    </div>
+    <!-- Timeline -->
+    <div class="right-panel">
+        <div class="timeline-header">
+            <h6>Timeline</h6>
+            <hr />
+        </div>
+        <div class="timeline-content">
+            <div style="height: 550px">
+                <SfTimeline Alignment="TimelineAlignment.After" CssClass="custom-timeline">
+                    <TimelineItems>
+                        <TimelineItem DotCss="open-state" CssClass="connector-open">
+                            <Content>Open</Content>
+                            <OppositeContent>
+                                <div class="timeline-date-time">@CurrentTicket.CreatedDate?.ToString("dd MMM yyyy")</div>
+                                <div class="timeline-date-time">@CurrentTicket.CreatedDate?.ToString("hh:mm tt")</div>
+                            </OppositeContent>
+                        </TimelineItem>
+                        @if (CurrentTicket.WIPDate.HasValue)
+                        {
+                            <TimelineItem DotCss="in-progress-state" CssClass="connector-wip">
+                                <Content>In Progress</Content>
+                                <OppositeContent>
+                                    <div class="timeline-date-time">@CurrentTicket.WIPDate?.ToString("dd MMM yyyy")</div>
+                                    <div class="timeline-date-time">@CurrentTicket.WIPDate?.ToString("hh:mm tt")</div>
+                                </OppositeContent>
+                            </TimelineItem>
+                        }
+                        @if (CurrentTicket.CompletedDate.HasValue)
+                        {
+                            var completeStateCss = CurrentTicket.Status == "Withdrawn" ? "withdrawn-state" : "closed-state";
+                            var completeStateLabel = CurrentTicket.Status == "Withdrawn" ? "Withdrawn" : "Closed";
+
+                            <TimelineItem DotCss="@completeStateCss">
+                                <Content>@completeStateLabel</Content>
+                                <OppositeContent>
+                                    <div class="timeline-date-time">@CurrentTicket.CompletedDate?.ToString("dd MMM yyyy")</div>
+                                    <div class="timeline-date-time">@CurrentTicket.CompletedDate?.ToString("hh:mm tt")</div>
+                                </OppositeContent>
+                            </TimelineItem>
+                        }
+                    </TimelineItems>
+                </SfTimeline>
+            </div>
+        </div>
+    </div>
+    <br />
+    <br />
+
+    <!-- Add Updates Dialog -->
+    <SfDialog @bind-Visible="@IsUpdateDialogVisible" Width="800px" ShowCloseIcon="true" IsModal="true">
+        <DialogTemplates>
+            <Header>
+                <h2>Add New Update:</h2>
+            </Header>
+            <Content>
+                <div class="control-section resize">
+                    <SfRichTextEditor ID="Description"
+                                      @bind-Value="@NewUpdate.Description"
+                                      Placeholder="Insert updates here (Minimum 5 characters)"
+                                      EnableResize="true"
+                                      ShowCharCount="true"
+                                      Enabled="true"
+                                      Width="100%">
+                        <RichTextEditorToolbarSettings Items="@sfRichTextToolbar" EnableFloating="false">
+                        </RichTextEditorToolbarSettings>
+                    </SfRichTextEditor>
+                </div>
+                <div class="row">
+                    <div class="col-md-4">
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b>Created By:</b></span><br />
+                        <SfTextBox Placeholder="Name"
+                                   FloatLabelType="@FloatLabelType.Never"
+                                   @bind-Value="@CurrentUserDerivedName"
+                                   Readonly=true
+                                   Enabled=false>
+                        </SfTextBox>
+                    </div>
+                    <div class="col-md-4">
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b>Updated On:</b></span><br />
+                        <SfDateTimePicker TValue="DateTime?"
+                                          Value="@NewUpdate.CreatedDate"
+                                          Format="d/M/yyyy h:mm tt"
+                                          Enabled=false>
+                        </SfDateTimePicker>
+                    </div>
+                </div>
+                <div class="row mt-3">
+                    <div class="">
+                        <div class="file-upload-container">
+                            <h6 class="mb-3">File Attachments (Optional, Max 3 Files)</h6>
+                            <p class="text-muted small mb-3">
+                                Max file size: 2MB<br>
+                                Accepted formats: .jpg, .jpeg, .png, .gif, .pdf, .doc, .docx, .xls, .xlsx, .ppt, .pptx, .txt, .rtf
+                            </p>
+                            <div class="file-upload-buttons">
+                                @for (int i = 0; i < 3; i++)
+                                {
+                                    int index = i;
+                                    <div class="file-upload-item">
+                                        <label for="@($"file-upload-{index}")">
+                                            Upload File @(index + 1)
+                                            <InputFile id="@($"file-upload-{index}")" OnChange="@(e => LoadFile(e, index))" accept=".jpeg,.jpg,.png,.gif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.rtf" />
+                                        </label>
+                                        @if (!string.IsNullOrEmpty(FileNames[index]))
+                                        {
+                                            <span class="selected-file-name">@FileNames[index]</span>
+                                            <button type="button" class="btn btn-sm btn-outline-danger ms-2" @onclick="@(() => RemoveFile(index))">
+                                                X
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">No file selected</span>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Submit" @onclick="SubmitUpdate"></DialogButton>
+            <DialogButton Content="Cancel" @onclick="CloseUpdateDialog"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+
+    <!-- Reassign Dialog -->
+    <SfDialog @bind-Visible="showReassignDialog" ShowCloseIcon="true" Width="600px" IsModal="true">
+        <DialogTemplates>
+            <Header>Reassign Ticket</Header>
+            <Content>
+                <div class="row d-flex align-items-center ">
+                    <!-- Flex container for inline alignment -->
+                    <div class="col-md-4">
+                        <span class="label.e-float-text" style="color:red;"><b>*</b></span>
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b>Select to Reassign :</b></span>
+                    </div>
+                    <div class="col-md-7">
+                        <!-- Dropdown container -->
+                        <SfDropDownList Placeholder="Select to Reassign"
+                        @bind-value="@selectedCategoryId"
+                                        FloatLabelType="@FloatLabelType.Never"
+                                        ID="TktCategoryId"
+                                        AllowFiltering="false"
+                                        DataSource="tktCategoryLookupData"
+                                        TItem="TktCategoryLookup"
+                                        TValue="int">
+                            <DropDownListFieldSettings Text="Name"
+                                                       Value="TktCategoryId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                </div>
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Reassign" IsPrimary="true" OnClick="@ReassignTicket" />
+            <DialogButton Content="Cancel" OnClick="@CloseReassignDialog" />
+        </DialogButtons>
+    </SfDialog>
+
+    <!-- Withdraw Dialog -->
+    <SfDialog Width="500px" IsModal="true" ShowCloseIcon="true" @bind-Visible="showWithdrawDialog">
+        <DialogTemplates>
+            <Header>
+                <span class="label.e-float-text" style="color:red;"><b>*</b></span>
+                Withdraw ticket:
+            </Header>
+            <Content>
+                <SfTextBox Placeholder="Provide a  short reason... (Please enter 10 to 200 Characters)"
+                           FloatLabelType="@FloatLabelType.Never"
+                            @bind-value="@CurrentTicket.Remarks"
+                           Multiline=true
+                           ShowClearButton=true>
+                </SfTextBox>
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Submit"
+                            @onclick="@statusChangeToWithdraw">
+            </DialogButton>
+            <DialogButton Content="Cancel"
+                            @onclick="@CloseWithdrawDialog">
+            </DialogButton>
+        </DialogButtons>
+    </SfDialog>
+</div>
+<br />
+<br />
+
+ <head>
+    <style>
+        /* Layout */
+        .page-container {
+            display: flex;
+            width: 100%;
+            min-height: 550px;
+        }
+
+        .left-panel, .right-panel {
+            padding: 15px;
+            border: 1px solid #ccc;
+        }
+
+        .left-panel {
+            flex: 1 1 80%;
+            min-width: 300px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .right-panel {
+            flex: 1 1 20%;
+            min-width: 250px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .timeline-header {
+            margin-bottom: 15px;
+        }
+
+        .timeline-content {
+            flex-grow: 1;
+        }
+
+        /* Scrollbar Styles */
+        .e-tab .e-content {
+            overflow-y: auto !important;
+        }
+
+        .e-tab .e-content::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        .e-tab .e-content::-webkit-scrollbar-track {
+            background: #f0f0f0;
+            border-radius: 10px;
+        }
+
+        .e-tab .e-content::-webkit-scrollbar-thumb {
+            background: #ccc;
+            border-radius: 10px;
+            border: 3px solid #f0f0f0;
+        }
+
+        .e-tab .e-content::-webkit-scrollbar-thumb:hover {
+            background-color: #b0b0b0;
+            width: 12px;
+            border-radius: 10px;
+            border: 2px solid #f0f0f0;
+        }
+
+        /* Button Styles */
+        .btn-sm {
+            min-width: 100px;
+        }
+
+        .btn-primary {
+            background-color: rgba(63, 136, 234, 0.9);
+            border-color: rgba(63, 167, 250, 0.7);
+        }
+
+        .btn-warning {
+            background-color: rgba(255, 193, 7, 0.9);
+            border-color: #e0a800;
+            color: #fff;
+        }
+
+        .btn-warning:hover {
+            color: #fff;
+        }
+
+        .btn-success {
+            background-color: rgba(40, 167, 69, 0.8);
+        }
+
+        .btn-danger {
+            background-color: rgba(220, 53, 69, 0.8);
+        }
+
+        .btn-outline-primary {
+            color: rgba(63, 136, 234, 0.76);
+        }
+
+        /* Grid and Details */
+        .grid-container {
+            display: grid;
+            grid-template-columns: 150px 1fr;
+            gap: 8px;
+        }
+
+        .detail {
+            display: contents;
+        }
+
+        .detail-title {
+            font-size: 14px;
+            font-weight: 400;
+            color: #666;
+        }
+
+        /* Accordion Styles */
+        .e-acrdn-header {
+            background-color: #f8f9fa !important;
+            font-size: 18px !important;
+            font-weight: bold !important;
+            color: #333 !important;
+        }
+
+        .e-acrdn-header:hover {
+            background-color: #f2f2f2 !important;
+        }
+
+        .e-accordion .e-acrdn-item.e-select.e-active > .e-acrdn-header,
+        .e-accordion .e-acrdn-item.e-select.e-item-focus > .e-acrdn-header,
+        .e-accordion .e-acrdn-item.e-selected > .e-acrdn-header,
+        .e-accordion .e-acrdn-item .e-acrdn-header.e-active {
+            background-color: #f8f9fa !important;
+            color: #333 !important;
+            box-shadow: none !important;
+        }
+
+        .e-accordion .e-acrdn-item.e-selected > .e-acrdn-header {
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1) !important;
+        }
+
+        .e-accordion .e-acrdn-item .e-acrdn-header .e-toggle-icon .e-icons,
+        .e-accordion .e-acrdn-item .e-acrdn-header .e-acrdn-header-content {
+            color: #333 !important;
+        }
+
+        /* Status and Priority Styles */
+        .status-icon {
+            display: inline-block;
+            height: 8px;
+            width: 8px;
+            border-radius: 50%;
+            margin-right: 7px;
+        }
+
+        .priority-icon {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            margin-right: 5px;
+            line-height: 12px;
+            text-align: center;
+            vertical-align: middle;
+        }
+
+        .priority-high::before {
+            content: "\25B2";
+            margin-right: 4px;
+        }
+
+        .priority-medium::before {
+            content: "\25CB";
+            margin-right: 4px;
+        }
+
+        .priority-low::before {
+            content: "\25BC";
+            margin-right: 4px;
+        }
+
+        /* Card Styles */
+        .card-header {
+            background-color: #f8f9fa;
+            /*background-color: #f2f2f2;*/
+            color: #333;
+            font-weight: 400;
+            font-size: 14px;
+        }
+
+        .card-footer {
+            background-color: white;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-top: none;
+            margin-top: 20px;
+        }
+
+        .update-ref {
+            font-size: 0.8rem;
+            color: #999;
+        }
+
+        .card-body h5 {
+            font-size: 1.1rem;
+        }
+
+        .card-text {
+            font-size: 1rem;
+        }
+
+        .text-muted {
+            font-size: 0.85rem;
+        }
+
+        .card-body span,
+        .card-body p,
+        .attachment-name,
+        .simple-attachment-name,
+        .selected-file-name {
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+        }
+
+
+        /* Timeline Styles */
+        .custom-timeline {
+            position: relative;
+            z-index: 0;
+        }
+
+        .custom-timeline .open-state,
+        .custom-timeline .in-progress-state,
+        .custom-timeline .closed-state,
+        .custom-timeline .withdrawn-state {
+            --dot-size: 10px;
+        }
+
+        .custom-timeline .open-state {
+            background-color: red;
+        }
+
+        .custom-timeline .in-progress-state {
+            background-color: orange;
+        }
+
+        .custom-timeline .closed-state {
+            background-color: limegreen;
+        }
+
+        .custom-timeline .withdrawn-state {
+            background-color: blue;
+        }
+
+        .custom-timeline .e-timeline-item.e-connector.connector-open::after {
+            border-color: rgba(255, 0, 0, 0.3);
+            border-style: solid;
+        }
+
+        .custom-timeline .e-timeline-item.e-connector.connector-wip::after {
+            border-color: rgba(255, 165, 0, 0.5);
+            border-style: solid;
+        }
+
+        .custom-timeline .e-timeline-item.e-connector::after {
+            border-style: dashed;
+        }
+
+        .timeline-date-time {
+            text-align: left;
+            padding-left: 15px;
+        }
+
+        /* Rich Text Editor Styles */
+        .multiline {
+            width: 100%;
+            height: 300px;
+            resize: none;
+        }
+
+        .e-richtexteditor {
+            width: 100%;
+            min-height: 300px;
+            max-height: 600px;
+        }
+
+        .control-section.resize .e-popup.e-popup-open.e-dialog {
+            max-height: 500px !important;
+            max-width: 100%;
+        }
+
+        /* Attachment Styles */
+        .attachment-container {
+            margin-top: 10px;
+        }
+
+        .attachment-list,
+        .simple-attachment-list {
+            list-style-type: none;
+            padding: 0;
+        }
+
+        .attachment-item,
+        .simple-attachment-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+            padding: 5px;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+        }
+
+        .attachment-icon,
+        .simple-attachment-icon {
+            margin-right: 10px;
+            font-size: 1.2em;
+        }
+
+        .attachment-name,
+        .simple-attachment-name {
+            flex-grow: 1;
+            margin-right: 10px;
+        }
+
+        /* File Upload Styles */
+        .file-upload-container {
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 15px;
+            background-color: #f8f9fa;
+            max-width: 100%;
+            overflow-x: hidden;
+        }
+
+        .file-upload-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .file-upload-item {
+            display: flex;
+            align-items: center;
+            flex: 1 1 auto;
+            min-width: 200px;
+            max-width: 100%;
+            margin-bottom: 10px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .file-upload-item input[type="file"] {
+            position: absolute;
+            left: 0;
+            top: 0;
+            opacity: 0;
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+        }
+
+        .file-upload-item label {
+            display: inline-block;
+            padding: 6px 12px;
+            cursor: pointer;
+            background-color: #f8f9fa;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+            font-size: 14px;
+            line-height: 1.5;
+            text-align: center;
+            vertical-align: middle;
+            transition: all 0.15s ease-in-out;
+        }
+
+        .file-upload-item label:hover {
+            background-color: #e2e6ea;
+            border-color: #dae0e5;
+        }
+
+        .selected-file-name {
+            max-width: 150px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            margin-left: 10px;
+        }
+
+        /* Responsive Styles */
+        @@media (max-width: 991px) {
+            .page-container {
+                flex-direction: column;
+            }
+
+            .left-panel,
+            .right-panel {
+                flex: 1 1 100%;
+                min-width: 100%;
+            }
+
+            .right-panel {
+                height: auto;
+                min-height: 300px;
+            }
+
+            .btn-sm {
+                width: 100%;
+            }
+        }
+
+        .file-upload-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .file-upload-item {
+            display: flex;
+            align-items: center;
+            flex: 1 1 auto;
+            min-width: 200px;
+            max-width: 100%;
+            margin-bottom: 10px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .file-upload-item input[type="file"] {
+            position: absolute;
+            left: 0;
+            top: 0;
+            opacity: 0;
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+        }
+
+        .file-upload-item label {
+            display: inline-block;
+            padding: 6px 12px;
+            cursor: pointer;
+            background-color: #f8f9fa;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+            font-size: 14px;
+            line-height: 1.5;
+            text-align: center;
+            vertical-align: middle;
+            transition: all 0.15s ease-in-out;
+        }
+
+        .file-upload-item label:hover {
+            background-color: #e2e6ea;
+            border-color: #dae0e5;
+        }
+
+        .selected-file-name {
+            max-width: 150px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            margin-left: 10px;
+        }
+
+        /* Responsive Styles */
+        @@media (max-width: 991px) {
+            .page-container {
+                flex-direction: column;
+            }
+
+            .left-panel,
+            .right-panel {
+                flex: 1 1 100%;
+                min-width: 100%;
+            }
+
+            .right-panel {
+                height: auto;
+                min-height: 300px;
+            }
+
+            .btn-sm {
+                width: 100%;
+            }
+        }
+
+        @@media (max-width: 767.98px) {
+            .btn-sm {
+                width: 50%;
+                margin-bottom: 0.5rem;
+            }
+            /* Hide "Back to List" button in the button group on mobile when status is Closed */
+            .status-closed .back-to-list-btn {
+                display: none;
+            }
+        }
+
+        @@media (min-width: 768px) {
+            .btn-sm {
+                min-width: 100px;
+            }
+
+           
+            /* Show "Back to List" button in the button group on desktop always */
+            .back-to-list-btn {
+                display: inline-block !important;
+            }
+        }
+
+        .status-closed .col-12.col-md-4 .back-to-list-btn {
+            display: inline-block;
+        }
+
+        @@media (max-width: 576px) {
+            .grid-container {
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+            }
+
+            .detail {
+                display: flex;
+                flex-direction: column;
+            }
+
+            .detail-title {
+                margin-bottom: 5px;
+            }
+
+            .card-body {
+                padding: 15px;
+            }
+
+                .card-body .grid-container {
+                    margin-bottom: 15px;
+                }
+
+            .card-footer {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+                .card-footer small {
+                    margin-bottom: 5px;
+                }
+
+            .attachment-item,
+            .simple-attachment-item {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+            .attachment-name,
+            .simple-attachment-name {
+                margin: 5px 0;
+                word-break: break-word;
+                max-width: 100%;
+            }
+
+            .attachment-item button,
+            .simple-attachment-item button {
+                align-self: flex-start;
+                margin-top: 5px;
+            }
+
+            .file-upload-item {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+            .selected-file-name {
+                margin-left: 0;
+                margin-top: 5px;
+                max-width: 100%;
+                word-break: break-word;
+            }
+
+            .btn-outline-danger {
+                margin-top: 5px;
+            }
+            
+            .card-body,
+            .card-header,
+            .card-footer {
+                padding: 10px;
+            }
+            
+            .attachment-item,
+            .simple-attachment-item {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+            .attachment-name,
+            .simple-attachment-name {
+                margin: 5px 0;
+                word-break: break-all;
+                max-width: 100%;
+            }
+
+            .attachment-item button,
+            .simple-attachment-item button {
+                align-self: flex-start;
+                margin-top: 5px;
+            }
+
+            .file-upload-item {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+
+            .selected-file-name {
+                margin-left: 0;
+                margin-top: 5px;
+                max-width: 100%;
+            }
+
+            .btn-outline-danger {
+                margin-top: 5px;
+            }
+        }
+
+        .card-body span,
+        .card-body p,
+        .attachment-name,
+        .simple-attachment-name,
+        .selected-file-name {
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+        }
+
+        /* Attachments */
+        .attachment-container {
+            margin-top: 10px;
+        }
+
+        .attachment-list {
+            list-style-type: none;
+            padding: 0;
+        }
+
+        .attachment-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+            padding: 5px;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+        }
+
+        .attachment-icon {
+            margin-right: 10px;
+            font-size: 1.2em;
+        }
+
+        .attachment-name {
+            flex-grow: 1;
+            margin-right: 10px;
+        }
+
+        /* Attachments */
+        .attachment-container {
+            margin-top: 10px;
+        }
+
+        .attachment-list {
+            list-style-type: none;
+            padding: 0;
+        }
+
+        .attachment-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+            padding: 5px;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+        }
+
+        .attachment-icon {
+            margin-right: 10px;
+            font-size: 1.2em;
+        }
+
+        .attachment-name {
+            flex-grow: 1;
+            margin-right: 10px;
+        }
+    </style>
+</head>
+ 
+@code {
+    #region Declarations
+    [Parameter]
+    public int Id { get; set; }
+    private string? CurrentUserDerivedName = "";
+
+
+    // Timeline
+    public class TimelineItemModel
+    {
+        public string Content { get; set; }
+    }
+    private List<TimelineItemModel> timelineItems = new List<TimelineItemModel>()
+    {
+        new TimelineItemModel() { Content = "Open" },
+        new TimelineItemModel() { Content = "In Progress" },
+        new TimelineItemModel() { Content = "Completed" },
+    };
+
+    // Loading 
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; } = false;
+
+    // Ticket Data
+    private TktTicketDTO CurrentTicket = new TktTicketDTO();
+    private IEnumerable<AccommodationDTO> Accommodation { get; set; }
+    private StudentAccommodationDTO StudentAccommodation = new StudentAccommodationDTO();
+    private StudentDTO Student = new StudentDTO();
+
+    private string? AssignedToName { get; set; }
+    private string? AssignedToEmail { get; set; }
+    private string? RequestorName { get; set; }
+    private string? RequestorEmail { get; set; }
+    private string? TktCategoryName { get; set; }
+
+    // TktCategory -> Reassigning
+    private bool showReassignDialog = false;
+    private int selectedCategoryId;
+    private IEnumerable<TktCategoryLookup> tktCategoryLookupData { get; set; }
+
+    // Updates Data
+    public List<TktTicketUpdateDTO> CurrentTicketUpdates { get; set; }
+    public Dictionary<Guid, (string Name, string Email)> userNamesCache = new Dictionary<Guid, (string Name, string Email)>();
+
+
+    // Category = Accomodation
+    private string? StudentEmail { get; set; }
+    private string? BuildingUnit { get; set; }
+
+    // Authorisation of Components
+    private bool showComponentForStudent = false;
+    private bool hideComponentFromStudent = false;
+    private bool showComponentForAdmin = false;
+
+    // Tab
+    private int selectedTabIndex = 0; // Default to the first tab
+    private void OnTabSelected(int newIndex)
+    {
+        selectedTabIndex = newIndex;
+    }
+
+    // Buttons
+    private bool showButtons = false;
+
+    private void ToggleButtonsVisibility()
+    {
+        showButtons = !showButtons;
+    }
+    #endregion Declarations
+
+    #region Load Data
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        await GetComponentManager();
+
+        await GetCurrentUser();
+
+        await GetCurrentAndAllUsers();
+
+        await LoadRecord();
+
+        await LoadUpdateData();
+
+        await LoadFileGridData();
+
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        CurrentTicket = await _tktTicketRepository.GetById(Id);
+        AssignedToName = await _userRepository.GetDerivedName(CurrentTicket.AssignedToUserId.Value);
+        AssignedToEmail = await _userRepository.GetEmail(CurrentTicket.AssignedToUserId.Value);
+        RequestorName = await _userRepository.GetDerivedName(CurrentTicket.RaisedByUserId.Value);
+        RequestorEmail = await _userRepository.GetEmail(CurrentTicket.RaisedByUserId.Value);
+
+        CurrentUserDerivedName = await _userRepository.GetDerivedName(currentUserId);
+
+        var TktCategory = await _tktCategoryRepository.GetById(CurrentTicket.TktCategoryId);
+        TktCategoryName = TktCategory.Name;
+
+        if (CurrentTicket.TktCategoryId == 9)
+        {
+            StudentEmail = await _userRepository.GetEmail(CurrentTicket.RaisedByUserId.Value);
+            Student = await _studentRepository.GetByStudentVitroxEmail(StudentEmail);
+            StudentAccommodation = await _studentAccommodationRepository.GetByStudentId(Student.Id);
+            Accommodation = await _accommodationRepository.GetBuildingUnitById(StudentAccommodation.AccommodationId);
+            BuildingUnit = Accommodation.Select(x => x.BuildingUnit).FirstOrDefault();
+        }
+
+        tktCategoryLookupData = await _tktCategoryRepository.GetLookup();
+
+        if (CurrentTicket.Status == "Withdrawn")
+        {
+            showWithdrawalReason = true;
+        }
+    }
+
+    //public async Task LoadUpdateData()
+    //{
+    //    IEnumerable<TktTicketUpdateDTO> unorderedData = await _tktTicketUpdateRepository.GetAllWithTktTicketId(Id);
+    //    CurrentTicketUpdates = unorderedData.OrderBy(o => o.UpdatedDate).ToList();
+
+    //    var userIds = CurrentTicketUpdates.Select(u => u.CreatedByUserId.GetValueOrDefault()).Distinct().ToList();
+    //    var userInfosTasks = userIds.Select(id => GetUserInfoAsync(id)).ToList();
+    //    var userInfos = await Task.WhenAll(userInfosTasks);
+
+    //    // Populate the dictionary with user IDs and their derived names
+    //    for (int i = 0; i < userIds.Count; i++)
+    //    {
+    //        userNamesCache[userIds[i]] = userInfos[i];
+    //    }
+    //}
+
+    private Dictionary<int, IEnumerable<TktUpdateFileStorageDTO>> UpdateFiles { get; set; } = new Dictionary<int, IEnumerable<TktUpdateFileStorageDTO>>();
+    public async Task LoadUpdateData()
+    {
+        try
+        {
+            IEnumerable<TktTicketUpdateDTO> unorderedData = await _tktTicketUpdateRepository.GetAllWithTktTicketId(Id);
+            CurrentTicketUpdates = unorderedData.OrderBy(o => o.UpdatedDate).ToList();
+
+            var userIds = CurrentTicketUpdates.Select(u => u.CreatedByUserId.GetValueOrDefault()).Distinct().ToList();
+            var userInfosTasks = userIds.Select(id => GetUserInfoAsync(id)).ToList();
+            var userInfos = await Task.WhenAll(userInfosTasks);
+
+            // Populate the dictionary with user IDs and their derived names
+            for (int i = 0; i < userIds.Count; i++)
+            {
+                userNamesCache[userIds[i]] = userInfos[i];
+            }
+
+            // Clear existing files and fetch new file information for each update
+            UpdateFiles.Clear();
+            foreach (var update in CurrentTicketUpdates)
+            {
+                var files = await _fileStorageRepository.GetAllFile_With_TktUpdateId(update.Id);
+                UpdateFiles[update.Id] = files ?? Enumerable.Empty<TktUpdateFileStorageDTO>();
+            }
+        }
+        catch (Exception ex)
+        {
+            // Log the exception
+            Console.WriteLine($"Error in LoadUpdateData: {ex.Message}");
+            // You might want to set an error message property here to display to the user
+        }
+    }
+
+    private async Task<(string Name, string Email)> GetUserInfoAsync(Guid userId)
+    {
+        if (!userNamesCache.TryGetValue(userId, out var info))
+        {
+            var name = await _userRepository.GetDerivedName(userId);
+            var email = await _userRepository.GetEmail(userId);
+            info = (name, email);
+            userNamesCache[userId] = info;  // Cache the result for future use
+        }
+        return info;
+    }
+    #endregion Load Data
+
+    #region Upsert Record
+    private async Task SubmitUpdate()
+    {
+        DateTime currentTime = DateTime.UtcNow.AddHours(8);
+        if (string.IsNullOrWhiteSpace(NewUpdate.Description))
+        {
+            await _jsRuntime.InvokeVoidAsync("alert", "Please enter an update description.");
+            return;
+        }
+
+        // TktTicket: Set new status and updateDate
+        // Update the ticket status to "In Progress" and set WIPDate
+        string statusChangeMessage = "";
+        if (IsClosingTicket)
+        {
+            statusChangeMessage = "<span style='color: gray; font-size: small;'>Status updated to <b style='color: limegreen;'>Closed</b>.</span>";
+            CurrentTicket.Status = "Closed";
+            CurrentTicket.IsClosed = true;
+            CurrentTicket.CompletedDate = currentTime;
+        }
+        else if (CurrentTicket.Status == "Open")
+        {
+            statusChangeMessage = "<span style='color: gray; font-size: small;'>Status updated to <b style='color: orange;'>In Progress</b>.</span>";
+            CurrentTicket.Status = "In Progress";
+            CurrentTicket.WIPDate = currentTime;
+        }
+        CurrentTicket.UpdatedDate = currentTime;
+        await _tktTicketRepository.Update(CurrentTicket);
+
+        // TktUpdate: Add Record 
+        NewUpdate.TktUpdateRefNum = await GenerateTktUpdateRefNum(currentTime);
+        NewUpdate.TktTicketId = CurrentTicket.Id;
+        NewUpdate.CreatedByUserId = currentUserId;
+        NewUpdate.CreatedDate = currentTime;
+        NewUpdate.UpdatedDate = currentTime;
+        NewUpdate.Description = $"{statusChangeMessage}{NewUpdate.Description}";
+        var returnedUpdate = await _tktTicketUpdateRepository.Create(NewUpdate);
+
+        await UploadFiles(returnedUpdate.Id);
+        await ResetSelectedFiles();
+        // Refresh 
+        await LoadUpdateData();
+        await LoadRecord();
+
+        CloseUpdateDialog();
+
+        // Show success message
+        await _jsRuntime.ToastrSuccess("Update added successfully!");
+    }
+
+    private async Task<string> GenerateTktUpdateRefNum(DateTime currentTime)
+    {
+        string createdDate = currentTime.ToString("ddMMyyyyHHmm");
+
+        int tempId = await _tktTicketUpdateRepository.GetNextUpdateId();
+        return $"{CurrentTicket.TktRefNum}_U{tempId}";
+    }
+    #endregion Upsert Record
+
+    #region Update Buttons
+    bool IsUpdateDialogVisible { get; set; } = false;
+    private TktTicketUpdateDTO NewUpdate { get; set; } = new TktTicketUpdateDTO();
+
+    // Normal & WIP Update
+    private async Task OnAddUpdateClick()
+    {
+        await ShowUpdateDialog();
+    }
+
+    private async Task OnWorkInProgressClick()
+    {
+        await ShowUpdateDialog();
+    }
+
+    private async Task ShowUpdateDialog()
+    {
+        NewUpdate = new TktTicketUpdateDTO();
+        IsUpdateDialogVisible = true;
+    }    
+
+    // Closed Update
+    private async Task OnClosedClick()
+    {
+        await ShowClosedDialog(true);
+    }
+
+    private bool IsClosingTicket { get; set; } = false;
+
+    private async Task ShowClosedDialog(bool isClosing = false)
+    {
+        NewUpdate = new TktTicketUpdateDTO();
+        IsClosingTicket = isClosing;
+        IsUpdateDialogVisible = true;
+    }
+
+    // Shared Component
+    private void CloseUpdateDialog()
+    {
+        IsUpdateDialogVisible = false;
+    }
+
+    #endregion Update Buttons
+
+    #region Withdrawal
+    private bool showWithdrawalReason = false;
+    private bool showWithdrawDialog { get; set; }
+
+    private async void ShowWithdrawDialog()
+    {
+        showWithdrawDialog = true;
+    }
+
+    private async void CloseWithdrawDialog()
+    {
+        showWithdrawDialog = false;
+    }
+
+    private async Task statusChangeToWithdraw()
+    {
+        if (CurrentTicket.Remarks == null)
+        {
+            await _jsRuntime.ToastrError("Reason for withdrawal cannot be empty!");
+        }
+        else if ((CurrentTicket.Remarks.Length < 10) || (CurrentTicket.Remarks.Length > 200))
+        {
+            await _jsRuntime.ToastrError("Reason for withdrawal must be within 10 to 200 characters!");
+        }
+        else
+        {
+            DateTime currentTime = DateTime.UtcNow.AddHours(8);
+            CurrentTicket.Status = "Withdrawn";
+            CurrentTicket.IsClosed = true;
+            CurrentTicket.CompletedDate = currentTime;
+            CurrentTicket.UpdatedDate = currentTime;
+
+            // Add Data to TktUpdate
+            NewUpdate.TktTicketId = CurrentTicket.Id;
+            NewUpdate.CreatedByUserId = currentUserId;
+            NewUpdate.UpdatedDate = currentTime;
+            NewUpdate.Description = $"<span style='color: gray; font-size: small;'>The ticket has been successfully <b style='color: blue;'>Withdrawn.</b></br></br></span>Reason: <p>{CurrentTicket.Remarks}</p>";
+            NewUpdate.TktUpdateRefNum = await GenerateTktUpdateRefNum(currentTime);
+            
+            // Add the new update
+            await _tktTicketUpdateRepository.Create(NewUpdate);
+
+            showWithdrawDialog = false;
+
+            await _tktTicketRepository.Update(CurrentTicket);
+            await _jsRuntime.ToastrSuccess("Ticket Withdrawn successfully.");
+
+
+            await LoadRecord();
+            await LoadUpdateData();
+            IsLoading = false;
+
+            StateHasChanged();
+        }
+    }
+
+
+    #endregion Withdrawal
+
+    #region Reassign
+    private void ShowReassignDialog()
+    {
+        selectedCategoryId = CurrentTicket.TktCategoryId;
+        showReassignDialog = true;
+    }
+
+    private void CloseReassignDialog()
+    {
+        showReassignDialog = false;
+    }
+
+    private async Task ReassignTicket()
+    {
+        if (selectedCategoryId != CurrentTicket.TktCategoryId)
+        {
+            try
+            {
+                DateTime currentTime = DateTime.UtcNow.AddHours(8);
+                string? TktUpdateRefNumTemp = await GenerateTktUpdateRefNum(currentTime);
+
+                // Get the new category
+                var newCategory = await _tktCategoryRepository.GetById(selectedCategoryId);
+                Console.WriteLine($"New Category: {newCategory.Name}, PIC: {newCategory.AspNetUserId_PIC}");
+
+                // Update TktTicket
+                CurrentTicket.TktCategoryId = selectedCategoryId;
+                CurrentTicket.AssignedToUserId = newCategory.AspNetUserId_PIC;
+                CurrentTicket.UpdatedDate = currentTime;
+                await _tktTicketRepository.Update(CurrentTicket);
+                await LoadRecord();
+
+                // Add update for TktUpdates
+                var update = new TktTicketUpdateDTO
+                    {
+                        TktTicketId = CurrentTicket.Id,
+                        Description = $"Ticket reassigned to category: <b>{newCategory.Name}</b>",
+                        CreatedByUserId = currentUserId,
+                        CreatedDate = currentTime,
+                        TktUpdateRefNum = TktUpdateRefNumTemp
+                    };
+                await _tktTicketUpdateRepository.Create(update);
+
+                // Refresh updates
+                await LoadUpdateData();
+
+                // Show success message
+                await _jsRuntime.ToastrSuccess("Ticket successfully reassigned.");
+            }
+            catch (Exception ex)
+            {
+                await _jsRuntime.ToastrError($"An error occurred: {ex.Message}");
+            }
+        }
+        else
+        {
+            await _jsRuntime.ToastrError($"No category change detected");
+        }
+
+        CloseReassignDialog();
+    }
+    #endregion Reassign
+
+    #region Validation
+    #endregion Validation
+
+    #region UI Components
+    public async Task GetComponentManager()
+    {
+        var authState = await AuthenticationState;
+        if (authState.User.IsInRole("SystemAdmin")) 
+        {
+            showComponentForAdmin = true;
+        }
+
+        if ( ! authState.User.IsInRole("Student")) //Not Student
+        {
+            hideComponentFromStudent = true;
+        }
+
+        if(authState.User.IsInRole("Student"))
+        {
+            if (CurrentTicket.IsClosed == false) 
+            {
+                showComponentForStudent = true;
+            }
+        }        
+    }
+
+    public List<ToolbarItemModel> sfRichTextToolbar { get; set; } = new List<ToolbarItemModel>()
+    {
+        new ToolbarItemModel() { Command = ToolbarCommand.Bold },
+        new ToolbarItemModel() { Command = ToolbarCommand.Italic },
+        new ToolbarItemModel() { Command = ToolbarCommand.Underline },
+        new ToolbarItemModel() { Command = ToolbarCommand.Formats },
+        new ToolbarItemModel() { Command = ToolbarCommand.NumberFormatList},
+        new ToolbarItemModel() { Command = ToolbarCommand.BulletFormatList },
+        new ToolbarItemModel() { Command = ToolbarCommand.CreateTable },
+        new ToolbarItemModel() { Command = ToolbarCommand.CreateLink },
+        new ToolbarItemModel() { Command = ToolbarCommand.FullScreen }
+    };
+
+    public class Priority
+    {
+        public int PriorityId { get; set; }
+        public string PriorityName { get; set; }
+    }
+
+    private IEnumerable<Priority> Priorities = new[]
+    {
+        new Priority() { PriorityId = 1, PriorityName = "High" },
+        new Priority() { PriorityId = 2, PriorityName = "Medium" },
+        new Priority() { PriorityId = 3, PriorityName = "Low" }
+    };
+
+    private Priority GetCurrentPriority()
+    {
+        return Priorities.FirstOrDefault(p => p.PriorityId == CurrentTicket.Priority);
+    }
+
+    private async Task NavigateBackToList()
+    {
+        var authState = await AuthenticationState; //Check if the user is student
+        if (authState.User.IsInRole("Student"))
+        {
+            _navigationManager.NavigateTo("tktticketstudentlist");
+        }
+        else
+        {
+            _navigationManager.NavigateTo("tktticketadminlist");
+        }
+        IsLoading = false;
+        VisibleProp = false;
+        StateHasChanged();
+    }
+    #endregion UI Components
+
+    #region Attachments - Ticket Details 
+    private TktFileStorageDTO TktFile = new TktFileStorageDTO();
+    public IEnumerable<TktFileStorageDTO> FileData { get; set; } = new List<TktFileStorageDTO>();
+    public SfGrid<TktFileStorageDTO> FileGrid;
+
+    public string Azure_FileURL { get; set; } = "";
+    private string[] FileNames = new string[3];
+    private IBrowserFile[] SelectedFiles = new IBrowserFile[3];
+
+    public async Task LoadFileGridData()
+    {
+        if (Id != 0)
+        {
+            FileData = await _fileStorageRepository.GetAllFileWithTicketId(CurrentTicket.Id);  //here studentId is actually TicketId
+        }
+    }
+
+    private async Task ViewFile(string fileName)
+    {
+        Azure_FileURL = _fileStorageRepository.ShowUrlAzure(fileName);
+        await _jsRuntime.InvokeVoidAsync("open", Azure_FileURL, "_blank");
+    }
+    #endregion Attachments - Ticket Details
+
+    #region Attachments - Ticket Updates
+    private List<IBrowserFile> selectedFiles = new List<IBrowserFile> { null, null, null };
+
+    private async Task LoadFile(InputFileChangeEventArgs e, int index)
+    {
+        var file = e.File;
+        System.IO.FileInfo fileInfo = new System.IO.FileInfo(file.Name);
+
+        if (file.Size > 2000000) //5mb
+        {
+            await _jsRuntime.ToastrError("File exceeds size limit of 2MB");
+        }
+        else if (!new[] { ".jpg", ".jpeg", ".png", ".gif", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".rtf", ".odt", ".ods", ".odp" }.Contains(fileInfo.Extension.ToLower()))
+        {
+            await _jsRuntime.ToastrError("Invalid file format!");
+        }
+        else //file correct
+        {
+            FileNames[index] = file.Name;
+            SelectedFiles[index] = file;
+            StateHasChanged();
+        }
+    }
+
+    private async Task UploadFiles(int newUpdateId)
+    { 
+        for (int i = 0; i < SelectedFiles.Length; i++)
+        {
+            if (SelectedFiles[i] != null)
+            {
+                var tktUpdateFile = new TktUpdateFileStorageDTO
+                {
+                    TktUpdateId = newUpdateId,
+                    CreatedByUserId = currentUserId,
+                    TKtUpdateFileName = FileNames[i]
+                };
+
+                int isAvailable = FileData.Count(e => e.FileName == FileNames[i]);
+                if (isAvailable == 0)
+                {
+                    var originalFileName = Path.GetFileNameWithoutExtension(SelectedFiles[i].Name);
+                    var fileExtension = Path.GetExtension(SelectedFiles[i].Name);
+                    var newFileName = $"{NewUpdate.TktUpdateRefNum}_F{i + 1}{fileExtension}";
+
+                    await _fileStorageRepository.UploadToAzure_ModifiedName(SelectedFiles[i], newFileName);
+                    tktUpdateFile.TKtUpdateFileName = newFileName;
+
+                    await _fileStorageRepository.Create_TktUpdateFile(tktUpdateFile);
+                    await _jsRuntime.ToastrSuccess($"File {i + 1} uploaded");
+                }
+                else
+                {
+                    await _jsRuntime.ToastrError($"Duplicate file name for File {i + 1}.");
+                }
+            }
+        }
+    }
+
+    private async Task ResetSelectedFiles()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            SelectedFiles[i] = null;
+            FileNames[i] = null;
+        }
+        StateHasChanged();
+    }
+
+    private void RemoveFile(int index)
+    {
+        FileNames[index] = null;
+        SelectedFiles[index] = null;
+        StateHasChanged();
+    }
+    #endregion Attachments - Ticket Updates
+
+    #region File Upload - Ticket Updates
+    #endregion File Upload - Ticket Updates
+
+    #region User Management
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private string currentUserEmail;
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+
+    #endregion User Management
+}

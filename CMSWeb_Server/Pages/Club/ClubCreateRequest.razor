@@ -1,0 +1,81 @@
+@page "/student/club/create"
+
+@using Microsoft.AspNetCore.Identity
+@inject IELEClubRepository _clubRepository
+@inject IStudentRepository _studentRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+
+@attribute [Authorize(Roles = "Student, SystemAdmin")]
+
+<h3 class="mb-1"><span class="oi oi-plus me-2"></span>Propose a Club</h3>
+<p class="text-muted mb-3">Your proposal will be reviewed by Student Affairs before the club becomes active.</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else if (!string.IsNullOrEmpty(ErrorMessage))
+{
+    <div class="alert alert-danger">@ErrorMessage</div>
+}
+else
+{
+    <div class="card shadow-sm" style="max-width:600px">
+        <div class="card-body">
+            <EditForm Model="Club" OnValidSubmit="Submit">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="mb-3">
+                    <label class="form-label">Club Name</label>
+                    <InputText class="form-control" @bind-Value="Club.Name" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Description</label>
+                    <InputTextArea class="form-control" rows="4" @bind-Value="Club.Description" />
+                </div>
+
+                <button type="submit" class="btn btn-primary">Submit Proposal</button>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    private bool IsLoading = true;
+    private string ErrorMessage;
+    private ELEClubDTO Club = new();
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private StudentDTO currentStudent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationState;
+        var currentUser = await UserManager.GetUserAsync(authState.User);
+        currentUserId = new Guid(currentUser.Id);
+        currentStudent = await _studentRepository.GetByStudentVitroxEmail(currentUser.Email);
+
+        if (currentStudent == null || currentStudent.Id <= 0)
+        {
+            ErrorMessage = "Unable to identify your student record.";
+        }
+
+        IsLoading = false;
+    }
+
+    private async Task Submit()
+    {
+        Club.ProposedByStudentId = currentStudent.Id;
+        Club.CreatedByUserId = currentUserId;
+        var created = await _clubRepository.Create(Club);
+        _navigationManager.NavigateTo("/student/club/my");
+    }
+}

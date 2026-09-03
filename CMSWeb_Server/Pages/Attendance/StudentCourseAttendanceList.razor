@@ -1,0 +1,547 @@
+@page "/attendance/student-course-attendance"
+
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Components.Authorization
+
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IClassRepository _classRepository
+@inject ISemesterRepository _semesterRepository
+@inject IIntakeRepository _intakeRepository
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ICourseRepository _courseRepository
+@inject NavigationManager _navigationManager
+@inject IUserRepository _userRepository
+@inject UserManager<IdentityUser> UserManager
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin, Registry, Faculty, HOP, TeachingAsistant")]
+
+<PageTitle>Student Attendance</PageTitle>
+
+<h3>Student Attendance </h3>
+
+<div style="max-width:1400px">
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif" alt="Loading..." />
+            @if (!string.IsNullOrEmpty(LoadingStatus))
+            {
+                <p class="text-muted mt-2">@LoadingStatus</p>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="row g-2 align-items-end mb-3">
+            <div class="col-md-4">
+                <label class="form-label">Intake</label>
+                <SfDropDownList TItem="IntakeLookup" TValue="int?" DataSource="IntakeList"
+                                @bind-Value="SelectedIntakeId" Placeholder="-- Select Intake --"
+                                AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                    <DropDownListFieldSettings Text="Name" Value="IntakeId"></DropDownListFieldSettings>
+                    <DropDownListEvents TItem="IntakeLookup" TValue="int?" ValueChange="OnIntakeChanged"></DropDownListEvents>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Programme (Optional)</label>
+                <SfDropDownList TItem="ProgrammeLookup" TValue="int?" DataSource="ProgrammeList"
+                                @bind-Value="SelectedProgrammeId" Placeholder="-- All Programmes --"
+                                AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                PopupWidth="auto">
+                    <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId"></DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-3">
+                <button class="btn btn-primary" type="button" @onclick="LoadStudentCourseAttendance" disabled="@(SelectedIntakeId == null)">Load Data</button>
+                <button class="btn btn-outline-secondary ms-2" type="button" @onclick="ClearData">Clear</button>
+            </div>
+        </div>
+
+        @if (SelectedIntakeId == null)
+        {
+            <div class="alert alert-info">Please select an intake to view student course attendance.</div>
+        }
+        else if (!HasLoadedData)
+        {
+            <div class="alert alert-info">Click "Load Data" to view student course attendance.</div>
+        }
+        else if (StudentCourseAttendanceData == null || !StudentCourseAttendanceData.Any())
+        {
+            <div class="alert alert-warning">No active student enrollment data found for the selected intake.</div>
+        }
+        else
+        {
+            <div class="mb-2">
+                <strong>Total Students:</strong> @StudentCourseAttendanceData.Select(x => x.StudentId).Distinct().Count() |
+                <strong>Total Records:</strong> @StudentCourseAttendanceData.Count
+            </div>
+
+            <SfGrid TValue="StudentCourseAttendanceRow" DataSource="StudentCourseAttendanceData"
+                    AllowSorting="true" AllowFiltering="true" AllowGrouping="true"
+                    AllowExcelExport="true" AllowPdfExport="true"
+                    @ref="SfTableGrid" Toolbar="@toolbar">
+                <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                <GridGroupSettings Columns="@(new string[] { nameof(StudentCourseAttendanceRow.StudentName) })"></GridGroupSettings>
+                <GridEvents OnToolbarClick="ToolbarClickHandler" TValue="StudentCourseAttendanceRow"></GridEvents>
+                <GridColumns>
+                    <GridColumn HeaderText="#" Type="ColumnType.Number" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="60">
+                        <Template>
+                            @{ var idx = StudentCourseAttendanceData.IndexOf(context as StudentCourseAttendanceRow) + 1; }
+                            @idx
+                        </Template>
+                    </GridColumn>
+                    <GridColumn Field=@nameof(StudentCourseAttendanceRow.StudentNumber) HeaderText="Student No" Width="130"></GridColumn>
+                    <GridColumn Field=@nameof(StudentCourseAttendanceRow.StudentName) HeaderText="Student Name" Width="200"></GridColumn>
+                    <GridColumn Field=@nameof(StudentCourseAttendanceRow.ProgrammeCode) HeaderText="Programme" Width="120"></GridColumn>
+                    <GridColumn Field=@nameof(StudentCourseAttendanceRow.CourseName) HeaderText="Course" Width="200"></GridColumn>
+                    <GridColumn Field=@nameof(StudentCourseAttendanceRow.CourseCode) HeaderText="Course Code" Width="120"></GridColumn>
+                    <GridColumn Field=@nameof(StudentCourseAttendanceRow.SemesterName) HeaderText="Semester" Width="150"></GridColumn>
+                    <GridColumn Field=@nameof(StudentCourseAttendanceRow.PercentagePresent) HeaderText="% Present" Format="N2"
+                                TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="110">
+                        <Template>
+                            @{
+                                var row = context as StudentCourseAttendanceRow;
+                                var cssClass = row!.PercentagePresent >= 80 ? "text-success fw-bold" :
+                                               row.PercentagePresent >= 70 ? "text-warning" : "text-danger fw-bold";
+                            }
+                            <span class="@cssClass">@row.PercentagePresent.ToString("0.##")%</span>
+                        </Template>
+                    </GridColumn>
+                    <GridColumn Field=@nameof(StudentCourseAttendanceRow.PercentageAbsent) HeaderText="% Absent" Format="N2"
+                                TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="110">
+                        <Template>
+                            @{
+                                var row = context as StudentCourseAttendanceRow;
+                                var cssClass = row!.PercentageAbsent >= 30 ? "text-danger fw-bold" :
+                                               row.PercentageAbsent >= 20 ? "text-warning" : "";
+                            }
+                            <span class="@cssClass">@row.PercentageAbsent.ToString("0.##")%</span>
+                        </Template>
+                    </GridColumn>
+                    <GridColumn HeaderText="Actions" Width="120" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                        <Template>
+                            @{
+                                var row = context as StudentCourseAttendanceRow;
+                            }
+                            <button class="btn btn-sm btn-primary" title="View attendance details"
+                                    @onclick="() => NavigateToAttendanceDetails(row!.StudentId, row.ClassId)">
+
+                                Details
+                            </button>
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+            </SfGrid>
+        }
+
+        <br />
+        <NavLink href="class" class="btn btn-secondary">Back to Class List</NavLink>
+    }
+</div>
+
+@code {
+    private SfGrid<StudentCourseAttendanceRow>? SfTableGrid { get; set; }
+    private readonly List<object> toolbar = new() { "Search", "ExcelExport", "PdfExport" };
+
+    // Storage keys for preserving filter state
+    private const string IntakeStorageKey = "StudentCourseAttendance_IntakeId";
+    private const string ProgrammeStorageKey = "StudentCourseAttendance_ProgrammeId";
+    private const string HasLoadedStorageKey = "StudentCourseAttendance_HasLoaded";
+
+    public bool IsLoading { get; set; }
+    public bool HasLoadedData { get; set; }
+    public int? SelectedIntakeId { get; set; }
+    public int? SelectedProgrammeId { get; set; }
+    public string LoadingStatus { get; set; } = string.Empty;
+
+    public IEnumerable<IntakeLookup> IntakeList { get; set; } = new List<IntakeLookup>();
+    public IEnumerable<ProgrammeLookup> ProgrammeList { get; set; } = new List<ProgrammeLookup>();
+    public List<StudentCourseAttendanceRow> StudentCourseAttendanceData { get; set; } = new();
+
+    // Cached lookup data - loaded once and reused
+    private Dictionary<int, StudentDTO>? _studentLookup;
+    private Dictionary<int, ProgrammeDTO>? _programmeLookup;
+    private Dictionary<int, CourseDTO>? _courseLookup;
+    private Dictionary<int, SemesterDTO>? _semesterLookup;
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+    private AuthenticationState? _authState;
+    private Guid currentUserId;
+    private string currentUserEmail = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        await InitializeUserContext();
+
+        // Load dropdown data only (lightweight)
+        IntakeList = await _intakeRepository.GetLookup();
+        ProgrammeList = await _programmeRepository.GetLookup_All();
+
+        IsLoading = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var savedIntakeId = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", IntakeStorageKey);
+                var savedProgrammeId = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", ProgrammeStorageKey);
+                var savedHasLoaded = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", HasLoadedStorageKey);
+
+                if (!string.IsNullOrWhiteSpace(savedIntakeId) && int.TryParse(savedIntakeId, out int intakeId))
+                {
+                    SelectedIntakeId = intakeId;
+                }
+
+                if (!string.IsNullOrWhiteSpace(savedProgrammeId) && int.TryParse(savedProgrammeId, out int programmeId))
+                {
+                    SelectedProgrammeId = programmeId;
+                }
+
+                if (!string.IsNullOrWhiteSpace(savedHasLoaded) && savedHasLoaded == "true" && SelectedIntakeId.HasValue)
+                {
+                    StateHasChanged();
+                    await LoadStudentCourseAttendance();
+                }
+                else
+                {
+                    StateHasChanged();
+                }
+            }
+            catch { }
+        }
+    }
+
+    private async Task InitializeUserContext()
+    {
+        _authState = await AuthenticationState;
+        var principal = _authState.User;
+        var currentUser = await UserManager.GetUserAsync(principal);
+        if (currentUser != null)
+        {
+            currentUserId = new Guid(currentUser.Id);
+            currentUserEmail = currentUser.Email ?? string.Empty;
+        }
+    }
+
+    private async Task OnIntakeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, IntakeLookup> args)
+    {
+        SelectedIntakeId = args.Value;
+        StudentCourseAttendanceData.Clear();
+        HasLoadedData = false;
+        await SaveFilterState();
+        StateHasChanged();
+    }
+
+    private async Task SaveFilterState()
+    {
+        try
+        {
+            if (SelectedIntakeId.HasValue)
+                await _jsRuntime.InvokeVoidAsync("localStorage.setItem", IntakeStorageKey, SelectedIntakeId.Value.ToString());
+            else
+                await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", IntakeStorageKey);
+
+            if (SelectedProgrammeId.HasValue)
+                await _jsRuntime.InvokeVoidAsync("localStorage.setItem", ProgrammeStorageKey, SelectedProgrammeId.Value.ToString());
+            else
+                await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", ProgrammeStorageKey);
+
+            await _jsRuntime.InvokeVoidAsync("localStorage.setItem", HasLoadedStorageKey, HasLoadedData ? "true" : "false");
+        }
+        catch { }
+    }
+
+    private async Task EnsureLookupDataLoaded()
+    {
+        // Load lookup data only once and cache it
+        if (_studentLookup == null)
+        {
+            LoadingStatus = "Loading students...";
+            StateHasChanged();
+            var students = await _studentRepository.GetAll();
+            _studentLookup = students.ToDictionary(s => s.Id, s => s);
+        }
+
+        if (_programmeLookup == null)
+        {
+            LoadingStatus = "Loading programmes...";
+            StateHasChanged();
+            var programmes = await _programmeRepository.GetAll();
+            _programmeLookup = programmes.ToDictionary(p => p.Id, p => p);
+        }
+
+        if (_courseLookup == null)
+        {
+            LoadingStatus = "Loading courses...";
+            StateHasChanged();
+            var courses = await _courseRepository.GetAll();
+            _courseLookup = courses.ToDictionary(c => c.Id, c => c);
+        }
+
+        if (_semesterLookup == null)
+        {
+            LoadingStatus = "Loading semesters...";
+            StateHasChanged();
+            var semesters = await _semesterRepository.GetAll();
+            _semesterLookup = semesters.ToDictionary(s => s.Id, s => s);
+        }
+    }
+
+    private async Task LoadStudentCourseAttendance()
+    {
+        if (SelectedIntakeId == null) return;
+
+        IsLoading = true;
+        LoadingStatus = "Initializing...";
+        StudentCourseAttendanceData.Clear();
+        HasLoadedData = true;
+        await SaveFilterState();
+        StateHasChanged();
+
+        try
+        {
+            // Step 1: Ensure lookup data is cached
+            await EnsureLookupDataLoaded();
+
+            // Step 2: Get active enrollments for selected intake
+            LoadingStatus = "Loading enrollments...";
+            StateHasChanged();
+
+            var allEnrollments = await _enrollmentRepository.GetAll();
+            var activeEnrollments = allEnrollments
+                .Where(e => e.IntakeId == SelectedIntakeId.Value && e.Status == "Active")
+                .ToList();
+
+            if (SelectedProgrammeId.HasValue)
+            {
+                activeEnrollments = activeEnrollments
+                    .Where(e => e.ProgrammeId == SelectedProgrammeId.Value)
+                    .ToList();
+            }
+
+            if (!activeEnrollments.Any())
+            {
+                IsLoading = false;
+                LoadingStatus = string.Empty;
+                StateHasChanged();
+                return;
+            }
+
+            var enrollmentByStudentId = activeEnrollments.ToDictionary(e => e.StudentId, e => e);
+            var activeStudentIds = activeEnrollments.Select(e => e.StudentId).ToHashSet();
+
+            // Step 3: Load all enrollment classes in one call
+            LoadingStatus = "Loading class enrollments...";
+            StateHasChanged();
+
+            var allEnrollmentClasses = await _enrollmentClassRepository.GetAll();
+
+            // Filter to only enrollment classes for active students
+            var relevantEnrollmentClasses = allEnrollmentClasses
+                .Where(ec => activeStudentIds.Contains(ec.StudentId))
+                .ToList();
+
+            // Get unique class IDs that have active students
+            var relevantClassIds = relevantEnrollmentClasses
+                .Select(ec => ec.ClassId)
+                .Distinct()
+                .ToHashSet();
+
+            // Step 4: Get accessible classes and filter by relevant ones
+            LoadingStatus = "Loading classes...";
+            StateHasChanged();
+
+            var accessibleClasses = await GetAccessibleClasses();
+            var filteredClasses = accessibleClasses
+                .Where(c => relevantClassIds.Contains(c.Id))
+                .ToList();
+
+            // Create a lookup of classes by ID
+            var classLookup = filteredClasses.ToDictionary(c => c.Id, c => c);
+            var filteredClassIds = filteredClasses.Select(c => c.Id).ToList();
+
+            // Group enrollment classes by class ID for fast lookup
+            var enrollmentClassesByClassId = relevantEnrollmentClasses
+                .Where(ec => filteredClassIds.Contains(ec.ClassId))
+                .GroupBy(ec => ec.ClassId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            // Step 5: Load all attendance data in ONE bulk call (major performance improvement)
+            LoadingStatus = "Loading attendance data...";
+            StateHasChanged();
+
+            var allAttendanceData = await _attendanceStudentRepository.GetReportAttendanceByClassIds(filteredClassIds);
+            
+            // Build attendance lookup by (ClassId, StudentId)
+            var attendanceLookup = allAttendanceData
+                .GroupBy(a => (a.ClassId, a.StudentId))
+                .ToDictionary(
+                    g => g.Key,
+                    g => (
+                        PercentagePresent: g.Max(x => x.PercentagePresent),
+                        PercentageAbsent: g.Max(x => x.PercentageAbsent),
+                        StdName: g.First().StdName
+                    )
+                );
+
+            // Step 6: Process classes and build result data
+            LoadingStatus = "Processing data...";
+            StateHasChanged();
+
+            // Use HashSet to track already added combinations and prevent duplicates
+            var addedCombinations = new HashSet<(int StudentId, int ClassId)>();
+
+            foreach (var cls in filteredClasses)
+            {
+                if (!enrollmentClassesByClassId.TryGetValue(cls.Id, out var classEnrollments))
+                    continue;
+
+                // Filter to only active students
+                var activeEnrolledStudents = classEnrollments
+                    .Where(ec => activeStudentIds.Contains(ec.StudentId))
+                    .ToList();
+
+                if (!activeEnrolledStudents.Any()) continue;
+
+                // Get course and semester info from cached lookup
+                _courseLookup!.TryGetValue(cls.CourseId, out var course);
+                _semesterLookup!.TryGetValue(cls.SemesterId, out var semester);
+
+                // Process each active enrolled student
+                foreach (var enrollmentClass in activeEnrolledStudents)
+                {
+                    var studentId = enrollmentClass.StudentId;
+
+                    // Skip if this student-class combination was already added (prevents duplicates)
+                    if (!addedCombinations.Add((studentId, cls.Id)))
+                        continue;
+
+                    if (!enrollmentByStudentId.TryGetValue(studentId, out var enrollment)) continue;
+                    if (!_studentLookup!.TryGetValue(studentId, out var student)) continue;
+
+                    var programmeId = enrollment.ProgrammeId ?? student.ProgrammeId ?? 0;
+                    _programmeLookup!.TryGetValue(programmeId, out var programme);
+
+                    double percentagePresent = 0;
+                    double percentageAbsent = 0;
+                    string studentName = student.FormalName ?? "-";
+
+                    // Look up attendance from bulk data
+                    if (attendanceLookup.TryGetValue((cls.Id, studentId), out var attData))
+                    {
+                        percentagePresent = attData.PercentagePresent;
+                        percentageAbsent = attData.PercentageAbsent;
+                        if (!string.IsNullOrEmpty(attData.StdName))
+                            studentName = attData.StdName;
+                    }
+
+                    StudentCourseAttendanceData.Add(new StudentCourseAttendanceRow
+                    {
+                        StudentId = studentId,
+                        StudentNumber = enrollment.StudentNumber ?? student.StudentNumber ?? "-",
+                        StudentName = studentName,
+                        ProgrammeCode = programme?.Code ?? "-",
+                        ClassId = cls.Id,
+                        SemesterId = cls.SemesterId,
+                        SemesterName = semester?.Name ?? "-",
+                        CourseName = course?.Name ?? cls.Name ?? "-",
+                        CourseCode = course?.Code ?? cls.Code ?? "-",
+                        PercentagePresent = percentagePresent,
+                        PercentageAbsent = percentageAbsent
+                    });
+                }
+            }
+
+            // Sort results
+            StudentCourseAttendanceData = StudentCourseAttendanceData
+                .OrderBy(x => x.SemesterId)
+                .ThenBy(x => x.StudentName)
+                .ThenBy(x => x.CourseName)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading data: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+            LoadingStatus = string.Empty;
+            StateHasChanged();
+        }
+    }
+
+    private async Task<List<ClassDTO>> GetAccessibleClasses()
+    {
+        if (_authState == null) return new List<ClassDTO>();
+
+        if (_authState.User.IsInRole("SystemAdmin") || _authState.User.IsInRole("Registry") || _authState.User.IsInRole("HOP"))
+        {
+            return (await _classRepository.GetAll()).ToList();
+        }
+
+        return (await _classRepository.GetAllClassLecturer(currentUserId)).ToList();
+    }
+
+    private async Task ClearData()
+    {
+        StudentCourseAttendanceData.Clear();
+        SelectedProgrammeId = null;
+        HasLoadedData = false;
+
+        try
+        {
+            await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", IntakeStorageKey);
+            await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", ProgrammeStorageKey);
+            await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", HasLoadedStorageKey);
+        }
+        catch { }
+
+        StateHasChanged();
+    }
+
+    private async Task NavigateToAttendanceDetails(int studentId, int classId)
+    {
+        await SaveFilterState();
+        _navigationManager.NavigateTo($"attendstudent/{studentId}/{classId}");
+    }
+
+    private async Task ToolbarClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (SfTableGrid == null) return;
+
+        if (args.Item.Id.Contains("excelexport", StringComparison.OrdinalIgnoreCase))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("pdfexport", StringComparison.OrdinalIgnoreCase))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public class StudentCourseAttendanceRow
+    {
+        public int StudentId { get; set; }
+        public string StudentNumber { get; set; } = string.Empty;
+        public string StudentName { get; set; } = string.Empty;
+        public string ProgrammeCode { get; set; } = string.Empty;
+        public int ClassId { get; set; }
+        public int SemesterId { get; set; }
+        public string SemesterName { get; set; } = string.Empty;
+        public string CourseName { get; set; } = string.Empty;
+        public string CourseCode { get; set; } = string.Empty;
+        public double PercentagePresent { get; set; }
+        public double PercentageAbsent { get; set; }
+    }
+}

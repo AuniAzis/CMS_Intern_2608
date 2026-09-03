@@ -1,0 +1,94 @@
+@page "/finance/paymenttype/create"
+@page "/finance/paymenttype/edit/{Id:int}"
+
+@inject IJSRuntime _jsRuntime
+@inject IPaymentTypeRepository _paymentTypeRepository
+@inject NavigationManager _navigationManager
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Finance, Registry, SystemAdmin")]
+
+<h3>@Title Payment Type</h3>
+
+<div style="max-width:600px">
+    <EditForm Model="PaymentTypeModel" OnValidSubmit="HandleUpsert">
+        <DataAnnotationsValidator />
+
+        <div class="form-group mb-3">
+            <label>Code</label>
+            <InputText @bind-Value="PaymentTypeModel.Code" class="form-control"></InputText>
+            <ValidationMessage For="() => PaymentTypeModel.Code" />
+        </div>
+
+        <div class="form-group mb-3">
+            <label>Name *</label>
+            <InputText @bind-Value="PaymentTypeModel.Name" class="form-control"></InputText>
+            <ValidationMessage For="() => PaymentTypeModel.Name" />
+        </div>
+
+        <div class="form-group mb-3">
+            <label>Description</label>
+            <InputTextArea @bind-Value="PaymentTypeModel.Description" class="form-control" rows="3"></InputTextArea>
+            <ValidationMessage For="() => PaymentTypeModel.Description" />
+        </div>
+
+        <div class="form-group mb-3">
+            <label>Default Amount (RM)</label>
+            <InputNumber @bind-Value="PaymentTypeModel.DefaultAmount" class="form-control"></InputNumber>
+            <small class="text-muted">Optional. Leave blank for fee types without a fixed amount (e.g. Tuition Fee).</small>
+            <ValidationMessage For="() => PaymentTypeModel.DefaultAmount" />
+        </div>
+
+        <div class="form-group mb-3">
+            <SfCheckBox @bind-Checked="PaymentTypeModel.IsActive" Label="Active"></SfCheckBox>
+        </div>
+
+        <div class="form-group mt-3">
+            <button class="btn btn-primary">@Title</button>
+            <NavLink href="finance/paymenttype" class="btn btn-secondary">Back to List</NavLink>
+        </div>
+    </EditForm>
+</div>
+
+@code {
+    [Parameter]
+    public int? Id { get; set; }
+
+    private PaymentTypeDTO PaymentTypeModel { get; set; } = new PaymentTypeDTO();
+    private string Title { get; set; } = "Create";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id != null && Id > 0)
+        {
+            Title = "Update";
+            PaymentTypeModel = await _paymentTypeRepository.Get((int)Id);
+        }
+    }
+
+    private async Task HandleUpsert()
+    {
+        var authState = await AuthenticationState;
+        var user = await UserManager.GetUserAsync(authState.User);
+
+        if (PaymentTypeModel.Id == 0)
+        {
+            PaymentTypeModel.CreatedByUserId = Guid.Parse(user.Id);
+            await _paymentTypeRepository.Create(PaymentTypeModel);
+            await _jsRuntime.ToastrSuccess("Payment type created successfully.");
+        }
+        else
+        {
+            PaymentTypeModel.UpdatedByUserId = Guid.Parse(user.Id);
+            await _paymentTypeRepository.Update(PaymentTypeModel);
+            await _jsRuntime.ToastrSuccess("Payment type updated successfully.");
+        }
+
+        _navigationManager.NavigateTo("finance/paymenttype");
+    }
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+}

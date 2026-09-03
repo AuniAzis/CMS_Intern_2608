@@ -1,0 +1,167 @@
+﻿@page "/reportenrolledstudent"
+
+@inject IReportRepository _reportRepository
+@inject ISemesterRepository _semesterRepository
+@inject NavigationManager _navigationManager
+
+@using CMS_Common
+@using System.Linq
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin, Registra")]
+
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="container-fluid" style="width:1250px;">
+        <h3 class="card-title mb-3 ml-3">Enrollments Reports</h3> @*The page title*@
+        <hr />
+        <SfDashboardLayout Columns="3">
+            <DashboardLayoutPanels>
+                @*--- For Ticket/Year ---*@
+                <DashboardLayoutPanel Row="0" Column="0" SizeX="3">
+                    <HeaderTemplate>
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b> Select Semester: </b></span>
+                        <SfDropDownList TValue="int" @bind-Value="@semCurrent.Id"
+                                        DataSource="semesterLookupData" TItem="SemesterLookup"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                            <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                        <SfButton CssClass="e-primary">Search</SfButton>
+                    </HeaderTemplate>
+                    <ContentTemplate>
+                        @if (EnrollmentsCountYearChartData.Count() != 0)
+                        {
+                            <SfChart Title="@customTicketChartTitle" @ref="EnrollmentsCountYearChart">
+                                <ChartPrimaryXAxis Title="@customTicketChartXAxisTitle"
+                                                   ValueType="Syncfusion.Blazor.Charts.ValueType.Category"
+                                                   EdgeLabelPlacement="EdgeLabelPlacement.Shift"
+                                                   RangePadding="ChartRangePadding.None">
+                                </ChartPrimaryXAxis>
+
+                                <ChartPrimaryYAxis Title="Count"></ChartPrimaryYAxis>
+
+                                <ChartTooltipSettings Header="Enrollments Count"
+                                                      Enable="true">
+                                </ChartTooltipSettings>
+
+                                <ChartSeriesCollection>
+                                    <ChartSeries DataSource="@EnrollmentsCountYearChartData"
+                                                 Type="Syncfusion.Blazor.Charts.ChartSeriesType.Column"
+                                                 XName="Status"
+                                                 YName="Count"
+                                                 Name="Enrollments">
+                                        <ChartMarker>
+                                            <ChartDataLabel Visible="true"
+                                                            Position="Syncfusion.Blazor.Charts.LabelPosition.Middle">
+                                            </ChartDataLabel>
+                                        </ChartMarker>
+                                    </ChartSeries>
+                                </ChartSeriesCollection>
+                                <ChartLegendSettings Visible="true"></ChartLegendSettings>
+                            </SfChart>
+                        }
+                        else
+                        {
+                            <div class="container" style="text-align: center;">
+                                <div style="color:#1f1d1d;">
+                                    <h6 style="margin:10px;">
+                                        Enrollments By Year
+                                    </h6>
+                                </div>
+                                <h5 style="margin:50px; background-color: #44d4b4">
+                                    No Data Available For The Selected Date
+                                </h5>
+                            </div>
+                        }
+                    </ContentTemplate>
+                </DashboardLayoutPanel>
+            </DashboardLayoutPanels>
+        </SfDashboardLayout>
+        <br>
+
+    </div>
+
+
+
+}
+
+<style>
+    .e-dashboardlayout.e-control .e-panel .e-panel-container .e-panel-header {
+        height: 50px;
+        color: #754131;
+        background-color: #c9e2f7;
+        text-align: center;
+    }
+</style>
+
+@code {
+    // #####--- Sf Chart @ref ---######
+
+    // --- For Enrollments ---
+    SfChart? EnrollmentsCountYearChart;
+
+    // #####--- Data Source ---######
+    // --- For Enrollments ---
+    public IEnumerable<CountDataEnrollmentStatusSemester> EnrollmentsCountYearChartData { get; set; }
+    public IEnumerable<SemesterLookup> semesterLookupData { get; set; }
+    private SemesterDTO semCurrent = new SemesterDTO();
+
+    public bool IsLoading { get; set; } = true;
+    private bool VisibleProp { get; set; } = false;
+
+    // #####--- Initital Dates in Int ---#####
+    // ----- For Enrollments -----
+    //  --- By Year ---
+    private int initialYearEnrollmentsCountYear = DateTime.Now.Year;
+
+
+  
+    // #####--- Chart Titles ---#####
+    //--- For Enrollments ---
+    public string customTicketChartTitle; //Chart Title
+    public string customTicketChartXAxisTitle; //X-Axis Title
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        await LoadData();
+
+        IsLoading = false;
+        VisibleProp = false;
+
+    }
+
+    public async Task LoadData()
+    {
+        //----- Chart Title -----
+        //  --- For Enrollments ---
+        customTicketChartTitle = "Enrollments by Sem ( " + initialYearEnrollmentsCountYear.ToString() + " )";
+
+
+        //----- LOAD DATA -----
+        //  --- For Enrollments ---
+
+        semesterLookupData = await _semesterRepository.GetLookup();
+        semCurrent = await _semesterRepository.GetCurrentSem();
+        EnrollmentsCountYearChartData = await _reportRepository.GetEnrollmentsCountFromSem(semCurrent.Id); //Enrollments
+    }
+
+   
+    
+
+  
+
+}
+

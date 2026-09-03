@@ -1,0 +1,393 @@
+@page "/offered-courses-without-class"
+
+@using System.Linq
+
+@inject IJSRuntime _jsRuntime
+@inject ISemesterCourseOfferedRepository _semesterCourseOfferedRepository
+@inject ISemesterRepository _semesterRepository
+@inject IUserRepository _userRepository
+@inject IClassRepository _classRepository
+
+@attribute [Authorize(Roles = "SystemAdmin, Registry, HOP")]
+
+<h3><span class="oi oi-warning me-2"></span>Offered Courses Without Class</h3>
+<p class="text-muted">Lists all courses that have been offered for a semester but do not yet have a class created.</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <!-- Filter Card -->
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label fw-bold">Semester</label>
+                    <SfDropDownList Placeholder="Select Semester" FloatLabelType="@FloatLabelType.Never"
+                                    DataSource="semesterLookupData" TItem="SemesterLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int?">
+                        <DropDownListFieldSettings Text="Name" Value="SemesterId" />
+                        <DropDownListEvents ValueChange="OnSemesterChanged" TItem="SemesterLookup" TValue="int?" />
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-3 pt-2">
+                    @if (SelectedSemesterId.HasValue)
+                    {
+                        <button class="btn btn-primary" @onclick="LoadData" disabled="@IsProcessing">
+                            <span class="oi oi-magnifying-glass me-1"></span> Load
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (IsProcessing)
+    {
+        <div class="text-center my-3">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else if (hasLoaded)
+    {
+        @if (!missingClassRows.Any())
+        {
+            <div class="alert alert-success">
+                <span class="oi oi-check me-1"></span>All offered courses in <strong>@selectedSemesterName</strong> already have a class created.
+            </div>
+        }
+        else
+        {
+            <div class="mb-2 d-flex justify-content-between align-items-center">
+                <div class="d-flex align-items-center" style="gap:8px;">
+                    <span class="badge bg-danger fs-6">@missingClassRows.Count course(s) without class</span>
+                    <button class="btn btn-success btn-sm" @onclick="CreateAllClasses" disabled="@IsCreating">
+                        @if (IsCreating)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                            <span>Creating...</span>
+                        }
+                        else
+                        {
+                            <span class="oi oi-plus me-1"></span>
+                            <span>Create All Classes</span>
+                        }
+                    </button>
+                </div>
+                <div>
+                    <input class="form-control form-control-sm" type="text" placeholder="Search code, name, or programme..."
+                           @bind="SearchText" @bind:event="oninput" style="width:300px;" />
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <strong>Offered Courses Without Class — @selectedSemesterName</strong>
+                    <span class="badge bg-secondary">@FilteredRows.Count() result(s)</span>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-hover mb-0" style="font-size:13px;">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width:35px">#</th>
+                                    <th style="width:110px">Course Code</th>
+                                    <th style="min-width:200px">Course Name</th>
+                                    <th style="min-width:180px">Programme</th>
+                                    <th style="width:60px" class="text-center">CH</th>
+                                    <th style="width:200px">Lecturer</th>
+                                    <th style="width:200px">2nd Lecturer</th>
+                                    <th style="width:70px" class="text-center">Students</th>
+                                    <th style="width:50px" class="text-center">Lec</th>
+                                    <th style="width:50px" class="text-center">Tut</th>
+                                    <th style="width:50px" class="text-center">Prac</th>
+                                    <th style="min-width:140px">Remark</th>
+                                    <th style="width:100px" class="text-center">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @{ int rowNum = 1; }
+                                @foreach (var row in FilteredRows)
+                                {
+                                    var capturedRow = row;
+                                    <tr @key="row.Id">
+                                        <td class="align-middle">@(rowNum++)</td>
+                                        <td class="align-middle"><code>@row.CourseCode</code></td>
+                                        <td class="align-middle">@row.CourseName</td>
+                                        <td class="align-middle">@row.ProgrammeName</td>
+                                        <td class="text-center align-middle">@row.CreditHour</td>
+                                        <td class="align-middle">@row.LecturerName</td>
+                                        <td class="align-middle">@row.SecondLecturerName</td>
+                                        <td class="text-center align-middle">@row.NumStudents</td>
+                                        <td class="text-center align-middle">@row.LectureSessions</td>
+                                        <td class="text-center align-middle">@row.TutorialSessions</td>
+                                        <td class="text-center align-middle">@row.PracticalSessions</td>
+                                        <td class="align-middle">@row.Remark</td>
+                                        <td class="text-center align-middle">
+                                            @if (!row.HasLecturer)
+                                            {
+                                                <span class="text-muted small" title="No lecturer assigned">—</span>
+                                            }
+                                            else
+                                            {
+                                                <button class="btn btn-sm btn-outline-success" disabled="@(IsCreating || row.IsCreating)"
+                                                        @onclick="() => CreateClass(capturedRow)">
+                                                    @if (row.IsCreating)
+                                                    {
+                                                        <span class="spinner-border spinner-border-sm" role="status"></span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="oi oi-plus"></span>
+                                                    }
+                                                </button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+    }
+}
+
+@code {
+    private bool IsLoading { get; set; } = true;
+    private bool IsProcessing { get; set; }
+    private bool IsCreating { get; set; }
+    private bool hasLoaded { get; set; }
+
+    private int? SelectedSemesterId { get; set; }
+    private string selectedSemesterName = "-";
+    private string SearchText { get; set; } = string.Empty;
+
+    private IEnumerable<SemesterLookup> semesterLookupData = new List<SemesterLookup>();
+    private IEnumerable<UserLookup> lecturerLookup = Enumerable.Empty<UserLookup>();
+    private List<MissingClassRow> missingClassRows = new();
+
+    private IEnumerable<MissingClassRow> FilteredRows =>
+        string.IsNullOrWhiteSpace(SearchText)
+            ? missingClassRows
+            : missingClassRows.Where(r =>
+                (r.CourseCode ?? "").Contains(SearchText, StringComparison.OrdinalIgnoreCase) ||
+                (r.CourseName ?? "").Contains(SearchText, StringComparison.OrdinalIgnoreCase) ||
+                (r.ProgrammeName ?? "").Contains(SearchText, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        try
+        {
+            semesterLookupData = await _semesterRepository.GetLookup();
+            lecturerLookup = await _userRepository.GetAllLecturerAsync();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void OnSemesterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, SemesterLookup> args)
+    {
+        SelectedSemesterId = args.Value;
+        hasLoaded = false;
+        missingClassRows.Clear();
+        if (args.ItemData != null) selectedSemesterName = args.ItemData.Name;
+    }
+
+    private async Task LoadData()
+    {
+        if (!SelectedSemesterId.HasValue) return;
+
+        IsProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            missingClassRows.Clear();
+
+            var items = (await _semesterCourseOfferedRepository.GetOfferedCoursesWithoutClass(SelectedSemesterId.Value)).ToList();
+
+            // Build a lecturer lookup dictionary for display names
+            var lecturerDict = lecturerLookup.ToDictionary(l => l.LecturerId, l => l.DerivedName ?? l.Email ?? "-");
+
+            foreach (var item in items)
+            {
+                missingClassRows.Add(new MissingClassRow
+                {
+                    Id = item.Id,
+                    CourseId = item.CourseId,
+                    CourseCode = item.CourseCode ?? "",
+                    CourseName = item.CourseName ?? "",
+                    ProgrammeName = item.ProgrammeName ?? "",
+                    CreditHour = item.CreditHour,
+                    LecturerId = item.LecturerId,
+                    SecondLecturerId = item.SecondLecturerId,
+                    IntakeIds = item.IntakeIds,
+                    LecturerName = item.LecturerId.HasValue && lecturerDict.ContainsKey(item.LecturerId.Value)
+                        ? lecturerDict[item.LecturerId.Value]
+                        : (item.LecturerId.HasValue ? "-" : ""),
+                    SecondLecturerName = item.SecondLecturerId.HasValue && lecturerDict.ContainsKey(item.SecondLecturerId.Value)
+                        ? lecturerDict[item.SecondLecturerId.Value]
+                        : "",
+                    NumStudents = item.NumStudents,
+                    LectureSessions = item.LectureSessions,
+                    TutorialSessions = item.TutorialSessions,
+                    PracticalSessions = item.PracticalSessions,
+                    Remark = item.Remark ?? "",
+                    SemesterId = item.SemesterId
+                });
+            }
+
+            hasLoaded = true;
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error loading data: {ex.Message}");
+        }
+        finally
+        {
+            IsProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task CreateClass(MissingClassRow row)
+    {
+        if (!row.HasLecturer)
+        {
+            await _jsRuntime.ToastrError("Cannot create class: no lecturer assigned.");
+            return;
+        }
+
+        row.IsCreating = true;
+        StateHasChanged();
+
+        try
+        {
+            var classDto = new ClassDTO
+            {
+                CourseId = row.CourseId,
+                SemesterId = row.SemesterId,
+                LecturerId = row.LecturerId.Value,
+                SecondLecturerId = row.SecondLecturerId,
+                Intake = FormatIntakeForClass(row.IntakeIds),
+                IsActive = true
+            };
+
+            await _classRepository.Create(classDto);
+
+            // Remove the row from the list after successful creation
+            missingClassRows.Remove(row);
+
+            await _jsRuntime.ToastrSuccess($"Class created for {row.CourseCode} - {row.CourseName}.");
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error creating class for {row.CourseCode}: {ex.Message}");
+            row.IsCreating = false;
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task CreateAllClasses()
+    {
+        var rowsWithLecturer = missingClassRows.Where(r => r.HasLecturer).ToList();
+
+        if (!rowsWithLecturer.Any())
+        {
+            await _jsRuntime.ToastrError("No courses with an assigned lecturer to create classes for.");
+            return;
+        }
+
+        var skippedCount = missingClassRows.Count - rowsWithLecturer.Count;
+
+        IsCreating = true;
+        StateHasChanged();
+
+        int createdCount = 0;
+        int errorCount = 0;
+
+        foreach (var row in rowsWithLecturer)
+        {
+            try
+            {
+                var classDto = new ClassDTO
+                {
+                    CourseId = row.CourseId,
+                    SemesterId = row.SemesterId,
+                    LecturerId = row.LecturerId.Value,
+                    SecondLecturerId = row.SecondLecturerId,
+                    Intake = FormatIntakeForClass(row.IntakeIds),
+                    IsActive = true
+                };
+
+                await _classRepository.Create(classDto);
+                createdCount++;
+            }
+            catch
+            {
+                errorCount++;
+            }
+        }
+
+        // Reload data to refresh the list
+        IsCreating = false;
+        await LoadData();
+
+        var message = $"Successfully created {createdCount} class(es).";
+        if (errorCount > 0) message += $" {errorCount} failed.";
+        if (skippedCount > 0) message += $" {skippedCount} skipped (no lecturer).";
+
+        if (errorCount > 0)
+            await _jsRuntime.ToastrError(message);
+        else
+            await _jsRuntime.ToastrSuccess(message);
+    }
+
+    /// <summary>
+    /// Converts comma-separated intake IDs (e.g. "1,2,3") to the JSON array format
+    /// expected by ClassUpsert (e.g. "[1,2,3]"). Returns null if no intake IDs.
+    /// </summary>
+    private static string FormatIntakeForClass(string intakeIds)
+    {
+        if (string.IsNullOrWhiteSpace(intakeIds)) return null;
+        // Ensure it's wrapped in brackets for the [1,2,3] format ClassUpsert expects
+        var trimmed = intakeIds.Trim('[', ']');
+        if (string.IsNullOrWhiteSpace(trimmed)) return null;
+        return $"[{trimmed}]";
+    }
+
+    public class MissingClassRow
+    {
+        public int Id { get; set; }
+        public int CourseId { get; set; }
+        public int SemesterId { get; set; }
+        public string CourseCode { get; set; } = "";
+        public string CourseName { get; set; } = "";
+        public string ProgrammeName { get; set; } = "";
+        public int CreditHour { get; set; }
+        public Guid? LecturerId { get; set; }
+        public Guid? SecondLecturerId { get; set; }
+        public string? IntakeIds { get; set; }
+        public string LecturerName { get; set; } = "";
+        public string SecondLecturerName { get; set; } = "";
+        public int NumStudents { get; set; }
+        public int LectureSessions { get; set; }
+        public int TutorialSessions { get; set; }
+        public int PracticalSessions { get; set; }
+        public string Remark { get; set; } = "";
+        public bool IsCreating { get; set; }
+        public bool HasLecturer => LecturerId.HasValue && LecturerId.Value != Guid.Empty;
+    }
+}

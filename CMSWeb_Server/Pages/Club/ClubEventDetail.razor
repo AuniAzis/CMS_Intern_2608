@@ -1,0 +1,223 @@
+@page "/student/club/event/{id:int}"
+
+@using Microsoft.AspNetCore.Identity
+@inject IELEClubEventRepository _clubEventRepository
+@inject IELEClubMemberRepository _clubMemberRepository
+@inject IELEClubEventRegistrationRepository _registrationRepository
+@inject IELEClubEventAttendanceRepository _attendanceRepository
+@inject IELEClubPointTransactionRepository _pointTransactionRepository
+@inject IStudentRepository _studentRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+
+@attribute [Authorize(Roles = "Student, SystemAdmin")]
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else if (!string.IsNullOrEmpty(ErrorMessage))
+{
+    <div class="alert alert-danger">@ErrorMessage</div>
+}
+else
+{
+    <h3 class="mb-1">@Event.Title</h3>
+    <p class="text-muted mb-1">@Event.ClubName &middot; @Event.EventDate.ToString("dd/MM/yyyy") &middot; @Event.Venue</p>
+    <p class="mb-3">@Event.Description</p>
+    <p class="text-muted mb-3">Worth <strong>@Event.PointsValue</strong> point(s) &middot; @(Event.PointAwardMode == "AutoOnAttendance" ? "Awarded automatically when attendance is marked" : "Awarded manually by the organizer")</p>
+
+    @if (!string.IsNullOrEmpty(StatusMessage))
+    {
+        <div class="alert alert-info">@StatusMessage</div>
+    }
+
+    @if (!IsOrganizer)
+    {
+        <div class="mb-4">
+            @if (IsRegistered)
+            {
+                <span class="badge bg-success">You are registered for this event</span>
+            }
+            else
+            {
+                <button class="btn btn-primary" @onclick="Register">Register</button>
+            }
+        </div>
+    }
+    else
+    {
+        <h5>Attendance &amp; Points (@Roster.Count registered)</h5>
+        <div class="table-responsive" style="max-width:1000px">
+            <table class="table table-striped align-middle">
+                <thead>
+                    <tr>
+                        <th>Student</th>
+                        <th>Eligible for Points</th>
+                        <th>Attendance</th>
+                        <th>Points Awarded (this event)</th>
+                        @if (Event.PointAwardMode == "Manual")
+                        {
+                            <th>Award Points</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Roster)
+                    {
+                        <tr>
+                            <td>@row.StudentName (@row.StudentNumber)</td>
+                            <td>
+                                @if (row.IsEligible)
+                                {
+                                    <span class="badge bg-success">Eligible</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">Not eligible</span>
+                                }
+                            </td>
+                            <td>
+                                <button class="btn btn-sm @(row.AttendanceStatus == "Attended" ? "btn-success" : "btn-outline-success")" @onclick='() => MarkAttendance(row.StudentId, "Attended")'>Attended</button>
+                                <button class="btn btn-sm @(row.AttendanceStatus == "NoShow" ? "btn-danger" : "btn-outline-danger")" @onclick='() => MarkAttendance(row.StudentId, "NoShow")'>No Show</button>
+                            </td>
+                            <td>@row.PointsAwardedTotal</td>
+                            @if (Event.PointAwardMode == "Manual")
+                            {
+                                <td class="d-flex gap-1">
+                                    <input type="number" class="form-control form-control-sm" style="width:90px" @bind="AwardAmounts[row.StudentId]" />
+                                    <button class="btn btn-sm btn-primary" @onclick="() => AwardPoints(row.StudentId)" disabled="@(!row.IsEligible)">Award</button>
+                                </td>
+                            }
+                        </tr>
+                    }
+                    @if (!Roster.Any())
+                    {
+                        <tr><td colspan="5" class="text-center text-muted">No students have registered yet.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private bool IsLoading = true;
+    private string ErrorMessage;
+    private string StatusMessage;
+
+    private ELEClubEventDTO Event = new();
+    private bool IsOrganizer;
+    private bool IsRegistered;
+    private List<RosterRow> Roster = new();
+    private Dictionary<int, decimal> AwardAmounts = new();
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private StudentDTO currentStudent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationState;
+        var currentUser = await UserManager.GetUserAsync(authState.User);
+        currentUserId = new Guid(currentUser.Id);
+        currentStudent = await _studentRepository.GetByStudentVitroxEmail(currentUser.Email);
+
+        if (currentStudent == null || currentStudent.Id <= 0)
+        {
+            ErrorMessage = "Unable to identify your student record.";
+            IsLoading = false;
+            return;
+        }
+
+        await LoadData();
+        IsLoading = false;
+    }
+
+    private async Task LoadData()
+    {
+        Event = await _clubEventRepository.Get(Id);
+        if (Event == null || Event.Id == 0)
+        {
+            ErrorMessage = "Event not found.";
+            return;
+        }
+
+        IsOrganizer = await _clubMemberRepository.IsLeaderOrOfficer(Event.ClubId, currentStudent.Id);
+
+        if (IsOrganizer)
+        {
+            var registrations = (await _registrationRepository.GetByEventId(Id)).ToList();
+            var attendances = (await _attendanceRepository.GetByEventId(Id)).ToList();
+            var transactions = (await _pointTransactionRepository.GetByClubEventId(Id)).ToList();
+
+            Roster = new List<RosterRow>();
+            foreach (var reg in registrations)
+            {
+                var attendance = attendances.FirstOrDefault(a => a.StudentId == reg.StudentId);
+                var pointsTotal = transactions.Where(t => t.StudentId == reg.StudentId).Sum(t => t.Points);
+                var isEligible = attendance?.IsProgrammeEligible ?? await _pointTransactionRepository.IsStudentEligible(reg.StudentId);
+
+                Roster.Add(new RosterRow
+                {
+                    StudentId = reg.StudentId,
+                    StudentName = reg.StudentName,
+                    StudentNumber = reg.StudentNumber,
+                    AttendanceStatus = attendance?.Status,
+                    PointsAwardedTotal = pointsTotal,
+                    IsEligible = isEligible
+                });
+
+                if (!AwardAmounts.ContainsKey(reg.StudentId))
+                {
+                    AwardAmounts[reg.StudentId] = Event.PointsValue;
+                }
+            }
+        }
+        else
+        {
+            var myRegistration = await _registrationRepository.GetByEventAndStudent(Id, currentStudent.Id);
+            IsRegistered = myRegistration != null && myRegistration.Id > 0 && myRegistration.Status == "Registered";
+        }
+    }
+
+    private async Task Register()
+    {
+        await _registrationRepository.Register(Id, currentStudent.Id, currentUserId);
+        StatusMessage = "You're registered for this event.";
+        await LoadData();
+    }
+
+    private async Task MarkAttendance(int studentId, string status)
+    {
+        await _attendanceRepository.MarkAttendance(Id, studentId, status, currentUserId);
+        await LoadData();
+    }
+
+    private async Task AwardPoints(int studentId)
+    {
+        var amount = AwardAmounts.GetValueOrDefault(studentId, Event.PointsValue);
+        var result = await _pointTransactionRepository.AwardPoints(studentId, Event.ClubId, Id, amount, "Manual", currentUserId, "Manually awarded");
+        StatusMessage = result != null
+            ? $"Awarded {amount} point(s)."
+            : "This student's programme isn't currently eligible for club points.";
+        await LoadData();
+    }
+
+    private class RosterRow
+    {
+        public int StudentId { get; set; }
+        public string StudentName { get; set; }
+        public string StudentNumber { get; set; }
+        public string AttendanceStatus { get; set; }
+        public decimal PointsAwardedTotal { get; set; }
+        public bool IsEligible { get; set; }
+    }
+}

@@ -1,0 +1,589 @@
+@page "/cloaverageprogramme/{id:int}"
+
+@inject IAssessmentResultRepository _assessmentResultRepository
+@inject IClassRepository _classRepository
+@inject ISemesterRepository _semesterRepository
+@inject ICourseRepository _courseRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IIntakeRepository _intakeRepository
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JS
+
+@using SfGridTextAlign = Syncfusion.Blazor.Grids.TextAlign
+@using CMS_Business.Repository.IRepository
+@using CMS_Models
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+
+@attribute [Authorize(Roles = "SystemAdmin, Registry, Faculty, CollageAdmin, Exam, HOP")]
+
+<PageTitle>CLO Average by Programme</PageTitle>
+
+<div style="display: flex; justify-content: space-between; align-items: center;">
+    <h3>CLO Average - @ProgrammeName</h3>
+    <div>
+        <NavLink class="btn btn-secondary" href="cloaverage">Back</NavLink>
+    </div>
+</div>
+<hr />
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif" alt="Loading...">
+    </div>
+}
+else
+{
+    <div style="max-width:1400px">
+        <div class="row">
+            <div class="col-md-3">
+                <SfDropDownList Placeholder="Filter : Semester" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@SelectedSemesterId" ID="SemesterId"
+                                DataSource="SemesterList" TItem="SemesterLookup"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="SemesterId"></DropDownListFieldSettings>
+                    <DropDownListEvents TItem="SemesterLookup" TValue="int?" ValueChange="OnSemesterChanged"></DropDownListEvents>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-3">
+                <SfDropDownList Placeholder="Filter : Intake" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@SelectedIntakeId" ID="IntakeId"
+                                DataSource="FilteredIntakeList" TItem="IntakeLookup"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                Enabled="@(SelectedSemesterId != null)"
+                                TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="IntakeId"></DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-4" style="margin-top:24px">
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="OnFilter"></SfButton>
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter-clear" @onclick="OnFilterReset"></SfButton>
+            </div>
+        </div>
+        <br /><br />
+
+        @if (!HasLoadedData)
+        {
+            <div class="alert alert-info">
+                <i class="e-icons e-info"></i> Please select filter criteria and click the filter button to load data, or click filter without selecting to load all data.
+            </div>
+        }
+        else if (CourseCLOPivotData != null && CourseCLOPivotData.Any())
+        {
+            <div class="mb-3">
+                <strong>Programme:</strong> @ProgrammeName
+                @if (SelectedSemesterId.HasValue)
+                {
+                    <span> | <strong>Semester:</strong> @SelectedSemesterName</span>
+                }
+                else
+                {
+                    <span> | <strong>Semester:</strong> All Semesters</span>
+                }
+                @if (SelectedIntakeId.HasValue)
+                {
+                    <span> | <strong>Intake:</strong> @SelectedIntakeName</span>
+                }
+            </div>
+
+            <h4>CLO Average by Course</h4>
+            <p class="text-muted">Values shown are Average Marks (%)</p>
+            
+            <SfGrid DataSource="@CourseCLOPivotData" AllowSorting="true" AllowPaging="true">
+                <GridPageSettings PageSize="20"></GridPageSettings>
+                <GridColumns>
+                    <GridColumn Field="CourseCode" HeaderText="Subject Code" Width="120" TextAlign="SfGridTextAlign.Left"></GridColumn>
+                    <GridColumn Field="CourseName" HeaderText="Subject Name" Width="200" TextAlign="SfGridTextAlign.Left"></GridColumn>
+                    @foreach (var cloCode in AllCLOCodes)
+                    {
+                        <GridColumn HeaderText="@cloCode" Width="80" TextAlign="SfGridTextAlign.Center">
+                            <Template>
+                                @{
+                                    var course = (context as CourseCLOPivot);
+                                    var value = GetCLOValue(course, cloCode);
+                                    if (value.HasValue)
+                                    {
+                                        <span>@value.Value.ToString("N0")%</span>
+                                    }
+                                    else
+                                    {
+                                        <span>-</span>
+                                    }
+                                }
+                            </Template>
+                        </GridColumn>
+                    }
+                </GridColumns>
+            </SfGrid>
+
+            <br />
+            <br />
+        }
+        else
+        {
+            <div class="alert alert-warning">
+                <i class="e-icons e-warning"></i> No CLO data found for the selected filters. Please ensure assessment results are available.
+            </div>
+        }
+    </div>
+    
+    <br />
+    <NavLink href="cloaverage" class="btn btn-secondary">Back</NavLink>
+    @if (HasLoadedData && CourseCLOPivotData != null && CourseCLOPivotData.Any())
+    {
+        <button class="btn btn-primary ms-2" @onclick="GeneratePDFReport">Export to PDF</button>
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private bool IsLoading { get; set; } = false;
+    private bool HasLoadedData { get; set; } = false;
+    private int? SelectedSemesterId { get; set; }
+    private string SelectedSemesterName { get; set; } = "";
+    private int? SelectedIntakeId { get; set; }
+    private string SelectedIntakeName { get; set; } = "";
+    private string ProgrammeName { get; set; } = "";
+    private ProgrammeDTO? ProgrammeData { get; set; }
+
+    private IEnumerable<SemesterLookup> SemesterList { get; set; } = new List<SemesterLookup>();
+    private IEnumerable<IntakeLookup> IntakeList { get; set; } = new List<IntakeLookup>();
+    private IEnumerable<IntakeLookup> FilteredIntakeList { get; set; } = new List<IntakeLookup>();
+    private IEnumerable<ClassDTO> ClassList { get; set; } = new List<ClassDTO>();
+    
+    // Pivot data: each row is a course, columns are CLO codes
+    private List<CourseCLOPivot> CourseCLOPivotData { get; set; } = new List<CourseCLOPivot>();
+    private List<string> AllCLOCodes { get; set; } = new List<string>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        
+        // Load programme info
+        ProgrammeData = await _programmeRepository.Get(Id);
+        ProgrammeName = ProgrammeData?.Name ?? "Unknown Programme";
+        
+        // Load semesters
+        SemesterList = await _semesterRepository.GetLookup();
+        
+        // Load intakes
+        IntakeList = await _intakeRepository.GetLookup();
+        
+        IsLoading = false;
+    }
+
+    private void OnSemesterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, SemesterLookup> args)
+    {
+        SelectedIntakeId = null; // Reset intake filter when semester changes
+        if (args.Value != null)
+        {
+            // Load all intakes when semester is selected
+            FilteredIntakeList = IntakeList ?? new List<IntakeLookup>();
+        }
+        else
+        {
+            FilteredIntakeList = new List<IntakeLookup>();
+        }
+        StateHasChanged();
+    }
+
+    private async Task OnFilter(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        await LoadReport();
+    }
+
+    private async Task OnFilterReset(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+        
+        SelectedSemesterId = null;
+        SelectedSemesterName = "";
+        SelectedIntakeId = null;
+        SelectedIntakeName = "";
+        FilteredIntakeList = new List<IntakeLookup>();
+        CourseCLOPivotData = new List<CourseCLOPivot>();
+        AllCLOCodes = new List<string>();
+        HasLoadedData = false;
+        
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadReport()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        
+        CourseCLOPivotData = new List<CourseCLOPivot>();
+        AllCLOCodes = new List<string>();
+
+        try
+        {
+            // Get all classes - filter by programme
+            var allClasses = await _classRepository.GetAllClass();
+            
+            // Filter by programme
+            ClassList = allClasses.Where(c => c.ProgrammeId == Id).ToList();
+            
+            // Further filter by semester if selected
+            if (SelectedSemesterId.HasValue)
+            {
+                ClassList = ClassList.Where(c => c.SemesterId == SelectedSemesterId.Value).ToList();
+                var selectedSem = SemesterList.FirstOrDefault(s => s.SemesterId == SelectedSemesterId.Value);
+                SelectedSemesterName = selectedSem?.Name ?? "";
+            }
+            else
+            {
+                SelectedSemesterName = "";
+            }
+
+            // Further filter by intake if selected
+            if (SelectedIntakeId.HasValue)
+            {
+                ClassList = ClassList.Where(c => !string.IsNullOrEmpty(c.Intake) && c.Intake.Contains(SelectedIntakeId.Value.ToString())).ToList();
+                var selectedIntake = IntakeList.FirstOrDefault(i => i.IntakeId == SelectedIntakeId.Value);
+                SelectedIntakeName = selectedIntake?.Name ?? "";
+            }
+            else
+            {
+                SelectedIntakeName = "";
+            }
+
+            // Get all courses for reference
+            var allCourses = await _courseRepository.GetAll();
+            var courseDict = allCourses.ToDictionary(c => c.Id, c => c);
+
+            // Temporary storage for all CLO data
+            var allCLOData = new List<(int CourseId, string CourseCode, string CourseName, string CLOCode, double CLOAverageMarks)>();
+            var allCLOCodesSet = new HashSet<string>();
+
+            // For each class, get CLO attainments
+            foreach (var cls in ClassList)
+            {
+                try
+                {
+                    var cloAttainments = await _assessmentResultRepository.GetCLOAttainments(cls.Id);
+
+                    if (cloAttainments != null && cloAttainments.Any())
+                    {
+                        var courseName = courseDict.ContainsKey(cls.CourseId) ? courseDict[cls.CourseId].Name : "Unknown";
+                        var courseCode = courseDict.ContainsKey(cls.CourseId) ? courseDict[cls.CourseId].Code : "N/A";
+
+                        foreach (var clo in cloAttainments)
+                        {
+                            allCLOData.Add((cls.CourseId, courseCode, courseName, clo.CLOCode, clo.CLOAverageMarks));
+                            allCLOCodesSet.Add(clo.CLOCode);
+                        }
+                    }
+                }
+                catch
+                {
+                    continue;
+                }
+            }
+
+            // Sort CLO codes naturally (CLO1, CLO2, ..., CLO10, etc.)
+            AllCLOCodes = allCLOCodesSet
+                .OrderBy(c => ExtractCLONumber(c))
+                .ThenBy(c => c)
+                .ToList();
+
+            // Group by course and create pivot data
+            var groupedByCourse = allCLOData
+                .GroupBy(d => new { d.CourseId, d.CourseCode, d.CourseName })
+                .OrderBy(g => g.Key.CourseCode);
+
+            foreach (var courseGroup in groupedByCourse)
+            {
+                var pivot = new CourseCLOPivot
+                {
+                    CourseId = courseGroup.Key.CourseId,
+                    CourseCode = courseGroup.Key.CourseCode,
+                    CourseName = courseGroup.Key.CourseName,
+                    CLOValues = new Dictionary<string, double>()
+                };
+
+                // Average the CLO values if there are multiple classes for the same course
+                var cloGroups = courseGroup.GroupBy(c => c.CLOCode);
+                foreach (var cloGroup in cloGroups)
+                {
+                    pivot.CLOValues[cloGroup.Key] = cloGroup.Average(c => c.CLOAverageMarks);
+                }
+
+                CourseCLOPivotData.Add(pivot);
+            }
+
+            HasLoadedData = true;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading CLO data: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private int ExtractCLONumber(string cloCode)
+    {
+        // Extract number from CLO code (e.g., "CLO1" -> 1, "CLO10" -> 10)
+        var numberPart = new string(cloCode.Where(char.IsDigit).ToArray());
+        return int.TryParse(numberPart, out int num) ? num : 999;
+    }
+
+    private double? GetCLOValue(CourseCLOPivot course, string cloCode)
+    {
+        if (course?.CLOValues != null && course.CLOValues.TryGetValue(cloCode, out var value))
+        {
+            return value;
+        }
+        return null;
+    }
+
+    private List<ChartDataPoint> GetChartDataForCLO(string cloCode)
+    {
+        return CourseCLOPivotData
+            .Where(c => c.CLOValues.ContainsKey(cloCode))
+            .Select(c => new ChartDataPoint
+            {
+                CourseCode = c.CourseCode,
+                Value = c.CLOValues[cloCode]
+            })
+            .ToList();
+    }
+
+    #region Export PDF
+
+    private async Task GeneratePDFReport()
+    {
+        PdfDocument pdfDocument = new PdfDocument();
+
+        pdfDocument.PageSettings.Orientation = PdfPageOrientation.Landscape;
+        pdfDocument.PageSettings.Margins.All = 20;
+
+        var page = pdfDocument.Pages.Add();
+        AddHeader(pdfDocument, page);
+
+        float yPos = 20;
+
+        // Add filter info
+        yPos = AddFilterInfo(page, yPos);
+
+        // Add CLO table
+        yPos = AddCLOTable(pdfDocument, page, yPos);
+
+        // Save the PDF document to a memory stream.
+        using (MemoryStream memoryStream = new MemoryStream())
+        {
+            pdfDocument.Save(memoryStream);
+            memoryStream.Position = 0;
+            await JS.SaveAs($"CLO_Average_{ProgrammeName.Replace(" ", "_")}.pdf", memoryStream.ToArray());
+        }
+    }
+
+    private void AddHeader(PdfDocument pdfDocument, PdfPage page)
+    {
+        RectangleF bounds = new RectangleF(0, 0, page.GetClientSize().Width, 80);
+        PdfPageTemplateElement header = new PdfPageTemplateElement(bounds);
+        pdfDocument.Template.Top = header;
+
+        // Adjust logo position and size
+        string logoPath = Path.Combine(Environment.CurrentDirectory, "wwwroot/images/NEW_logo.png");
+        float logoWidth = 50;
+        float logoHeight = 50;
+        float logoX = 10;
+        float logoY = 10;
+        if (File.Exists(logoPath))
+        {
+            using FileStream logoStream = new(logoPath, FileMode.Open, FileAccess.Read);
+            PdfImage image = new PdfBitmap(logoStream);
+            header.Graphics.DrawImage(image, new PointF(logoX, logoY), new SizeF(logoWidth, logoHeight));
+        }
+
+        // Position title to the right of the logo
+        PdfStandardFont fontTitle = new PdfStandardFont(PdfFontFamily.Helvetica, 16, PdfFontStyle.Bold);
+        var formatLeft = new PdfStringFormat() { Alignment = PdfTextAlignment.Left };
+        float titleX = logoX + logoWidth + 30;
+        float titleY = logoY + (logoHeight / 2) - 8;
+        header.Graphics.DrawString(
+            "CLO Average Report - " + ProgrammeName,
+            fontTitle,
+            PdfBrushes.Black,
+            new PointF(titleX, titleY),
+            formatLeft
+        );
+
+        // Draw line at the bottom of the header
+        PdfPen pen = new PdfPen(Color.Gray, 1);
+        header.Graphics.DrawLine(pen, 0, 80, header.Width, 80);
+    }
+
+    private float AddFilterInfo(PdfPage page, float yPos)
+    {
+        PdfStandardFont font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Regular);
+        PdfStandardFont boldFont = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+
+        string filterText = $"Programme: {ProgrammeName}";
+        if (SelectedSemesterId.HasValue)
+        {
+            filterText += $" | Semester: {SelectedSemesterName}";
+        }
+        else
+        {
+            filterText += " | Semester: All Semesters";
+        }
+        if (SelectedIntakeId.HasValue)
+        {
+            filterText += $" | Intake: {SelectedIntakeName}";
+        }
+
+        page.Graphics.DrawString(filterText, font, PdfBrushes.Black, new PointF(10, yPos));
+        return yPos + 25f;
+    }
+
+    private float AddCLOTable(PdfDocument pdfDocument, PdfPage page, float yPos)
+    {
+        PdfGrid pdfGrid = new PdfGrid();
+
+        int columnCount = 2 + AllCLOCodes.Count; // Subject Code, Subject Name, CLO columns
+        pdfGrid.Columns.Add(columnCount);
+
+        // Set specific column widths
+        pdfGrid.Columns[0].Width = 80; // Subject Code
+        pdfGrid.Columns[1].Width = 150; // Subject Name
+
+        // Distribute remaining width evenly among CLO columns
+        float pageWidth = page.GetClientSize().Width - 40;
+        float remainingWidth = pageWidth - (80 + 150);
+        float cloColumnWidth = AllCLOCodes.Count > 0 ? remainingWidth / AllCLOCodes.Count : 50;
+
+        for (int i = 2; i < columnCount; i++)
+        {
+            pdfGrid.Columns[i].Width = cloColumnWidth;
+        }
+
+        // Add and style header row
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "Subject Code";
+        headerRow.Cells[1].Value = "Subject Name";
+        for (int i = 0; i < AllCLOCodes.Count; i++)
+        {
+            headerRow.Cells[2 + i].Value = AllCLOCodes[i];
+        }
+
+        // Add data rows
+        foreach (var course in CourseCLOPivotData)
+        {
+            PdfGridRow row = pdfGrid.Rows.Add();
+            row.Cells[0].Value = course.CourseCode;
+            row.Cells[1].Value = course.CourseName;
+
+            for (int i = 0; i < AllCLOCodes.Count; i++)
+            {
+                var cloCode = AllCLOCodes[i];
+                if (course.CLOValues.TryGetValue(cloCode, out double value))
+                {
+                    row.Cells[2 + i].Value = $"{value:N0}%";
+                }
+                else
+                {
+                    row.Cells[2 + i].Value = "-";
+                }
+            }
+        }
+
+        return DrawTableWithBounds(pdfGrid, page, yPos);
+    }
+
+    private void StyleHeader(PdfGridRow headerRow)
+    {
+        foreach (PdfGridCell cell in headerRow.Cells)
+        {
+            cell.Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 9, PdfFontStyle.Bold);
+            cell.Style.BackgroundBrush = PdfBrushes.LightGray;
+            cell.Style.CellPadding = new PdfPaddings(3, 3, 3, 3);
+            cell.Style.StringFormat = new PdfStringFormat
+            {
+                Alignment = PdfTextAlignment.Center,
+                LineAlignment = PdfVerticalAlignment.Middle
+            };
+        }
+    }
+
+    private void StyleGrid(PdfGrid grid)
+    {
+        foreach (PdfGridRow row in grid.Rows)
+        {
+            foreach (PdfGridCell cell in row.Cells)
+            {
+                cell.Style.CellPadding = new PdfPaddings(3, 3, 3, 3);
+                cell.Style.StringFormat = new PdfStringFormat
+                {
+                    Alignment = PdfTextAlignment.Center,
+                    LineAlignment = PdfVerticalAlignment.Middle
+                };
+            }
+            // Left align subject code and name
+            if (row.Cells.Count >= 2)
+            {
+                row.Cells[0].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Left, LineAlignment = PdfVerticalAlignment.Middle };
+                row.Cells[1].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Left, LineAlignment = PdfVerticalAlignment.Middle };
+            }
+        }
+    }
+
+    private float DrawTableWithBounds(PdfGrid pdfGrid, PdfPage page, float startY)
+    {
+        StyleGrid(pdfGrid);
+
+        var layoutFormat = new PdfLayoutFormat()
+        {
+            Layout = PdfLayoutType.Paginate,
+            Break = PdfLayoutBreakType.FitPage
+        };
+
+        var bounds = new RectangleF(
+            10,
+            startY,
+            page.GetClientSize().Width - 30,
+            float.MaxValue
+        );
+
+        PdfLayoutResult result = pdfGrid.Draw(
+            page,
+            bounds,
+            layoutFormat
+        );
+
+        return result.Bounds.Bottom + 20;
+    }
+
+    #endregion Export PDF
+
+    // Model classes for the pivot report
+    public class CourseCLOPivot
+    {
+        public int CourseId { get; set; }
+        public string CourseCode { get; set; }
+        public string CourseName { get; set; }
+        public Dictionary<string, double> CLOValues { get; set; } = new Dictionary<string, double>();
+    }
+
+    public class ChartDataPoint
+    {
+        public string CourseCode { get; set; }
+        public double Value { get; set; }
+    }
+}

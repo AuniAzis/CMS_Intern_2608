@@ -1,0 +1,111 @@
+@page "/club/eligible-programmes"
+
+@using Microsoft.AspNetCore.Identity
+@inject IELEClubPointEligibleProgrammeRepository _eligibleProgrammeRepository
+@inject IProgrammeRepository _programmeRepository
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "StudentAffairs, SystemAdmin")]
+
+<h3 class="mb-1"><span class="oi oi-star me-2"></span>Club Points - Eligible Programmes</h3>
+<p class="text-muted mb-3">Only students in the programmes listed below can earn club points. This list applies to every club and event.</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="card mb-3 shadow-sm" style="max-width:600px">
+        <div class="card-body d-flex gap-2 align-items-end">
+            <div class="flex-grow-1">
+                <label class="form-label mb-1">Programme</label>
+                <select class="form-select" @bind="SelectedProgrammeId">
+                    <option value="0">-- Select programme --</option>
+                    @foreach (var p in AllProgrammes)
+                    {
+                        <option value="@p.ProgrammeId">@p.Code - @p.Name</option>
+                    }
+                </select>
+            </div>
+            <button class="btn btn-primary" @onclick="AddProgramme" disabled="@(SelectedProgrammeId == 0)">Add</button>
+        </div>
+    </div>
+
+    <div class="table-responsive" style="max-width:600px">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Programme</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in EligibleProgrammes)
+                {
+                    <tr>
+                        <td>@item.ProgrammeCode</td>
+                        <td>@item.ProgrammeName</td>
+                        <td><button class="btn btn-sm btn-outline-danger" @onclick="() => Remove(item.Id)">Remove</button></td>
+                    </tr>
+                }
+                @if (!EligibleProgrammes.Any())
+                {
+                    <tr><td colspan="3" class="text-center text-muted">No programmes are eligible for club points yet.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private bool IsLoading = true;
+    private List<ELEClubPointEligibleProgrammeDTO> EligibleProgrammes = new();
+    private List<ProgrammeLookup> AllProgrammes = new();
+    private int SelectedProgrammeId;
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationState;
+        var currentUser = await UserManager.GetUserAsync(authState.User);
+        currentUserId = new Guid(currentUser.Id);
+
+        AllProgrammes = (await _programmeRepository.GetLookup_IsActive()).ToList();
+        await LoadEligibleProgrammes();
+        IsLoading = false;
+    }
+
+    private async Task LoadEligibleProgrammes()
+    {
+        EligibleProgrammes = (await _eligibleProgrammeRepository.GetAll()).ToList();
+    }
+
+    private async Task AddProgramme()
+    {
+        if (SelectedProgrammeId == 0) return;
+
+        await _eligibleProgrammeRepository.Create(new ELEClubPointEligibleProgrammeDTO
+        {
+            ProgrammeId = SelectedProgrammeId,
+            IsActive = true,
+            CreatedByUserId = currentUserId
+        });
+
+        SelectedProgrammeId = 0;
+        await LoadEligibleProgrammes();
+    }
+
+    private async Task Remove(int id)
+    {
+        await _eligibleProgrammeRepository.Delete(id);
+        await LoadEligibleProgrammes();
+    }
+}

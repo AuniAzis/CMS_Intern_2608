@@ -1,0 +1,221 @@
+@page "/student/employment"
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, Counseling, Marketing, TeachingAsistant")]
+
+@using CMS_Models
+@using Syncfusion.Blazor.Grids
+@using Syncfusion.Blazor.Charts
+@using Syncfusion.Blazor.DropDowns
+@using Syncfusion.Blazor.Inputs
+@using Syncfusion.Blazor.Buttons
+@inject CMS_Business.Repository.IRepository.IStudentEmploymentRepository _studentEmploymentRepository
+@inject CMS_Business.Repository.IRepository.IStudentRepository _studentRepository
+@inject CMS_Business.Repository.IRepository.IIntakeRepository _intakeRepository
+@inject NavigationManager _navigationManager
+
+<PageTitle>Student Employment</PageTitle>
+
+<h3 class="card-title text-primary mb-3 ml-3">Student Employment Listing</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width: 1100px">
+        <!-- Intake Filter -->
+        <div class="row g-2 align-items-end mb-3">
+            <div class="col-md-3">
+                <SfDropDownList Placeholder="Filter by Intake" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@SelectedIntakeId" ID="IntakeId"
+                                DataSource="IntakeLookupData" TItem="IntakeLookup"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="IntakeId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-3">
+                <SfButton Content="Filter" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="OnFilter"></SfButton>
+                <SfButton Content="Reset" CssClass="e-secondary" IconCss="e-icons e-filter-clear" @onclick="OnFilterReset"></SfButton>
+            </div>
+        </div>
+
+        <hr />
+
+        <!-- Employment Status Bar Chart -->
+        <div class="mb-4">
+            @if (EmploymentStatusCounts.Any())
+            {
+                <SfChart Title="Employment Status Distribution">
+                    <ChartPrimaryXAxis Title="Employment Status" ValueType="Syncfusion.Blazor.Charts.ValueType.Category"></ChartPrimaryXAxis>
+                    <ChartPrimaryYAxis Title="Number of Students" Interval="1" LabelFormat="N0"></ChartPrimaryYAxis>
+                    <ChartTooltipSettings Enable="true"></ChartTooltipSettings>
+                    <ChartLegendSettings Visible="false"></ChartLegendSettings>
+                    <ChartSeriesCollection>
+                        <ChartSeries DataSource="@EmploymentStatusCounts"
+                                     Type="Syncfusion.Blazor.Charts.ChartSeriesType.Column"
+                                     XName="Status"
+                                     YName="Count"
+                                     Name="Students">
+                            <ChartMarker>
+                                <ChartDataLabel Visible="true" Position="Syncfusion.Blazor.Charts.LabelPosition.Top"></ChartDataLabel>
+                            </ChartMarker>
+                        </ChartSeries>
+                    </ChartSeriesCollection>
+                </SfChart>
+            }
+            else
+            {
+                <div class="alert alert-info">No employment data available for chart.</div>
+            }
+        </div>
+
+        <hr />
+
+        
+
+        <SfGrid @ref="SfTableGrid" TValue="StudentEmploymentRow" DataSource="FilteredRows" AllowPaging="true" AllowSorting="true" AllowFiltering="true">
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" Field=@nameof(StudentEmploymentRow.StudentId) HeaderText="Student ID" Width="120"></GridColumn>
+                <GridColumn Field=@nameof(StudentEmploymentRow.StudentNumber) HeaderText="Student No." Width="140"></GridColumn>
+                <GridColumn Field=@nameof(StudentEmploymentRow.StudentName) HeaderText="Student Name" Width="280"></GridColumn>
+                <GridColumn Field=@nameof(StudentEmploymentRow.IntakeName) HeaderText="Intake" Width="140"></GridColumn>
+                <GridColumn Field=@nameof(StudentEmploymentRow.EmploymentStatus) HeaderText="Employment Status" Width="180"></GridColumn>
+                <GridColumn Field=@nameof(StudentEmploymentRow.UpdatedDate) HeaderText="Updated" Format="dd/MM/yyyy HH:mm" Type="ColumnType.DateTime" Width="170"></GridColumn>
+
+                <GridColumn HeaderText="Edit" Width="90" AllowFiltering="false" AllowSorting="false" TextAlign="TextAlign.Center">
+                    <Template>
+                        @{
+                            var r = context as StudentEmploymentRow;
+                        }
+                        @if (r != null)
+                        {
+                            <button class="btn btn-sm btn-outline-primary" @onclick="(() => Edit(r.StudentId))">Edit</button>
+                        }
+                    </Template>
+                </GridColumn>
+            </GridColumns>
+        </SfGrid>
+    </div>
+}
+
+@code {
+    private bool IsLoading { get; set; } = true;
+    private SfGrid<StudentEmploymentRow>? SfTableGrid { get; set; }
+
+    private List<StudentEmploymentRow> Rows { get; set; } = new();
+    private List<StudentEmploymentRow> FilteredRows { get; set; } = new();
+    private List<EmploymentStatusCount> EmploymentStatusCounts { get; set; } = new();
+
+    // Intake filter
+    private IEnumerable<IntakeLookup> IntakeLookupData { get; set; } = new List<IntakeLookup>();
+    private int? SelectedIntakeId { get; set; }
+
+    // Intake lookup by Id
+    private Dictionary<int, string> IntakeNames { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        // Load intake lookup data
+        var intakes = (await _intakeRepository.GetLookup()).ToList();
+        IntakeLookupData = intakes;
+        IntakeNames = intakes.ToDictionary(i => i.IntakeId, i => i.Name ?? i.Code ?? $"Intake {i.IntakeId}");
+
+        // Only show diploma programme students whose latest enrollment status is "Graduated".
+        // StudentRepository.GetAllStudentEnrollment() already returns the latest enrollment per student.
+        var students = (await _studentRepository.GetAllStudentEnrollment())
+            .Where(s => string.Equals(s.EnrollmentStatus, "Graduated", StringComparison.OrdinalIgnoreCase))
+            .Where(s => !string.IsNullOrWhiteSpace(s.ProgrammeName) && s.ProgrammeName.Contains("Diploma", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var employment = (await _studentEmploymentRepository.GetAll()).ToList();
+
+        var employmentByStudentId = employment
+            .GroupBy(e => e.StudentId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.UpdatedDate).First());
+
+        Rows = students
+            .OrderBy(s => s.StudentNumber)
+            .ThenBy(s => s.FormalName)
+            .Select(s =>
+            {
+                employmentByStudentId.TryGetValue(s.Id, out var emp);
+                var intakeName = s.IntakeId.HasValue && IntakeNames.TryGetValue(s.IntakeId.Value, out var name) ? name : "N/A";
+                return new StudentEmploymentRow
+                {
+                    StudentId = s.Id,
+                    StudentNumber = s.StudentNumber ?? string.Empty,
+                    StudentName = s.FormalName,
+                    IntakeId = s.IntakeId,
+                    IntakeName = intakeName,
+                    EmploymentStatus = emp?.EmploymentStatus ?? "Unknown",
+                    UpdatedDate = emp?.UpdatedDate
+                };
+            })
+            .ToList();
+
+        FilteredRows = Rows;
+        UpdateChart();
+
+        IsLoading = false;
+    }
+
+    private void OnFilter()
+    {
+        ApplyFilters();
+    }
+
+    private void OnFilterReset()
+    {
+        SelectedIntakeId = null;
+        ApplyFilters();
+    }
+
+    private void ApplyFilters()
+    {
+        FilteredRows = Rows;
+
+        if (SelectedIntakeId.HasValue && SelectedIntakeId.Value > 0)
+        {
+            FilteredRows = FilteredRows.Where(r => r.IntakeId == SelectedIntakeId.Value).ToList();
+        }
+
+        UpdateChart();
+        SfTableGrid?.Refresh();
+    }
+
+    private void UpdateChart()
+    {
+        EmploymentStatusCounts = FilteredRows
+            .GroupBy(r => r.EmploymentStatus)
+            .Select(g => new EmploymentStatusCount { Status = g.Key, Count = g.Count() })
+            .OrderByDescending(x => x.Count)
+            .ToList();
+    }
+
+    private void Edit(int studentId) => _navigationManager.NavigateTo($"/student/employment/edit/{studentId}");
+
+    private class StudentEmploymentRow
+    {
+        public int StudentId { get; set; }
+        public string StudentNumber { get; set; } = string.Empty;
+        public string StudentName { get; set; } = string.Empty;
+        public int? IntakeId { get; set; }
+        public string IntakeName { get; set; } = string.Empty;
+        public string EmploymentStatus { get; set; } = "Unknown";
+        public DateTime? UpdatedDate { get; set; }
+    }
+
+    private class EmploymentStatusCount
+    {
+        public string Status { get; set; } = string.Empty;
+        public int Count { get; set; }
+    }
+}

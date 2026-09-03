@@ -1,0 +1,303 @@
+@page "/resit-retake-list"
+@inject IFinalResultRepository _finalResultRepository
+@inject ISemesterRepository _semesterRepository
+@inject IProgrammeRepository _programmeRepository
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@using Syncfusion.Drawing
+@using System.IO
+
+<h3>Resit and Retake Report</h3>
+
+<div class="row mb-3">
+    <div class="col-2 d-flex align-items-center">
+        <label class="form-label m-0">Select Semester:</label>
+    </div>
+    <div class="col-4">
+        <SfDropDownList Placeholder="Select Semester" FloatLabelType="@FloatLabelType.Never"
+                         ID="SemesterId"
+                         DataSource="semesterLookupData" TItem="SemesterLookup"
+                         AllowFiltering="true"
+                         FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                         TValue="int?" @bind-Value="selectedSemesterId">
+            <DropDownListFieldSettings Text="Name" Value="SemesterId"></DropDownListFieldSettings>
+            <DropDownListEvents TItem="SemesterLookup" TValue="int?" ValueChange="OnSemesterChanged"></DropDownListEvents>
+        </SfDropDownList>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-2 d-flex align-items-center">
+        <label class="form-label m-0">Select Programme:</label>
+    </div>
+    <div class="col-4">
+        <SfDropDownList Placeholder="Select Programme" FloatLabelType="@FloatLabelType.Never"
+                         ID="ProgrammeId"
+                         DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                         AllowFiltering="true"
+                         FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                         PopupWidth="auto"
+                         TValue="int?" @bind-Value="selectedProgrammeId">
+            <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId"></DropDownListFieldSettings>
+            <DropDownListEvents TItem="ProgrammeLookup" TValue="int?" ValueChange="OnProgrammeChanged"></DropDownListEvents>
+        </SfDropDownList>
+    </div>
+   
+</div>
+
+<!-- New: Type filter row -->
+<div class="row mb-3">
+    <div class="col-2 d-flex align-items-center">
+        <label class="form-label m-0">Type:</label>
+    </div>
+    <div class="col-4">
+        <SfDropDownList Placeholder="Select Type" FloatLabelType="@FloatLabelType.Never"
+                         ID="TypeFilter"
+                         DataSource="typeFilterOptions" TItem="TypeFilterOption"
+                         AllowFiltering="false"
+                         TValue="string" @bind-Value="selectedType">
+            <DropDownListFieldSettings Text="Text" Value="Value"></DropDownListFieldSettings>
+            <DropDownListEvents TItem="TypeFilterOption" TValue="string" ValueChange="OnTypeChanged"></DropDownListEvents>
+        </SfDropDownList>
+    </div>
+    <div class="col-2 d-flex align-items-end">
+        <SfButton CssClass="e-primary" IconCss="e-icons e-filter-clear" Title="Clear Filters" @onclick="ClearFilters"></SfButton>
+    </div>
+</div>
+
+<div class="row mb-3">
+    <div class="col-6">
+        <SfButton CssClass="e-primary"  @onclick="ExportToPdf">Export to PDF</SfButton>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else if (items is null || !items.Any())
+{
+    <p>No records.</p>
+}
+else
+{
+    <SfGrid TItem="FinalResultDTO" DataSource="items">
+        <GridColumns>
+            <GridColumn HeaderText="No." Type="ColumnType.Number" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="60">
+                <Template>
+                    @{
+                        var val = GetRowCounter(context as FinalResultDTO);
+                        @val.Result
+                    }
+                </Template>
+            </GridColumn>
+            <GridColumn Field=@nameof(FinalResultDTO.StudentNumber) HeaderText="Student Number" Width="140" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+            <GridColumn Field=@nameof(FinalResultDTO.StudentName) HeaderText="Student Name" Width="180"></GridColumn>
+            <GridColumn Field=@nameof(FinalResultDTO.CourseCode) HeaderText="Course Code" Width="110" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+            <GridColumn Field=@nameof(FinalResultDTO.CourseName) HeaderText="Course Name" Width="220"></GridColumn>
+            <GridColumn Field=@nameof(FinalResultDTO.Grade) HeaderText="Grade" Width="80" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+            <GridColumn HeaderText="Status" Width="120" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                <Template>
+                    @{
+                        var fr = (context as FinalResultDTO);
+                        var status = fr is not null
+                            ? (fr.IsResit ? "Resit" : fr.IsRetake ? "Retake" : "")
+                            : string.Empty;
+                    }
+                    @status
+                </Template>
+            </GridColumn>
+        </GridColumns>
+    </SfGrid>
+}
+
+@code {
+    private IEnumerable<FinalResultDTO> items = new List<FinalResultDTO>();
+    private IEnumerable<SemesterLookup> semesterLookupData = new List<SemesterLookup>();
+    private IEnumerable<ProgrammeLookup> programmeLookupData = new List<ProgrammeLookup>();
+    private bool isLoading = true;
+    public int RowCounter = 0;
+    private int? selectedSemesterId;
+    private int? selectedProgrammeId;
+
+    // New: type filter
+    private IEnumerable<TypeFilterOption> typeFilterOptions = new List<TypeFilterOption>();
+    private string selectedType = "Both"; // Both | Resit | Retake
+
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true;
+        semesterLookupData = await _semesterRepository.GetLookup();
+        programmeLookupData = await _programmeRepository.GetLookup_IsActive();
+        typeFilterOptions = new List<TypeFilterOption>
+        {
+            new TypeFilterOption { Text = "Both", Value = "Both" },
+            new TypeFilterOption { Text = "Resit", Value = "Resit" },
+            new TypeFilterOption { Text = "Retake", Value = "Retake" }
+        };
+        await RefreshWithFilters();
+        isLoading = false;
+    }
+
+    public async Task<int> GetRowCounter(FinalResultDTO val)
+    {
+        RowCounter = items.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    private IEnumerable<FinalResultDTO> ApplyTypeFilter(IEnumerable<FinalResultDTO> source)
+    {
+        return selectedType switch
+        {
+            "Resit" => source.Where(x => x.IsResit),
+            "Retake" => source.Where(x => x.IsRetake),
+            _ => source
+        };
+    }
+
+    private async Task RefreshWithFilters()
+    {
+        if (selectedSemesterId.HasValue && selectedProgrammeId.HasValue)
+        {
+            items = await _finalResultRepository.GetResitAndRetakeResultsBySemesterAndProgramme(selectedSemesterId.Value, selectedProgrammeId.Value);
+        }
+        else if (selectedSemesterId.HasValue)
+        {
+            items = await _finalResultRepository.GetResitAndRetakeResultsBySemester(selectedSemesterId.Value);
+        }
+        else if (selectedProgrammeId.HasValue)
+        {
+            items = await _finalResultRepository.GetResitAndRetakeResultsByProgramme(selectedProgrammeId.Value);
+        }
+        else
+        {
+            items = await _finalResultRepository.GetResitAndRetakeResults();
+        }
+
+        items = ApplyTypeFilter(items);
+    }
+
+    public async void OnSemesterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, SemesterLookup> args)
+    {
+        selectedSemesterId = args?.Value;
+        isLoading = true;
+        StateHasChanged();
+        await RefreshWithFilters();
+        isLoading = false;
+        StateHasChanged();
+    }
+
+    public async void OnProgrammeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, ProgrammeLookup> args)
+    {
+        selectedProgrammeId = args?.Value;
+        isLoading = true;
+        StateHasChanged();
+        await RefreshWithFilters();
+        isLoading = false;
+        StateHasChanged();
+    }
+
+    private async void OnTypeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, TypeFilterOption> args)
+    {
+        selectedType = args?.Value ?? "Both";
+        isLoading = true;
+        StateHasChanged();
+        await RefreshWithFilters();
+        isLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task ClearFilters()
+    {
+        isLoading = true;
+        selectedSemesterId = null;
+        selectedProgrammeId = null;
+        selectedType = "Both";
+        await RefreshWithFilters();
+        isLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task ExportToPdf()
+    {
+        using PdfDocument pdfDocument = new PdfDocument();
+        pdfDocument.PageSettings.Margins.All = 20;
+        var page = pdfDocument.Pages.Add();
+
+        // Header
+        PdfStandardFont headerFont = new PdfStandardFont(PdfFontFamily.Helvetica, 14, PdfFontStyle.Bold);
+        page.Graphics.DrawString("Resit/Retake Report", headerFont, PdfBrushes.Black, new PointF(10, 10));
+
+        // Grid
+        PdfGrid pdfGrid = new PdfGrid();
+        pdfGrid.Columns.Add(7); // No, StudentNo, StudentName, CourseCode, CourseName, Grade, Status
+
+        // Dynamically set proportional widths to fit page
+        float pageClientWidth = page.GetClientSize().Width; // total width inside margins
+        float leftPadding = 10f; // we start drawing at X=10
+        float rightPadding = 10f; // keep a small right padding
+        float availableWidth = pageClientWidth - leftPadding - rightPadding;
+        // Weights for columns (should sum ~1.0)
+        float[] weights = { 0.06f, 0.14f, 0.20f, 0.11f, 0.28f, 0.07f, 0.14f }; // No., Student No, Student Name, Course Code, Course Name, Grade/Status
+        for (int c = 0; c < pdfGrid.Columns.Count; c++)
+        {
+            pdfGrid.Columns[c].Width = availableWidth * weights[c];
+        }
+
+        // Header row
+        PdfGridRow header = pdfGrid.Headers.Add(1)[0];
+        header.Cells[0].Value = "No.";
+        header.Cells[1].Value = "Student No";
+        header.Cells[2].Value = "Student Name";
+        header.Cells[3].Value = "Course Code";
+        header.Cells[4].Value = "Course Name";
+        header.Cells[5].Value = "Grade";
+        header.Cells[6].Value = "Status";
+
+        PdfStandardFont rowFont = new PdfStandardFont(PdfFontFamily.Helvetica, 9);
+        PdfStandardFont headerRowFont = new PdfStandardFont(PdfFontFamily.Helvetica, 9, PdfFontStyle.Bold);
+        foreach (PdfGridCell cell in header.Cells)
+        {
+            cell.Style.Font = headerRowFont;
+            cell.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center, LineAlignment = PdfVerticalAlignment.Middle };
+        }
+
+        int i = 1;
+        foreach (var r in items)
+        {
+            var row = pdfGrid.Rows.Add();
+            row.Cells[0].Value = i.ToString();
+            row.Cells[1].Value = r.StudentNumber;
+            row.Cells[2].Value = r.StudentName;
+            row.Cells[3].Value = r.CourseCode;
+            row.Cells[4].Value = r.CourseName;
+            row.Cells[5].Value = r.Grade;
+            var status = r.IsResit && r.IsRetake ? "Resit & Retake" : r.IsResit ? "Resit" : r.IsRetake ? "Retake" : string.Empty;
+            row.Cells[6].Value = status;
+            for (int c = 0; c < row.Cells.Count; c++)
+            {
+                row.Cells[c].Style.Font = rowFont;
+                row.Cells[c].StringFormat = new PdfStringFormat { Alignment = (c == 0 || c == 5 || c == 6) ? PdfTextAlignment.Center : PdfTextAlignment.Left, LineAlignment = PdfVerticalAlignment.Middle };
+            }
+            i++;
+        }
+
+        pdfGrid.Draw(page, new PointF(leftPadding, 40));
+
+        using MemoryStream memoryStream = new MemoryStream();
+        pdfDocument.Save(memoryStream);
+
+        var filename = JS.SaveAs($"ResitRetakeList_{(selectedProgrammeId.HasValue ? $"Prog_{selectedProgrammeId}" : selectedSemesterId.HasValue ? $"Sem_{selectedSemesterId}" : "All")}.pdf", memoryStream.ToArray());
+    }
+
+    private class TypeFilterOption
+    {
+        public string Text { get; set; } = string.Empty;
+        public string Value { get; set; } = string.Empty;
+    }
+}

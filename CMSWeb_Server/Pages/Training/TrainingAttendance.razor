@@ -1,0 +1,570 @@
+@page "/training/attendance/{TrainingId:int}"
+
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+
+@inject IJSRuntime _jsRuntime
+@inject IStudentRepository _studentRepository
+@inject ITrainingAttendanceRepository _trainingAttendanceRepository
+@inject ITrainingApplicationRepository _trainingApplicationRepository
+@inject ITrainingCourseRepository _trainingCourseRepository
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, CollageAdmin, Registry")]
+
+<div class="training-page">
+    <!-- Page Header -->
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="text-primary mb-1"><span class="oi oi-badge me-2"></span>Training Attendance</h4>
+            @if (!string.IsNullOrEmpty(TrainingName))
+            {
+                <p class="text-muted mb-0" style="font-size: 0.85rem;">@TrainingName</p>
+                @if (TrainingInfo?.SessionStart.HasValue == true && TrainingInfo?.SessionEnd.HasValue == true)
+                {
+                    <p class="mb-0" style="font-size: 0.8rem;">
+                        <span class="oi oi-clock me-1" style="color: #1a73e8;"></span>
+                        <span class="text-muted">@FormatSessionTime(TrainingInfo.SessionStart) - @FormatSessionTime(TrainingInfo.SessionEnd)</span>
+                    </p>
+                }
+            }
+        </div>
+        <div>
+            <button class="btn btn-outline-secondary btn-sm" onclick="history.back()">
+                <span class="oi oi-arrow-left me-1"></span> Back
+            </button>
+        </div>
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="text-center py-5">
+            <img src="/images/loading.gif" alt="Loading">
+            <p class="text-muted mt-2">Loading attendance...</p>
+        </div>
+    }
+    else
+    {
+        <!-- Summary Cards -->
+        <div class="row mb-3 gx-2">
+            <div class="col">
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #e8f0fe; color: #1a73e8;">
+                            <span class="oi oi-people"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@AttendanceList.Count</h5>
+                        <small class="text-muted">Total Students</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #e6f4ea; color: #1e8e3e;">
+                            <span class="oi oi-circle-check"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@AttendanceList.Count(a => a.Status == "Present")</h5>
+                        <small class="text-muted">Present</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #fce8e6; color: #d93025;">
+                            <span class="oi oi-circle-x"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@AttendanceList.Count(a => a.Status == "Absent" || a.Status == "Absent with reason")</h5>
+                        <small class="text-muted">Absent</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #fef7e0; color: #f9ab00;">
+                            <span class="oi oi-clock"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@AttendanceList.Count(a => string.IsNullOrEmpty(a.Status))</h5>
+                        <small class="text-muted">Pending</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Badge Scanner -->
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body py-3">
+                <div class="row align-items-end">
+                    <div class="col-md-5">
+                        <label class="form-label fw-semibold" style="font-size: 0.85rem;">
+                            <span class="oi oi-target me-1"></span> Badge Scanner
+                        </label>
+                        <EditForm Model="ScanModel" OnValidSubmit="ScanBadge">
+                            <SfTextBox @ref="txtBadge" Placeholder="Scan or enter badge ID..."
+                                       FloatLabelType="Syncfusion.Blazor.Inputs.FloatLabelType.Never"
+                                       @bind-Value="@ScanModel.BadgeInput" Created="OnScannerCreated"
+                                       CssClass="scan-input"></SfTextBox>
+                        </EditForm>
+                    </div>
+                    <div class="col-md-4 mt-2 mt-md-0">
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-success btn-sm" @onclick="MarkAllPresent">
+                                <span class="oi oi-check me-1"></span> Mark All Present
+                            </button>
+                            <button class="btn btn-warning btn-sm" @onclick="@(() => AutoEnrollApplied())">
+                                <span class="oi oi-plus me-1"></span> Load Registered Students
+                            </button>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mt-2 mt-md-0 text-end">
+                        @if (!string.IsNullOrEmpty(LastScanMessage))
+                        {
+                            <span class="badge @LastScanBadgeClass" style="font-size: 0.85em;">
+                                <span class="oi oi-check me-1"></span>@LastScanMessage
+                            </span>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Attendance Grid -->
+        <div class="card border-0 shadow-sm">
+            <div class="card-body p-0">
+                <SfGrid @ref="AttendanceGrid" DataSource="AttendanceList" AllowSorting="true" AllowPaging="true"
+                        AllowPdfExport="true" AllowExcelExport="true"
+                        AllowTextWrap="true" GridLines="Syncfusion.Blazor.Grids.GridLine.Horizontal" Width="100%"
+                        Toolbar="@(new List<string> { "PdfExport", "ExcelExport" })">
+                    <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Content"></GridTextWrapSettings>
+                    <GridEditSettings AllowEditing="true" Mode="Syncfusion.Blazor.Grids.EditMode.Normal"></GridEditSettings>
+                    <GridEvents OnActionBegin="OnActionBegin" OnToolbarClick="ToolbarClickHandler" TValue="TrainingAttendanceDTO"></GridEvents>
+                    <GridPageSettings PageSize="30"></GridPageSettings>
+                    <GridColumns>
+                        <GridColumn HeaderText="#" AllowSorting="false"
+                                    TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="35">
+                            <Template>
+                                @{
+                                    var item = context as TrainingAttendanceDTO;
+                                    <span class="text-muted">@(AttendanceList.IndexOf(item) + 1)</span>
+                                }
+                            </Template>
+                        </GridColumn>
+
+                        <GridColumn IsPrimaryKey="true" Field="@nameof(TrainingAttendanceDTO.Id)" Visible="false"></GridColumn>
+
+                        <GridColumn HeaderText="Student" Field="@nameof(TrainingAttendanceDTO.StudentName)" AllowEditing="false">
+                            <Template>
+                                @{
+                                    var item = context as TrainingAttendanceDTO;
+                                    <div>
+                                        <div class="fw-semibold" style="font-size: 0.85em;">@(item?.StudentName ?? "-")</div>
+                                        @if (!string.IsNullOrEmpty(item?.StudentNumber))
+                                        {
+                                            <small class="text-muted"><code>@item.StudentNumber</code></small>
+                                        }
+                                    </div>
+                                }
+                            </Template>
+                            <EditTemplate>
+                                @{
+                                    var item = context as TrainingAttendanceDTO;
+                                    <div>
+                                        <div class="fw-semibold" style="font-size: 0.85em;">@(item?.StudentName ?? "-")</div>
+                                        @if (!string.IsNullOrEmpty(item?.StudentNumber))
+                                        {
+                                            <small class="text-muted"><code>@item.StudentNumber</code></small>
+                                        }
+                                    </div>
+                                }
+                            </EditTemplate>
+                        </GridColumn>
+
+                        <GridColumn HeaderText="Status" Field="@nameof(TrainingAttendanceDTO.Status)" Width="150">
+                            <Template>
+                                @{
+                                    var item = context as TrainingAttendanceDTO;
+                                    var badgeCss = GetAttendanceBadge(item?.Status);
+                                    <span class="badge rounded-pill @badgeCss" style="font-size: 0.78em;">@(item?.Status ?? "Pending")</span>
+                                }
+                            </Template>
+                            <EditTemplate>
+                                <SfDropDownList DataSource="StatusList" TItem="string" TValue="string"
+                                                @bind-Value="@((context as TrainingAttendanceDTO).Status)">
+                                </SfDropDownList>
+                            </EditTemplate>
+                        </GridColumn>
+
+                        <GridColumn HeaderText="Comment" Field="@nameof(TrainingAttendanceDTO.Comment)" Width="200"></GridColumn>
+
+                        <GridColumn HeaderText="Actions" Width="100">
+                            <GridCommandColumns>
+                                <GridCommandColumn Type="CommandButtonType.Edit"
+                                                   ButtonOption="@(new CommandButtonOptions() { IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                                </GridCommandColumn>
+                                <GridCommandColumn Type="CommandButtonType.Save"
+                                                   ButtonOption="@(new CommandButtonOptions() { IconCss = "e-icons e-update", CssClass = "e-flat" })">
+                                </GridCommandColumn>
+                                <GridCommandColumn Type="CommandButtonType.Cancel"
+                                                   ButtonOption="@(new CommandButtonOptions() { IconCss = "e-icons e-cancel-icon", CssClass = "e-flat" })">
+                                </GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn>
+                    </GridColumns>
+                </SfGrid>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .training-page {
+        padding: 5px;
+        max-width: 100%;
+        overflow-x: hidden;
+    }
+
+    .summary-card {
+        border-radius: 10px;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .summary-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1) !important;
+    }
+
+    .summary-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.9rem;
+        margin: 0 auto;
+    }
+
+    .scan-input .e-input {
+        font-size: 1.1rem !important;
+        padding: 8px 12px !important;
+    }
+
+    .e-grid .e-headercell {
+        background-color: #f8f9fa !important;
+        font-weight: 600 !important;
+        font-size: 0.8rem !important;
+        color: #495057 !important;
+    }
+
+    .e-grid .e-rowcell {
+        font-size: 0.83rem !important;
+        padding: 8px 10px !important;
+        vertical-align: middle !important;
+    }
+
+    .e-grid .e-row:hover .e-rowcell {
+        background-color: #f0f6ff !important;
+    }
+
+    .e-grid {
+        border: none !important;
+        border-radius: 0 0 10px 10px;
+        overflow: hidden;
+    }
+
+    .card {
+        border-radius: 10px;
+    }
+</style>
+
+@code {
+    [Parameter]
+    public int TrainingId { get; set; }
+
+    public bool IsLoading { get; set; }
+    public string TrainingName { get; set; }
+    public TrainingCourseDTO TrainingInfo { get; set; }
+    public List<TrainingAttendanceDTO> AttendanceList { get; set; } = new List<TrainingAttendanceDTO>();
+
+    private SfGrid<TrainingAttendanceDTO> AttendanceGrid;
+    private SfTextBox txtBadge;
+    private ScanInputModel ScanModel = new ScanInputModel();
+
+    private string LastScanMessage = "";
+    private string LastScanBadgeClass = "";
+
+    private readonly List<string> StatusList = new() { "Present", "Absent", "Absent with reason" };
+
+    public class ScanInputModel
+    {
+        public string BadgeInput { get; set; } = "";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await GetCurrentUser();
+        await LoadTrainingInfo();
+        await AutoEnrollApplied(showMessage: false);
+        await LoadAttendance();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    #region Badge Scanning
+
+    private async Task OnScannerCreated(object args)
+    {
+        await txtBadge.FocusAsync();
+    }
+
+    private async Task ScanBadge()
+    {
+        var inputBadge = ScanModel.BadgeInput?.Trim().Replace(" ", "");
+        if (string.IsNullOrWhiteSpace(inputBadge))
+        {
+            LastScanMessage = "Please scan a badge";
+            LastScanBadgeClass = "bg-warning text-dark";
+            return;
+        }
+
+        var scannedStudent = await _studentRepository.GetByStudentBadgeId(inputBadge);
+        if (scannedStudent?.BadgeId == null || scannedStudent.Id == 0)
+        {
+            LastScanMessage = "Badge not found";
+            LastScanBadgeClass = "bg-danger";
+            ScanModel.BadgeInput = "";
+            await txtBadge.FocusAsync();
+            StateHasChanged();
+            return;
+        }
+
+        // Check if student already in attendance list
+        var existing = AttendanceList.FirstOrDefault(a => a.StudentId == scannedStudent.Id);
+        if (existing != null)
+        {
+            // Update to Present
+            existing.Status = "Present";
+            existing.UpdatedByUserId = currentUserId;
+            await _trainingAttendanceRepository.Update(existing);
+            LastScanMessage = $"{scannedStudent.FormalName} - Present";
+            LastScanBadgeClass = "bg-success";
+        }
+        else
+        {
+            // Create new attendance record
+            var newRecord = new TrainingAttendanceDTO
+            {
+                TrainingId = TrainingId,
+                StudentId = scannedStudent.Id,
+                Status = "Present",
+                ProgrammeName = TrainingName,
+                TrainingDate = DateTime.UtcNow.AddHours(8),
+                CreatedByUserId = currentUserId
+            };
+            await _trainingAttendanceRepository.Create(newRecord);
+            LastScanMessage = $"{scannedStudent.FormalName} - Added & Present";
+            LastScanBadgeClass = "bg-success";
+        }
+
+        ScanModel.BadgeInput = "";
+        await LoadAttendance();
+        await txtBadge.FocusAsync();
+        StateHasChanged();
+    }
+
+    #endregion
+
+    #region Actions
+
+    private async Task MarkAllPresent()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        foreach (var item in AttendanceList)
+        {
+            item.Status = "Present";
+            item.UpdatedByUserId = currentUserId;
+            await _trainingAttendanceRepository.Update(item);
+        }
+
+        await LoadAttendance();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task AutoEnrollApplied(bool showMessage = true)
+    {
+        // Load all registered students for this training and add them to attendance
+        var applications = await _trainingApplicationRepository.GetAll();
+        var trainingApps = applications.Where(a => a.TrainingId == TrainingId &&
+            (a.Status == "Registered" || a.Status == "Applied" || a.Status == "Approved")).ToList();
+
+        int added = 0;
+        foreach (var app in trainingApps)
+        {
+            var existing = AttendanceList.FirstOrDefault(a => a.StudentId == app.StudentId);
+            if (existing == null)
+            {
+                // Also check DB in case AttendanceList hasn't loaded yet
+                var existingDb = await _trainingAttendanceRepository.GetByStudentAndTrainingId(app.StudentId, TrainingId);
+                if (existingDb == null)
+                {
+                    var newRecord = new TrainingAttendanceDTO
+                    {
+                        TrainingId = TrainingId,
+                        StudentId = app.StudentId,
+                        Status = null,
+                        ProgrammeName = TrainingName,
+                        TrainingDate = DateTime.UtcNow.AddHours(8),
+                        CreatedByUserId = currentUserId
+                    };
+                    await _trainingAttendanceRepository.Create(newRecord);
+                    added++;
+                }
+            }
+        }
+
+        await LoadAttendance();
+
+        if (showMessage)
+        {
+            LastScanMessage = $"{added} student(s) loaded from registrations";
+            LastScanBadgeClass = "bg-info text-dark";
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnActionBegin(ActionEventArgs<TrainingAttendanceDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) && args.Action == "Edit")
+        {
+            args.Data.UpdatedByUserId = currentUserId;
+            await _trainingAttendanceRepository.Update(args.Data);
+            await LoadAttendance();
+        }
+    }
+
+    private async Task ToolbarClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_pdfexport"))
+        {
+            PdfExportProperties pdfProps = new PdfExportProperties();
+            pdfProps.PageOrientation = Syncfusion.Blazor.Grids.PageOrientation.Landscape;
+            pdfProps.FileName = $"Training Attendance - {TrainingName ?? "Report"} {DateTime.UtcNow.AddHours(8):dd-MM-yyyy}.pdf";
+            pdfProps.IncludeTemplateColumn = true;
+
+            PdfHeader header = new PdfHeader()
+            {
+                FromTop = 0,
+                Height = 80,
+                Contents = new List<PdfHeaderFooterContent>
+                {
+                    new PdfHeaderFooterContent()
+                    {
+                        Type = ContentType.Text,
+                        Value = $"Training Attendance: {TrainingName}",
+                        Position = new PdfPosition() { X = 0, Y = 10 },
+                        Style = new PdfContentStyle() { TextBrushColor = "#1a73e8", FontSize = 16 }
+                    },
+                    new PdfHeaderFooterContent()
+                    {
+                        Type = ContentType.Text,
+                        Value = $"Exported: {DateTime.UtcNow.AddHours(8):dd MMM yyyy hh:mm tt}",
+                        Position = new PdfPosition() { X = 0, Y = 40 },
+                        Style = new PdfContentStyle() { TextBrushColor = "#666666", FontSize = 10 }
+                    }
+                }
+            };
+            pdfProps.Header = header;
+            await AttendanceGrid.PdfExport(pdfProps);
+        }
+        else if (args.Item.Id.Contains("_excelexport"))
+        {
+            ExcelExportProperties excelProps = new ExcelExportProperties();
+            excelProps.FileName = $"Training Attendance - {TrainingName ?? "Report"} {DateTime.UtcNow.AddHours(8):dd-MM-yyyy}.xlsx";
+            excelProps.IncludeTemplateColumn = true;
+            await AttendanceGrid.ExcelExport(excelProps);
+        }
+    }
+
+    #endregion
+
+    #region Load Data
+
+    private async Task LoadTrainingInfo()
+    {
+        try
+        {
+            TrainingInfo = await _trainingCourseRepository.Get(TrainingId);
+            if (TrainingInfo != null)
+            {
+                TrainingName = TrainingInfo.ProgrammeName ?? $"Training #{TrainingId}";
+            }
+        }
+        catch
+        {
+            // fallback
+        }
+
+        if (string.IsNullOrEmpty(TrainingName))
+            TrainingName = $"Training #{TrainingId}";
+    }
+
+    private async Task LoadAttendance()
+    {
+        AttendanceList = (await _trainingAttendanceRepository.GetByTrainingId(TrainingId)).ToList();
+        AttendanceGrid?.Refresh();
+    }
+
+    #endregion
+
+    #region Helpers
+
+    private static readonly TimeZoneInfo MalaysiaTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Singapore Standard Time");
+
+    private string FormatSessionTime(DateTime? utcDate)
+    {
+        if (!utcDate.HasValue) return "-";
+        if (TrainingInfo != null && TrainingInfo.ExternalId == 0)
+        {
+            // Locally created training - time is already stored as local time
+            return utcDate.Value.ToString("hh:mm tt");
+        }
+        return TimeZoneInfo.ConvertTimeFromUtc(utcDate.Value.ToUniversalTime(), MalaysiaTimeZone).ToString("hh:mm tt");
+    }
+
+    private string GetAttendanceBadge(string status)
+    {
+        return status?.ToLower() switch
+        {
+            "present" => "bg-success",
+            "absent" => "bg-danger",
+            "absent with reason" => "bg-warning text-dark",
+            _ => "bg-light text-dark border"
+        };
+    }
+
+    #endregion
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private async Task GetCurrentUser()
+    {
+        var authState = await AuthenticationState;
+        var user = authState.User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+    }
+    #endregion
+}

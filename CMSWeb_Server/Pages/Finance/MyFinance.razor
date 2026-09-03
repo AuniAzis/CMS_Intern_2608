@@ -1,0 +1,486 @@
+@page "/student/myfinance"
+
+@using Microsoft.AspNetCore.Identity
+@using System.Linq
+@using CMSWeb_Server.Areas.Identity.Pages.Account
+
+@inject IJSRuntime _jsRuntime
+@inject IStudentSemesterFeeRepository _studentSemesterFeeRepository
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IStudentScholarshipRepository _studentScholarshipRepository
+@inject ITuitionFeeRepository _tuitionFeeRepository
+@inject ITuitionFeeBreakdownRepository _tuitionFeeBreakdownRepository
+@inject IProgrammePlanRepository _programmePlanRepository
+@inject ISemesterRepository _semesterRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+
+@attribute [Authorize(Roles = "Student, SystemAdmin")]
+
+<h3 class="mb-1"><span class="oi oi-dollar me-2"></span>My Finance</h3>
+<p class="text-muted mb-3">View your semester fees and payment status</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else if (!string.IsNullOrEmpty(ErrorMessage))
+{
+    <div class="alert alert-danger">@ErrorMessage</div>
+}
+else
+{
+    <!-- Student Info Card -->
+    <div class="card mb-3 shadow-sm">
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-3"><strong>Student ID:</strong> @StudentNumber</div>
+                <div class="col-md-3"><strong>Name:</strong> @Student?.FormalName</div>
+                <div class="col-md-3"><strong>Programme:</strong> @ProgrammeName</div>
+                <div class="col-md-3"><strong>Status:</strong> @EnrollmentStatus</div>
+            </div>
+            @if (studentSummary != null && studentSummary.TuitionFeeAmount > 0)
+            {
+                <div class="row mt-2">
+                    <div class="col-md-4"><strong>Entitled Scholarship (RM):</strong> RM @studentSummary.ScholarshipAmount.ToString("N2")</div>
+                    <div class="col-md-4"><strong>Total Tuition Fee (RM):</strong> RM @studentSummary.TuitionFeeAmount.ToString("N2")</div>
+                    <div class="col-md-4"><strong>Total After Scholarship:</strong> RM @studentSummary.TotalTuitionFee.ToString("N2")</div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- Summary Cards -->
+    <div class="row mb-3">
+        <div class="col-md-3">
+            <div class="card border-secondary shadow-sm">
+                <div class="card-body text-center">
+                    <h6 class="text-muted mb-1">Total Programme Fee</h6>
+                    <h4 class="text-secondary mb-0">RM @totalPayableAmount.ToString("N2")</h4>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-primary shadow-sm">
+                <div class="card-body text-center">
+                    <h6 class="text-muted mb-1">Total Fees</h6>
+                    <h4 class="text-primary mb-0">RM @totalFees.ToString("N2")</h4>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-success shadow-sm">
+                <div class="card-body text-center">
+                    <h6 class="text-muted mb-1">Total Paid</h6>
+                    <h4 class="text-success mb-0">RM @totalPaid.ToString("N2")</h4>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-warning shadow-sm">
+                <div class="card-body text-center">
+                    <h6 class="text-muted mb-1">Outstanding</h6>
+                    <h4 class="text-warning mb-0">RM @totalOutstanding.ToString("N2")</h4>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Semester Fees Table -->
+    <div class="card mb-3 shadow-sm">
+        <div class="card-header">
+            <strong><span class="oi oi-spreadsheet me-1"></span> Semester Fees</strong>
+        </div>
+        <div class="card-body p-2">
+            @if (semesterFees.Any())
+            {
+                <table class="table table-bordered table-sm mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Semester</th>
+                            <th class="text-end">Tuition Fee (RM)</th>
+                            <th class="text-end">MISC Fee (RM)</th>
+                            <th class="text-end">Total (RM)</th>
+                            <th>Payment Status</th>
+                            <th style="width:150px;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var fee in semesterFees)
+                        {
+                            var semTotal = fee.TuitionFee + fee.MiscFee - fee.MedicalCheckupReimbursement;
+                            <tr>
+                                <td>@fee.SemesterName</td>
+                                <td class="text-end">@fee.TuitionFee.ToString("N2")</td>
+                                <td class="text-end">@fee.MiscFee.ToString("N2")</td>
+                                <td class="text-end fw-bold">@semTotal.ToString("N2")</td>
+                                <td>
+                                    @if (fee.PaymentStatus == "Paid")
+                                    {
+                                        <span class="badge bg-success">Paid</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-warning text-dark">Pending</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (fee.PaymentStatus != "Paid")
+                                    {
+                                        <NavLink href="@($"student/mypaymentgateway/{fee.Id}")" class="btn btn-sm btn-success">
+                                            <span class="oi oi-credit-card me-1"></span> Pay Now
+                                        </NavLink>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary"><span class="oi oi-check me-1"></span> Completed</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot class="table-light">
+                        <tr>
+                            <td class="fw-bold">Total</td>
+                            <td class="text-end fw-bold">@semesterFees.Sum(f => f.TuitionFee).ToString("N2")</td>
+                            <td class="text-end fw-bold">@semesterFees.Sum(f => f.MiscFee).ToString("N2")</td>
+                            <td class="text-end fw-bold">@totalFees.ToString("N2")</td>
+                            <td colspan="2"></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            }
+            else
+            {
+                <p class="text-muted fst-italic p-2 mb-0">No semester fee records found.</p>
+            }
+        </div>
+    </div>
+
+    
+    <!-- Payment History -->
+    @if (paidFees.Any())
+    {
+        <div class="card mb-3 shadow-sm">
+            <div class="card-header">
+                <strong><span class="oi oi-list me-1"></span> Payment History</strong>
+            </div>
+            <div class="card-body p-2">
+                <table class="table table-bordered table-sm mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Date</th>
+                            <th>Semester</th>
+                            <th class="text-end">Amount (RM)</th>
+                            <th>Remarks</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var fee in paidFees)
+                        {
+                            <tr>
+                                <td>@((fee.UpdatedDate ?? fee.CreatedDate).ToString("dd/MM/yyyy"))</td>
+                                <td>@fee.SemesterName</td>
+                                <td class="text-end fw-bold">@((fee.TuitionFee + fee.MiscFee - fee.MedicalCheckupReimbursement).ToString("N2"))</td>
+                                <td>@(fee.Remarks ?? "-")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private bool IsLoading { get; set; }
+    private string? ErrorMessage { get; set; }
+
+    private StudentDTO? Student { get; set; }
+    private string StudentNumber { get; set; } = "-";
+    private string ProgrammeName { get; set; } = "-";
+    private string EnrollmentStatus { get; set; } = "-";
+    private List<StudentSemesterFeeDTO> semesterFees { get; set; } = new();
+    private decimal totalPayableAmount { get; set; }
+    private List<StudentSemesterFeeDTO> paidFees => semesterFees.Where(f => f.PaymentStatus == "Paid").OrderByDescending(f => f.UpdatedDate ?? f.CreatedDate).ToList();
+
+    // Payment forecast state
+    private StudentFinanceSummaryDTO? studentSummary { get; set; }
+    private decimal? scholarshipPercentage { get; set; }
+    private List<StudentScholarshipDTO> studentScholarshipsList { get; set; } = new();
+    private List<TuitionFeeBreakdownDTO> studentBreakdowns { get; set; } = new();
+    private List<ProgrammePlanDTO> programmePlanItems { get; set; } = new();
+    private List<SemesterDTO> allSemesters { get; set; } = new();
+    private bool showForecast { get; set; } = false;
+
+    private decimal totalFees => semesterFees.Sum(f => f.TuitionFee + f.MiscFee - f.MedicalCheckupReimbursement);
+    private decimal totalPaid => semesterFees.Where(f => f.PaymentStatus == "Paid").Sum(f => f.TuitionFee + f.MiscFee - f.MedicalCheckupReimbursement);
+    private decimal totalOutstanding => totalFees - totalPaid;
+
+    // Soft launch: only this developer can reach this page, directly or while impersonating a
+    // student - keeps it in sync with the same check in NavMenu.razor.
+    private const string MyFinancePreviewEmail = "nurul-auni.azis@vitrox.edu.my";
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        try
+        {
+            var authState = await AuthenticationState;
+            var user = authState.User;
+
+            var currentUser = await UserManager.GetUserAsync(user);
+            if (currentUser == null || string.IsNullOrWhiteSpace(currentUser.Email))
+            {
+                ErrorMessage = "Unable to identify the current user.";
+                return;
+            }
+
+            var isImpersonating = user.HasClaim(c => c.Type == ImpersonateModel.OriginalAdminIdClaimType);
+            var realAdminEmail = isImpersonating
+                ? user.FindFirst(ImpersonateModel.OriginalAdminEmailClaimType)?.Value
+                : currentUser.Email;
+
+            if (!string.Equals(realAdminEmail, MyFinancePreviewEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                ErrorMessage = "This feature is not yet available.";
+                return;
+            }
+
+            Student = await _studentRepository.GetByStudentVitroxEmail(currentUser.Email);
+
+            if (Student == null || Student.Id <= 0)
+            {
+                ErrorMessage = "No student record found.";
+                return;
+            }
+
+            // Load enrollment data for StudentNumber, ProgrammeName, EnrollmentStatus
+            var enrollment = await _enrollmentRepository.GetLatestEnrollmentByStudentID(Student.Id);
+            if (enrollment != null && enrollment.Id > 0)
+            {
+                StudentNumber = enrollment.StudentNumber ?? "-";
+                EnrollmentStatus = enrollment.Status ?? "-";
+
+                if (enrollment.ProgrammeId.HasValue)
+                {
+                    var programme = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+                    ProgrammeName = programme?.Name ?? "-";
+                }
+            }
+
+            var fees = await _studentSemesterFeeRepository.GetByStudentId(Student.Id);
+            semesterFees = fees.ToList();
+
+            // Load payment forecast data
+            allSemesters = (await _semesterRepository.GetAll()).ToList();
+            studentSummary = await _studentScholarshipRepository.GetStudentFinanceSummaryById(Student.Id);
+
+            // Total Programme Fee = whole-programme tuition (all semesters, billed or not),
+            // not just the semesters already invoiced - that's what "Total Fees" below covers.
+            totalPayableAmount = studentSummary?.TuitionFeeAmount ?? 0m;
+
+            if (studentSummary != null && studentSummary.TuitionFeeAmount > 0)
+            {
+                scholarshipPercentage = (studentSummary.ScholarshipAmount / studentSummary.TuitionFeeAmount) * 100;
+            }
+
+            studentScholarshipsList = (await _studentScholarshipRepository.GetActiveByStudentId(Student.Id)).ToList();
+
+            await LoadStudentBreakdowns();
+
+            if (studentSummary?.ProgrammeId != null && studentSummary?.IntakeId != null)
+            {
+                programmePlanItems = (await _programmePlanRepository.GetByProgrammeAndIntake(
+                    studentSummary.ProgrammeId.Value, studentSummary.IntakeId.Value)).ToList();
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error loading finance data: {ex.Message}";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task LoadStudentBreakdowns()
+    {
+        if (studentSummary?.ProgrammeId == null || studentSummary?.IntakeId == null) return;
+
+        // Find the matching tuition fee for this student's programme
+        var tuitionFees = await _tuitionFeeRepository.GetByProgrammeId(studentSummary.ProgrammeId.Value);
+
+        TuitionFeeDTO matchedFee = null;
+
+        // If student has a RegistrationDate, try EffectiveDate-based matching FIRST
+        // EffectiveDate-based fees represent updated fee schedules and should take precedence
+        if (studentSummary.RegistrationDate.HasValue)
+        {
+            matchedFee = tuitionFees
+                .Where(f => f.EffectiveDate.HasValue && f.EffectiveDate.Value <= studentSummary.RegistrationDate.Value)
+                .OrderByDescending(f => f.EffectiveDate.Value)
+                .FirstOrDefault();
+        }
+
+        // If no EffectiveDate match, try matching by StartingSemesterId (exact)
+        if (matchedFee == null)
+        {
+            matchedFee = tuitionFees.FirstOrDefault(f => f.StartingSemesterId == studentSummary.StartingSemesterId);
+        }
+
+        // If no exact match, find the most recent tuition fee whose starting semester is on/before
+        // the student's starting semester
+        if (matchedFee == null && studentSummary.StartingSemesterId.HasValue)
+        {
+            var studentStartingSemester = allSemesters.FirstOrDefault(s => s.Id == studentSummary.StartingSemesterId.Value);
+            if (studentStartingSemester != null)
+            {
+                matchedFee = tuitionFees
+                    .Where(f =>
+                    {
+                        var feeSemester = allSemesters.FirstOrDefault(s => s.Id == f.StartingSemesterId);
+                        return feeSemester != null && feeSemester.StartDate <= studentStartingSemester.StartDate;
+                    })
+                    .OrderByDescending(f =>
+                    {
+                        var feeSemester = allSemesters.FirstOrDefault(s => s.Id == f.StartingSemesterId);
+                        return feeSemester?.StartDate ?? DateTime.MinValue;
+                    })
+                    .FirstOrDefault();
+            }
+        }
+
+        // Fallback to any active tuition fee
+        if (matchedFee == null)
+        {
+            matchedFee = tuitionFees.FirstOrDefault(f => f.IsActive);
+        }
+
+        if (matchedFee != null)
+        {
+            var breakdowns = await _tuitionFeeBreakdownRepository.GetByTuitionFeeIdAndIntakeId(matchedFee.Id, studentSummary.IntakeId.Value);
+            studentBreakdowns = breakdowns.ToList();
+        }
+    }
+
+    private decimal GetScholarshipDeductionForSemester(int semesterNumber, decimal discountableFee)
+    {
+        if (discountableFee <= 0 || semesterNumber <= 0)
+            return 0;
+
+        decimal totalDeduction = 0;
+
+        foreach (var scholarship in studentScholarshipsList)
+        {
+            if (!IsScholarshipActiveForSemester(scholarship, semesterNumber))
+                continue;
+
+            var discountValue = scholarship.OverrideDiscountValue ?? scholarship.DiscountValue;
+            if (discountValue <= 0)
+                continue;
+
+            if (scholarship.DiscountType == "Percentage")
+            {
+                totalDeduction += discountableFee * (discountValue / 100);
+            }
+            else if (scholarship.FixedAmountDistribution == "OneTime")
+            {
+                totalDeduction += GetOneTimeDeductionForSemester(scholarship, discountValue, semesterNumber, discountableFee);
+            }
+            else
+            {
+                // DivideEqually (default): spread the fixed amount evenly over the semesters it applies to
+                var applicableSemesters = GetApplicableSemesterCount(scholarship);
+                if (applicableSemesters > 0)
+                {
+                    totalDeduction += discountValue / applicableSemesters;
+                }
+            }
+        }
+
+        return Math.Min(totalDeduction, discountableFee);
+    }
+
+    private decimal GetOneTimeDeductionForSemester(StudentScholarshipDTO scholarship, decimal discountValue, int semesterNumber, decimal discountableFee)
+    {
+        if (!string.IsNullOrWhiteSpace(scholarship.OneTimeDeductionSemesters))
+        {
+            var selectedSemesters = scholarship.OneTimeDeductionSemesters
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(s => int.TryParse(s.Trim(), out int n) ? n : 0)
+                .ToHashSet();
+
+            return selectedSemesters.Contains(semesterNumber) ? Math.Min(discountValue, discountableFee) : 0;
+        }
+
+        decimal remaining = discountValue;
+
+        var orderedBreakdowns = studentBreakdowns.OrderBy(b => b.SemesterNumber).ToList();
+        if (!orderedBreakdowns.Any())
+        {
+            // No forecast data - deduct the full amount in the first applicable semester
+            var firstApplicable = Enumerable.Range(1, Math.Max(TotalPlanSemesters, semesterNumber))
+                .FirstOrDefault(s => IsScholarshipActiveForSemester(scholarship, s));
+            return semesterNumber == firstApplicable ? Math.Min(remaining, discountableFee) : 0;
+        }
+
+        foreach (var bd in orderedBreakdowns)
+        {
+            if (!IsScholarshipActiveForSemester(scholarship, bd.SemesterNumber))
+                continue;
+
+            if (bd.SemesterNumber == semesterNumber)
+                return Math.Min(remaining, discountableFee);
+
+            remaining -= Math.Min(remaining, bd.SemesterTuitionFee);
+            if (remaining <= 0)
+                return 0;
+        }
+
+        return 0;
+    }
+
+    private bool IsScholarshipActiveForSemester(StudentScholarshipDTO scholarship, int semesterNumber)
+    {
+        if (!scholarship.IsGpaBased || string.IsNullOrEmpty(scholarship.ActiveSemesters))
+            return true;
+
+        return scholarship.ActiveSemesters
+            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => int.TryParse(s.Trim(), out int n) ? n : 0)
+            .Contains(semesterNumber);
+    }
+
+    private bool HasActiveScholarshipForSemester(int semesterNumber)
+    {
+        return studentScholarshipsList.Any(s => IsScholarshipActiveForSemester(s, semesterNumber));
+    }
+
+    private int TotalPlanSemesters => studentBreakdowns.Any()
+        ? studentBreakdowns.Max(b => b.SemesterNumber)
+        : (programmePlanItems.Any() ? programmePlanItems.Max(p => p.SemSeq) : 0);
+
+    private int GetApplicableSemesterCount(StudentScholarshipDTO scholarship)
+    {
+        var total = TotalPlanSemesters;
+        if (total <= 0)
+            return 0;
+
+        if (scholarship.IsGpaBased && !string.IsNullOrEmpty(scholarship.ActiveSemesters))
+        {
+            return Enumerable.Range(1, total).Count(s => IsScholarshipActiveForSemester(scholarship, s));
+        }
+
+        return total;
+    }
+}

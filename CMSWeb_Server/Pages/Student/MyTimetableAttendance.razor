@@ -1,0 +1,276 @@
+@page "/mytimetable"
+
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Components.Authorization
+@using CMS_Models
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IClassRepository _classRepository
+@inject IAttendanceScheduleRepository _attendanceScheduleRepository
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject ISemesterRepository _semesterRepository
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Student")]
+
+<h3>My Timetable & Attendance - @currentSemesterName</h3>
+
+<div style="max-width:1350px">
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else if (studentDto == null || studentDto.Id == 0)
+    {
+        <div class="alert alert-warning">Student profile not found.</div>
+    }
+    else if (!TimetableRows.Any())
+    {
+        <div class="alert alert-info">No enrolled classes found for @currentSemesterName.</div>
+    }
+    else
+    {
+        <SfGrid TItem="TimetableRow" DataSource="TimetableRows" AllowSorting="true" AllowExcelExport="true" AllowPdfExport="true" @ref="timetableGrid" Toolbar="@toolbar">
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            <GridColumns>
+                <GridColumn HeaderText="#" Type="ColumnType.Number" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" AutoFit="true">
+                    <Template>
+                        @{ var idx = TimetableRows.IndexOf(context as TimetableRow) + 1; } @idx
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(TimetableRow.ClassName) HeaderText="Class" />
+               @*  <GridColumn HeaderText="Attendance % Present" Width="150" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{ var row = context as TimetableRow; }
+                        @if (row != null && row.TotalSessionsCalculated > 0)
+                        {
+                            var perc = row.TotalPresent * 100.0 / row.TotalSessionsCalculated;
+                            <span class="@(perc < 70 ? "text-danger fw-bold" : "")">@perc.ToString("0.##")%</span>
+                        }
+                        else { <span>-</span>; }
+                    </Template>
+                </GridColumn> *@
+                <GridColumn HeaderText="Actions" Width="140" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{ var row = context as TimetableRow; }
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => NavigateToClassAttendance(row!.ClassId)">Details</button>
+                    </Template>
+                </GridColumn>
+            </GridColumns>
+            <GridTemplates>
+                <DetailTemplate>
+                    @{ var row = (context as TimetableRow); var today = DateTime.UtcNow.AddHours(8).Date; }
+                    @if (row != null && row.Sessions.Any())
+                    {
+                        <div style="margin:8px 0;">
+                            <table class="table table-sm table-bordered" style="min-width:1000px;">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width:50px">#</th>
+                                        <th style="width:120px">Date</th>
+                                        <th style="width:110px">Start</th>
+                                        <th style="width:110px">End</th>
+                                        <th style="width:140px">Class Type</th>
+                                        <th style="width:120px">Status</th>
+                                        <th style="width:120px">Form</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var s in row.Sessions.OrderBy(s=>s.Date))
+                                    {
+                                        <tr class="@(s.Status == "Absent" ? "table-danger" : s.Status == "Absent with reason" ? "table-warning" : s.Status == "Present" ? "table-success" : "")">
+                                            <td>@(row.Sessions.IndexOf(s) + 1)</td>
+                                            <td>@s.Date.ToString("dd/MM/yyyy")</td>
+                                            <td>@(s.Start?.ToString("hh:mm tt"))</td>
+                                            <td>@(s.End?.ToString("hh:mm tt"))</td>
+                                            <td>@s.ClassType</td>
+                                            <td>@(string.IsNullOrWhiteSpace(s.Status) ? "-" : s.Status)</td>
+                                            <td class="text-center">
+                                                @if (s.AttendanceId.HasValue && s.Date <= today && (string.IsNullOrWhiteSpace(s.Status) || s.Status == "Absent"))
+                                                {
+                                                    <button class="btn btn-sm btn-outline-danger" title="Submit absent reason" @onclick="() => NavigateToAbsentForm(s.AttendanceId!.Value)">Submit</button>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted" style="font-size:12px;">-</span>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="p-2">No sessions.</div>
+                    }
+                </DetailTemplate>
+            </GridTemplates>
+        </SfGrid>
+        <br />
+        <h5>My Absences</h5>
+        @if (!AbsentSessions.Any())
+        {
+            <div class="alert alert-success">Great! No recorded absences.</div>
+        }
+        else
+        {
+            <SfGrid TItem="AbsentSessionRow" DataSource="AbsentSessions" AllowSorting="true" AllowExcelExport="true" AllowPdfExport="true" @ref="absentGrid" Toolbar="@toolbar2">
+                <GridColumns>
+                    <GridColumn HeaderText="#" Type="ColumnType.Number" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="50">
+                        <Template>
+                            @{ var idx = AbsentSessions.IndexOf(context as AbsentSessionRow) + 1; } @idx
+                        </Template>
+                    </GridColumn>
+                    <GridColumn Field=@nameof(AbsentSessionRow.Date) HeaderText="Date" Format="dd/MM/yyyy" Width="120" />
+                    <GridColumn Field=@nameof(AbsentSessionRow.ClassName) HeaderText="Class" Width="300" />
+                    <GridColumn Field=@nameof(AbsentSessionRow.ClassType) HeaderText="Type" Width="120" />
+                    <GridColumn Field=@nameof(AbsentSessionRow.Start) HeaderText="Start" Format="hh:mm tt" Width="110" />
+                    <GridColumn Field=@nameof(AbsentSessionRow.End) HeaderText="End" Format="hh:mm tt" Width="110" />
+                    <GridColumn Field=@nameof(AbsentSessionRow.Status) HeaderText="Status" Width="160" />
+                </GridColumns>
+            </SfGrid>
+        }
+    }
+</div>
+
+@code {
+    private SfGrid<TimetableRow>? timetableGrid;
+    private SfGrid<AbsentSessionRow>? absentGrid;
+
+    public bool IsLoading { get; set; }
+    private string currentSemesterName = "Current Semester";
+
+    private StudentDTO? studentDto;
+
+    public List<TimetableRow> TimetableRows { get; set; } = new();
+    public List<AbsentSessionRow> AbsentSessions { get; set; } = new();
+
+    private List<object> toolbar = new() { "Search", "ExcelExport", "PdfExport" };
+    private List<object> toolbar2 = new() { "Search", "ExcelExport", "PdfExport" };
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+    private AuthenticationState? _authState;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await InitializeStudentContext();
+        await LoadSemester();
+        if (studentDto != null && studentDto.Id > 0)
+        {
+            await BuildTimetableAsync();
+        }
+        IsLoading = false;
+    }
+
+    private async Task LoadSemester()
+    {
+        try
+        {
+            var sem = await _semesterRepository.GetCurrentSem();
+            if (sem != null) currentSemesterName = sem.Name;
+        }
+        catch { }
+    }
+
+    private async Task InitializeStudentContext()
+    {
+        _authState = await AuthenticationState;
+        var principal = _authState.User;
+        var currentUser = await UserManager.GetUserAsync(principal);
+        var email = currentUser?.Email;
+        if (string.IsNullOrWhiteSpace(email)) return;
+        try { studentDto = await _studentRepository.GetByStudentVitroxEmail(email); } catch { studentDto = null; }
+    }
+
+    private async Task BuildTimetableAsync()
+    {
+        TimetableRows.Clear();
+        AbsentSessions.Clear();
+        var enrollments = await _enrollmentClassRepository.GetActiveEnrollmentByStudentId(studentDto!.Id);
+        foreach (var enr in enrollments)
+        {
+            var cls = await _classRepository.Get(enr.ClassId);
+            if (cls == null || cls.Id == 0) continue;
+            var row = new TimetableRow { ClassId = cls.Id, ClassName = cls.Name };
+            var schedules = await _attendanceScheduleRepository.GetAllByClassId(cls.Id);
+            // Attendance status for this student in the class
+            var attendanceForStudent = (await _attendanceStudentRepository.GetAllByStudentClassId(studentDto.Id, cls.Id)).ToList();
+
+            foreach (var sch in schedules)
+            {
+                var att = attendanceForStudent.FirstOrDefault(a => a.AttendanceDate.Date == sch.AttendanceDate.Date && a.TimeStart == sch.TimeStart);
+                var session = new AttendanceSessionRow
+                {
+                    AttendanceId = att?.Id,
+                    Date = sch.AttendanceDate.Date,
+                    Start = sch.TimeStart,
+                    End = sch.TimeEnd,
+                    ClassType = sch.ClassType,
+                    Status = att?.Status ?? string.Empty
+                };
+                row.Sessions.Add(session);
+                if (session.Status == "Present" || session.Status == "Absent with reason") row.TotalPresent++;
+                if (sch.CalculateAttendance) row.TotalSessionsCalculated++;
+                if (session.Status == "Absent")
+                {
+                    AbsentSessions.Add(new AbsentSessionRow
+                    {
+                        ClassId = cls.Id,
+                        ClassName = cls.Name,
+                        Date = session.Date,
+                        Start = session.Start,
+                        End = session.End,
+                        ClassType = session.ClassType,
+                        Status = session.Status
+                    });
+                }
+            }
+            TimetableRows.Add(row);
+        }
+        TimetableRows = TimetableRows.OrderBy(t => t.ClassName).ToList();
+        AbsentSessions = AbsentSessions.OrderByDescending(a => a.Date).ThenBy(a => a.ClassName).ToList();
+    }
+
+    private void NavigateToClassAttendance(int classId)
+    {
+        if (studentDto == null) return;
+        _navigationManager.NavigateTo($"attendstudent/{studentDto.Id}/{classId}");
+    }
+
+    private void NavigateToAbsentForm(int attendanceId) => _navigationManager.NavigateTo($"/absentform/{attendanceId}");
+
+
+    public class TimetableRow
+    {
+        public int ClassId { get; set; }
+        public string ClassName { get; set; } = string.Empty;
+        public List<AttendanceSessionRow> Sessions { get; set; } = new();
+        public int TotalPresent { get; set; }
+        public int TotalSessionsCalculated { get; set; }
+    }
+
+    public class AttendanceSessionRow
+    {
+        public int? AttendanceId { get; set; }
+        public DateTime Date { get; set; }
+        public DateTime? Start { get; set; }
+        public DateTime? End { get; set; }
+        public string Status { get; set; } = string.Empty;
+        public string ClassType { get; set; } = string.Empty;
+    }
+
+    public class AbsentSessionRow
+    {
+        public int ClassId { get; set; }
+        public string ClassName { get; set; } = string.Empty;
+        public DateTime Date { get; set; }
+        public DateTime? Start { get; set; }
+        public DateTime? End { get; set; }
+        public string ClassType { get; set; } = string.Empty;
+        public string Status { get; set; } = string.Empty;
+    }
+}

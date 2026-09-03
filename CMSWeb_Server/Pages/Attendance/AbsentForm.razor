@@ -1,0 +1,550 @@
+@page "/absentform/{attendanceId:int}"
+
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.ComponentModel.DataAnnotations
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject IAttendanceScheduleRepository _attendanceScheduleRepository
+@inject IClassRepository _classRepository
+@inject ICourseRepository _courseRepository
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IFileUploadRepository _fileUploadRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+@inject CMSWeb_Server.Service.IService.IExtendedEmailSender _emailSender
+@inject CMS_Business.Repository.IRepository.IUserRepository _userRepository
+
+@attribute [Authorize(Roles = "Student")]
+
+<h3>Submit Absent Reason</h3>
+
+<div style="max-width:700px">
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else if (attendanceEntry == null || attendanceEntry.Id == 0)
+    {
+        <div class="alert alert-danger">Attendance record not found.</div>
+    }
+    else if (scheduleEntry == null)
+    {
+        <div class="alert alert-danger">Attendance schedule details not found.</div>
+    }
+    else if (IsDeclined)
+    {
+        <div class="alert alert-danger">
+            This absent reason has already been submitted and declined by the lecturer. You cannot resubmit.
+        </div>
+        <div class="mb-3">
+            <SfButton CssClass="e-secondary" Type="Button" @onclick="GoBack">Back to Absent List</SfButton>
+        </div>
+    }
+    else
+    {
+        <EditForm Model="formModel" OnValidSubmit="HandleSubmit">
+            <DataAnnotationsValidator />
+            <ValidationSummary />
+
+            @if (Submitting)
+            {
+                <div style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(255,255,255,0.7);z-index:9999;display:flex;align-items:center;justify-content:center;">
+                    <div class="text-center">
+                        <img src="/images/loading.gif" />
+                        <p class="mt-2 fw-bold">Submitting, please wait...</p>
+                    </div>
+                </div>
+            }
+
+            <div class="mb-3">
+                <label class="form-label">Class</label>
+                <div class="form-control" disabled>@className</div>
+            </div>
+            <div class="row mb-3">
+                <div class="col-md-6">
+                    <label class="form-label">Date</label>
+                    <div class="form-control" disabled>@scheduleEntry.AttendanceDate.ToString("dd/MM/yyyy")</div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Start</label>
+                    <div class="form-control" disabled>@scheduleEntry.TimeStart.ToString("hh:mm tt")</div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">End</label>
+                    <div class="form-control" disabled>@scheduleEntry.TimeEnd.ToString("hh:mm tt")</div>
+                </div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Current Status</label>
+                <div class="form-control" disabled>@(attendanceEntry.Status ?? "(Unmarked)")</div>
+            </div>
+
+            <div class="mb-3">
+                <label for="reason" class="form-label">Reason (required)</label>
+                <SfTextBox @bind-Value="formModel.Reason" Placeholder="Enter reason" FloatLabelType="Syncfusion.Blazor.Inputs.FloatLabelType.Auto"></SfTextBox>
+                <ValidationMessage For="() => formModel.Reason" />
+            </div>
+            <div class="mb-3">
+                <label for="supporting" class="form-label">Supporting Details</label>
+                <InputTextArea @bind-Value="formModel.Details" class="form-control" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Upload Supporting Document (e.g. medical certificate) <span class="text-danger">*</span></label>
+                <p class="text-muted small mb-1">Max file size: 5MB. Accepted formats: .pdf, .jpg, .jpeg, .png. This field is required.</p>
+                @if (!bClearInputFile)
+                {
+                    <InputFile OnChange="LoadFile" accept=".pdf,.jpg,.jpeg,.png" />
+                }
+                @if (!string.IsNullOrEmpty(uploadedFileName))
+                {
+                    <div class="mt-1">
+                        <span class="text-success"><i class="oi oi-check"></i> @uploadedFileName</span>
+                        <button type="button" class="btn btn-sm btn-outline-danger ms-2" @onclick="RemoveFile">Remove</button>
+                    </div>
+                }
+            </div>
+
+            <div class="mb-3">
+                <SfButton CssClass="e-primary" IsPrimary="true" Type="Submit" Disabled="@Submitting">Submit Reason</SfButton>
+                <SfButton CssClass="e-secondary ms-2" Type="Button" Disabled="@Submitting" @onclick="GoBack">Cancel</SfButton>
+            </div>
+        </EditForm>
+    }
+</div>
+
+<SfDialog @ref="errorDialog" Width="400px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header><span class="oi oi-warning me-2 text-danger"></span> Error</Header>
+        <Content>
+            <p class="text-danger fw-bold">@errorDialogMessage</p>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@CloseErrorDialog" Content="OK" IsPrimary="true"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    [Parameter] public int AttendanceId { get; set; }
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+    private AuthenticationState? _authState;
+    private Guid currentUserGuid;
+
+    private bool IsLoading { get; set; } = true;
+    private bool Submitting { get; set; }
+    private bool bClearInputFile = false;
+
+    private AttendanceStudentDTO? attendanceEntry;
+    private AttendanceScheduleDTO? scheduleEntry;
+    private string className = string.Empty;
+    private string courseCode = string.Empty;
+    private string studentNumber = string.Empty;
+    private int classId;
+    private Guid lecturerId;
+
+    private IBrowserFile? selectedFile;
+    private string uploadedFileName = string.Empty;
+
+    private AbsentFormModel formModel = new();
+
+    private SfDialog? errorDialog;
+    private string errorDialogMessage = string.Empty;
+    private bool isFileError = false;
+
+    // A record is considered "declined" if status is "Absent - Declined"
+    private bool IsDeclined => attendanceEntry != null
+        && attendanceEntry.Status == "Absent - Declined";
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await InitializeUser();
+
+        try
+        {
+            attendanceEntry = await _attendanceStudentRepository.Get(AttendanceId);
+            if (attendanceEntry != null && attendanceEntry.Id != 0)
+            {
+                var student = await _studentRepository.Get(attendanceEntry.StudentId);
+                if (student != null && student.Id != 0)
+                {
+                    attendanceEntry.StdName = student.FormalName;
+                }
+
+                var enrollment = await _enrollmentRepository.GetByStudentIDActivePending(attendanceEntry.StudentId);
+                if (enrollment != null && enrollment.Id != 0 && !string.IsNullOrWhiteSpace(enrollment.StudentNumber))
+                {
+                    attendanceEntry.StudentNumber = enrollment.StudentNumber;
+                    studentNumber = enrollment.StudentNumber;
+                }
+
+                scheduleEntry = await _attendanceScheduleRepository.Get(attendanceEntry.AttendanceScheduleId);
+                if (scheduleEntry != null)
+                {
+                    classId = scheduleEntry.ClassId;
+                    var cls = await _classRepository.Get(classId);
+                    className = cls?.Name ?? ($"Class {classId}");
+                    if (cls != null)
+                    {
+                        lecturerId = cls.LecturerId;
+                        // Resolve course code for file naming
+                        try
+                        {
+                            var course = await _courseRepository.Get(cls.CourseId);
+                            if (course != null && !string.IsNullOrWhiteSpace(course.Code))
+                            {
+                                courseCode = course.Code;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task InitializeUser()
+    {
+        _authState = await AuthenticationState;
+        var principal = _authState.User;
+        var usr = await UserManager.GetUserAsync(principal);
+        if (usr != null)
+        {
+            currentUserGuid = new Guid(usr.Id);
+        }
+    }
+
+    private async Task LoadFile(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file.Size > 5242880) // 5 MB
+        {
+            isFileError = true;
+            errorDialogMessage = "File size exceeds 5 MB. Please upload a smaller file.";
+            await errorDialog.ShowAsync();
+            return;
+        }
+
+        var fileInfo = new System.IO.FileInfo(file.Name);
+        var allowedExtensions = new[] { ".pdf", ".jpg", ".jpeg", ".png" };
+        if (!allowedExtensions.Contains(fileInfo.Extension.ToLower()))
+        {
+            isFileError = true;
+            errorDialogMessage = "Only PDF, JPG, JPEG, and PNG files are allowed.";
+            await errorDialog.ShowAsync();
+            return;
+        }
+
+        selectedFile = file;
+        uploadedFileName = file.Name;
+    }
+
+    private void RemoveFile()
+    {
+        selectedFile = null;
+        uploadedFileName = string.Empty;
+        bClearInputFile = true;
+        StateHasChanged();
+        bClearInputFile = false;
+        StateHasChanged();
+    }
+
+    private async Task<string?> UploadSelectedFile()
+    {
+        if (selectedFile == null) return null;
+        try
+        {
+            // Build custom filename: StudentNumber_CourseCode_DateAbsent.ext
+            var extension = System.IO.Path.GetExtension(selectedFile.Name).ToLower();
+            var dateAbsent = scheduleEntry != null ? scheduleEntry.AttendanceDate.ToString("yyyyMMdd") : DateTime.UtcNow.AddHours(8).ToString("yyyyMMdd");
+            var stdNum = FileNameHelper.SanitizeForBlobName(!string.IsNullOrWhiteSpace(studentNumber) ? studentNumber : $"STD{attendanceEntry?.StudentId}");
+            var crsCode = FileNameHelper.SanitizeForBlobName(!string.IsNullOrWhiteSpace(courseCode) ? courseCode : $"CLASS{classId}");
+            var customFileName = $"{stdNum}_{crsCode}_{dateAbsent}{extension}";
+
+            var result = await _fileUploadRepository.Upload(selectedFile, customFileName);
+            return result;
+        }
+        catch (Exception ex)
+        {
+            isFileError = true;
+            errorDialogMessage = $"File upload failed: {ex.Message}";
+            await errorDialog.ShowAsync();
+            return null;
+        }
+    }
+
+    private async Task HandleSubmit()
+    {
+        if (attendanceEntry == null || scheduleEntry == null) return;
+        Submitting = true;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(formModel.Reason))
+            {
+                isFileError = false;
+                errorDialogMessage = "Reason is required.";
+                await errorDialog.ShowAsync();
+                return;
+            }
+
+            if (selectedFile == null)
+            {
+                isFileError = false;
+                errorDialogMessage = "Supporting document is required. Please upload a file.";
+                await errorDialog.ShowAsync();
+                return;
+            }
+
+            // Upload file if provided
+            string? docFileName = null;
+            if (selectedFile != null)
+            {
+                docFileName = await UploadSelectedFile();
+                if (docFileName == null)
+                {
+                    return; // upload failed
+                }
+            }
+            var hasDocument = selectedFile != null;
+
+            var currentDate = DateTime.UtcNow.AddHours(8).Date;
+            var isFutureSession = scheduleEntry.AttendanceDate.Date > currentDate;
+
+            // If status is "Absent", allow absent reason submission regardless of future/past
+            if (attendanceEntry.Status == "Absent")
+            {
+                attendanceEntry.Status = "Absent with reason (Pending approval)";
+                attendanceEntry.Comment = formModel.Reason + (string.IsNullOrWhiteSpace(formModel.Details) ? "" : $" - {formModel.Details}");
+                attendanceEntry.WithDoc = hasDocument;
+                attendanceEntry.DocFileName = docFileName;
+                attendanceEntry.UpdatedByUserId = currentUserGuid;
+                attendanceEntry.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                await _attendanceStudentRepository.Update(attendanceEntry);
+
+                // Email lecturer for approval
+                try
+                {
+                    if (lecturerId != Guid.Empty)
+                    {
+                        var lecturerEmail = await _userRepository.GetEmail(lecturerId);
+                        if (!string.IsNullOrWhiteSpace(lecturerEmail))
+                        {
+                            var baseUri = _navigationManager.BaseUri?.TrimEnd('/') ?? string.Empty;
+                            var reviewUrl = $"{baseUri}/attendance/absent-approval/{attendanceEntry.Id}/review";
+                            var approveUrl = $"{baseUri}/attendance/absent-approval/{attendanceEntry.Id}/approve";
+                            var declineUrl = $"{baseUri}/attendance/absent-approval/{attendanceEntry.Id}/decline";
+                            var studentName = string.IsNullOrWhiteSpace(attendanceEntry.StdName) ? $"Student #{attendanceEntry.StudentId}" : attendanceEntry.StdName;
+                            var subject = $"[CMS] Absent Reason Approval Request - {studentName} - {className}";
+
+                            var sb = new System.Text.StringBuilder();
+                            sb.Append("<html><body>");
+                            sb.Append("<p>Dear Lecturer,</p>");
+                            sb.Append($"<p>The student <b>{System.Net.WebUtility.HtmlEncode(studentName)}</b> has submitted an absent reason for <b>{System.Net.WebUtility.HtmlEncode(className)}</b> on {scheduleEntry.AttendanceDate:dd MMM yyyy}.</p>");
+                            sb.Append($"<p><b>Reason:</b> {System.Net.WebUtility.HtmlEncode(formModel.Reason)}<br/>");
+                            sb.Append($"<b>Details:</b> {System.Net.WebUtility.HtmlEncode(formModel.Details ?? "-")}<br/>");
+                            sb.Append($"<b>With Document:</b> {(hasDocument ? "Yes" : "No")}<br/>");
+                            if (!string.IsNullOrWhiteSpace(docFileName))
+                            {
+                                sb.Append($"<b>Attached File:</b> {System.Net.WebUtility.HtmlEncode(docFileName)}");
+                            }
+                            sb.Append("</p>");
+                            sb.Append("<p>Please choose an action:</p>");
+                            sb.Append($"<p><a href=\"{reviewUrl}\" style=\"background:#0d6efd;color:#fff;padding:8px 12px;text-decoration:none;border-radius:4px\">Review</a>");
+                            sb.Append(" &nbsp;&nbsp; ");
+                            sb.Append($"<a href=\"{approveUrl}\" style=\"background:#28a745;color:#fff;padding:8px 12px;text-decoration:none;border-radius:4px\">Approve</a>");
+                            sb.Append(" &nbsp;&nbsp; ");
+                            sb.Append($"<a href=\"{declineUrl}\" style=\"background:#dc3545;color:#fff;padding:8px 12px;text-decoration:none;border-radius:4px\">Decline</a></p>");
+                            sb.Append("<p><i>Click <b>Review</b> to view the attached document and open the request in CMS. You will be prompted to sign in. This is an automated email.</i></p>");
+                            sb.Append("</body></html>");
+
+                            await _emailSender.SendEmailAsync(lecturerEmail, subject, sb.ToString());
+                        }
+                    }
+                }
+                catch { /* Email failure should not block submission */ }
+
+                await _jsRuntime.ToastrSuccess("Absent reason submitted and sent to lecturer for approval.");
+                _navigationManager.NavigateTo("/myattendance");
+                return;
+            }
+
+            // Future session leave application: only allowed when not yet marked (status null/empty)
+            if (isFutureSession)
+            {
+                if (!string.IsNullOrWhiteSpace(attendanceEntry.Status))
+                {
+                    isFileError = false;
+                    errorDialogMessage = "Leave application is only allowed when the attendance is unmarked.";
+                    await errorDialog.ShowAsync();
+                    return;
+                }
+
+                attendanceEntry.Status = "Leave application (Pending approval)";
+                attendanceEntry.Comment = formModel.Reason + (string.IsNullOrWhiteSpace(formModel.Details) ? "" : $" - {formModel.Details}");
+                attendanceEntry.WithDoc = hasDocument;
+                attendanceEntry.DocFileName = docFileName;
+                attendanceEntry.UpdatedByUserId = currentUserGuid;
+                attendanceEntry.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                await _attendanceStudentRepository.Update(attendanceEntry);
+
+                // Email lecturer for approval (leave application)
+                try
+                {
+                    if (lecturerId != Guid.Empty)
+                    {
+                        var lecturerEmail = await _userRepository.GetEmail(lecturerId);
+                        if (!string.IsNullOrWhiteSpace(lecturerEmail))
+                        {
+                            var baseUri = _navigationManager.BaseUri?.TrimEnd('/') ?? string.Empty;
+                            var reviewUrl = $"{baseUri}/attendance/absent-approval/{attendanceEntry.Id}/review";
+                            var approveUrl = $"{baseUri}/attendance/absent-approval/{attendanceEntry.Id}/approve";
+                            var declineUrl = $"{baseUri}/attendance/absent-approval/{attendanceEntry.Id}/decline";
+                            var studentName = string.IsNullOrWhiteSpace(attendanceEntry.StdName) ? $"Student #{attendanceEntry.StudentId}" : attendanceEntry.StdName;
+                            var subject = $"[CMS] Leave Application Approval Request - {studentName} - {className}";
+
+                            var sb = new System.Text.StringBuilder();
+                            sb.Append("<html><body>");
+                            sb.Append("<p>Dear Lecturer,</p>");
+                            sb.Append($"<p>The student <b>{System.Net.WebUtility.HtmlEncode(studentName)}</b> is applying for leave for a future session of <b>{System.Net.WebUtility.HtmlEncode(className)}</b>.</p>");
+                            sb.Append($"<p><b>Session:</b> {scheduleEntry.AttendanceDate:dd MMM yyyy} {scheduleEntry.TimeStart:hh:mm tt} - {scheduleEntry.TimeEnd:hh:mm tt}</p>");
+                            sb.Append($"<p><b>Reason:</b> {System.Net.WebUtility.HtmlEncode(formModel.Reason)}<br/>");
+                            sb.Append($"<b>Details:</b> {System.Net.WebUtility.HtmlEncode(formModel.Details ?? "-")}<br/>");
+                            sb.Append($"<b>With Document:</b> {(hasDocument ? "Yes" : "No")}<br/>");
+                            if (!string.IsNullOrWhiteSpace(docFileName))
+                            {
+                                sb.Append($"<b>Attached File:</b> {System.Net.WebUtility.HtmlEncode(docFileName)}");
+                            }
+                            sb.Append("</p>");
+                            sb.Append("<p>Please choose an action:</p>");
+                            sb.Append($"<p><a href=\"{reviewUrl}\" style=\"background:#0d6efd;color:#fff;padding:8px 12px;text-decoration:none;border-radius:4px\">Review</a>");
+                            sb.Append(" &nbsp;&nbsp; ");
+                            sb.Append($"<a href=\"{approveUrl}\" style=\"background:#28a745;color:#fff;padding:8px 12px;text-decoration:none;border-radius:4px\">Approve</a>");
+                            sb.Append(" &nbsp;&nbsp; ");
+                            sb.Append($"<a href=\"{declineUrl}\" style=\"background:#dc3545;color:#fff;padding:8px 12px;text-decoration:none;border-radius:4px\">Decline</a></p>");
+                            sb.Append("<p><i>Click <b>Review</b> to view the attached document and open the request in CMS. You will be prompted to sign in. This is an automated email.</i></p>");
+                            sb.Append("</body></html>");
+
+                            await _emailSender.SendEmailAsync(lecturerEmail, subject, sb.ToString());
+                        }
+                    }
+                }
+                catch { /* Email failure should not block submission */ }
+
+                await _jsRuntime.ToastrSuccess("Leave application submitted and sent to lecturer for approval.");
+                _navigationManager.NavigateTo("/myattendance");
+                return;
+            }
+
+            // Past/today session: allow absent reason when status is unmarked
+            if (string.IsNullOrWhiteSpace(attendanceEntry.Status))
+            {
+                attendanceEntry.Status = "Absent with reason (Pending approval)";
+                attendanceEntry.Comment = formModel.Reason + (string.IsNullOrWhiteSpace(formModel.Details) ? "" : $" - {formModel.Details}");
+                attendanceEntry.WithDoc = hasDocument;
+                attendanceEntry.DocFileName = docFileName;
+                attendanceEntry.UpdatedByUserId = currentUserGuid;
+                attendanceEntry.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                await _attendanceStudentRepository.Update(attendanceEntry);
+
+                // Email lecturer for approval
+                try
+                {
+                    if (lecturerId != Guid.Empty)
+                    {
+                        var lecturerEmail = await _userRepository.GetEmail(lecturerId);
+                        if (!string.IsNullOrWhiteSpace(lecturerEmail))
+                        {
+                            var baseUri = _navigationManager.BaseUri?.TrimEnd('/') ?? string.Empty;
+                            var reviewUrl = $"{baseUri}/attendance/absent-approval/{attendanceEntry.Id}/review";
+                            var approveUrl = $"{baseUri}/attendance/absent-approval/{attendanceEntry.Id}/approve";
+                            var declineUrl = $"{baseUri}/attendance/absent-approval/{attendanceEntry.Id}/decline";
+                            var studentName = string.IsNullOrWhiteSpace(attendanceEntry.StdName) ? $"Student #{attendanceEntry.StudentId}" : attendanceEntry.StdName;
+                            var subject = $"[CMS] Absent Reason Approval Request - {studentName} - {className}";
+
+                            var sb = new System.Text.StringBuilder();
+                            sb.Append("<html><body>");
+                            sb.Append("<p>Dear Lecturer,</p>");
+                            sb.Append($"<p>The student <b>{System.Net.WebUtility.HtmlEncode(studentName)}</b> has submitted an absent reason for <b>{System.Net.WebUtility.HtmlEncode(className)}</b> on {scheduleEntry.AttendanceDate:dd MMM yyyy}.</p>");
+                            sb.Append($"<p><b>Reason:</b> {System.Net.WebUtility.HtmlEncode(formModel.Reason)}<br/>");
+                            sb.Append($"<b>Details:</b> {System.Net.WebUtility.HtmlEncode(formModel.Details ?? "-")}<br/>");
+                            sb.Append($"<b>With Document:</b> {(hasDocument ? "Yes" : "No")}<br/>");
+                            if (!string.IsNullOrWhiteSpace(docFileName))
+                            {
+                                sb.Append($"<b>Attached File:</b> {System.Net.WebUtility.HtmlEncode(docFileName)}");
+                            }
+                            sb.Append("</p>");
+                            sb.Append("<p>Please choose an action:</p>");
+                            sb.Append($"<p><a href=\"{reviewUrl}\" style=\"background:#0d6efd;color:#fff;padding:8px 12px;text-decoration:none;border-radius:4px\">Review</a>");
+                            sb.Append(" &nbsp;&nbsp; ");
+                            sb.Append($"<a href=\"{approveUrl}\" style=\"background:#28a745;color:#fff;padding:8px 12px;text-decoration:none;border-radius:4px\">Approve</a>");
+                            sb.Append(" &nbsp;&nbsp; ");
+                            sb.Append($"<a href=\"{declineUrl}\" style=\"background:#dc3545;color:#fff;padding:8px 12px;text-decoration:none;border-radius:4px\">Decline</a></p>");
+                            sb.Append("<p><i>Click <b>Review</b> to view the attached document and open the request in CMS. You will be prompted to sign in. This is an automated email.</i></p>");
+                            sb.Append("</body></html>");
+
+                            await _emailSender.SendEmailAsync(lecturerEmail, subject, sb.ToString());
+                        }
+                    }
+                }
+                catch { /* Email failure should not block submission */ }
+
+                await _jsRuntime.ToastrSuccess("Absent reason submitted and sent to lecturer for approval.");
+                _navigationManager.NavigateTo("/myattendance");
+                return;
+            }
+
+            // Any other status: block
+            isFileError = false;
+            errorDialogMessage = "Cannot submit reason for this status.";
+            await errorDialog.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            isFileError = false;
+            errorDialogMessage = $"Submission failed: {ex.Message}";
+            await errorDialog.ShowAsync();
+        }
+        finally
+        {
+            Submitting = false;
+        }
+    }
+
+    private async Task CloseErrorDialog()
+    {
+        await errorDialog.HideAsync();
+        if (isFileError)
+        {
+            selectedFile = null;
+            uploadedFileName = string.Empty;
+            bClearInputFile = true;
+            StateHasChanged();
+            bClearInputFile = false;
+            StateHasChanged();
+            isFileError = false;
+        }
+    }
+
+    private void GoBack()
+    {
+        _navigationManager.NavigateTo("/myattendance");
+    }
+
+    public class AbsentFormModel
+    {
+        [Required]
+        [MinLength(3)]
+        public string Reason { get; set; } = string.Empty;
+        public string? Details { get; set; }
+    }
+}

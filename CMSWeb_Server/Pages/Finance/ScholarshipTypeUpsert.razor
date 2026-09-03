@@ -1,0 +1,233 @@
+@page "/finance/scholarshiptype/create"
+@page "/finance/scholarshiptype/edit/{id:int}"
+
+@inject IScholarshipTypeRepository _scholarshipTypeRepository
+
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+
+@attribute [Authorize(Roles = "Finance, Registry, SystemAdmin")]
+
+<div class="container-fluid" style="max-width: 900px;">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="text-primary mb-1">
+                <span class="oi oi-tag me-2"></span>
+                @(Id != 0 ? "Edit Scholarship Type" : "New Scholarship Type")
+            </h4>
+            <p class="text-muted mb-0" style="font-size: 0.85rem;">
+                @(Id != 0 ? "Update the scholarship type details below" : "Define a new scholarship type for student discounts")
+            </p>
+        </div>
+        <NavLink href="finance/scholarshiptype" class="btn btn-outline-secondary btn-sm">
+            <span class="oi oi-arrow-left me-1"></span> Back to List
+        </NavLink>
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="text-center py-5">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-sm border-0">
+            <div class="card-body p-4">
+                <EditForm Model="ScholarshipType" OnValidSubmit="UpsertRecord">
+                    <DataAnnotationsValidator />
+
+                    @* ?? Section: Basic Information ?? *@
+                    <h6 class="text-uppercase text-muted fw-bold mb-3" style="font-size: 0.8rem; letter-spacing: 0.05em;">
+                        <span class="oi oi-info me-1"></span> Basic Information
+                    </h6>
+
+                    <div class="row mb-3">
+                        <div class="col-md-3">
+                            <SfTextBox Placeholder="Code (optional)" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@ScholarshipType.Code">
+                            </SfTextBox>
+                            <ValidationMessage For="() => ScholarshipType.Code"></ValidationMessage>
+                        </div>
+                        <div class="col-md-9">
+                            <SfTextBox Placeholder="Name" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@ScholarshipType.Name">
+                            </SfTextBox>
+                            <ValidationMessage For="() => ScholarshipType.Name"></ValidationMessage>
+                        </div>
+                    </div>
+
+                    <div class="row mb-4">
+                        <div class="col-md-12">
+                            <SfTextBox Placeholder="Description (optional)" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@ScholarshipType.Description"
+                                       Multiline="true">
+                            </SfTextBox>
+                            <ValidationMessage For="() => ScholarshipType.Description"></ValidationMessage>
+                        </div>
+                    </div>
+
+                    <hr class="my-3" />
+
+                    @* ?? Section: Discount Configuration ?? *@
+                    <h6 class="text-uppercase text-muted fw-bold mb-3" style="font-size: 0.8rem; letter-spacing: 0.05em;">
+                        <span class="oi oi-spreadsheet me-1"></span> Discount Configuration
+                    </h6>
+
+                    <div class="row mb-4">
+                        <div class="col-md-5">
+                            <SfDropDownList Placeholder="Discount Type" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@ScholarshipType.DiscountType" ID="DiscountType"
+                                            DataSource="DiscountTypeList" TItem="DiscountTypeOption"
+                                            TValue="string">
+                                <DropDownListFieldSettings Text="Text" Value="Value">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                            <ValidationMessage For="() => ScholarshipType.DiscountType"></ValidationMessage>
+                            <small class="text-muted">Percentage or fixed amount discount</small>
+                        </div>
+                    </div>
+
+                    <hr class="my-3" />
+
+                    @* ?? Section: Options ?? *@
+                    <h6 class="text-uppercase text-muted fw-bold mb-3" style="font-size: 0.8rem; letter-spacing: 0.05em;">
+                        <span class="oi oi-cog me-1"></span> Options
+                    </h6>
+
+                    <div class="row mb-3">
+                        <div class="col-md-4">
+                            <div class="border rounded p-3 h-100">
+                                <SfCheckBox Label="Stackable" @bind-Checked="@ScholarshipType.IsStackable"></SfCheckBox>
+                                <br />
+                                <small class="text-muted">Can be combined with other scholarships</small>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="border rounded p-3 h-100">
+                                <SfCheckBox Label="GPA-Based" @bind-Checked="@ScholarshipType.IsGpaBased"></SfCheckBox>
+                                <br />
+                                <small class="text-muted">Activate/deactivate based on student GPA each semester</small>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="border rounded p-3 h-100">
+                                <SfCheckBox Label="Active" @bind-Checked="@ScholarshipType.IsActive"></SfCheckBox>
+                                <br />
+                                <small class="text-muted">Available for assignment to students</small>
+                            </div>
+                        </div>
+                    </div>
+
+                    @if (ScholarshipType.IsGpaBased)
+                    {
+                        <div class="row mb-4">
+                            <div class="col-md-4">
+                                <SfNumericTextBox Placeholder="Minimum GPA Required" FloatLabelType="@FloatLabelType.Auto"
+                                                  @bind-Value="@ScholarshipType.MinimumGpa"
+                                                  Format="N2"
+                                                  Min="0"
+                                                  Max="4"
+                                                  Step="0.01m"
+                                                  ShowSpinButton="false">
+                                </SfNumericTextBox>
+                                <ValidationMessage For="() => ScholarshipType.MinimumGpa"></ValidationMessage>
+                                <small class="text-muted">Student must maintain this GPA to keep the scholarship</small>
+                            </div>
+                        </div>
+                    }
+
+                    @* ?? Actions ?? *@
+                    <hr class="my-3" />
+                    <div class="d-flex gap-2 pt-2">
+                        <button class="btn btn-primary">
+                            <span class="oi oi-check me-1"></span> @SaveOrUpdateCaption
+                        </button>
+                        <NavLink href="finance/scholarshiptype" class="btn btn-outline-secondary">Cancel</NavLink>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private ScholarshipTypeDTO ScholarshipType = new ScholarshipTypeDTO();
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+
+    // Discount type options
+    public class DiscountTypeOption
+    {
+        public string Value { get; set; }
+        public string Text { get; set; }
+    }
+
+    private List<DiscountTypeOption> DiscountTypeList = new List<DiscountTypeOption>
+    {
+        new DiscountTypeOption { Value = "Percentage", Text = "Percentage (%)" },
+        new DiscountTypeOption { Value = "FixedAmount", Text = "Fixed Amount (RM)" }
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await GetCurrentUser();
+
+        if (Id != 0)
+        {
+            SaveOrUpdateCaption = "Update";
+            ScholarshipType = await _scholarshipTypeRepository.Get(Id);
+        }
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (ScholarshipType.Id == 0)
+        {
+            ScholarshipType.CreatedByUserId = currentUserId;
+            ScholarshipType.CreatedDate = DateTime.UtcNow.AddHours(8);
+            ScholarshipType = await _scholarshipTypeRepository.Create(ScholarshipType);
+            Id = ScholarshipType.Id;
+            SaveOrUpdateCaption = "Update";
+            await _jsRuntime.ToastrSuccess("Scholarship type created successfully.");
+        }
+        else
+        {
+            ScholarshipType.UpdatedByUserId = currentUserId;
+            ScholarshipType.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            await _scholarshipTypeRepository.Update(ScholarshipType);
+            await _jsRuntime.ToastrSuccess("Scholarship type updated successfully.");
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        if (currentUser != null)
+        {
+            currentUserId = new Guid(currentUser.Id);
+            currentUserEmail = currentUser.Email;
+        }
+    }
+    #endregion USER MANAGEMENT
+}

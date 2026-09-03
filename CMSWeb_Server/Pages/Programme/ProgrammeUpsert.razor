@@ -1,0 +1,720 @@
+﻿@page "/programme/create"
+@page "/programme/edit/{id:int}"
+@inject IProgrammeRepository _programmeRepository
+@inject ISchoolRepository _schoolRepository
+@inject IEducationLevelRepository _educationLevelRepository
+@inject IGradeSchemeRepository _gradeSchemeRepository
+@inject IUserRepository _userRepository
+@inject IProgrammeConditionRepository _programmeConditionRepository
+@inject IProgrammeCustomFieldRepository _programmeCustomFieldRepository
+@inject IDocumentTemplateRepository _documentTemplateRepository
+@*@inject IPloProgrammeRepository _ploProgrammeRepository
+@inject IPloTypeRepository _ploTypeRepository*@
+
+@inject IJSRuntime _jsRuntime
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+
+<div class="row my-2">
+    @if(Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Edit Programme: @Programme.Name</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Programme</h3>
+    }
+
+    <div class="col-md-12">
+        @if(IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="Programme" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator/>
+
+                @*Borrowed from https://www.syncfusion.com/blogs/post/spice-up-your-blazor-editform-with-syncfusion-blazor-components.aspx*@
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Code" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-Value="@Programme.Code">
+                        </SfTextBox>
+                        <ValidationMessage For="() => Programme.Code"></ValidationMessage>
+                    </div>
+                    
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Name" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-Value="@Programme.Name">
+                        </SfTextBox>
+                        <ValidationMessage For="() => Programme.Name"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Remark" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-Value="@Programme.Remark">
+                        </SfTextBox>
+                        <small class="text-muted">Optional note to help distinguish this programme from others with the same name.</small>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="School" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-value="@Programme.SchoolId" ID="SchoolId"
+                                    DataSource="schoolLookupData" TItem="SchoolLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int?">
+                            <ValidationMessage For="() => Programme.SchoolId"></ValidationMessage>
+                            <DropDownListFieldSettings Text="Name" Value="SchoolId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div> 
+                    
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Head of Programme" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-value="@Programme.HOPId" ID="HOPId" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    DataSource="UserIdEmailLookup" TItem="UserLookup"
+                                    TValue="Guid?">
+                            <ValidationMessage For="() => Programme.HOPId"></ValidationMessage>
+                            <DropDownListFieldSettings Text="DerivedName" Value="HOPId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Education Level" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-value="@Programme.EducationLevelId" ID="EducationLevelId"
+                                    DataSource="educationLevelLookupData" TItem="EducationLevelLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int?">
+                            <ValidationMessage For="() => Programme.EducationLevelId"></ValidationMessage>
+                            <DropDownListFieldSettings Text="Name" Value="EducationLevelId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Grade Scheme" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-value="@Programme.GradeSchemeId" ID="GradeSchemeId"
+                                    DataSource="gradeSchemeLookupData" TItem="GradeSchemeLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int">
+                            <ValidationMessage For="() => Programme.GradeSchemeId"></ValidationMessage>
+                            <DropDownListFieldSettings Text="Code" Value="GradeSchemeId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div> 
+                    <div class="col-md-6">
+                        <SfNumericTextBox Placeholder="Study Duration (years)" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-Value="@Programme.StudyDuration" Min="0" Format="n1" Step="0.5m">
+                        </SfNumericTextBox>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Normal Offer Letter Template" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-value="@Programme.DocumentTemplateId" ID="DocumentTemplateId"
+                                    DataSource="documentTemplateData" TItem="DocumentTemplateDTO"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int?">
+                            <DropDownListFieldSettings Text="Name" Value="Id">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                        <small class="text-muted">Used for this programme's normal (non-conditional) offer letters. Leave blank to use the shared default "OfferLetter" template.</small>
+                    </div>
+                    <div class="col-md-6">
+                        <br />
+                        <SfCheckBox Label="Active" @bind-Checked="@Programme.IsActive"></SfCheckBox>
+                    </div>
+                </div>
+
+
+                <br/>
+                <div class="row">
+                    <div class="col-md-12">
+                        <SfRichTextEditor Placeholder="Programme Description" FloatLabelType="@FloatLabelType.Auto"
+                                      @bind-value="@Programme.Description"></SfRichTextEditor>
+                    </div>                    
+                </div>
+                
+                <div class="form-group py-2">
+                    <button class="btn btn-primary">@SaveOrUpdateCaption programme</button>
+                    <NavLink href="programme" class="btn btn-secondary">Back to Programmee list</NavLink>
+                </div>
+            </EditForm>
+
+            @if (Id != 0)
+            {
+                <hr />
+                <h5 class="mb-3">Special Conditions</h5>
+                <p style="font-size:80%; color:Dimgrey;">
+                    Conditions a student may need to fulfil for a conditional offer on this programme.
+                </p>
+                <div style="max-width:900px">
+                    <SfGrid @ref="ConditionGrid" AllowSorting="true"
+                            DataSource="conditionData" Toolbar="@conditiontoolbar">
+
+                        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"
+                                          ShowDeleteConfirmDialog="true">
+                        </GridEditSettings>
+
+                        <GridEvents OnActionBegin="ConditionActionBeginHandler"
+                                    OnActionComplete="ConditionActionCompleteHandler"
+                                    TValue="ProgrammeConditionDTO">
+                        </GridEvents>
+
+                        <GridColumns>
+                            <GridColumn IsPrimaryKey="true" AllowAdding="false" Visible="false"
+                                        Field=@nameof(ProgrammeConditionDTO.Id) HeaderText="ID" Width="60"></GridColumn>
+
+                            <GridColumn HeaderText="Description*" Field="@nameof(ProgrammeConditionDTO.Description)" Width="400">
+                            </GridColumn>
+
+                            <GridColumn HeaderText="Offer Letter Template" Field="@nameof(ProgrammeConditionDTO.DocumentTemplateId)" Width="220px">
+                                <Template>
+                                    @{
+                                        var conditionRow = context as ProgrammeConditionDTO;
+                                        var linkedTemplate = documentTemplateData.FirstOrDefault(t => t.Id == conditionRow.DocumentTemplateId);
+                                    }
+                                    <span>@(linkedTemplate?.Name ?? "")</span>
+                                </Template>
+                                <EditTemplate>
+                                    <SfDropDownList @bind-value="@((context as ProgrammeConditionDTO).DocumentTemplateId)"
+                                                DataSource="documentTemplateData" TItem="DocumentTemplateDTO"
+                                                AllowFiltering="true"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                Placeholder="Default (ConditionalOfferLetter)"
+                                                TValue="int?">
+                                        <DropDownListFieldSettings Text="Name" Value="Id">
+                                        </DropDownListFieldSettings>
+                                    </SfDropDownList>
+                                </EditTemplate>
+                            </GridColumn>
+
+                            <GridColumn HeaderText="Active" Field="@nameof(ProgrammeConditionDTO.IsActive)" Width="80"
+                                        DisplayAsCheckBox="true" EditType="EditType.BooleanEdit">
+                            </GridColumn>
+
+                            <GridColumn HeaderText="Actions" Width="130">
+                                <GridCommandColumns>
+                                    <GridCommandColumn Type="CommandButtonType.Edit"
+                                                       ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-edit",
+                                                            CssClass = "e-flat"
+                                                        })">
+                                    </GridCommandColumn>
+                                    <GridCommandColumn Type="CommandButtonType.Delete"
+                                                       ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-delete",
+                                                            CssClass = "e-flat"
+                                                        })">
+                                    </GridCommandColumn>
+                                    <GridCommandColumn Type="CommandButtonType.Save"
+                                                       ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-update",
+                                                            CssClass = "e-flat"
+                                                        })">
+                                    </GridCommandColumn>
+                                    <GridCommandColumn Type="CommandButtonType.Cancel"
+                                                       ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-cancel-icon",
+                                                            CssClass = "e-flat"
+                                                        })">
+                                    </GridCommandColumn>
+                                </GridCommandColumns>
+                            </GridColumn>
+                        </GridColumns>
+                    </SfGrid>
+                </div>
+
+                <hr />
+                <h5 class="mb-3">Custom Enrollment Fields</h5>
+                <p style="font-size:80%; color:Dimgrey;">
+                    Additional fields captured when enrolling a student into this programme (e.g. an external registration number required by a partner institution).
+                </p>
+                <div style="max-width:900px">
+                    <SfGrid @ref="CustomFieldGrid" AllowSorting="true"
+                            DataSource="customFieldData" Toolbar="@customFieldToolbar">
+
+                        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"
+                                          ShowDeleteConfirmDialog="true">
+                        </GridEditSettings>
+
+                        <GridEvents OnActionBegin="CustomFieldActionBeginHandler"
+                                    OnActionComplete="CustomFieldActionCompleteHandler"
+                                    TValue="ProgrammeCustomFieldDTO">
+                        </GridEvents>
+
+                        <GridColumns>
+                            <GridColumn IsPrimaryKey="true" AllowAdding="false" Visible="false"
+                                        Field=@nameof(ProgrammeCustomFieldDTO.Id) HeaderText="ID" Width="60"></GridColumn>
+
+                            <GridColumn HeaderText="Field Name*" Field="@nameof(ProgrammeCustomFieldDTO.FieldName)" Width="220">
+                            </GridColumn>
+
+                            <GridColumn HeaderText="Type" Field="@nameof(ProgrammeCustomFieldDTO.FieldType)" Width="120">
+                                <EditTemplate>
+                                    <SfDropDownList @bind-Value="@((context as ProgrammeCustomFieldDTO).FieldType)"
+                                                DataSource="customFieldTypeList" TItem="string" TValue="string">
+                                    </SfDropDownList>
+                                </EditTemplate>
+                            </GridColumn>
+
+                            <GridColumn HeaderText="Order" Field="@nameof(ProgrammeCustomFieldDTO.DisplayOrder)" Width="90">
+                            </GridColumn>
+
+                            <GridColumn HeaderText="Active" Field="@nameof(ProgrammeCustomFieldDTO.IsActive)" Width="80"
+                                        DisplayAsCheckBox="true" EditType="EditType.BooleanEdit">
+                            </GridColumn>
+
+                            <GridColumn HeaderText="Actions" Width="130">
+                                <GridCommandColumns>
+                                    <GridCommandColumn Type="CommandButtonType.Edit"
+                                                       ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-edit",
+                                                            CssClass = "e-flat"
+                                                        })">
+                                    </GridCommandColumn>
+                                    <GridCommandColumn Type="CommandButtonType.Delete"
+                                                       ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-delete",
+                                                            CssClass = "e-flat"
+                                                        })">
+                                    </GridCommandColumn>
+                                    <GridCommandColumn Type="CommandButtonType.Save"
+                                                       ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-update",
+                                                            CssClass = "e-flat"
+                                                        })">
+                                    </GridCommandColumn>
+                                    <GridCommandColumn Type="CommandButtonType.Cancel"
+                                                       ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-cancel-icon",
+                                                            CssClass = "e-flat"
+                                                        })">
+                                    </GridCommandColumn>
+                                </GridCommandColumns>
+                            </GridColumn>
+                        </GridColumns>
+                    </SfGrid>
+                </div>
+            }
+        }
+       @* @if (plocount == 0)
+        {
+            <br />
+
+            <h3>PLO:</h3>
+            <div class="row">
+                <div class="col-md-2">
+                    <SfButton Content="Generate All PLO List" CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onGenerateListClick"></SfButton>
+                </div>
+            </div>
+            <SfGrid @ref="PloGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="PloData" Toolbar="@toolbar">
+
+                <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"></GridEditSettings>
+
+                <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                        OnActionBegin="ActionBeginHandler"
+                        OnActionComplete="ActionCompleteHandler"
+                        TValue="PloProgrammeDTO">
+                </GridEvents>
+
+                <GridColumns>
+                    <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(PloProgrammeDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+                    <GridForeignColumn HeaderText="PLO Type" TValue="PloTypeLookup"
+                                   Field="@nameof(PloProgrammeDTO.PloTypeId)"
+                                   ForeignDataSource="ploTypeData"
+                                   ForeignKeyValue="Code" Width="230px">
+                        <EditTemplate>
+                            <SfDropDownList @bind-value="@((context as PloProgrammeDTO).PloTypeId)"
+                                        ID="PLOTypeId"
+                                        DataSource="ploTypeData" TItem="PloTypeLookup"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        TValue="int">
+                                <DropDownListFieldSettings Text="Code" Value="PloTypeId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </EditTemplate>
+                    </GridForeignColumn>
+
+
+                    <GridColumn HeaderText="Actions" Width="110">
+                        <GridCommandColumns>
+                            <GridCommandColumn Type="CommandButtonType.Edit"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Delete"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-delete",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-update",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-cancel-icon",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                </GridColumns>
+            </SfGrid>
+            <br />
+        }*@
+    </div>
+    
+</div>
+
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private ProgrammeDTO Programme = new ProgrammeDTO();
+    //private PloProgrammeDTO PloProgramme = new PloProgrammeDTO();
+
+    //public SfGrid<PloProgrammeDTO> PloGrid;
+    //public IEnumerable<PloTypeLookup> ploTypeData { get; set; }
+    //public IEnumerable<PloTypeDTO> plolist { get; set; }
+    //private PloProgrammeDTO PloTyPloProgramme = new PloProgrammeDTO();
+
+    public IEnumerable<SchoolLookup> schoolLookupData { get; set; }
+    public IEnumerable<EducationLevelLookup> educationLevelLookupData { get; set; }
+    public IEnumerable<GradeSchemeLookup> gradeSchemeLookupData { get; set; }
+    //public IEnumerable<PloProgrammeDTO> PloData { get; set; } = new List<PloProgrammeDTO>();
+
+    private SfGrid<ProgrammeConditionDTO>? ConditionGrid { get; set; }
+    public IEnumerable<ProgrammeConditionDTO> conditionData { get; set; } = new List<ProgrammeConditionDTO>();
+    public IEnumerable<DocumentTemplateDTO> documentTemplateData { get; set; } = new List<DocumentTemplateDTO>();
+    private List<object> conditiontoolbar = new List<object> { "Add", "Search" };
+
+    private SfGrid<ProgrammeCustomFieldDTO>? CustomFieldGrid { get; set; }
+    public IEnumerable<ProgrammeCustomFieldDTO> customFieldData { get; set; } = new List<ProgrammeCustomFieldDTO>();
+    private List<object> customFieldToolbar = new List<object> { "Add", "Search" };
+    private List<string> customFieldTypeList = new List<string> { "Text", "Date", "Number" };
+    
+    //private int plocount { get; set; }
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+
+    //private List<object> toolbar = new List<object>
+    //{
+    //    "Add", "Update", "Cancel", "Search", "ExcelExport", "PdfExport"
+    //};
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await GetCurrentUser();
+        await GetAllUsers();
+        await LoadRecord();
+        // LoadPloList();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        schoolLookupData = await _schoolRepository.GetLookup();
+        educationLevelLookupData = await _educationLevelRepository.GetLookup();
+        gradeSchemeLookupData = await _gradeSchemeRepository.GetLookup();
+        documentTemplateData = await _documentTemplateRepository.GetAll();
+
+        if (Id != 0) //editing a programme record
+        {
+            SaveOrUpdateCaption = "Update";
+            Programme = await _programmeRepository.Get(Id);
+            await LoadConditionList();
+            await LoadCustomFieldList();
+        }
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadConditionList()
+    {
+        conditionData = await _programmeConditionRepository.GetAllByProgrammeId(Id);
+    }
+
+    private async Task LoadCustomFieldList()
+    {
+        customFieldData = await _programmeCustomFieldRepository.GetAllByProgrammeId(Id);
+    }
+
+    public async void ConditionActionBeginHandler(ActionEventArgs<ProgrammeConditionDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                args.Data.ProgrammeId = Id;
+                args.Data.CreatedByUserId = currentUserId;
+                args.Data.CreatedDate = DateTime.UtcNow.AddHours(8);
+                await _programmeConditionRepository.Create(args.Data);
+                await _jsRuntime.ToastrSuccess("Condition added successfully.");
+            }
+            else if (args.Action == "Edit")
+            {
+                args.Data.UpdatedByUserId = currentUserId;
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                await _programmeConditionRepository.Update(args.Data);
+                await _jsRuntime.ToastrSuccess("Condition updated successfully.");
+            }
+        }
+        else if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        {
+            var result = await _programmeConditionRepository.Delete(args.Data.Id);
+            if (result == -1)
+            {
+                args.Cancel = true;
+                await _jsRuntime.ToastrError("This condition is already used by an enrollment's offer letter. Untick 'Active' instead of deleting it.");
+            }
+        }
+    }
+
+    public async void ConditionActionCompleteHandler(ActionEventArgs<ProgrammeConditionDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) || args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        {
+            await LoadConditionList();
+            ConditionGrid?.Refresh();
+        }
+    }
+
+    public async void CustomFieldActionBeginHandler(ActionEventArgs<ProgrammeCustomFieldDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                args.Data.ProgrammeId = Id;
+                args.Data.CreatedByUserId = currentUserId;
+                args.Data.CreatedDate = DateTime.UtcNow.AddHours(8);
+                await _programmeCustomFieldRepository.Create(args.Data);
+                await _jsRuntime.ToastrSuccess("Custom field added successfully.");
+            }
+            else if (args.Action == "Edit")
+            {
+                args.Data.UpdatedByUserId = currentUserId;
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                await _programmeCustomFieldRepository.Update(args.Data);
+                await _jsRuntime.ToastrSuccess("Custom field updated successfully.");
+            }
+        }
+        else if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        {
+            var result = await _programmeCustomFieldRepository.Delete(args.Data.Id);
+            if (result == -1)
+            {
+                args.Cancel = true;
+                await _jsRuntime.ToastrError("This field already has values captured against an enrollment. Untick 'Active' instead of deleting it.");
+            }
+        }
+    }
+
+    public async void CustomFieldActionCompleteHandler(ActionEventArgs<ProgrammeCustomFieldDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) || args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        {
+            await LoadCustomFieldList();
+            CustomFieldGrid?.Refresh();
+        }
+    }
+
+    private async Task UpsertRecord()
+    {
+        if(Programme.Id == 0)
+        {
+            //create new record
+            Programme.CreatedByUserId = currentUserId;
+            Programme.CreatedDate = DateTime.UtcNow.AddHours(8);
+            Programme = await _programmeRepository.Create(Programme);
+            Id = Programme.Id;
+
+            //plolist = await _ploTypeRepository.GetAll();
+            //if (plolist.Count() > 0)
+            //{
+            //    foreach (var item in plolist)
+            //    {
+            //        PloProgramme.PloTypeId = item.Id;
+            //        PloProgramme.ProgrammeId = Id;
+            //        await _ploProgrammeRepository.Create(PloProgramme);
+            //    }
+            //}
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+        }
+        else // edit existing record
+        {
+            Programme.UpdatedByUserId = currentUserId;
+            Programme.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            await _programmeRepository.Update(Programme);
+            await _jsRuntime.ToastrSuccess("Programme record udpated successfully.");
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+
+    private async Task GetAllUsers()
+    {
+        //UserIdEmailLookup = _userRepository.GetAllUsers();
+        UserIdEmailLookup = await _userRepository.GetAllLecturerAsync();
+
+    }
+    #endregion USER MANAGEMENT
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+
+    //private async void ConfirmDeleteDialogOkClick()
+    //{
+    //    //await _ploProgrammeRepository.Delete((int)selectedRowId);
+    //    await confirmDeleteDialog.HideAsync();
+    //    //await LoadPloList();
+    //    //PloGrid?.Refresh();[[]]
+    //}
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+
+    //public async Task LoadPloList()
+    //{
+    //    if (Id != 0)
+    //    {
+    //        PloData = await _ploProgrammeRepository.GetAllByProgrammeId(Id);
+    //        ploTypeData = await _ploTypeRepository.GetLookup();
+    //    }
+    //    plocount = PloData.Count();
+
+    //}
+
+    //public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    //{
+    //    if (args.Item.Id.Contains("_excelexport"))
+    //    {
+    //        await PloGrid.ExportToExcelAsync();
+    //    }
+    //    else if (args.Item.Id.Contains("_pdfexport"))
+    //    {
+    //        await PloGrid.ExportToPdfAsync();
+    //    }
+    //}
+
+    //public async void ActionBeginHandler(ActionEventArgs<PloProgrammeDTO> args)
+    //{
+    //    /* Handle confirm delete dialog box */
+    //    if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+    //    {
+    //        args.Cancel = true;  //Cancel default delete action.
+    //        selectedRowId = args.Data.Id;
+    //        await confirmDeleteDialog.ShowAsync(); //.Show();
+    //        enableDeleteConfirmation = false;
+    //    }
+    //    if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+    //    {
+    //        if (args.Action == "Add")
+    //        {
+    //            args.Data.ProgrammeId = Id;
+    //            PloProgramme = await _ploProgrammeRepository.Create(args.Data);
+    //        }
+    //        else if (args.Action == "Edit")
+    //        {
+    //            await _ploProgrammeRepository.Update(args.Data);
+    //        }
+    //    }
+    //}
+
+    //public async void ActionCompleteHandler(ActionEventArgs<PloProgrammeDTO> args)
+    //{
+    //    if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+    //    {
+    //        if (args.Action == "Add")
+    //        {
+    //            await LoadPloList();
+    //            PloGrid?.Refresh();
+    //        }
+    //    }
+    //}
+
+    //private async void onGenerateListClick()
+    //{
+    //    plolist = await _ploTypeRepository.GetAll();
+    //    if (plolist.Count() > 0)
+    //    {
+    //        foreach(var item in plolist)
+    //        {
+    //            PloProgramme.PloTypeId = item.Id;
+    //            PloProgramme.ProgrammeId = Programme.Id;
+    //            await _ploProgrammeRepository.Create(PloProgramme);
+    //        }
+    //    }
+    //    await _jsRuntime.ToastrSuccess("Record created successfully.");
+
+    //}
+}

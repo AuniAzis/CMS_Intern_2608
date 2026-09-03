@@ -1,0 +1,128 @@
+@page "/googlesheet"
+@using System.Dynamic
+@using Syncfusion.Blazor.Grids
+@inject IJSRuntime JSRuntime
+
+<h3>Google Sheet Data (Published CSV)</h3>
+
+<div class="mb-2">
+    <button class="btn btn-outline-primary" @onclick="LoadAsync" disabled="@_isLoading">Load / Refresh</button>
+</div>
+
+@if (_isLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif" alt="Loading" />
+    </div>
+}
+else if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-danger">@_error</div>
+}
+else if (_rows.Count == 0)
+{
+    <div class="alert alert-info">No data.</div>
+}
+else
+{
+    <SfGrid @ref="_grid" DataSource="_rows" AllowSorting="true" AllowFiltering="true" AllowPaging="true" AllowExcelExport="true" AllowPdfExport="true" AutoGenerateColumns="true" Toolbar="@_toolbar">
+        <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+        <GridEvents OnToolbarClick="ToolbarClick" TValue="ExpandoObject"></GridEvents>
+    </SfGrid>
+}
+
+@code {
+    private bool _isLoading = false; 
+    private string? _error;
+    private readonly List<ExpandoObject> _rows = new();
+    private SfGrid<ExpandoObject>? _grid;
+    private List<object> _toolbar = new() { "ExcelExport", "PdfExport" };
+
+    // Published CSV URL (no API key needed). First row = headers.
+    private const string PublishedCsvUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTNMwICb35kNoOlSmP2eRKtcA0eL9eAEbw_nVmJLbIQ6QtTCtDEzuG-40bc3gvzwsJWQ7CKy4Inzy5Y/pub?gid=0&single=true&output=csv";
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true; _error = null; _rows.Clear();
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            using var client = new HttpClient();
+            string csv;
+            try { csv = await client.GetStringAsync(PublishedCsvUrl); }
+            catch (Exception ex) { _error = $"Fetch error: {ex.Message}"; return; }
+            if (string.IsNullOrWhiteSpace(csv)) { _error = "Empty CSV."; return; }
+
+            var parsed = ParseCsv(csv);
+            if (parsed.Count < 2) { _error = "No data rows."; return; }
+
+            var headers = parsed[0].Select(h => string.IsNullOrWhiteSpace(h) ? null : h.Trim()).ToList();
+            foreach (var row in parsed.Skip(1))
+            {
+                dynamic exp = new ExpandoObject();
+                var dict = (IDictionary<string, object>)exp;
+                for (int i = 0; i < headers.Count; i++)
+                {
+                    var header = headers[i] ?? $"Column{i+1}";
+                    dict[header] = i < row.Count ? row[i] : string.Empty;
+                }
+                _rows.Add(exp);
+            }
+        }
+        finally { _isLoading = false; await InvokeAsync(StateHasChanged); }
+    }
+
+    // Basic CSV parser supporting quoted fields with embedded commas and double quote escaping.
+    private List<List<string>> ParseCsv(string csv)
+    {
+        var rows = new List<List<string>>();
+        using var reader = new System.IO.StringReader(csv);
+        string? line;
+        while ((line = reader.ReadLine()) != null)
+        {
+            var cols = new List<string>();
+            int i = 0;
+            while (i < line.Length)
+            {
+                if (line[i] == '"')
+                {
+                    i++; // skip opening quote
+                    var sb = new System.Text.StringBuilder();
+                    bool done = false;
+                    while (i < line.Length && !done)
+                    {
+                        if (line[i] == '"')
+                        {
+                            if (i + 1 < line.Length && line[i + 1] == '"')
+                            { sb.Append('"'); i += 2; } // escaped quote
+                            else { i++; done = true; } // end quoted field
+                        }
+                        else { sb.Append(line[i]); i++; }
+                    }
+                    // consume optional comma
+                    if (i < line.Length && line[i] == ',') i++;
+                    cols.Add(sb.ToString());
+                }
+                else
+                {
+                    int start = i;
+                    while (i < line.Length && line[i] != ',') i++;
+                    cols.Add(line.Substring(start, i - start));
+                    if (i < line.Length && line[i] == ',') i++;
+                }
+            }
+            rows.Add(cols);
+        }
+        return rows;
+    }
+
+    private async void ToolbarClick(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+            await _grid?.ExportToExcelAsync();
+        else if (args.Item.Id.Contains("_pdfexport"))
+            await _grid?.ExportToPdfAsync();
+    }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+}

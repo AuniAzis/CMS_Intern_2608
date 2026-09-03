@@ -1,0 +1,214 @@
+@page "/admin/documenttemplate"
+@inject IJSRuntime _jsRuntime
+@inject IDocumentTemplateRepository _documentTemplateRepository
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+
+@using Microsoft.AspNetCore.Identity
+
+@attribute [Authorize(Roles = "Registry, SystemAdmin, TeachingAsistant")]
+
+<h3>Document Templates</h3>
+<p style="font-size:80%; color:Dimgrey;">
+    Manage Google Doc template links used for letter generation.
+    Use <b>TemplateKey</b> = <code>OfferLetter</code> for the offer letter template.
+    For attendance letters, use <code>FirstWarning</code>, <code>SecondWarning</code> and <code>Barring</code>.
+    For the Final Certificate, use <code>FinalCertificateOldLogo</code> and <code>FinalCertificateNewLogo</code>.
+    For the Completion Letter, use <code>CompletionLetter</code>.
+    For the Dean's/President's List certificate, use <code>DeanPresidentCertificate</code>.
+</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1200px">
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="tableData" Toolbar="@toolbar">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true">
+            </GridEditSettings>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                        OnActionBegin="ActionBeginHandler"
+                        OnActionComplete="ActionCompleteHandler"
+                        TValue="DocumentTemplateDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Visible="false"
+                            Field=@nameof(DocumentTemplateDTO.Id) HeaderText="ID" Width="60"></GridColumn>
+
+                <GridColumn HeaderText="Template Key*" Field="@nameof(DocumentTemplateDTO.TemplateKey)" Width="150">
+                </GridColumn>
+
+                <GridColumn HeaderText="Name*" Field="@nameof(DocumentTemplateDTO.Name)" Width="200">
+                </GridColumn>
+
+                <GridColumn HeaderText="Google Doc URL*" Field="@nameof(DocumentTemplateDTO.GoogleDocUrl)" Width="350">
+                </GridColumn>
+
+                <GridColumn HeaderText="Active" Field="@nameof(DocumentTemplateDTO.IsActive)" Width="80"
+                            DisplayAsCheckBox="true" EditType="EditType.BooleanEdit">
+                </GridColumn>
+
+                <GridColumn HeaderText="Updated" Field="@nameof(DocumentTemplateDTO.UpdatedDate)"
+                            Format="dd/MM/yyyy" Width="110" AllowEditing="false">
+                </GridColumn>
+
+                <GridColumn HeaderText="Actions" Width="130">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-delete",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-update",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-cancel-icon",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            </GridColumns>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="300px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header>Delete Record</Header>
+        <Content>Are you sure you want to delete template "@selectedRowName"?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private SfGrid<DocumentTemplateDTO>? SfTableGrid { get; set; }
+    public IEnumerable<DocumentTemplateDTO> tableData { get; set; } = new List<DocumentTemplateDTO>();
+
+    private List<object> toolbar = new List<object> { "Add", "Search", "ExcelExport", "PdfExport" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+        await LoadMainData();
+        IsLoading = false;
+    }
+
+    private async Task LoadMainData()
+    {
+        tableData = await _documentTemplateRepository.GetAll();
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<DocumentTemplateDTO> args)
+    {
+        // Delete confirmation
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;
+            selectedRowId = args.Data.Id;
+            selectedRowName = args.Data.Name;
+            await confirmDeleteDialog.ShowAsync();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                args.Data.CreatedByUserId = currentUserId;
+                args.Data.CreatedDate = DateTime.UtcNow.AddHours(8);
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                await _documentTemplateRepository.Create(args.Data);
+                await _jsRuntime.ToastrSuccess("Template created successfully.");
+            }
+            else if (args.Action == "Edit")
+            {
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                await _documentTemplateRepository.Update(args.Data);
+                await _jsRuntime.ToastrSuccess("Template updated successfully.");
+            }
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<DocumentTemplateDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            await LoadMainData();
+            SfTableGrid?.Refresh();
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+            await SfTableGrid.ExportToExcelAsync();
+        else if (args.Item.Id.Contains("_pdfexport"))
+            await SfTableGrid.ExportToPdfAsync();
+    }
+
+    #region USER
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+    private Guid currentUserId;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+    }
+    #endregion
+
+    #region DELETE CONFIRMATION
+    SfDialog confirmDeleteDialog;
+    public string selectedRowName;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _documentTemplateRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion
+}

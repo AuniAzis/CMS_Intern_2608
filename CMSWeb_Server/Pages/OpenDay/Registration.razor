@@ -1,0 +1,496 @@
+﻿@page "/odregistration"
+@inject ICrmLeadRepository _crmLeadRepository
+@inject ICrmSchoolRepository _crmSchoolRepository
+@inject ICrmEventRepository _crmEventRepository
+@inject IGuestRepository _guestRepository
+
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _navigationManager
+
+<h3>Open Day Registration (@EventOpenDay.EventDate?.ToString("dd MMMM yyyy"))</h3>
+<br />
+<div class="col-md-12">
+    <SfTab LoadOn="ContentLoad.Dynamic">
+        <TabItems>
+            <TabItem>
+                <ChildContent>
+                    <TabHeader Text="Student"></TabHeader>
+                </ChildContent>
+
+                <ContentTemplate>
+                    <EditForm Model="LeadOpenDay" OnValidSubmit="UpsertRecord">
+
+                        <div class="row">
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Name" FloatLabelType="@FloatLabelType.Auto"
+                                           @bind-Value="@LeadOpenDay.FormalName"></SfTextBox>
+                                <ValidationMessage For="() => LeadOpenDay.FormalName"></ValidationMessage>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-4">
+                                <SfDropDownList Placeholder="From school" FloatLabelType="@FloatLabelType.Auto"
+                                                @bind-value="@LeadOpenDay.CrmSchoolId" ID="CrmSchoolId"
+                                                DataSource="crmSchoolLookupData" TItem="CrmSchoolLookup"
+                                                AllowFiltering="true"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                TValue="int?">
+                                    <DropDownListFieldSettings Text="Name" Value="CrmSchoolId">
+                                    </DropDownListFieldSettings>
+                                </SfDropDownList>
+                            </div>
+
+                            <div class="col-md-2" style="text-align: right; margin-top: 20px;">
+                                <SfButton Type="button" style="background-color: green;" @onclick="@OpenDialogSchool">Add New School</SfButton>
+
+                                <SfDialog Width="250px" ShowCloseIcon="true" IsModal="true" @bind-Visible="@IsVisible">
+                                    <DialogTemplates>
+                                        <Header> Add New School </Header>
+                                        <Content>
+                                            <div class="row">
+                                                <div class="col-md-12">
+                                                    <SfTextBox Placeholder="School Name" FloatLabelType="@FloatLabelType.Auto"
+                                                               @bind-Value="@CrmSchool.Name"></SfTextBox>
+                                                </div>
+                                            </div>
+
+                                            <div class="row" style="margin-top: 10px;">
+                                                <div class="col-md-12">
+                                                    <Syncfusion.Blazor.DropDowns.SfDropDownList DataSource="StateList" TItem="string" TValue="string" AllowFiltering="true"
+                                                                                                Placeholder="State"
+                                                                                                @bind-value="@CrmSchool.State"
+                                                                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                                                                bind-Value="((context as CrmSchoolDTO).State)">
+                                                    </Syncfusion.Blazor.DropDowns.SfDropDownList>
+                                                </div>
+                                            </div>
+                                        </Content>
+                                    </DialogTemplates>
+                                    <DialogButtons>
+                                        <DialogButton Content="Add" IsPrimary="true" OnClick="@AddSchool" />
+                                        <DialogButton Content="Cancel" OnClick="@CancelClick" />
+                                    </DialogButtons>
+                                </SfDialog>
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="IC Number" FloatLabelType="@FloatLabelType.Auto"></SfTextBox>
+                                <ValidationMessage For="() => LeadOpenDay.NRIC"></ValidationMessage>
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="form-group col-md-6">
+                                <SfDatePicker TValue="DateTime?"
+                                              Placeholder="Date of birth(dd/mm/yyyy)" FloatLabelType="@FloatLabelType.Auto"
+                                              Format="d/M/yyyy"
+                                              Start="@CalendarView.Decade"
+                                              @bind-Value="@LeadOpenDay.DOB"></SfDatePicker>
+                                <ValidationMessage For="() => LeadOpenDay.DOB"></ValidationMessage>
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Contact Number" FloatLabelType="@FloatLabelType.Auto"
+                                           @bind-Value="@LeadOpenDay.Mobile"></SfTextBox>
+                                <ValidationMessage For="() => LeadOpenDay.Mobile"></ValidationMessage>
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Email" FloatLabelType="@FloatLabelType.Auto"
+                                           @bind-Value="@LeadOpenDay.Email"></SfTextBox>
+                                <ValidationMessage For="() => LeadOpenDay.Email"></ValidationMessage>
+                            </div>
+                        </div>
+
+                        
+                        <div class="form-group py-2">
+                            <button class="btn btn-primary">Save</button>
+                            <NavLink href="odregistrationlist" class="btn btn-secondary">Back list</NavLink>
+                        </div>
+                    </EditForm>
+
+                </ContentTemplate>
+
+            </TabItem>
+
+            <TabItem>
+                <ChildContent>
+                    <TabHeader Text="Parent/Working Adult"></TabHeader>
+                </ChildContent>
+                <ContentTemplate>
+                    <EditForm Model="GuestOpenDay" OnValidSubmit="UpsertRecordGuest">
+
+                        <div class="row">
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Name" FloatLabelType="@FloatLabelType.Auto"
+                                           @bind-Value="@GuestOpenDay.Name"></SfTextBox>
+                                <ValidationMessage For="() => GuestOpenDay.Name"></ValidationMessage>
+                            </div>                            
+                        </div>
+                        
+                        <div class="row"> 
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="IC Number" FloatLabelType="@FloatLabelType.Auto"
+                                           @bind-Value="@GuestOpenDay.NRIC"></SfTextBox>
+                                <ValidationMessage For="() => GuestOpenDay.NRIC"></ValidationMessage>
+                            </div>
+                            
+                        </div>
+                        
+                        <div class="row">
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Contact Number" FloatLabelType="@FloatLabelType.Auto"
+                                           @bind-Value="@GuestOpenDay.Mobile"></SfTextBox>
+                                <ValidationMessage For="() => GuestOpenDay.Mobile"></ValidationMessage>
+                            </div>
+
+                        </div>
+                        
+                        <div class="row">
+                            
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Email" FloatLabelType="@FloatLabelType.Auto"
+                                           @bind-Value="@GuestOpenDay.Email"></SfTextBox>
+                                <ValidationMessage For="() => GuestOpenDay.Email"></ValidationMessage>
+                            </div>
+                        </div>
+                        
+                        <div class="row">
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Company Name" FloatLabelType="@FloatLabelType.Auto"
+                                           @bind-Value="@GuestOpenDay.CompanyName"></SfTextBox>
+                                <ValidationMessage For="() => GuestOpenDay.CompanyName"></ValidationMessage>
+                            </div>
+
+                            
+                        </div>
+
+                        @if (HideChildGrid)
+                        {
+                            <br />
+                            <SfButton Type="button" style="background-color: green;" @onclick="@OpenChildGrid">Bring child together?</SfButton>
+
+                            <div class="form-group py-2">
+                                <button class="btn btn-primary">Save</button>
+                                <NavLink href="odregistrationlist" class="btn btn-secondary">Back list</NavLink>
+                            </div>
+
+                        }
+
+
+                        <br /><br />
+
+                        @if (ShowChildGrid)
+                        {
+                            <div class="row">
+                                <p>--------Child info----------</p>
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Child Name" FloatLabelType="@FloatLabelType.Auto"
+                                           @bind-Value="@LeadOpenDay.FormalName"></SfTextBox>
+                                <ValidationMessage For="() => LeadOpenDay.FormalName"></ValidationMessage>
+                            </div>
+
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-4">
+                                <SfDropDownList Placeholder="From school" FloatLabelType="@FloatLabelType.Auto"
+                                                @bind-value="@LeadOpenDay.CrmSchoolId" ID="CrmSchoolId"
+                                                DataSource="crmSchoolLookupData" TItem="CrmSchoolLookup"
+                                                AllowFiltering="true"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                TValue="int?">
+                                    <DropDownListFieldSettings Text="Name" Value="CrmSchoolId">
+                                    </DropDownListFieldSettings>
+                                </SfDropDownList>
+                            </div>
+
+                            <div class="col-md-2" style="text-align: right; margin-top: 20px;">
+                                <SfButton Type="button" style="background-color: green;" @onclick="@OpenDialogSchool">Add New School</SfButton>
+
+                                <SfDialog Width="250px" ShowCloseIcon="true" IsModal="true" @bind-Visible="@IsVisible">
+                                    <DialogTemplates>
+                                        <Header> Add New School </Header>
+                                        <Content>
+                                            <div class="row">
+                                                <div class="col-md-12">
+                                                    <SfTextBox Placeholder="School Name" FloatLabelType="@FloatLabelType.Auto"
+                                                               @bind-Value="@CrmSchool.Name"></SfTextBox>
+                                                </div>
+                                            </div>
+
+                                            <div class="row" style="margin-top: 10px;">
+                                                <div class="col-md-12">
+                                                    <Syncfusion.Blazor.DropDowns.SfDropDownList DataSource="StateList" TItem="string" TValue="string" AllowFiltering="true"
+                                                                                                Placeholder="State"
+                                                                                                @bind-value="@CrmSchool.State"
+                                                                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                                                                bind-Value="((context as CrmSchoolDTO).State)">
+                                                    </Syncfusion.Blazor.DropDowns.SfDropDownList>
+                                                </div>
+                                            </div>
+                                        </Content>
+                                    </DialogTemplates>
+                                    <DialogButtons>
+                                        <DialogButton Content="Add" IsPrimary="true" OnClick="@AddSchool" />
+                                        <DialogButton Content="Cancel" OnClick="@CancelClick" />
+                                    </DialogButtons>
+                                </SfDialog>
+                            </div>
+                        </div>
+                        
+                        <div class="row">
+                            
+                            <div class="form-group col-md-6">
+                                <SfDatePicker TValue="DateTime?"
+                                              Placeholder="Date of birth(dd/mm/yyyy)" FloatLabelType="@FloatLabelType.Auto"
+                                              Format="d/M/yyyy"
+                                              Start="@CalendarView.Decade"
+                                              @bind-Value="@LeadOpenDay.DOB"></SfDatePicker>
+                                <ValidationMessage For="() => LeadOpenDay.DOB"></ValidationMessage>
+                            </div>
+                        </div>
+
+
+                        <div class="row">
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="NRIC" FloatLabelType="@FloatLabelType.Auto"></SfTextBox>
+                                <ValidationMessage For="() => LeadOpenDay.NRIC"></ValidationMessage>
+                            </div>
+
+
+                        </div>
+                        
+                        <div class="row">                           
+
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Mobile" FloatLabelType="@FloatLabelType.Auto"
+                                           @bind-Value="@LeadOpenDay.Mobile"></SfTextBox>
+                                <ValidationMessage For="() => LeadOpenDay.Mobile"></ValidationMessage>
+                            </div>
+
+                        </div>
+
+                        
+                        <div class="form-group py-2">
+                            <button class="btn btn-primary">Save Child</button>
+                            <NavLink href="odregistrationlist" class="btn btn-secondary">Complete</NavLink>
+                        </div>
+                        <p></p>
+
+                            <SfGrid @ref="SfTableGrid" DataSource="tableData">
+                                <GridColumns>
+                                    <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(CrmLeadDTO.Id) HeaderText="ID" Width="60"></GridColumn>
+
+                                    <GridColumn HeaderText="Name" Field="@nameof(CrmLeadDTO.FormalName)" Width="250"
+                                            CustomAttributes="@(new Dictionary<string, object>(){ { "class", "formalNameColumn" }})"></GridColumn>
+                                    @*<GridColumn HeaderText="Nick Name" Field="@nameof(CrmLeadDTO.NickName)" Width="100"></GridColumn>*@
+                                    @*                <GridColumn HeaderText="Mobile" Field="@nameof(CrmLeadDTO.Mobile)" Width="100"></GridColumn>*@
+
+                                    @*<GridColumn HeaderText="From Event" Field="@nameof(CrmLeadDTO.CrmEventName)" Width="350"></GridColumn>*@
+
+                                    @*<GridColumn HeaderText="Issue #" Field="@nameof(CrmLeadDTO.CrmIssueCount)"></GridColumn>*@
+
+                                    @*<GridColumn HeaderText="Edit" Width="80">
+                                        <GridCommandColumns>
+                                            <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                                            </GridCommandColumn>
+                                        </GridCommandColumns>
+                                    </GridColumn>*@
+
+                                    @*<GridColumn HeaderText="Actions" Width="110">
+                                        <GridCommandColumns>
+                                            <GridCommandColumn Type="CommandButtonType.Delete"
+                                                           ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-delete",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                                            </GridCommandColumn>
+                                            <GridCommandColumn Type="CommandButtonType.Save"
+                                                           ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-update",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                                            </GridCommandColumn>
+                                            <GridCommandColumn Type="CommandButtonType.Cancel"
+                                                           ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-cancel-icon",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                                            </GridCommandColumn>
+                                        </GridCommandColumns>
+                                    </GridColumn>*@
+
+                                </GridColumns>
+                            </SfGrid>
+                        }
+                    </EditForm>
+                </ContentTemplate>
+            </TabItem>
+        </TabItems>
+    </SfTab>
+    @* <div class="form-group py-2">
+    <button class="btn btn-primary">Save</button>
+    <NavLink href="odregistrationlist" class="btn btn-secondary">Back to list</NavLink>
+    </div>*@
+
+</div>
+
+@code {
+    private CrmLeadDTO LeadOpenDay = new CrmLeadDTO();
+    private GuestDTO GuestOpenDay = new GuestDTO();
+    private CrmEventDTO EventOpenDay = new CrmEventDTO();
+    private CrmSchoolDTO CrmSchool = new CrmSchoolDTO();
+
+    private SfGrid<CrmLeadDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<CrmLeadDTO> tableData { get; set; }
+    public IEnumerable<CrmSchoolLookup> crmSchoolLookupData { get; set; }
+    public IEnumerable<GuestDTO> GuestData { get; set; }
+
+    private bool IsVisible { get; set; } = false;
+    private bool ShowChildGrid = false;
+    private bool HideChildGrid = true;
+
+    IEnumerable<String> StateList = new List<String>()
+    {
+        "Pulau Pinang",
+        "Kedah",
+        "Perlis",
+        "Perak",
+        "Selangor",
+        "Kelantan",
+        "Terengganu",
+        "Pahang",
+        "Negeri Sembilan",
+        "Johor",
+        "Sabah",
+        "Sarawak",
+        "Labuan",
+        "Kuala Lumpur WP",
+        "Melaka"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRecord();
+    }
+
+    private async Task LoadRecord()
+    {
+        //EventOpenDay = await _crmEventRepository.GetLatestEvent(DateTime.Today);
+        EventOpenDay = await _crmEventRepository.GetLatestOpenDay();
+        crmSchoolLookupData = await _crmSchoolRepository.GetLookup();
+        GuestData = await _guestRepository.GetAll();
+    }
+
+    private async Task UpsertRecord()
+    {
+        LeadOpenDay.CrmEventId = EventOpenDay.Id;
+        await _crmLeadRepository.Create(LeadOpenDay);
+        await _jsRuntime.ToastrSuccess("Record created successfully.");
+        //ShowChildGrid = true;
+        //await LoadChildGridData();
+        _navigationManager.NavigateTo("odregistration");
+        this.LeadOpenDay.FormalName = null;
+        this.LeadOpenDay.CrmSchoolId = 0;
+        this.LeadOpenDay.NRIC = null;
+        this.LeadOpenDay.DOB = null;
+        this.LeadOpenDay.Mobile = null;
+        this.LeadOpenDay.Email = null;
+        StateHasChanged();
+    }
+
+    private async Task UpsertRecordGuest()
+    {
+        int IsAvailable = GuestData.Where(e => e.Name.ToLower() == GuestOpenDay.Name.ToLower()).Count();
+        if (IsAvailable == 0)
+        { 
+            GuestOpenDay.CrmEventId = EventOpenDay.Id;
+            GuestOpenDay = await _guestRepository.Create(GuestOpenDay);
+            LeadOpenDay.ParentsName = GuestOpenDay.Name;
+            LeadOpenDay.ParentsContact = GuestOpenDay.Mobile;
+            LeadOpenDay.CrmEventId = EventOpenDay.Id;
+            if(ShowChildGrid)
+            {
+                await _crmLeadRepository.Create(LeadOpenDay);
+            }
+            else{
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+
+                _navigationManager.NavigateTo("odregistrationlist");
+            }
+            await LoadChildGridData();
+            await LoadRecord();
+            StateHasChanged();
+        }
+        else
+        {
+            LeadOpenDay.ParentsName = GuestOpenDay.Name;
+            LeadOpenDay.ParentsContact = GuestOpenDay.Mobile;
+            LeadOpenDay.CrmEventId = EventOpenDay.Id;
+            await _crmLeadRepository.Create(LeadOpenDay);
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+            await LoadChildGridData();
+            //_navigationManager.NavigateTo("odregistrationlist");
+        }
+        
+
+        //ShowChildGrid = true;
+        //await LoadChildGridData();
+        //_navigationManager.NavigateTo("odregistrationlist");
+    }
+
+    private async Task AddSchool()
+    {
+        int IsAvailable = crmSchoolLookupData.Where(e => e.Name.ToLower() == CrmSchool.Name.ToLower()).Count();
+
+        if (IsAvailable == 0)
+        {
+            await _crmSchoolRepository.Create(CrmSchool);
+            crmSchoolLookupData = await _crmSchoolRepository.GetLookup();
+            await _jsRuntime.ToastrSuccess("School created successfully.");
+            this.IsVisible = false;
+        }
+        else
+        {
+            await _jsRuntime.ToastrError("Failed, duplicate record.");
+        }
+    }
+
+    private void OpenChildGrid()
+    {
+        ShowChildGrid = true;
+        HideChildGrid = false;
+    }
+    
+    private void OpenDialogSchool()
+    {
+        this.IsVisible = true;
+    }
+
+    private void CancelClick()
+    {
+        this.IsVisible = false;
+    }   
+
+    #region "FOR Child Grid =============================================== "
+
+    public async Task LoadChildGridData()
+    {
+        IEnumerable<CrmLeadDTO> unorderedIssueData = await _crmLeadRepository.GetAllWithIssueCount3();
+        tableData = unorderedIssueData.Where(e => e.ParentsName == LeadOpenDay.ParentsName).ToList();
+    }
+
+    #endregion
+}

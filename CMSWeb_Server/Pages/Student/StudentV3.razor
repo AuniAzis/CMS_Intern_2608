@@ -1,0 +1,1305 @@
+@page "/studentv3/create"
+@page "/studentv3/edit/{id:int}"
+@page "/studentv3/view/{id:int}"
+
+@inject IStudentRepository _studentRepository
+@inject IStudentAddressRepository _studentAddressRepository
+@inject IStudentAcademicRepository _studentAcademicRepository
+@inject IExamTypeRepository _examTypeRepository
+@inject ISecondarySubjectRepository _secondarySubjectRepository
+@inject IStudentGuardianRepository _studentGuardianRepository
+@inject IStudentSiblingRepository _studentSiblingRepository
+@inject IUserRepository _userRepository
+@inject IStaffRepository _staffRepository
+@inject ICrmLeadRepository _crmLeadRepository
+
+@using CMS_Common
+@using Microsoft.AspNetCore.Identity
+@using System.Text.RegularExpressions;
+
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, Marketing, Finance, Bursary, Counseling, TeachingAsistant")]
+
+<!-- Page Header -->
+<div class="student-page-header">
+    <div class="d-flex align-items-center justify-content-between flex-wrap">
+        <div class="d-flex align-items-center gap-3">
+            <div class="student-avatar">
+                @if (!string.IsNullOrEmpty(Student.ImageUrl))
+                {
+                    <img src="@Student.ImageUrl" alt="Profile photo" class="student-avatar-img" @onclick="OpenPhotoPreview" style="cursor:pointer" />
+                }
+                else
+                {
+                    <span class="oi oi-person"></span>
+                }
+            </div>
+            <div>
+                @if (Id != 0 && IsViewMode)
+                {
+                    <h4 class="mb-0 fw-bold text-dark">@Student.FormalName</h4>
+                    <small class="text-muted">
+                        <span class="badge bg-info text-white me-1">View Only</span>
+                        Student ID: @Student.Id &nbsp;|&nbsp; NRIC: @Student.NRIC
+                    </small>
+                }
+                else if (Id != 0)
+                {
+                    <h4 class="mb-0 fw-bold text-dark">@Student.FormalName</h4>
+                    <small class="text-muted">Student ID: @Student.Id &nbsp;|&nbsp; NRIC: @Student.NRIC</small>
+                }
+                else if (UserId != null)
+                {
+                    <h4 class="mb-0 fw-bold text-dark">@Student.FormalName</h4>
+                    <small class="text-muted">View Mode</small>
+                }
+                else
+                {
+                    <h4 class="mb-0 fw-bold text-dark">Register New Student</h4>
+                    <small class="text-muted">Fill in student details below</small>
+                }
+            </div>
+        </div>
+        <div class="d-flex gap-2 mt-2 mt-md-0">
+            @if (Id != 0 && IsViewMode)
+            {
+                <a href="/studentv3/edit/@Id" class="btn btn-outline-warning btn-sm">
+                    <span class="oi oi-pencil me-1"></span> Switch to Edit
+                </a>
+            }
+            @if (Id != 0)
+            {
+                <a href="/programmeenrollment/@Id" class="btn btn-outline-primary btn-sm">
+                    <span class="oi oi-briefcase me-1"></span> Programme Enrollment
+                </a>
+            }
+            <NavLink href="student" class="btn btn-outline-secondary btn-sm">
+                <span class="oi oi-arrow-left me-1"></span> Back to List
+            </NavLink>
+        </div>
+    </div>
+</div>
+
+<div class="row my-3">
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+                <p class="text-muted mt-2">Loading student details...</p>
+            </div>
+        }
+        else
+        {
+            <!-- Step Progress Bar -->
+            <div class="step-progress-bar mb-4">
+                @for (int i = 0; i < stepLabels.Count; i++)
+                {
+                    var index = i;
+                    var isActive = index == selectedTabIndex;
+                    var hasData = stepHasData[index];
+                    var isAccessible = CanAccessStep(index);
+                    <div class="step-item @(isActive ? "active" : "") @(hasData ? "completed" : "") @(!isAccessible ? "disabled" : "")" @onclick="() => OnStepClicked(index)">
+                        <div class="step-circle">
+                            @if (hasData && !isActive)
+                            {
+                                <span class="step-check">&#10003;</span>
+                            }
+                            else
+                            {
+                                <span>@(index + 1)</span>
+                            }
+                        </div>
+                        <div class="step-label">@stepLabels[index]</div>
+                        @if (index < stepLabels.Count - 1)
+                        {
+                            <div class="step-line @(hasData ? "completed" : "")"></div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <SfTab SelectedItem="@selectedTabIndex" SelectedItemChanged="OnTabSelected">
+                <TabItems>
+                    <!-- Tab 1: Personal Details -->
+                    <TabItem>
+                        <ChildContent>
+                            <TabHeader Text="Personal Details"></TabHeader>
+                        </ChildContent>
+                        <ContentTemplate>
+                            <div class="card shadow-sm border-0 mt-3">
+                                <div class="card-header bg-white border-bottom">
+                                    <h6 class="mb-0 fw-semibold">
+                                        <span class="oi oi-person me-2 text-primary"></span>
+                                        @(IsViewMode ? "Student Details" : (Id != 0 ? "Edit Student Details" : "Create New Student Details"))
+                                    </h6>
+                                </div>
+                                <div class="card-body">
+                                    <EditForm Model="Student" OnValidSubmit="Upsert_StudentDetails" autocomplete="off">
+                                        <DataAnnotationsValidator />
+
+                                        <!-- Name & Mobile -->
+                                        <div class="row g-3">
+                                            <div class="form-group col-md-6">
+                                                <SfTextBox Placeholder="Formal Name*"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@Student.FormalName"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                                <ValidationMessage For="@(() => Student.FormalName)" />
+                                            </div>
+                                            <div class="form-group col-md-6">
+                                                <SfTextBox Placeholder="Mobile"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@Student.Mobile"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                                <ValidationMessage For="@(() => Student.Mobile)" />
+                                            </div>
+                                        </div>
+
+                                        <!-- NRIC, Passport, DOB, Gender -->
+                                        <div class="row g-3 mt-1">
+                                            <div class="form-group col-md-3">
+                                                <SfTextBox Placeholder="NRIC*"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@Student.NRIC"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                            </div>
+                                            <div class="form-group col-md-3">
+                                                <SfTextBox Placeholder="Passport"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@Student.Passport"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <SfDatePicker TValue="DateTime?"
+                                                              Placeholder="Date of Birth"
+                                                              FloatLabelType="@FloatLabelType.Auto"
+                                                              Format="d/M/yyyy"
+                                                              Start="@CalendarView.Decade"
+                                                              @bind-Value="@Student.DOB"
+                                                              Readonly="@IsViewMode">
+                                                </SfDatePicker>
+                                                <ValidationMessage For="() => Student.DOB"></ValidationMessage>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <SfDropDownList TValue="string"
+                                                                TItem="GenderDropDownList"
+                                                                Placeholder="Gender"
+                                                                FloatLabelType="@FloatLabelType.Auto"
+                                                                DataSource="@genderListData"
+                                                                @bind-Value="@Student.Gender"
+                                                                Readonly="@IsViewMode">
+                                                    <DropDownListFieldSettings Value="GenderString" Text="Text"></DropDownListFieldSettings>
+                                                </SfDropDownList>
+                                                <ValidationMessage For="() => Student.Gender"></ValidationMessage>
+                                            </div>
+                                        </div>
+
+                                        <!-- Email -->
+                                        <div class="row g-3 mt-1">
+                                            <div class="form-group col-md-6">
+                                                <SfTextBox Placeholder="Personal Email*"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@Student.PersonalEmail"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                            </div>
+                                            @if (IsCreate && !IsViewMode)
+                                            {
+                                                <div class="form-group col-md-6 d-flex align-items-center">
+                                                    <div style="flex: 1;">
+                                                        <SfTextBox Placeholder="Vitrox Email"
+                                                                   FloatLabelType="@FloatLabelType.Auto"
+                                                                   @bind-Value="@Student.VitroxEmail">
+                                                        </SfTextBox>
+                                                    </div>
+                                                    <span class="ms-2 mt-3 text-muted fw-medium">@@vitrox.edu.my</span>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <div class="form-group col-md-6">
+                                                    <SfTextBox Placeholder="Vitrox Email"
+                                                               FloatLabelType="@FloatLabelType.Auto"
+                                                               @bind-Value="@Student.VitroxEmail"
+                                                               Readonly="@IsViewMode">
+                                                    </SfTextBox>
+                                                </div>
+                                            }
+                                        </div>
+
+                                        <!-- Address -->
+                                        <hr class="my-3" />
+                                        <h6 class="text-muted mb-3"><span class="oi oi-map-marker me-1"></span> Address</h6>
+                                        <div class="row g-3">
+                                            <div class="form-group col-md-6">
+                                                <SfTextBox Placeholder="Address Line 1*"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@StudentAddress.Line1"
+                                                           Autocomplete="AutoComplete.Off"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                            </div>
+                                            <div class="form-group col-md-6">
+                                                <SfTextBox Placeholder="Address Line 2"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@StudentAddress.Line2"
+                                                           Autocomplete="AutoComplete.Off"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                            </div>
+                                        </div>
+                                        <div class="row g-3 mt-1">
+                                            <div class="form-group col-md-3">
+                                                <SfTextBox Placeholder="Postcode*"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@StudentAddress.PostCode"
+                                                           Autocomplete="AutoComplete.Off"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                            </div>
+                                            <div class="form-group col-md-3">
+                                                <SfTextBox Placeholder="City*"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@StudentAddress.City"
+                                                           Autocomplete="AutoComplete.Off"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                            </div>
+                                            <div class="form-group col-md-3">
+                                                <SfDropDownList DataSource="StateList" TItem="string" TValue="string" AllowFiltering="true"
+                                                                Placeholder="State*"
+                                                                @bind-Value="@StudentAddress.State"
+                                                                FloatLabelType="@FloatLabelType.Auto"
+                                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                                Readonly="@IsViewMode">
+                                                </SfDropDownList>
+                                            </div>
+                                            <div class="form-group col-md-3">
+                                                <SfTextBox Placeholder="Country*"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@StudentAddress.Country"
+                                                           Autocomplete="AutoComplete.Off"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                            </div>
+                                        </div>
+
+                                        <!-- Badge & Parent Email -->
+                                        <hr class="my-3" />
+                                        <h6 class="text-muted mb-3"><span class="oi oi-info me-1"></span> Additional Info</h6>
+                                        <div class="row g-3">
+                                            <div class="form-group col-md-6">
+                                                <SfTextBox Placeholder="Badge ID"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@Student.BadgeId"
+                                                           Enabled="@(!IsViewMode && IsVisibleStudent)">
+                                                </SfTextBox>
+                                            </div>
+                                            <div class="form-group col-md-6">
+                                                <SfTextBox Placeholder="Parent Email"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@Student.ParentEmail"
+                                                           Enabled="@(!IsViewMode && IsVisibleStudent)">
+                                                </SfTextBox>
+                                            </div>
+                                        </div>
+
+                                        @if (!IsViewMode)
+                                        {
+                                            <div class="mt-4">
+                                                <button class="btn btn-success px-4">
+                                                    <span class="oi oi-check me-1"></span> @Title
+                                                </button>
+                                            </div>
+                                        }
+                                    </EditForm>
+                                </div>
+                            </div>
+                        </ContentTemplate>
+                    </TabItem>
+
+                    <!-- Tab 2: Student Academic -->
+                    <TabItem>
+                        <ChildContent>
+                            <TabHeader Text="Academic Qualifications"></TabHeader>
+                        </ChildContent>
+                        <ContentTemplate>
+                            <div class="card shadow-sm border-0 mt-3">
+                                <div class="card-header bg-white border-bottom">
+                                    <h6 class="mb-0 fw-semibold">
+                                        <span class="oi oi-book me-2 text-primary"></span>
+                                        Academic Qualifications
+                                    </h6>
+                                </div>
+                                <div class="card-body">
+                                    <SfGrid @ref="StudentAcademicGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                                            DataSource="StudentAcademic_ListData" Toolbar="@(IsViewMode ? toolbarViewOnly : toolbar)">
+                                        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="@(!IsViewMode)" AllowEditing="@(!IsViewMode)" AllowDeleting="@(!IsViewMode)" />
+                                        <GridEvents OnToolbarClick="ToolbarBtnClickHandlerAcademic"
+                                                    OnActionBegin="ActionBeginHandlerAcademic"
+                                                    OnActionComplete="ActionCompleteHandlerAcademic"
+                                                    TValue="StudentAcademicDTO">
+                                        </GridEvents>
+                                        <GridColumns>
+                                            <GridForeignColumn HeaderText="Exam Type" TValue="ExamTypeLookup"
+                                                               Field="@nameof(StudentAcademicDTO.ExamTypeId)"
+                                                               ForeignDataSource="examTypeLookupData"
+                                                               ForeignKeyValue="Code"
+                                                               AllowEditing="@(!IsViewMode)" Width="110px">
+                                            </GridForeignColumn>
+                                            <GridForeignColumn HeaderText="Subject" TValue="SecondarySubjectLookup"
+                                                               Field="@nameof(StudentAcademicDTO.SecondarySubjectId)"
+                                                               ForeignDataSource="secondarySubjectLookupData"
+                                                               ForeignKeyValue="SubjectCode"
+                                                               AllowEditing="@(!IsViewMode)" Width="110px">
+                                            </GridForeignColumn>
+                                            <GridColumn HeaderText="Grade" Field="@nameof(StudentAcademicDTO.Grade)" Width="100px" AllowEditing="@(!IsViewMode)"></GridColumn>
+                                            <GridColumn HeaderText="Year" Field="@nameof(StudentAcademicDTO.ExamYear)" Width="100px" AllowEditing="@(!IsViewMode)"></GridColumn>
+                                            @if (!IsViewMode)
+                                            {
+                                                <GridColumn HeaderText="Actions" Width="110">
+                                                    <GridCommandColumns>
+                                                        <GridCommandColumn Type="CommandButtonType.Edit" ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-edit", CssClass ="e-flat" })"></GridCommandColumn>
+                                                        <GridCommandColumn Type="CommandButtonType.Delete" ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-delete", CssClass ="e-flat" })"></GridCommandColumn>
+                                                        <GridCommandColumn Type="CommandButtonType.Save" ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-update", CssClass ="e-flat" })"></GridCommandColumn>
+                                                        <GridCommandColumn Type="CommandButtonType.Cancel" ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-cancel-icon", CssClass ="e-flat" })"></GridCommandColumn>
+                                                    </GridCommandColumns>
+                                                </GridColumn>
+                                            }
+                                        </GridColumns>
+                                    </SfGrid>
+                                </div>
+                            </div>
+                            <SfDialog @ref="confirmDeleteDialogAcademic" Width="350px" Visible="false" ShowCloseIcon="true" IsModal="true">
+                                <DialogEvents Closed="ConfirmDeleteDialogClosedAcademic"></DialogEvents>
+                                <DialogTemplates>
+                                    <Header>Delete Record</Header>
+                                    <Content>Are you sure you want to delete this academic record?</Content>
+                                </DialogTemplates>
+                                <DialogButtons>
+                                    <DialogButton OnClick="@ConfirmDeleteDialogOkClickAcademic" Content="Delete" IsPrimary="true"></DialogButton>
+                                    <DialogButton OnClick="@ConfirmDeleteDialogCancelClickAcademic" Content="Cancel"></DialogButton>
+                                </DialogButtons>
+                            </SfDialog>
+                        </ContentTemplate>
+                    </TabItem>
+
+                    <!-- Tab 3: Emergency Contact -->
+                    <TabItem>
+                        <ChildContent>
+                            <TabHeader Text="Emergency Contact"></TabHeader>
+                        </ChildContent>
+                        <ContentTemplate>
+                            <div class="card shadow-sm border-0 mt-3">
+                                <div class="card-header bg-white border-bottom">
+                                    <h6 class="mb-0 fw-semibold">
+                                        <span class="oi oi-phone me-2 text-primary"></span>
+                                        Emergency Contact / Guardian
+                                    </h6>
+                                </div>
+                                <div class="card-body">
+                                    <EditForm Model="StudentGuardian" OnValidSubmit="Upsert_StudentGuardian" autocomplete="off">
+                                        <DataAnnotationsValidator />
+
+                                        <div class="row g-3">
+                                            <div class="form-group col-md-2">
+                                                <SfDropDownList TValue="string" TItem="string" Placeholder="Title"
+                                                                FloatLabelType="@FloatLabelType.Auto"
+                                                                DataSource="@TitleList"
+                                                                @bind-Value="@StudentGuardian.Title"
+                                                                Readonly="@IsViewMode">
+                                                </SfDropDownList>
+                                            </div>
+                                            <div class="form-group col-md-5">
+                                                <SfTextBox Placeholder="Guardian Name*"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@StudentGuardian.Name"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                                <ValidationMessage For="@(() => StudentGuardian.Name)" />
+                                            </div>
+                                            <div class="form-group col-md-5">
+                                                <SfDropDownList TValue="string" TItem="string" Placeholder="Relationship*"
+                                                                FloatLabelType="@FloatLabelType.Auto"
+                                                                DataSource="@RelationshipList"
+                                                                @bind-Value="@StudentGuardian.Relationship"
+                                                                Readonly="@IsViewMode">
+                                                </SfDropDownList>
+                                                <ValidationMessage For="@(() => StudentGuardian.Relationship)" />
+                                            </div>
+                                        </div>
+
+                                        <div class="row g-3 mt-1">
+                                            <div class="form-group col-md-4">
+                                                <SfTextBox Placeholder="IC/Passport"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@StudentGuardian.ICPassport"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                            </div>
+                                            <div class="form-group col-md-4">
+                                                <SfTextBox Placeholder="Mobile Phone*"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@StudentGuardian.MobilePhone"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                                <ValidationMessage For="@(() => StudentGuardian.MobilePhone)" />
+                                            </div>
+                                            <div class="form-group col-md-4">
+                                                <SfTextBox Placeholder="Email*"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@StudentGuardian.Email"
+                                                           Readonly="@IsViewMode">
+                                                </SfTextBox>
+                                                <ValidationMessage For="@(() => StudentGuardian.Email)" />
+                                            </div>
+                                        </div>
+
+                                        <div class="row g-3 mt-1">
+                                            <div class="form-group col-md-6">
+                                                <SfTextBox Placeholder="Occupation"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@StudentGuardian.Occupation"
+                                                           ReadOnly="@IsViewMode">
+                                                </SfTextBox>
+                                            </div>
+                                            <div class="form-group col-md-6">
+                                                <SfDropDownList TValue="string" TItem="string" Placeholder="Household Income"
+                                                                FloatLabelType="@FloatLabelType.Auto"
+                                                                DataSource="@HouseholdIncomeList"
+                                                                @bind-Value="@StudentGuardian.HouseholdIncome"
+                                                                ReadOnly="@IsViewMode">
+                                                </SfDropDownList>
+                                            </div>
+                                        </div>
+
+                                        <div class="row g-3 mt-1">
+                                            <div class="form-group col-md-12">
+                                                <SfTextBox Placeholder="Address"
+                                                           FloatLabelType="@FloatLabelType.Auto"
+                                                           @bind-Value="@StudentGuardian.Address"
+                                                           Autocomplete="AutoComplete.Off"
+                                                           ReadOnly="@IsViewMode">
+                                                </SfTextBox>
+                                            </div>
+                                        </div>
+
+                                        @if (!IsViewMode)
+                                        {
+                                            <div class="mt-4">
+                                                <button class="btn btn-success px-4" disabled="@Btn_EnableOnStudentAdded">
+                                                    <span class="oi oi-check me-1"></span>
+                                                    @(StudentGuardian.Id == 0 ? "Save" : "Update") Emergency Contact
+                                                </button>
+                                            </div>
+                                        }
+                                    </EditForm>
+                                </div>
+                            </div>
+                        </ContentTemplate>
+                    </TabItem>
+
+                    <!-- Tab 4: Siblings -->
+                    <TabItem>
+                        <ChildContent>
+                            <TabHeader Text="Siblings"></TabHeader>
+                        </ChildContent>
+                        <ContentTemplate>
+                            <div class="card shadow-sm border-0 mt-3">
+                                <div class="card-header bg-white border-bottom">
+                                    <h6 class="mb-0 fw-semibold">
+                                        <span class="oi oi-people me-2 text-primary"></span>
+                                        Details of Siblings
+                                    </h6>
+                                </div>
+                                <div class="card-body">
+                                    @if (!IsViewMode)
+                                    {
+                                        <p class="text-muted small mb-3">
+                                            <span class="oi oi-info me-1"></span> Add sibling details including name, relationship, age, and school/company name.
+                                        </p>
+                                    }
+                                    <SfGrid @ref="StudentSiblingGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                                            DataSource="StudentSibling_ListData" Toolbar="@(IsViewMode ? toolbarViewOnly : toolbar)">
+                                        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="@(!IsViewMode)" AllowEditing="@(!IsViewMode)" AllowDeleting="@(!IsViewMode)" />
+                                        <GridEvents OnToolbarClick="ToolbarBtnClickHandlerSibling"
+                                                    OnActionBegin="ActionBeginHandlerSibling"
+                                                    OnActionComplete="ActionCompleteHandlerSibling"
+                                                    TValue="StudentSiblingDTO">
+                                        </GridEvents>
+                                        <GridColumns>
+                                            <GridColumn IsPrimaryKey="true" Visible="false" AllowAdding="false" Field=@nameof(StudentSiblingDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                                            <GridColumn HeaderText="Name*" Field="@nameof(StudentSiblingDTO.Name)" Width="200px" AllowEditing="@(!IsViewMode)"></GridColumn>
+                                            <GridColumn HeaderText="Relationship" Field="@nameof(StudentSiblingDTO.Relationship)" Width="150px" AllowEditing="@(!IsViewMode)">
+                                                <EditTemplate>
+                                                    <SfDropDownList @bind-Value="@((context as StudentSiblingDTO).Relationship)"
+                                                                    TItem="string" TValue="string"
+                                                                    Placeholder="Select Relationship"
+                                                                    DataSource="@SiblingRelationshipList">
+                                                    </SfDropDownList>
+                                                </EditTemplate>
+                                            </GridColumn>
+                                            <GridColumn HeaderText="Age" Field="@nameof(StudentSiblingDTO.Age)" Width="80px" AllowEditing="@(!IsViewMode)"></GridColumn>
+                                            <GridColumn HeaderText="School/Company Name" Field="@nameof(StudentSiblingDTO.SchoolOrCompanyName)" Width="250px" AllowEditing="@(!IsViewMode)"></GridColumn>
+                                            @if (!IsViewMode)
+                                            {
+                                                <GridColumn HeaderText="Actions" Width="120">
+                                                    <GridCommandColumns>
+                                                        <GridCommandColumn Type="CommandButtonType.Edit" ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-edit", CssClass ="e-flat" })"></GridCommandColumn>
+                                                        <GridCommandColumn Type="CommandButtonType.Delete" ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-delete", CssClass ="e-flat" })"></GridCommandColumn>
+                                                        <GridCommandColumn Type="CommandButtonType.Save" ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-update", CssClass ="e-flat" })"></GridCommandColumn>
+                                                        <GridCommandColumn Type="CommandButtonType.Cancel" ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-cancel-icon", CssClass ="e-flat" })"></GridCommandColumn>
+                                                    </GridCommandColumns>
+                                                </GridColumn>
+                                            }
+                                        </GridColumns>
+                                    </SfGrid>
+                                </div>
+                            </div>
+                            <SfDialog @ref="confirmDeleteDialogSibling" Width="350px" Visible="false" ShowCloseIcon="true" IsModal="true">
+                                <DialogEvents Closed="ConfirmDeleteDialogClosedSibling"></DialogEvents>
+                                <DialogTemplates>
+                                    <Header>Delete Record</Header>
+                                    <Content>Are you sure you want to delete this sibling record?</Content>
+                                </DialogTemplates>
+                                <DialogButtons>
+                                    <DialogButton OnClick="@ConfirmDeleteDialogOkClickSibling" Content="Delete" IsPrimary="true"></DialogButton>
+                                    <DialogButton OnClick="@ConfirmDeleteDialogCancelClickSibling" Content="Cancel"></DialogButton>
+                                </DialogButtons>
+                            </SfDialog>
+                        </ContentTemplate>
+                    </TabItem>
+                </TabItems>
+            </SfTab>
+        }
+    </div>
+</div>
+
+<!-- NRIC Auto-fill Dialog -->
+<SfDialog @ref="confirmNameAndNRICDialog" Width="600px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header>Student details already exist in the database</Header>
+        <Content>
+            <div>
+                Do you want to auto-fill the fields?
+                <br>
+                <SfDropDownList Placeholder="Events registered with this NRIC:" FloatLabelType="@FloatLabelType.Auto" Width="200"
+                                @bind-Value="@Student.CrmLeadId" ID="Id"
+                                DataSource="@CrmLeadData" TItem="CrmLeadDTO"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                TValue="int?">
+                    <DropDownListFieldSettings Text="CrmEventName" Value="Id"></DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@if (IsPhotoPreviewOpen)
+{
+    <div class="student-photo-overlay" @onclick="ClosePhotoPreview">
+        <div class="student-photo-overlay-content" @onclick:stopPropagation="true">
+            <button type="button" class="student-photo-overlay-close" @onclick="ClosePhotoPreview">
+                <span class="oi oi-x"></span>
+            </button>
+            <img src="@Student.ImageUrl" alt="Profile photo" class="student-photo-overlay-img" />
+        </div>
+    </div>
+}
+
+<style>
+    /* Page Header */
+    .student-page-header {
+        background: linear-gradient(135deg, #f8f9ff 0%, #f0f4ff 100%);
+        border-radius: 12px;
+        padding: 20px 24px;
+        border: 1px solid #e2e8f0;
+    }
+
+    .student-avatar {
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-size: 1.5rem;
+        overflow: hidden;
+    }
+
+    .student-avatar-img {
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        object-fit: cover;
+    }
+
+    .student-photo-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.75);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 2000;
+        padding: 24px;
+    }
+
+    .student-photo-overlay-content {
+        position: relative;
+        max-width: 90vw;
+        max-height: 90vh;
+    }
+
+    .student-photo-overlay-img {
+        display: block;
+        max-width: 90vw;
+        max-height: 90vh;
+        border-radius: 12px;
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+    }
+
+    .student-photo-overlay-close {
+        position: absolute;
+        top: -14px;
+        right: -14px;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: #fff;
+        border: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    }
+
+    /* Step Progress Bar */
+    .step-progress-bar {
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        padding: 20px 10px;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+    }
+
+    .step-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        position: relative;
+        flex: 1;
+        min-width: 100px;
+        cursor: pointer;
+    }
+
+    .step-circle {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background-color: #e9ecef;
+        color: #6c757d;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+        font-size: 0.9rem;
+        z-index: 1;
+        transition: all 0.3s ease;
+        border: 2px solid #e9ecef;
+    }
+
+    .step-item.active .step-circle {
+        background-color: #4361ee;
+        color: #fff;
+        border-color: #4361ee;
+        box-shadow: 0 0 0 4px rgba(67, 97, 238, 0.15);
+    }
+
+    .step-item.completed .step-circle {
+        background-color: #2ec4b6;
+        color: #fff;
+        border-color: #2ec4b6;
+    }
+
+    .step-check { font-size: 1rem; }
+
+    .step-label {
+        margin-top: 8px;
+        font-size: 0.75rem;
+        color: #6c757d;
+        text-align: center;
+        max-width: 100px;
+        line-height: 1.3;
+    }
+
+    .step-item.active .step-label { color: #4361ee; font-weight: 600; }
+    .step-item.completed .step-label { color: #2ec4b6; font-weight: 500; }
+
+    .step-line {
+        position: absolute;
+        top: 20px;
+        left: calc(50% + 22px);
+        width: calc(100% - 44px);
+        height: 3px;
+        background-color: #e9ecef;
+        z-index: 0;
+        transition: background-color 0.3s ease;
+    }
+
+    .step-line.completed { background-color: #2ec4b6; }
+
+    .step-item:hover .step-circle {
+        transform: scale(1.08);
+        box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    }
+
+    .step-item.disabled {
+        cursor: not-allowed;
+        opacity: 0.45;
+        pointer-events: none;
+    }
+
+    .step-item.disabled .step-circle {
+        background-color: #e9ecef;
+        color: #adb5bd;
+        border-color: #e9ecef;
+    }
+
+    .step-item.disabled .step-label {
+        color: #adb5bd;
+    }
+
+    /* Cards */
+    .card { border-radius: 10px; }
+    .card-header { border-radius: 10px 10px 0 0 !important; }
+</style>
+
+@code {
+    #region Declarations
+    [Parameter]
+    public int Id { get; set; }
+    [Parameter]
+    public string UserId { get; set; }
+
+    private bool IsPhotoPreviewOpen { get; set; } = false;
+
+    private void OpenPhotoPreview()
+    {
+        if (!string.IsNullOrEmpty(Student.ImageUrl))
+        {
+            IsPhotoPreviewOpen = true;
+        }
+    }
+
+    private void ClosePhotoPreview()
+    {
+        IsPhotoPreviewOpen = false;
+    }
+
+    // Grids
+    public SfGrid<StudentAcademicDTO> StudentAcademicGrid;
+    public SfGrid<StudentSiblingDTO> StudentSiblingGrid;
+
+    public IEnumerable<ExamTypeLookup> examTypeLookupData { get; set; }
+    public IEnumerable<SecondarySubjectLookup> secondarySubjectLookupData { get; set; }
+    public IEnumerable<StudentAcademicDTO> StudentAcademic_ListData { get; set; } = new List<StudentAcademicDTO>();
+    public IEnumerable<StudentSiblingDTO> StudentSibling_ListData { get; set; } = new List<StudentSiblingDTO>();
+    public IEnumerable<CrmLeadDTO> CrmLeadData { get; set; } = new List<CrmLeadDTO>();
+
+    private int? persistedExamTypeIdAcademic;
+    private int? persistedExamYearAcademic;
+
+    private StudentDTO Student { get; set; } = new StudentDTO();
+    private StudentAddressDTO StudentAddress = new StudentAddressDTO();
+    private StudentGuardianDTO StudentGuardian = new StudentGuardianDTO();
+    private StaffDTO Staff = new StaffDTO();
+    public CrmLeadDTO CrmLead = new CrmLeadDTO();
+
+    SfDialog confirmNameAndNRICDialog;
+
+    // UI
+    private string Title { get; set; } = "Register";
+    public bool IsLoading { get; set; }
+    private bool IsCreate = true;
+    private bool IsVisibleStudent { get; set; } = true;
+    private bool Btn_EnableOnStudentAdded = true;
+    private bool IsViewMode { get; set; } = false;
+
+    // Tab
+    private int selectedTabIndex = 0;
+    private bool[] stepHasData = new bool[4]; // tracks which steps have data
+
+    private List<string> stepLabels = new List<string>
+    {
+        "Personal Details",
+        "Academic Qualifications",
+        "Emergency Contact",
+        "Siblings"
+    };
+
+    private void OnTabSelected(int newIndex)
+    {
+        if (CanAccessStep(newIndex))
+        {
+            selectedTabIndex = newIndex;
+        }
+    }
+
+    private void OnStepClicked(int index)
+    {
+        if (CanAccessStep(index))
+        {
+            selectedTabIndex = index;
+        }
+    }
+
+    private bool CanAccessStep(int index)
+    {
+        // In view mode or editing existing student, all steps are accessible
+        if (IsViewMode || Id != 0) return true;
+
+        // For new student creation, enforce sequential access
+        // Step 0 is always accessible
+        if (index == 0) return true;
+
+        // Can access a step only if all previous steps have data
+        for (int i = 0; i < index; i++)
+        {
+            if (!stepHasData[i]) return false;
+        }
+        return true;
+    }
+
+    private void RefreshStepStatus()
+    {
+        // Step 0: Personal Details � student must be saved (has Id)
+        stepHasData[0] = Student.Id != 0;
+
+        // Step 1: Academic Qualifications � has at least one record
+        stepHasData[1] = StudentAcademic_ListData != null && StudentAcademic_ListData.Any();
+
+        // Step 2: Emergency Contact � guardian saved
+        stepHasData[2] = StudentGuardian.Id != 0;
+
+        // Step 3: Siblings � has at least one record
+        stepHasData[3] = StudentSibling_ListData != null && StudentSibling_ListData.Any();
+    }
+
+    private List<object> toolbar = new List<object> {
+        "Add","Update","Cancel","Search","ExcelExport","PdfExport"
+    };
+
+    private List<object> toolbarViewOnly = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+    #endregion
+
+    #region List Declarations
+    IEnumerable<String> StateList = new List<String>()
+    {
+        "Pulau Pinang","Kedah","Perlis","Perak","Selangor","Kelantan","Terengganu",
+        "Pahang","Negeri Sembilan","Johor","Sabah","Sarawak","Labuan","Kuala Lumpur WP","Melaka"
+    };
+
+    IEnumerable<String> TitleList = new List<String>() { "Mr","Mrs","Ms" };
+    IEnumerable<String> RelationshipList = new List<String>() { "Father","Mother","Sibling","Guardian","Other" };
+    IEnumerable<String> HouseholdIncomeList = new List<String>()
+    {
+        "Below MYR 3,000","MYR 3,001 - MYR 5,000","MYR 5,001 - MYR 7,000","MYR 7,001 - MYR 10,000","Above MYR 10,000"
+    };
+    IEnumerable<String> SiblingRelationshipList = new List<String>() { "Brother","Sister" };
+
+    private class GenderDropDownList
+    {
+        public string GenderString { get; set; }
+        public string Text { get; set; }
+    }
+
+    List<GenderDropDownList> genderListData = new List<GenderDropDownList> {
+        new GenderDropDownList() { GenderString = "M", Text= "Male" },
+        new GenderDropDownList() { GenderString = "F", Text= "Female" },
+    };
+    #endregion
+
+    #region Load Data
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Id != 0) { IsCreate = false; }
+
+        // Determine view mode from the current URL
+        var uri = _navigationManager.Uri;
+        if (uri.Contains("/studentv3/view/", StringComparison.OrdinalIgnoreCase))
+        {
+            IsViewMode = true;
+        }
+
+        if (firstRender)
+        {
+            IsLoading = true;
+            StateHasChanged();
+
+            await GetCurrentAndAllUsers();
+            await GetCurrentUserDetail();
+            await LoadStudent();
+            await LoadStudentAcademic();
+            await LoadStudentGuardian();
+            await LoadStudentSiblings();
+
+            if (Id != 0) { Btn_EnableOnStudentAdded = false; }
+
+            RefreshStepStatus();
+
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadStudent()
+    {
+        var authState = await AuthenticationState;
+        if (Id != 0)
+        {
+            Title = "Update";
+            Student = await _studentRepository.Get(Id);
+            StudentAddress = await _studentAddressRepository.GetByStudentID(Id);
+        }
+        else if (authState.User.IsInRole("Student"))
+        {
+            Title = "Update Profile";
+            Student = await _studentRepository.GetByStudentVitroxEmail(currentUserEmail);
+            IsVisibleStudent = false;
+        }
+    }
+
+    private async Task LoadStudentAcademic()
+    {
+        examTypeLookupData = await _examTypeRepository.GetLookup();
+        secondarySubjectLookupData = await _secondarySubjectRepository.GetLookup();
+
+        if (Id != 0)
+        {
+            StudentAcademic_ListData = await _studentAcademicRepository.GetByStudentId(Id);
+            foreach (var item in StudentAcademic_ListData)
+            {
+                persistedExamTypeIdAcademic = item.ExamTypeId;
+                persistedExamYearAcademic = item.ExamYear;
+            }
+            if (persistedExamTypeIdAcademic != null)
+            {
+                secondarySubjectLookupData = await _secondarySubjectRepository.GetLookupExamId(persistedExamTypeIdAcademic ?? 0);
+            }
+        }
+    }
+
+    private async Task LoadStudentGuardian()
+    {
+        if (Id != 0)
+        {
+            var guardian = await _studentGuardianRepository.GetByStudentId(Id);
+            if (guardian != null && guardian.Id != 0)
+            {
+                StudentGuardian = guardian;
+            }
+        }
+    }
+
+    private async Task LoadStudentSiblings()
+    {
+        if (Id != 0)
+        {
+            StudentSibling_ListData = await _studentSiblingRepository.GetAllByStudentId(Id);
+        }
+    }
+    #endregion
+
+    #region Insert/Update Student Details
+    private async Task Upsert_StudentDetails()
+    {
+        Student.FormalName = SanitizeFormalName(Student.FormalName);
+        var nricStudent = NormalizeNric(Student.NRIC);
+
+        var existingStudent = await _studentRepository.GetByFormalNameAndNric(Student.FormalName, nricStudent);
+
+        if (Student.Id == 0)
+        {
+            if (existingStudent != null && existingStudent.Id != Student.Id)
+            {
+                await _jsRuntime.ToastrError($"A student with the same name '{Student.FormalName}' and NRIC '{Student.NRIC}' already exists.");
+                return;
+            }
+
+            Student.VitroxEmail += "@vitrox.edu.my";
+            Student = await _studentRepository.Create(Student);
+            StudentAddress.StudentId = Student.Id;
+            await _studentAddressRepository.Create(StudentAddress);
+            Id = Student.Id;
+
+            if (Id != 0) { Title = "Update"; Btn_EnableOnStudentAdded = false; }
+            await _jsRuntime.ToastrSuccess($"Added '{Student.FormalName}' to the system!");
+            RefreshStepStatus();
+            StateHasChanged();
+        }
+        else
+        {
+            Student.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            Student = await _studentRepository.Update(Student);
+            if (StudentAddress.Id == 0)
+            {
+                StudentAddress.StudentId = Student.Id;
+                await _studentAddressRepository.Create(StudentAddress);
+            }
+            else
+            {
+                await _studentAddressRepository.Update(StudentAddress);
+            }
+            await _jsRuntime.ToastrSuccess($"Updated '{Student.FormalName}' details!");
+            RefreshStepStatus();
+            StateHasChanged();
+        }
+    }
+
+    public static string SanitizeFormalName(string name)
+    {
+        return Regex.Replace(name, "[^-a-zA-Z0-9 .,']", string.Empty);
+    }
+
+    public static string NormalizeNric(string nric)
+    {
+        return nric.Replace("-", "");
+    }
+    #endregion
+
+    #region Guardian
+    private async Task Upsert_StudentGuardian()
+    {
+        if (StudentGuardian.Id == 0)
+        {
+            StudentGuardian.StudentId = Student.Id;
+            StudentGuardian.CreatedByUserId = currentUserId;
+            StudentGuardian = await _studentGuardianRepository.Create(StudentGuardian);
+            await _jsRuntime.ToastrSuccess("Emergency contact saved!");
+        }
+        else
+        {
+            StudentGuardian = await _studentGuardianRepository.Update(StudentGuardian);
+            await _jsRuntime.ToastrSuccess("Emergency contact updated!");
+        }
+        RefreshStepStatus();
+        StateHasChanged();
+    }
+    #endregion
+
+    #region Student Academic Grid Events
+    SfDialog confirmDeleteDialogAcademic;
+    public object selectedRowDataAcademic;
+    public int? selectedRowIdAcademic;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosedAcademic() { enableDeleteConfirmation = true; }
+
+    private async void ConfirmDeleteDialogOkClickAcademic()
+    {
+        _studentAcademicRepository.Delete((int)selectedRowIdAcademic);
+        await confirmDeleteDialogAcademic.HideAsync();
+        await LoadStudentAcademic();
+        RefreshStepStatus();
+        StudentAcademicGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClickAcademic()
+    {
+        await confirmDeleteDialogAcademic.HideAsync();
+    }
+
+    public async void ToolbarBtnClickHandlerAcademic(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+            await StudentAcademicGrid.ExportToExcelAsync();
+        else if (args.Item.Id.Contains("_pdfexport"))
+            await StudentAcademicGrid.ExportToPdfAsync();
+    }
+
+    public async void ActionBeginHandlerAcademic(ActionEventArgs<StudentAcademicDTO> args)
+    {
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;
+            selectedRowIdAcademic = args.Data.Id;
+            await confirmDeleteDialogAcademic.ShowAsync();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Add))
+        {
+            if (persistedExamTypeIdAcademic.HasValue) args.Data.ExamTypeId = persistedExamTypeIdAcademic.Value;
+            if (persistedExamYearAcademic.HasValue) args.Data.ExamYear = persistedExamYearAcademic.Value;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                args.Data.CreatedByUserId = currentUserId;
+                args.Data.StudentId = Student.Id;
+                await _studentAcademicRepository.Create(args.Data);
+                if (!persistedExamTypeIdAcademic.HasValue && args.Data.ExamTypeId != 0) persistedExamTypeIdAcademic = args.Data.ExamTypeId;
+                if (!persistedExamYearAcademic.HasValue && args.Data.ExamYear.HasValue) persistedExamYearAcademic = args.Data.ExamYear;
+            }
+            else if (args.Action == "Edit")
+            {
+                args.Data.UpdatedByUserId = currentUserId;
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                await _studentAcademicRepository.Update(args.Data);
+                if (args.Data.ExamTypeId != 0) persistedExamTypeIdAcademic = args.Data.ExamTypeId;
+                if (args.Data.ExamYear.HasValue) persistedExamYearAcademic = args.Data.ExamYear;
+            }
+        }
+    }
+
+    public async void ActionCompleteHandlerAcademic(ActionEventArgs<StudentAcademicDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) && args.Action == "Add")
+        {
+            await LoadStudentAcademic();
+            RefreshStepStatus();
+            StudentAcademicGrid?.Refresh();
+        }
+    }
+    #endregion
+
+    #region Sibling Grid Events
+    SfDialog confirmDeleteDialogSibling;
+    public object selectedRowDataSibling;
+    public int? selectedRowIdSibling;
+
+    public void ConfirmDeleteDialogClosedSibling() { enableDeleteConfirmation = true; }
+
+    private async void ConfirmDeleteDialogOkClickSibling()
+    {
+        _studentSiblingRepository.Delete((int)selectedRowIdSibling);
+        await confirmDeleteDialogSibling.HideAsync();
+        await LoadStudentSiblings();
+        RefreshStepStatus();
+        StudentSiblingGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClickSibling()
+    {
+        await confirmDeleteDialogSibling.HideAsync();
+    }
+
+    public async void ToolbarBtnClickHandlerSibling(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+            await StudentSiblingGrid.ExportToExcelAsync();
+        else if (args.Item.Id.Contains("_pdfexport"))
+            await StudentSiblingGrid.ExportToPdfAsync();
+    }
+
+    public async void ActionBeginHandlerSibling(ActionEventArgs<StudentSiblingDTO> args)
+    {
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;
+            selectedRowIdSibling = args.Data.Id;
+            await confirmDeleteDialogSibling.ShowAsync();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                args.Data.CreatedByUserId = currentUserId;
+                args.Data.StudentId = Student.Id;
+                await _studentSiblingRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                args.Data.UpdatedByUserId = currentUserId;
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                await _studentSiblingRepository.Update(args.Data);
+            }
+        }
+    }
+
+    public async void ActionCompleteHandlerSibling(ActionEventArgs<StudentSiblingDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) && args.Action == "Add")
+        {
+            await LoadStudentSiblings();
+            RefreshStepStatus();
+            StudentSiblingGrid?.Refresh();
+        }
+    }
+    #endregion
+
+    #region AUTOFILL
+    bool enableConfirmation = true;
+
+    public void ConfirmDialogClosed() { enableConfirmation = true; }
+
+    public async void ConfirmOkClick()
+    {
+        await confirmNameAndNRICDialog.HideAsync();
+        if (Student.CrmLeadId != null)
+        {
+            CrmLead = await _crmLeadRepository.Get(Student.CrmLeadId.Value);
+            Student.FormalName = CrmLead.FormalName;
+            Student.Mobile = CrmLead.Mobile;
+            Student.PersonalEmail = CrmLead.Email;
+            Student.DOB = CrmLead.DOB;
+            Student.Gender = CrmLead.Gender;
+        }
+    }
+
+    public async void ConfirmCancelClick()
+    {
+        await confirmNameAndNRICDialog.HideAsync();
+    }
+    #endregion
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        if (user.IsInRole("Student")) { UserId = ""; }
+    }
+
+    private async Task GetCurrentUserDetail()
+    {
+        Staff = await _staffRepository.GetStaffByCurrentUserId(currentUserId);
+    }
+    #endregion
+}

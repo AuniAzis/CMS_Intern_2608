@@ -1,0 +1,1080 @@
+@page "/finance/studentfinance"
+
+@inject IJSRuntime _jsRuntime
+@inject IStudentScholarshipRepository _studentScholarshipRepository
+@inject IScholarshipTypeRepository _scholarshipTypeRepository
+@inject IStudentRepository _studentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IIntakeRepository _intakeRepository
+@inject IProgrammePlanRepository _programmePlanRepository
+@inject ISemesterRepository _semesterRepository
+
+@inject NavigationManager _navigationManager
+@using System.Linq
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Finance, Registry, SystemAdmin")]
+
+<h3>Student Finance Summary</h3>
+<p class="text-muted">View student details with tuition fees, scholarships, and total calculations</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1800px">
+        <div class="row g-2 align-items-end mb-3">
+            <div class="col-md-2">
+                <SfTextBox Placeholder="Search by Student Name" FloatLabelType="@FloatLabelType.Auto"
+                           @bind-Value="@filterStudentName">
+                </SfTextBox>
+            </div>
+            <div class="col-md-2">
+                <SfTextBox Placeholder="Search by Student No." FloatLabelType="@FloatLabelType.Auto"
+                           @bind-Value="@filterStudentNumber">
+                </SfTextBox>
+            </div>
+            <div class="col-md-2">
+                <SfDropDownList Placeholder="Filter by Programme" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@filterProgrammeId" ID="ProgrammeId"
+                                DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                PopupWidth="auto"
+                                TValue="int?">
+                    <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2">
+                <SfDropDownList Placeholder="Filter by Intake" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@filterIntakeId" ID="IntakeId"
+                                DataSource="intakeLookupData" TItem="IntakeLookup"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="IntakeId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2">
+                <SfDropDownList Placeholder="Filter by Status" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@filterStatus"
+                                DataSource="StatusList" TItem="string"
+                                AllowFiltering="true"
+                                TValue="string">
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2">
+                <SfButton Content="Filter" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="OnFilter"></SfButton>
+                <SfButton Content="Reset" CssClass="e-secondary" IconCss="e-icons e-filter-clear" @onclick="OnFilterReset"></SfButton>
+            </div>
+        </div>
+
+        <SfGrid @ref="SfTableGrid" Width="100%" AllowTextWrap="true" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                DataSource="filteredData" Toolbar="@toolbar" AllowPaging="true">
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            <GridPageSettings PageSize="20"></GridPageSettings>
+            <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Content"></GridTextWrapSettings>
+
+            <GridAggregates>
+                <GridAggregate>
+                    <GridAggregateColumns>
+                        <GridAggregateColumn Field="@nameof(StudentFinanceSummaryDTO.TuitionFeeAmount)" Type="AggregateType.Sum" Format="N2">
+                            <FooterTemplate>
+                                @{
+                                    var aggregate = (context as AggregateTemplateContext);
+                                    <span>Total: RM @aggregate.Sum</span>
+                                }
+                            </FooterTemplate>
+                        </GridAggregateColumn>
+                        <GridAggregateColumn Field="@nameof(StudentFinanceSummaryDTO.ScholarshipAmount)" Type="AggregateType.Sum" Format="N2">
+                            <FooterTemplate>
+                                @{
+                                    var aggregate = (context as AggregateTemplateContext);
+                                    <span>Total: RM @aggregate.Sum</span>
+                                }
+                            </FooterTemplate>
+                        </GridAggregateColumn>
+                        <GridAggregateColumn Field="@nameof(StudentFinanceSummaryDTO.TotalTuitionFee)" Type="AggregateType.Sum" Format="N2">
+                            <FooterTemplate>
+                                @{
+                                    var aggregate = (context as AggregateTemplateContext);
+                                    <span>Total: RM @aggregate.Sum</span>
+                                }
+                            </FooterTemplate>
+                        </GridAggregateColumn>
+                    </GridAggregateColumns>
+                </GridAggregate>
+            </GridAggregates>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler" 
+                        CommandClicked="OnCommandClicked"
+                        TValue="StudentFinanceSummaryDTO"></GridEvents>
+
+            <GridColumns>
+                <GridColumn HeaderText="Student No." Field="@nameof(StudentFinanceSummaryDTO.StudentNumber)" Width="8%" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Student Name" Field="@nameof(StudentFinanceSummaryDTO.StudentName)" Width="12%" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Intake" Field="@nameof(StudentFinanceSummaryDTO.IntakeName)" Width="7%" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Programme" Field="@nameof(StudentFinanceSummaryDTO.ProgrammeCode)" Width="7%" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Status" Field="@nameof(StudentFinanceSummaryDTO.EnrollmentStatus)" Width="6%" FilterSettings="FilterSettings">
+                    <Template>
+                        @{
+                            var data = context as StudentFinanceSummaryDTO;
+                            var badgeClass = GetStatusBadgeClass(data.EnrollmentStatus);
+                        }
+                        <span class="@badgeClass">@(data.EnrollmentStatus ?? "N/A")</span>
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Tuition Fee (RM)" Field="@nameof(StudentFinanceSummaryDTO.TuitionFeeAmount)" Width="9%" Format="N2" TextAlign="TextAlign.Right" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Academic Points" Field="@nameof(StudentFinanceSummaryDTO.AcademicPoints)" Width="9%" Format="N2" TextAlign="TextAlign.Right" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Entitled Scholarships" Field="@nameof(StudentFinanceSummaryDTO.EntitledScholarships)" Width="12%" FilterSettings="FilterSettings">
+                    <Template>
+                        @{
+                            var data = context as StudentFinanceSummaryDTO;
+                            if (!string.IsNullOrEmpty(data.EntitledScholarships))
+                            {
+                                <span class="badge bg-success">@data.EntitledScholarships</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">None</span>
+                            }
+                        }
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Scholarship (RM)" Field="@nameof(StudentFinanceSummaryDTO.ScholarshipAmount)" Width="9%" Format="N2" TextAlign="TextAlign.Right" FilterSettings="FilterSettings">
+                    <Template>
+                        @{
+
+                            var data = context as StudentFinanceSummaryDTO;
+                            if (data.ScholarshipAmount > 0)
+                            {
+                                <span class="text-success fw-bold">-@data.ScholarshipAmount.ToString("N2")</span>
+                            }
+                            else
+                            {
+                                <span>0.00</span>
+                            }
+                        }
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Total Fee (RM)" Field="@nameof(StudentFinanceSummaryDTO.TotalTuitionFee)" Width="9%" Format="N2" TextAlign="TextAlign.Right" FilterSettings="FilterSettings">
+                    <Template>
+                        @{
+
+                            var data = context as StudentFinanceSummaryDTO;
+                        }
+                        <span class="fw-bold">@data.TotalTuitionFee.ToString("N2")</span>
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Actions" Width="12%">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Scholarship", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Fees", IconCss = "e-icons e-description", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<!-- Edit Student Scholarship Dialog -->
+<SfDialog @ref="EditDialog" Width="700px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>
+            <span class="e-icons e-edit me-2"></span> Manage Scholarships - @selectedStudent?.StudentName (@selectedStudent?.StudentNumber)
+        </Header>
+        <Content>
+            @if (selectedStudent != null)
+            {
+                <div class="mb-3">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <strong>Programme:</strong> @selectedStudent.ProgrammeName
+                        </div>
+                        <div class="col-md-6">
+                            <strong>Tuition Fee:</strong> RM @selectedStudent.TuitionFeeAmount.ToString("N2")
+                        </div>
+                    </div>
+                </div>
+
+                <hr />
+
+                <h6>Current Scholarships</h6>
+                @if (studentScholarships.Any())
+                {
+                    <table class="table table-sm table-bordered">
+                        <thead>
+                            <tr>
+                                <th>Scholarship</th>
+                                <th>Type</th>
+                                <th>Value</th>
+                                <th>Academic Pts</th>
+                                <th>Active</th>
+                                <th>Active Semesters</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var scholarship in studentScholarships)
+                            {
+                                <tr>
+                                    <td>
+                                        @scholarship.ScholarshipName
+                                        @if (scholarship.IsGpaBased)
+                                        {
+                                            <span class="badge bg-info ms-1" title="Min GPA: @(scholarship.MinimumGpa?.ToString("N2") ?? "N/A")">GPA</span>
+                                        }
+                                    </td>
+                                    <td>@scholarship.DiscountType</td>
+                                    <td>
+                                        @scholarship.EffectiveDiscountDisplay
+                                        @if (scholarship.DiscountType == "FixedAmount")
+                                        {
+                                            <span class="badge bg-info text-dark ms-1"
+                                                  title="@(scholarship.FixedAmountDistribution == "OneTime" ? "Deducted one time starting from the first semester" : "Divided equally across all semesters")">
+                                                @scholarship.FixedAmountDistributionDisplay
+                                            </span>
+                                        }
+                                    </td>
+                                    <td>@(scholarship.AcademicPoints?.ToString("N2") ?? "-")</td>
+                                    <td>
+                                        @if (scholarship.IsActive)
+                                        {
+                                            <span class="badge bg-success">Yes</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-secondary">No</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (scholarship.IsGpaBased && !string.IsNullOrEmpty(scholarship.ActiveSemesters))
+                                        {
+                                            @foreach (var sem in scholarship.ActiveSemesters.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                                            {
+                                                <span class="badge bg-primary me-1">Sem @sem</span>
+                                            }
+                                        }
+                                        else if (scholarship.IsGpaBased)
+                                        {
+                                            <span class="text-muted fst-italic">All semesters</span>
+                                        }
+                                        else if (scholarship.DiscountType == "FixedAmount" && scholarship.FixedAmountDistribution == "OneTime" && !string.IsNullOrEmpty(scholarship.OneTimeDeductionSemesters))
+                                        {
+                                            @foreach (var sem in scholarship.OneTimeDeductionSemesters.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                                            {
+                                                <span class="badge bg-success me-1" title="Full amount deducted this semester">Sem @sem</span>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">-</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        <button class="btn btn-sm btn-outline-primary" @onclick="() => EditScholarship(scholarship)">
+                                            <span class="oi oi-pencil"></span>
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteScholarship(scholarship.Id)">
+                                            <span class="oi oi-trash"></span>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                else
+                {
+                    <p class="text-muted">No scholarships assigned to this student.</p>
+                }
+
+                <hr />
+
+                <h6>@(editingScholarship.Id > 0 ? "Edit Scholarship" : "Add New Scholarship")</h6>
+                <EditForm Model="editingScholarship" OnValidSubmit="SaveScholarship">
+                    <DataAnnotationsValidator />
+
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Scholarship Type" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@editingScholarship.ScholarshipTypeId"
+                                            DataSource="scholarshipTypeLookupData" TItem="ScholarshipTypeLookup"
+                                            AllowFiltering="true"
+                                            TValue="int">
+                                <DropDownListFieldSettings Text="DisplayName" Value="ScholarshipTypeId">
+                                </DropDownListFieldSettings>
+                                <DropDownListEvents TItem="ScholarshipTypeLookup" TValue="int" ValueChange="OnScholarshipTypeChange"></DropDownListEvents>
+                            </SfDropDownList>
+                            <ValidationMessage For="() => editingScholarship.ScholarshipTypeId"></ValidationMessage>
+                        </div>
+                        <div class="col-md-6">
+                            <SfNumericTextBox Placeholder="@DiscountValuePlaceholder" FloatLabelType="@FloatLabelType.Auto"
+                                              @bind-Value="@editingScholarship.DiscountValue"
+                                              Format="N2"
+                                              Min="0"
+                                              Max="@DiscountMaxValue"
+                                              ShowSpinButton="false">
+                            </SfNumericTextBox>
+                            <small class="text-muted">@DiscountHelpText</small>
+                        </div>
+                    </div>
+
+                    @if (editingScholarship.DiscountType == "FixedAmount")
+                    {
+                        <div class="row mb-3">
+                            <div class="col-md-12">
+                                <label class="form-label fw-bold">Deduction Method</label>
+                                <div class="d-flex align-items-center gap-4">
+                                    <SfRadioButton Label="Divide equally each semester" Name="fixedAmountDistribution" Value="DivideEqually" @bind-Checked="@editingScholarship.FixedAmountDistribution"></SfRadioButton>
+                                    <SfRadioButton Label="Deduct one time" Name="fixedAmountDistribution" Value="OneTime" @bind-Checked="@editingScholarship.FixedAmountDistribution"></SfRadioButton>
+                                </div>
+                                <small class="text-muted">
+                                    @(editingScholarship.FixedAmountDistribution == "OneTime"
+                                        ? "By default, the full amount is deducted starting from the first semester, with any balance carrying into the following semesters. Optionally, pick specific semesters below to instead deduct the full amount in EACH of them."
+                                        : "The amount is split evenly across all semesters of the programme plan.")
+                                </small>
+                            </div>
+                        </div>
+                    }
+
+                    @if (editingScholarship.DiscountType == "FixedAmount" && editingScholarship.FixedAmountDistribution == "OneTime" && programmePlanSemesters > 0)
+                    {
+                        <div class="row mb-3">
+                            <div class="col-md-12">
+                                <label class="form-label fw-bold">
+                                    <span class="oi oi-spreadsheet me-1"></span> Semesters to Deduct (optional)
+                                </label>
+                                <div class="mb-2">
+                                    <small class="text-info">
+                                        <span class="oi oi-info me-1"></span>
+                                        The full RM @editingScholarship.DiscountValue.ToString("N2") is deducted in EACH semester selected below.
+                                        Leave none selected to use the default (deduct starting from the first semester, carrying any balance forward).
+                                    </small>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    @for (int i = 1; i <= programmePlanSemesters; i++)
+                                    {
+                                        var semNum = i;
+                                        var isChecked = oneTimeDeductionToggles.ContainsKey(semNum) && oneTimeDeductionToggles[semNum];
+                                        <div class="border rounded p-2 text-center" style="min-width: 110px; cursor: pointer; @(isChecked ? "background-color: #d4edda; border-color: #28a745 !important;" : "background-color: #f8f9fa;")"
+                                             @onclick="() => ToggleOneTimeDeductionSemester(semNum)">
+                                            <div class="fw-bold" style="font-size: 0.85rem;">@GetSemesterSequenceLabel(semNum)</div>
+                                            @if (isChecked)
+                                            {
+                                                <span class="badge bg-success mt-1">Deduct RM @editingScholarship.DiscountValue.ToString("N2")</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-secondary mt-1">Skip</span>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                                <div class="mt-2">
+                                    <button type="button" class="btn btn-sm btn-outline-success me-1" @onclick="SelectAllOneTimeDeductionSemesters">Select All</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="DeselectAllOneTimeDeductionSemesters">Deselect All</button>
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <SfNumericTextBox Placeholder="Academic Points (optional)" FloatLabelType="@FloatLabelType.Auto"
+                                              @bind-Value="@editingScholarship.AcademicPoints"
+                                              Format="N2"
+                                              Min="0"
+                                              ShowSpinButton="false">
+                            </SfNumericTextBox>
+                        </div>
+                        <div class="col-md-6 d-flex align-items-end">
+                            <SfCheckBox Label="Active" @bind-Checked="@editingScholarship.IsActive"></SfCheckBox>
+                        </div>
+                    </div>
+
+                    @if (editingScholarshipIsGpaBased && programmePlanSemesters > 0)
+                    {
+                        <div class="row mb-3">
+                            <div class="col-md-12">
+                                <label class="form-label fw-bold">
+                                    <span class="oi oi-spreadsheet me-1"></span> Active Semesters
+                                    <small class="text-muted fw-normal ms-2">(Based on programme plan: @programmePlanSemesters semesters)</small>
+                                </label>
+                                @if (editingScholarship.MinimumGpa.HasValue)
+                                {
+                                    <div class="mb-2">
+                                        <small class="text-info"><span class="oi oi-info me-1"></span>Min. GPA required: <strong>@editingScholarship.MinimumGpa.Value.ToString("N2")</strong> � Toggle semesters based on student's GPA result</small>
+                                    </div>
+                                }
+                                <div class="d-flex flex-wrap gap-2">
+                                    @for (int i = 1; i <= programmePlanSemesters; i++)
+                                    {
+                                        var semNum = i;
+                                        var isChecked = semesterToggles.ContainsKey(semNum) && semesterToggles[semNum];
+                                        <div class="border rounded p-2 text-center" style="min-width: 100px; cursor: pointer; @(isChecked ? "background-color: #d4edda; border-color: #28a745 !important;" : "background-color: #f8f9fa;")"
+                                             @onclick="() => ToggleSemester(semNum)">
+                                            <div class="fw-bold" style="font-size: 0.85rem;">Semester @semNum</div>
+                                            @if (isChecked)
+                                            {
+                                                <span class="badge bg-success mt-1">Active</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-secondary mt-1">Inactive</span>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                                <div class="mt-2">
+                                    <button type="button" class="btn btn-sm btn-outline-success me-1" @onclick="SelectAllSemesters">Select All</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="DeselectAllSemesters">Deselect All</button>
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    <div class="row mb-3">
+                        <div class="col-md-12">
+                            <SfTextBox Placeholder="Remarks (optional)" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@editingScholarship.Remarks"
+                                       Multiline="true">
+                            </SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-primary">
+                            @(editingScholarship.Id > 0 ? "Update" : "Add") Scholarship
+                        </button>
+                        @if (editingScholarship.Id > 0)
+                        {
+                            <button type="button" class="btn btn-secondary" @onclick="ResetScholarshipForm">Cancel Edit</button>
+                        }
+                    </div>
+                </EditForm>
+            }
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@CloseDialog" Content="Close"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<!-- Delete Confirmation Dialog -->
+<SfDialog @ref="DeleteConfirmDialog" Width="350px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>Confirm Delete</Header>
+        <Content>Are you sure you want to remove this scholarship from the student?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDelete" Content="Delete" IsPrimary="true" CssClass="e-danger"></DialogButton>
+        <DialogButton OnClick="@CancelDelete" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; } = false;
+
+    private SfGrid<StudentFinanceSummaryDTO>? SfTableGrid { get; set; }
+    private SfDialog? EditDialog { get; set; }
+    private SfDialog? DeleteConfirmDialog { get; set; }
+
+    public IEnumerable<ProgrammeLookup> programmeLookupData { get; set; } = new List<ProgrammeLookup>();
+    public IEnumerable<IntakeLookup> intakeLookupData { get; set; } = new List<IntakeLookup>();
+    public IEnumerable<ScholarshipTypeLookup> scholarshipTypeLookupData { get; set; } = new List<ScholarshipTypeLookup>();
+    public IEnumerable<StudentFinanceSummaryDTO> tableData { get; set; } = new List<StudentFinanceSummaryDTO>();
+    public IEnumerable<StudentFinanceSummaryDTO> filteredData { get; set; } = new List<StudentFinanceSummaryDTO>();
+    public List<StudentScholarshipDTO> studentScholarships { get; set; } = new List<StudentScholarshipDTO>();
+
+    private StudentFinanceSummaryDTO? selectedStudent { get; set; }
+    private StudentScholarshipDTO editingScholarship { get; set; } = new StudentScholarshipDTO();
+    private int? deleteScholarshipId { get; set; }
+
+    private int? filterProgrammeId { get; set; }
+    private int? filterIntakeId { get; set; }
+    private string? filterStatus { get; set; } = "Active";
+    private string? filterStudentName { get; set; } = string.Empty;
+    private string? filterStudentNumber { get; set; } = string.Empty;
+
+    private List<string> StatusList = new List<string> { "Active", "Pending", "Graduated", "Withdraw", "Deferment", "Terminated", "Academic Leave" };
+
+    private List<object> toolbar = new List<object> { "ExcelExport", "PdfExport", "Search" };
+
+    FilterSettings FilterSettings = new FilterSettings { Operator = Syncfusion.Blazor.Operator.Contains };
+
+    // Dynamic placeholders based on discount type
+    private string DiscountValuePlaceholder => editingScholarship.DiscountType == "Percentage" 
+        ? "Discount (%)" 
+        : "Discount Amount (RM)";
+
+    private string DiscountHelpText => editingScholarship.DiscountType == "Percentage" 
+        ? "Enter percentage (0-100)" 
+        : "Enter fixed amount in RM";
+
+    private decimal DiscountMaxValue => editingScholarship.DiscountType == "Percentage" ? 100 : decimal.MaxValue;
+
+    // GPA-based semester toggle state
+    private bool editingScholarshipIsGpaBased { get; set; }
+    private int programmePlanSemesters { get; set; }
+    private Dictionary<int, bool> semesterToggles { get; set; } = new Dictionary<int, bool>();
+
+    // One-time fixed-amount deduction semester picker state
+    private Dictionary<int, bool> oneTimeDeductionToggles { get; set; } = new Dictionary<int, bool>();
+    private Dictionary<int, string> semesterSequenceNames { get; set; } = new Dictionary<int, string>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        await GetCurrentUser();
+        programmeLookupData = await _programmeRepository.GetLookup_IsActive();
+        intakeLookupData = await _intakeRepository.GetLookup();
+        scholarshipTypeLookupData = await _scholarshipTypeRepository.GetLookup();
+        await LoadMainData();
+
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        tableData = await _studentScholarshipRepository.GetStudentFinanceSummary();
+        // Reapply filters after loading data
+        await ApplyFilters();
+    }
+
+    private async Task OnFilter()
+    {
+        await ApplyFilters();
+    }
+
+    private async Task ApplyFilters()
+    {
+        filteredData = tableData;
+
+        // Filter by Student Name (case-insensitive, contains)
+        if (!string.IsNullOrWhiteSpace(filterStudentName))
+        {
+            filteredData = filteredData.Where(x => x.StudentName != null && 
+                x.StudentName.Contains(filterStudentName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Filter by Student Number (case-insensitive, contains)
+        if (!string.IsNullOrWhiteSpace(filterStudentNumber))
+        {
+            filteredData = filteredData.Where(x => x.StudentNumber != null && 
+                x.StudentNumber.Contains(filterStudentNumber, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (filterProgrammeId.HasValue && filterProgrammeId.Value > 0)
+        {
+            filteredData = filteredData.Where(t => t.ProgrammeId == filterProgrammeId.Value);
+        }
+
+        if (filterIntakeId.HasValue && filterIntakeId.Value > 0)
+        {
+            filteredData = filteredData.Where(t => t.IntakeId == filterIntakeId.Value);
+        }
+
+        if (!string.IsNullOrEmpty(filterStatus))
+        {
+            filteredData = filteredData.Where(t => t.EnrollmentStatus == filterStatus);
+        }
+
+        SfTableGrid?.Refresh();
+    }
+
+    private async Task OnFilterReset()
+    {
+        filterProgrammeId = null;
+        filterIntakeId = null;
+        filterStatus = null;
+        filterStudentName = string.Empty;
+        filterStudentNumber = string.Empty;
+        filteredData = tableData;
+        SfTableGrid?.Refresh();
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<StudentFinanceSummaryDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "Scholarship")
+        {
+            selectedStudent = args.RowData;
+            await LoadStudentScholarships();
+            await LoadProgrammePlanSemesters();
+            ResetScholarshipForm();
+            await EditDialog.ShowAsync();
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "Fees")
+        {
+            _navigationManager.NavigateTo($"/finance/studentsemesterfee/{args.RowData.StudentId}");
+        }
+    }
+
+    private async Task LoadStudentScholarships()
+    {
+        if (selectedStudent != null)
+        {
+            var scholarships = await _studentScholarshipRepository.GetByStudentId(selectedStudent.StudentId);
+            studentScholarships = scholarships.ToList();
+        }
+    }
+
+    private void OnScholarshipTypeChange(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int, ScholarshipTypeLookup> args)
+    {
+        if (args.ItemData != null)
+        {
+            editingScholarship.DiscountType = args.ItemData.DiscountType;
+            editingScholarshipIsGpaBased = args.ItemData.IsGpaBased;
+            editingScholarship.IsGpaBased = args.ItemData.IsGpaBased;
+            editingScholarship.MinimumGpa = args.ItemData.MinimumGpa;
+            // Reset value if switching to percentage and value > 100
+            if (args.ItemData.DiscountType == "Percentage" && editingScholarship.DiscountValue > 100)
+            {
+                editingScholarship.DiscountValue = 100;
+            }
+            // Default deduction method for fixed-amount scholarships
+            if (args.ItemData.DiscountType == "FixedAmount")
+            {
+                editingScholarship.FixedAmountDistribution ??= "DivideEqually";
+                if (programmePlanSemesters > 0)
+                {
+                    InitOneTimeDeductionToggles(editingScholarship.OneTimeDeductionSemesters);
+                }
+            }
+            else
+            {
+                editingScholarship.FixedAmountDistribution = null;
+                editingScholarship.OneTimeDeductionSemesters = null;
+                oneTimeDeductionToggles = new Dictionary<int, bool>();
+            }
+            // Initialize semester toggles if GPA-based
+            if (editingScholarshipIsGpaBased && programmePlanSemesters > 0)
+            {
+                InitSemesterToggles(null);
+            }
+        }
+        StateHasChanged();
+    }
+
+    private async void EditScholarship(StudentScholarshipDTO scholarship)
+    {
+        editingScholarship = new StudentScholarshipDTO
+        {
+            Id = scholarship.Id,
+            StudentId = scholarship.StudentId,
+            ScholarshipTypeId = scholarship.ScholarshipTypeId,
+            DiscountType = scholarship.DiscountType,
+            DiscountValue = scholarship.DiscountValue,
+            AcademicPoints = scholarship.AcademicPoints,
+            OverrideDiscountValue = scholarship.OverrideDiscountValue,
+            Remarks = scholarship.Remarks,
+            ActiveSemesters = scholarship.ActiveSemesters,
+            FixedAmountDistribution = scholarship.DiscountType == "FixedAmount"
+                ? (scholarship.FixedAmountDistribution ?? "DivideEqually")
+                : scholarship.FixedAmountDistribution,
+            OneTimeDeductionSemesters = scholarship.OneTimeDeductionSemesters,
+            IsGpaBased = scholarship.IsGpaBased,
+            MinimumGpa = scholarship.MinimumGpa,
+            IsActive = scholarship.IsActive
+        };
+        editingScholarshipIsGpaBased = scholarship.IsGpaBased;
+
+        // Load programme plan semesters if not loaded yet
+        if (programmePlanSemesters == 0)
+        {
+            await LoadProgrammePlanSemesters();
+        }
+
+        if (editingScholarshipIsGpaBased && programmePlanSemesters > 0)
+        {
+            InitSemesterToggles(scholarship.ActiveSemesters);
+        }
+
+        if (editingScholarship.DiscountType == "FixedAmount" && programmePlanSemesters > 0)
+        {
+            InitOneTimeDeductionToggles(scholarship.OneTimeDeductionSemesters);
+        }
+
+        StateHasChanged();
+    }
+
+    private void ResetScholarshipForm()
+    {
+        editingScholarship = new StudentScholarshipDTO
+        {
+            StudentId = selectedStudent?.StudentId ?? 0,
+            IsActive = true,
+            DiscountType = "Percentage"
+        };
+        editingScholarshipIsGpaBased = false;
+        semesterToggles = new Dictionary<int, bool>();
+        oneTimeDeductionToggles = new Dictionary<int, bool>();
+    }
+
+    private async Task SaveScholarship()
+    {
+        if (editingScholarship.ScholarshipTypeId <= 0)
+        {
+            await _jsRuntime.ToastrError("Please select a scholarship type.");
+            return;
+        }
+
+        if (editingScholarship.DiscountValue <= 0)
+        {
+            await _jsRuntime.ToastrError("Please enter a valid discount value.");
+            return;
+        }
+
+        // Validate percentage
+        if (editingScholarship.DiscountType == "Percentage" && editingScholarship.DiscountValue > 100)
+        {
+            await _jsRuntime.ToastrError("Percentage cannot exceed 100%.");
+            return;
+        }
+
+        // Build ActiveSemesters string from toggles for GPA-based scholarships
+        if (editingScholarshipIsGpaBased && programmePlanSemesters > 0)
+        {
+            var activeSems = semesterToggles.Where(kv => kv.Value).Select(kv => kv.Key).OrderBy(k => k);
+            editingScholarship.ActiveSemesters = activeSems.Any() ? string.Join(",", activeSems) : null;
+        }
+        else
+        {
+            editingScholarship.ActiveSemesters = null;
+        }
+
+        // Normalize deduction method: only meaningful for fixed-amount scholarships
+        if (editingScholarship.DiscountType == "FixedAmount")
+        {
+            if (string.IsNullOrEmpty(editingScholarship.FixedAmountDistribution))
+            {
+                editingScholarship.FixedAmountDistribution = "DivideEqually";
+            }
+        }
+        else
+        {
+            editingScholarship.FixedAmountDistribution = null;
+        }
+
+        // Build OneTimeDeductionSemesters string from toggles - only meaningful for FixedAmount + OneTime.
+        // Left empty (null), the finance calculation falls back to the legacy carry-forward behavior.
+        if (editingScholarship.DiscountType == "FixedAmount" && editingScholarship.FixedAmountDistribution == "OneTime" && programmePlanSemesters > 0)
+        {
+            var selectedSems = oneTimeDeductionToggles.Where(kv => kv.Value).Select(kv => kv.Key).OrderBy(k => k);
+            editingScholarship.OneTimeDeductionSemesters = selectedSems.Any() ? string.Join(",", selectedSems) : null;
+        }
+        else
+        {
+            editingScholarship.OneTimeDeductionSemesters = null;
+        }
+
+        editingScholarship.StudentId = selectedStudent.StudentId;
+
+        if (editingScholarship.Id > 0)
+        {
+            // Update
+            editingScholarship.UpdatedByUserId = currentUserId;
+            await _studentScholarshipRepository.Update(editingScholarship);
+            await _jsRuntime.ToastrSuccess("Scholarship updated successfully.");
+        }
+        else
+        {
+            // Create
+            editingScholarship.CreatedByUserId = currentUserId;
+            await _studentScholarshipRepository.Create(editingScholarship);
+            await _jsRuntime.ToastrSuccess("Scholarship added successfully.");
+        }
+
+        await LoadStudentScholarships();
+        ResetScholarshipForm();
+        await LoadMainData();
+        StateHasChanged();
+    }
+
+    private async Task DeleteScholarship(int id)
+    {
+        deleteScholarshipId = id;
+        await DeleteConfirmDialog.ShowAsync();
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (deleteScholarshipId.HasValue)
+        {
+            await _studentScholarshipRepository.Delete(deleteScholarshipId.Value);
+            await _jsRuntime.ToastrSuccess("Scholarship removed successfully.");
+            await LoadStudentScholarships();
+            await LoadMainData();
+            StateHasChanged();
+        }
+        await DeleteConfirmDialog.HideAsync();
+    }
+
+    private async Task CancelDelete()
+    {
+        deleteScholarshipId = null;
+        await DeleteConfirmDialog.HideAsync();
+    }
+
+    private async Task CloseDialog()
+    {
+        await EditDialog.HideAsync();
+    }
+
+    private string GetStatusBadgeClass(string status)
+    {
+        return status switch
+        {
+            "Active" => "badge bg-success",
+            "Pending" => "badge bg-warning",
+            "Graduated" => "badge bg-primary",
+            "Withdraw" => "badge bg-danger",
+            "Deferment" => "badge bg-secondary",
+            "Academic Leave" => "badge bg-info",
+            "Terminated" => "badge bg-danger",
+            _ => "badge bg-secondary"
+        };
+    }
+
+    #region GPA-BASED SEMESTER TOGGLES
+
+    private async Task LoadProgrammePlanSemesters()
+    {
+        programmePlanSemesters = 0;
+        semesterSequenceNames = new Dictionary<int, string>();
+        if (selectedStudent?.ProgrammeId == null || selectedStudent?.IntakeId == null) return;
+
+        try
+        {
+            var planItems = await _programmePlanRepository.GetByProgrammeAndIntake(
+                selectedStudent.ProgrammeId.Value, selectedStudent.IntakeId.Value);
+            var items = planItems.ToList();
+            if (items.Any())
+            {
+                programmePlanSemesters = items.Max(p => p.SemSeq);
+            }
+            else
+            {
+                // Fallback: derive from programme duration
+                var programme = programmeLookupData.FirstOrDefault(p => p.ProgrammeId == selectedStudent.ProgrammeId.Value);
+                if (programme?.Duration != null && programme.Duration > 0)
+                {
+                    int fullYears = (int)Math.Floor(programme.Duration.Value);
+                    double remainder = programme.Duration.Value - fullYears;
+                    programmePlanSemesters = fullYears * 3 + (remainder > 0 ? 1 : 0);
+                }
+            }
+        }
+        catch
+        {
+            // Fallback: derive from programme duration
+            var programme = programmeLookupData.FirstOrDefault(p => p.ProgrammeId == selectedStudent.ProgrammeId.Value);
+            if (programme?.Duration != null && programme.Duration > 0)
+            {
+                int fullYears = (int)Math.Floor(programme.Duration.Value);
+                double remainder = programme.Duration.Value - fullYears;
+                programmePlanSemesters = fullYears * 3 + (remainder > 0 ? 1 : 0);
+            }
+        }
+
+        await LoadSemesterSequenceNames();
+    }
+
+    /// <summary>
+    /// Maps each programme-plan semester sequence number (1, 2, 3...) to the actual calendar semester
+    /// name a student in this intake would sit it in, ordered by start date from the intake's own start -
+    /// so the one-time-deduction semester picker can show real names (e.g. "June 2026") instead of raw
+    /// sequence numbers. Falls back gracefully (GetSemesterSequenceLabel shows "Semester N") if this
+    /// can't be determined (e.g. no semesters set up yet for the intake).
+    /// </summary>
+    private async Task LoadSemesterSequenceNames()
+    {
+        semesterSequenceNames = new Dictionary<int, string>();
+        if (selectedStudent?.IntakeId == null || selectedStudent.IntakeId <= 0) return;
+
+        var allSemesters = (await _semesterRepository.GetAll()).ToList();
+        var intakeId = selectedStudent.IntakeId.Value;
+
+        var intakeStartDate = allSemesters
+            .Where(s => s.IntakeId == intakeId)
+            .OrderBy(s => s.StartDate)
+            .Select(s => s.StartDate)
+            .FirstOrDefault();
+
+        if (intakeStartDate == default) return;
+
+        var orderedSemesters = allSemesters
+            .Where(s => s.StartDate >= intakeStartDate)
+            .OrderBy(s => s.StartDate)
+            .ToList();
+
+        for (int i = 0; i < orderedSemesters.Count; i++)
+        {
+            semesterSequenceNames[i + 1] = orderedSemesters[i].Name;
+        }
+    }
+
+    private string GetSemesterSequenceLabel(int semNum) =>
+        semesterSequenceNames.TryGetValue(semNum, out var name) ? name : $"Semester {semNum}";
+
+    private void InitSemesterToggles(string? activeSemesters)
+    {
+        semesterToggles = new Dictionary<int, bool>();
+        var activeSet = new HashSet<int>();
+
+        if (!string.IsNullOrEmpty(activeSemesters))
+        {
+            foreach (var s in activeSemesters.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (int.TryParse(s.Trim(), out int semNum))
+                {
+                    activeSet.Add(semNum);
+                }
+            }
+        }
+
+        for (int i = 1; i <= programmePlanSemesters; i++)
+        {
+            // If activeSemesters is null/empty, default all to active
+            semesterToggles[i] = string.IsNullOrEmpty(activeSemesters) || activeSet.Contains(i);
+        }
+    }
+
+    private void ToggleSemester(int semNum)
+    {
+        if (semesterToggles.ContainsKey(semNum))
+        {
+            semesterToggles[semNum] = !semesterToggles[semNum];
+        }
+    }
+
+    private void SelectAllSemesters()
+    {
+        for (int i = 1; i <= programmePlanSemesters; i++)
+        {
+            semesterToggles[i] = true;
+        }
+    }
+
+    private void DeselectAllSemesters()
+    {
+        for (int i = 1; i <= programmePlanSemesters; i++)
+        {
+            semesterToggles[i] = false;
+        }
+    }
+
+    #endregion GPA-BASED SEMESTER TOGGLES
+
+    #region ONE-TIME DEDUCTION SEMESTER TOGGLES
+
+    /// <summary>
+    /// Unlike GPA active-semester toggles (which default to "all active" when empty), an empty
+    /// selection here means "none picked yet" - the finance calculation reads that as a signal to
+    /// fall back to the legacy carry-forward-from-first-semester behavior, not "deduct every semester".
+    /// </summary>
+    private void InitOneTimeDeductionToggles(string? oneTimeDeductionSemesters)
+    {
+        oneTimeDeductionToggles = new Dictionary<int, bool>();
+        var selectedSet = new HashSet<int>();
+
+        if (!string.IsNullOrEmpty(oneTimeDeductionSemesters))
+        {
+            foreach (var s in oneTimeDeductionSemesters.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (int.TryParse(s.Trim(), out int semNum))
+                {
+                    selectedSet.Add(semNum);
+                }
+            }
+        }
+
+        for (int i = 1; i <= programmePlanSemesters; i++)
+        {
+            oneTimeDeductionToggles[i] = selectedSet.Contains(i);
+        }
+    }
+
+    private void ToggleOneTimeDeductionSemester(int semNum)
+    {
+        if (oneTimeDeductionToggles.ContainsKey(semNum))
+        {
+            oneTimeDeductionToggles[semNum] = !oneTimeDeductionToggles[semNum];
+        }
+    }
+
+    private void SelectAllOneTimeDeductionSemesters()
+    {
+        for (int i = 1; i <= programmePlanSemesters; i++)
+        {
+            oneTimeDeductionToggles[i] = true;
+        }
+    }
+
+    private void DeselectAllOneTimeDeductionSemesters()
+    {
+        for (int i = 1; i <= programmePlanSemesters; i++)
+        {
+            oneTimeDeductionToggles[i] = false;
+        }
+    }
+
+    #endregion ONE-TIME DEDUCTION SEMESTER TOGGLES
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        if (currentUser != null)
+        {
+            currentUserId = new Guid(currentUser.Id);
+            currentUserEmail = currentUser.Email;
+        }
+    }
+    #endregion USER MANAGEMENT
+}

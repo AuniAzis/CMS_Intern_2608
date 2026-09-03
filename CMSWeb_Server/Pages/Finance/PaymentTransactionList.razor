@@ -1,0 +1,464 @@
+@page "/finance/paymenttransaction"
+
+@inject IJSRuntime _jsRuntime
+@inject IPaymentTransactionRepository _paymentTransactionRepository
+@inject IPaymentTypeRepository _paymentTypeRepository
+@inject IStudentRepository _studentRepository
+
+@inject NavigationManager _navigationManager
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Finance, Registry, SystemAdmin")]
+
+<div class="payment-list-page">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+            <h4 class="text-primary mb-1"><span class="oi oi-dollar me-2"></span>Payment Records</h4>
+            <p class="text-muted mb-0" style="font-size: 0.85rem;">Record and manage student payments (shuttle, registration, tuition, misc, retake fees, etc.)</p>
+        </div>
+        @if (ShowCreateEdit)
+        {
+            <div>
+                <SfButton Content="Add New Payment" CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+            </div>
+        }
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else
+    {
+        <div>
+            <!-- Summary Cards -->
+            <div class="summary-cards-grid mb-3">
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #e8f0fe; color: #1a73e8;">
+                            <span class="oi oi-list"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@filteredData.Count()</h5>
+                        <small class="text-muted">Total Payments</small>
+                    </div>
+                </div>
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #e0f2f1; color: #00897b;">
+                            <span class="oi oi-dollar"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">RM @filteredData.Sum(t => t.Amount).ToString("N2")</h5>
+                        <small class="text-muted">Total Amount</small>
+                    </div>
+                </div>
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #e6f4ea; color: #1e8e3e;">
+                            <span class="oi oi-circle-check"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@filteredData.Count(t => t.Status == "Completed")</h5>
+                        <small class="text-muted">Completed</small>
+                    </div>
+                </div>
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #fef7e0; color: #f9ab00;">
+                            <span class="oi oi-clock"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@filteredData.Count(t => t.Status != "Completed")</h5>
+                        <small class="text-muted">Pending</small>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row g-2 align-items-end mb-2">
+                <div class="col-md-3">
+                    <SfDropDownList Placeholder="Filter by Student (name or student no.)" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@filterStudentId" ID="FilterStudentId"
+                                    DataSource="studentLookupData" TItem="StudentLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int?">
+                        <DropDownListFieldSettings Text="SearchLabel" Value="StudentId">
+                        </DropDownListFieldSettings>
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-3">
+                    <SfDropDownList Placeholder="Filter by Payment Type" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@filterPaymentTypeId" ID="FilterPaymentTypeId"
+                                    DataSource="paymentTypeLookupData" TItem="PaymentTypeLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int?">
+                        <DropDownListFieldSettings Text="Name" Value="Id">
+                        </DropDownListFieldSettings>
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-2">
+                    <SfDropDownList Placeholder="Filter by Status" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@filterStatus"
+                                    DataSource="StatusFilterList" TItem="string"
+                                    TValue="string">
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-4">
+                    <SfButton Content="Filter" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                    <SfButton Content="Reset" CssClass="e-secondary" IconCss="e-icons e-filter-clear" @onclick="onFilterReset"></SfButton>
+                </div>
+            </div>
+
+            <!-- One row per student; expand a row to see that student's individual payment records -->
+            <SfGrid @ref="SfTableGrid" Width="100%" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                    DataSource="groupedData" Toolbar="@toolbar" AllowPaging="true">
+
+                <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                <GridPageSettings PageSize="20"></GridPageSettings>
+
+                <GridAggregates>
+                    <GridAggregate>
+                        <GridAggregateColumns>
+                            <GridAggregateColumn Field="@nameof(StudentPaymentGroup.TotalAmount)" Type="AggregateType.Sum" Format="N2">
+                                <FooterTemplate>
+                                    @{
+                                        var aggregate = (context as AggregateTemplateContext);
+                                        <span>Total: RM @aggregate.Sum</span>
+                                    }
+                                </FooterTemplate>
+                            </GridAggregateColumn>
+                        </GridAggregateColumns>
+                    </GridAggregate>
+                </GridAggregates>
+
+                <GridEvents OnToolbarClick="ToolbarBtnClickHandler" TValue="StudentPaymentGroup">
+                </GridEvents>
+
+                <GridTemplates>
+                    <DetailTemplate>
+                        @{
+                            var group = context as StudentPaymentGroup;
+                        }
+                        <div class="p-2">
+                            <table class="table table-sm table-bordered mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Payment Type</th>
+                                        <th>Date</th>
+                                        <th>SO</th>
+                                        <th>Invoice No.</th>
+                                        <th class="text-end">Amount (RM)</th>
+                                        <th>Payment Method</th>
+                                        <th>Status</th>
+                                        <th>Remarks</th>
+                                        @if (ShowCreateEdit)
+                                        {
+                                            <th style="width:50px;"></th>
+                                        }
+                                        @if (ShowDelete)
+                                        {
+                                            <th style="width:50px;"></th>
+                                        }
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var txn in group.Payments)
+                                    {
+                                        <tr>
+                                            <td>@(txn.PaymentTypeName ?? "-")</td>
+                                            <td>@txn.PaymentDate.ToString("dd/MM/yyyy")</td>
+                                            <td>@(txn.SaleOrderNo ?? "-")</td>
+                                            <td>@(txn.InvoiceNumber ?? "-")</td>
+                                            <td class="text-end">@txn.Amount.ToString("N2")</td>
+                                            <td>@(txn.PaymentMethod ?? "-")</td>
+                                            <td>
+                                                <span class="badge @(txn.Status == "Completed" ? "bg-success" : "bg-warning text-dark")">@(txn.Status ?? "N/A")</span>
+                                            </td>
+                                            <td>@(txn.Description ?? "-")</td>
+                                            @if (ShowCreateEdit)
+                                            {
+                                                <td class="text-center">
+                                                    <button class="btn btn-sm btn-outline-primary" title="Edit"
+                                                            @onclick="() => NavigateToEditPayment(txn.Id)">
+                                                        <span class="oi oi-pencil"></span>
+                                                    </button>
+                                                </td>
+                                            }
+                                            @if (ShowDelete)
+                                            {
+                                                <td class="text-center">
+                                                    <button class="btn btn-sm btn-outline-danger" title="Delete"
+                                                            @onclick="() => OnDeleteClick(txn.Id)">
+                                                        <span class="oi oi-trash"></span>
+                                                    </button>
+                                                </td>
+                                            }
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </DetailTemplate>
+                </GridTemplates>
+
+                <GridColumns>
+                    <GridColumn IsPrimaryKey="true" Visible="false" Field="@nameof(StudentPaymentGroup.StudentId)" HeaderText="Student ID"></GridColumn>
+
+                    <GridColumn HeaderText="Student No." Field="@nameof(StudentPaymentGroup.StudentNumber)" Width="15%" FilterSettings="FilterSettings"></GridColumn>
+
+                    <GridColumn HeaderText="Student Name" Field="@nameof(StudentPaymentGroup.StudentName)" Width="25%" FilterSettings="FilterSettings"></GridColumn>
+
+                    <GridColumn HeaderText="Payments" Field="@nameof(StudentPaymentGroup.PaymentCount)" Width="12%" TextAlign="TextAlign.Right"></GridColumn>
+
+                    <GridColumn HeaderText="Total Amount (RM)" Field="@nameof(StudentPaymentGroup.TotalAmount)" Width="20%" Format="N2" TextAlign="TextAlign.Right"></GridColumn>
+
+                    <GridColumn HeaderText="Status" Field="@nameof(StudentPaymentGroup.StatusSummary)" Width="28%">
+                        <Template>
+                            @{
+                                var group = context as StudentPaymentGroup;
+                                var badgeClass = group.PendingCount == 0 ? "badge bg-success" : "badge bg-warning text-dark";
+                            }
+                            <span class="@badgeClass">@group.StatusSummary</span>
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+                <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+            </SfGrid>
+        </div>
+    }
+</div>
+
+<SfDialog @ref="confirmDeleteDialog" Width="300px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogTemplates>
+        <Header>Delete Payment Record</Header>
+        <Content>Are you sure you want to delete this payment record?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="Delete" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<style>
+    .payment-list-page {
+        padding: 5px;
+        max-width: 100%;
+        overflow-x: hidden;
+    }
+
+    .summary-cards-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+        gap: 0.5rem;
+    }
+
+    .summary-card {
+        border-radius: 10px;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .summary-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1) !important;
+    }
+
+    .summary-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.9rem;
+        margin: 0 auto;
+    }
+
+    .payment-list-page .e-grid .e-headercell {
+        background-color: #f8f9fa !important;
+        font-weight: 600 !important;
+        font-size: 0.8rem !important;
+        color: #495057 !important;
+    }
+
+    .payment-list-page .e-grid .e-rowcell {
+        font-size: 0.83rem !important;
+        vertical-align: middle !important;
+    }
+
+    .payment-list-page .e-grid .e-row:hover .e-rowcell {
+        background-color: #f0f6ff !important;
+    }
+</style>
+
+@code {
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; } = false;
+    private bool ShowCreateEdit { get; set; } = false;
+    private bool ShowDelete { get; set; } = false;
+
+    private SfGrid<StudentPaymentGroup>? SfTableGrid { get; set; }
+
+    public IEnumerable<StudentLookup> studentLookupData { get; set; } = new List<StudentLookup>();
+    public IEnumerable<PaymentTypeLookup> paymentTypeLookupData { get; set; } = new List<PaymentTypeLookup>();
+    public IEnumerable<PaymentTransactionDTO> tableData { get; set; } = new List<PaymentTransactionDTO>();
+    public IEnumerable<PaymentTransactionDTO> filteredData { get; set; } = new List<PaymentTransactionDTO>();
+    private List<StudentPaymentGroup> groupedData { get; set; } = new List<StudentPaymentGroup>();
+
+    private int? filterStudentId { get; set; }
+    private int? filterPaymentTypeId { get; set; }
+    private string? filterStatus { get; set; }
+
+    private List<string> StatusFilterList = new List<string> { "Completed", "Pending" };
+
+    private List<object> toolbar = new List<object> { "ExcelExport", "PdfExport", "Search" };
+
+    FilterSettings FilterSettings = new FilterSettings { Operator = Syncfusion.Blazor.Operator.Contains };
+
+    /// <summary>
+    /// One master-grid row per student, with that student's individual payment transactions
+    /// shown in the row's DetailTemplate instead of one grid row per transaction.
+    /// </summary>
+    private class StudentPaymentGroup
+    {
+        public int StudentId { get; set; }
+        public string? StudentNumber { get; set; }
+        public string? StudentName { get; set; }
+        public List<PaymentTransactionDTO> Payments { get; set; } = new List<PaymentTransactionDTO>();
+
+        public int PaymentCount => Payments.Count;
+        public decimal TotalAmount => Payments.Sum(p => p.Amount);
+        public int PendingCount => Payments.Count(p => p.Status != "Completed");
+        public string StatusSummary => PendingCount == 0
+            ? $"{Payments.Count} Completed"
+            : $"{Payments.Count - PendingCount} Completed, {PendingCount} Pending";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        studentLookupData = await _studentRepository.GetLookup();
+        paymentTypeLookupData = await _paymentTypeRepository.GetLookup();
+        await LoadMainData();
+
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        var authState = await AuthenticationState;
+        if (authState.User.IsInRole("SystemAdmin") || authState.User.IsInRole("Finance") || authState.User.IsInRole("Registry"))
+        {
+            ShowCreateEdit = true;
+        }
+        if (authState.User.IsInRole("SystemAdmin"))
+        {
+            ShowDelete = true;
+        }
+
+        tableData = await _paymentTransactionRepository.GetAll();
+        filteredData = tableData;
+        RebuildGroupedData();
+        SfTableGrid?.Refresh();
+    }
+
+    private void RebuildGroupedData()
+    {
+        groupedData = filteredData
+            .GroupBy(t => t.StudentId)
+            .Select(g => new StudentPaymentGroup
+            {
+                StudentId = g.Key,
+                StudentNumber = g.First().StudentNumber,
+                StudentName = g.First().StudentName,
+                Payments = g.OrderByDescending(p => p.PaymentDate).ToList()
+            })
+            .OrderBy(g => g.StudentName)
+            .ToList();
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("finance/paymenttransaction/create");
+    }
+
+    private async Task onFilter()
+    {
+        var data = tableData;
+        if (filterStudentId.HasValue && filterStudentId.Value > 0)
+        {
+            data = data.Where(t => t.StudentId == filterStudentId.Value);
+        }
+        if (filterPaymentTypeId.HasValue && filterPaymentTypeId.Value > 0)
+        {
+            data = data.Where(t => t.LineItemPaymentTypeIds.Contains(filterPaymentTypeId.Value));
+        }
+        if (!string.IsNullOrEmpty(filterStatus))
+        {
+            data = data.Where(t => t.Status == filterStatus);
+        }
+        filteredData = data;
+        RebuildGroupedData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async Task onFilterReset()
+    {
+        filterStudentId = null;
+        filterPaymentTypeId = null;
+        filterStatus = null;
+        filteredData = tableData;
+        RebuildGroupedData();
+        SfTableGrid?.Refresh();
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    private void NavigateToEditPayment(int paymentId)
+    {
+        _navigationManager.NavigateTo("finance/paymenttransaction/edit/" + paymentId);
+    }
+
+    #region DELETE_CONFIRMATION
+    SfDialog confirmDeleteDialog;
+    public int? selectedRowId;
+
+    private async Task OnDeleteClick(int paymentId)
+    {
+        selectedRowId = paymentId;
+        await confirmDeleteDialog.ShowAsync();
+    }
+
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _paymentTransactionRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        await _jsRuntime.ToastrSuccess("Payment record deleted successfully.");
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+    #endregion USER MANAGEMENT
+}

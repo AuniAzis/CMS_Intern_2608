@@ -1,0 +1,328 @@
+@page "/admin/ssi-survey-setup"
+@using CMS_Models
+@using Syncfusion.Blazor.Grids
+@inject ISemesterRepository SemesterRepository
+@inject ISSISurveyRepository SSISurveyRepository
+@inject NavigationManager Navigation
+@inject ISSISurveyQuestionRepository SSISurveyQuestionRepository
+
+<PageTitle>SSI Survey Setup</PageTitle>
+
+@attribute [Authorize(Roles = "SystemAdmin, CollageAdmin")]
+
+<h3>SSI Survey Setup</h3>
+
+@if (IsLoading)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <EditForm Model="SurveySetup" OnValidSubmit="HandleValidSubmit">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+        <div class="mb-3">
+            <label>Semester</label>
+            <InputSelect @bind-Value="SurveySetup.SemId" class="form-control">
+                <option value="">-- Select Semester --</option>
+                @foreach (var sem in Semesters)
+                {
+                    <option value="@sem.SemesterId">@sem.Name</option>
+                }
+            </InputSelect>
+        </div>
+        <div class="mb-3">
+            <label>Survey Title</label>
+            <InputText @bind-Value="SurveySetup.Title" class="form-control" />
+        </div>
+        <div class="mb-3">
+            <label>Date Start</label>
+            <InputDate @bind-Value="SurveySetup.DateStart" class="form-control" />
+        </div>
+        <div class="mb-3">
+            <label>Date End</label>
+            <InputDate @bind-Value="SurveySetup.DateEnd" class="form-control" />
+        </div>
+        <button class="btn btn-primary" type="submit">@(SurveySetup.Id > 0 ? "Update Survey" : "Save Survey")</button>
+        @if (SurveySetup.Id > 0)
+        {
+            <button class="btn btn-secondary ms-2" type="button" @onclick="GoToQuestionSetup">Setup Questions</button>
+            <button class="btn btn-secondary ms-2" type="button" @onclick="ClearForm">Cancel</button>
+        }
+    </EditForm>
+    @if (SubmitSuccess)
+    {
+        <div class="alert alert-success mt-3">@(WasUpdate ? "Survey updated successfully!" : "Survey setup saved successfully!")</div>
+    }
+    @if (DuplicateSuccess)
+    {
+        <div class="alert alert-success mt-3">Questions duplicated successfully! @DuplicateCount questions copied.</div>
+    }
+    @if (!string.IsNullOrEmpty(DuplicateError))
+    {
+        <div class="alert alert-danger mt-3">@DuplicateError</div>
+    }
+    <hr />
+    <h5>Existing Surveys</h5>
+
+    <SfGrid DataSource="ExistingSurveys" TValue="SSISurveyDTO">
+        <GridColumns>
+            <GridColumn Field=@nameof(SSISurveyDTO.Title) HeaderText="Title"></GridColumn>
+            <GridColumn Field=@nameof(SSISurveyDTO.DateStart) HeaderText="Date Start" Format="dd/MM/yyyy"></GridColumn>
+            <GridColumn Field=@nameof(SSISurveyDTO.DateEnd) HeaderText="Date End" Format="dd/MM/yyyy"></GridColumn>
+            <GridColumn HeaderText="Semester">
+                <Template>
+                    @Semesters.FirstOrDefault(x => x.SemesterId == (((SSISurveyDTO)context).SemId))?.Name
+                </Template>
+            </GridColumn>
+            <GridColumn HeaderText="Actions" Width="400">
+                <Template>
+                    <button class="btn btn-sm btn-link" @onclick="@(() => EditSurvey((SSISurveyDTO)context))">Edit</button>
+                    <button class="btn btn-sm btn-link" @onclick="@(() => GoToQuestionSetup(((SSISurveyDTO)context).Id))">Setup Questions</button>
+                    <button class="btn btn-sm btn-link text-success" @onclick="@(() => GoToPreview(((SSISurveyDTO)context).Id))">Preview</button>
+                    <button class="btn btn-sm btn-link text-info" @onclick="@(() => OpenDuplicateDialog(((SSISurveyDTO)context)))">Duplicate</button>
+                    <button class="btn btn-sm btn-link text-danger" @onclick="@(() => TryDeleteSurvey(((SSISurveyDTO)context).Id))">Delete</button>
+                </Template>
+            </GridColumn>
+        </GridColumns>
+    </SfGrid>
+}
+
+@* Duplicate Dialog *@
+@if (ShowDuplicateDialog)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Duplicate Survey Questions</h5>
+                    <button type="button" class="btn-close" @onclick="CloseDuplicateDialog"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Duplicate all questions from <strong>@SourceSurveyForDuplicate?.Title</strong> to another survey.</p>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Target Survey</label>
+                        <select class="form-select" @bind="TargetSurveyId">
+                            <option value="0">-- Select Target Survey --</option>
+                            @foreach (var survey in ExistingSurveys.Where(s => s.Id != SourceSurveyForDuplicate?.Id))
+                            {
+                                var semName = Semesters.FirstOrDefault(x => x.SemesterId == survey.SemId)?.Name ?? "Unknown";
+                                <option value="@survey.Id">@survey.Title (@semName)</option>
+                            }
+                        </select>
+                    </div>
+                    
+                    @if (TargetSurveyId > 0)
+                    {
+                        var targetQuestionCount = GetQuestionCount(TargetSurveyId);
+                        @if (targetQuestionCount > 0)
+                        {
+                            <div class="alert alert-warning">
+                                <strong>Warning:</strong> The target survey already has @targetQuestionCount question(s). 
+                                The duplicated questions will be added to the existing ones.
+                            </div>
+                        }
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseDuplicateDialog">Cancel</button>
+                    <button type="button" class="btn btn-primary" @onclick="DuplicateQuestions" disabled="@(TargetSurveyId == 0 || IsDuplicating)">
+                        @if (IsDuplicating)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                        }
+                        Duplicate Questions
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool IsLoading = true;
+    private bool SubmitSuccess = false;
+    private bool WasUpdate = false;
+    private List<SemesterLookup> Semesters = new();
+    private List<SSISurveyDTO> ExistingSurveys = new();
+    private SSISurveyDTO SurveySetup = new();
+    
+    // Duplicate functionality
+    private bool ShowDuplicateDialog = false;
+    private SSISurveyDTO? SourceSurveyForDuplicate;
+    private int TargetSurveyId = 0;
+    private bool IsDuplicating = false;
+    private bool DuplicateSuccess = false;
+    private int DuplicateCount = 0;
+    private string DuplicateError = string.Empty;
+    
+    // Cache for question counts
+    private Dictionary<int, int> SurveyQuestionCounts = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        Semesters = (await SemesterRepository.GetLookup()).ToList();
+        ExistingSurveys = (await SSISurveyRepository.GetAll()).ToList();
+        
+        // Pre-load question counts for all surveys
+        foreach (var survey in ExistingSurveys)
+        {
+            var questions = await SSISurveyQuestionRepository.GetBySurveyId(survey.Id);
+            SurveyQuestionCounts[survey.Id] = questions?.Count() ?? 0;
+        }
+        
+        IsLoading = false;
+    }
+    
+    private int GetQuestionCount(int surveyId)
+    {
+        return SurveyQuestionCounts.TryGetValue(surveyId, out var count) ? count : 0;
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        if (SurveySetup.Id > 0)
+        {
+            await SSISurveyRepository.Update(SurveySetup);
+            WasUpdate = true;
+            SubmitSuccess = true;
+        }
+        else
+        {
+            var result = await SSISurveyRepository.Create(SurveySetup);
+            WasUpdate = false;
+            SubmitSuccess = true;
+        }
+        ExistingSurveys = (await SSISurveyRepository.GetAll()).ToList();
+        SurveySetup = new SSISurveyDTO();
+        DuplicateSuccess = false;
+        DuplicateError = string.Empty;
+        StateHasChanged();
+    }
+
+    private void EditSurvey(SSISurveyDTO survey)
+    {
+        SurveySetup = new SSISurveyDTO
+        {
+            Id = survey.Id,
+            SemId = survey.SemId,
+            Title = survey.Title,
+            DateStart = survey.DateStart,
+            DateEnd = survey.DateEnd
+        };
+        SubmitSuccess = false;
+        WasUpdate = false;
+        DuplicateSuccess = false;
+        DuplicateError = string.Empty;
+    }
+
+    private void GoToQuestionSetup()
+    {
+        if (SurveySetup.Id > 0)
+            Navigation.NavigateTo($"/admin/ssi-question-setup?surveyId={SurveySetup.Id}");
+    }
+
+    private void GoToQuestionSetup(int surveyId)
+    {
+        Navigation.NavigateTo($"/admin/ssi-question-setup?surveyId={surveyId}");
+    }
+
+    private void GoToPreview(int surveyId)
+    {
+        Navigation.NavigateTo($"/admin/ssi-survey-preview/{surveyId}");
+    }
+
+    private async Task TryDeleteSurvey(int surveyId)
+    {
+        var allQuestions = await SSISurveyQuestionRepository.GetBySurveyId(surveyId);
+        if (allQuestions != null && allQuestions.Any())
+        {
+            // cannot delete when tied questions exist
+            return;
+        }
+        await SSISurveyRepository.Delete(surveyId);
+        ExistingSurveys = (await SSISurveyRepository.GetAll()).ToList();
+        StateHasChanged();
+    }
+
+    private void ClearForm()
+    {
+        SurveySetup = new SSISurveyDTO();
+    }
+    
+    // Duplicate Dialog Methods
+    private void OpenDuplicateDialog(SSISurveyDTO survey)
+    {
+        SourceSurveyForDuplicate = survey;
+        TargetSurveyId = 0;
+        ShowDuplicateDialog = true;
+        DuplicateSuccess = false;
+        DuplicateError = string.Empty;
+        SubmitSuccess = false;
+    }
+    
+    private void CloseDuplicateDialog()
+    {
+        ShowDuplicateDialog = false;
+        SourceSurveyForDuplicate = null;
+        TargetSurveyId = 0;
+    }
+    
+    private async Task DuplicateQuestions()
+    {
+        if (SourceSurveyForDuplicate == null || TargetSurveyId == 0)
+            return;
+            
+        IsDuplicating = true;
+        DuplicateError = string.Empty;
+        DuplicateSuccess = false;
+        StateHasChanged();
+        
+        try
+        {
+            // Get all questions from source survey
+            var sourceQuestions = (await SSISurveyQuestionRepository.GetBySurveyId(SourceSurveyForDuplicate.Id)).ToList();
+            
+            if (!sourceQuestions.Any())
+            {
+                DuplicateError = "Source survey has no questions to duplicate.";
+                IsDuplicating = false;
+                StateHasChanged();
+                return;
+            }
+            
+            // Duplicate each question to target survey
+            int copiedCount = 0;
+            foreach (var question in sourceQuestions)
+            {
+                var newQuestion = new SSISurveyQuestionDTO
+                {
+                    SSISurveyId = TargetSurveyId,
+                    SSICategoryId = question.SSICategoryId,
+                    Question = question.Question,
+                    CreatedDate = DateTime.UtcNow.AddHours(8)
+                };
+                
+                await SSISurveyQuestionRepository.Create(newQuestion);
+                copiedCount++;
+            }
+            
+            // Update question counts cache
+            SurveyQuestionCounts[TargetSurveyId] = GetQuestionCount(TargetSurveyId) + copiedCount;
+            
+            DuplicateCount = copiedCount;
+            DuplicateSuccess = true;
+            CloseDuplicateDialog();
+        }
+        catch (Exception ex)
+        {
+            DuplicateError = $"Error duplicating questions: {ex.Message}";
+        }
+        finally
+        {
+            IsDuplicating = false;
+            StateHasChanged();
+        }
+    }
+}

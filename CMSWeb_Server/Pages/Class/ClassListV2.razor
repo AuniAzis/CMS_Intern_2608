@@ -1,0 +1,276 @@
+﻿@page "/classv2"
+
+@inject IJSRuntime _js_runtime
+@inject IClassRepository _class_repository
+@inject ICourseRepository _course_repository
+@inject ISemesterRepository _semester_repository
+@inject ICombinedClassGroupRepository _combinedGroupRepository
+@inject NavigationManager _navigationManager
+@using System.Linq
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, TeachingAsistant")]
+
+<h3>Class List</h3>
+@if (IsLoading)
+{
+    <div class="text-center"><img src="/images/loading.gif"></div>
+}
+else
+{
+    <div class="mb-2">
+        <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+    </div>
+    <SfTab>
+        <TabItems>
+            <TabItem>
+                <ChildContent><TabHeader Text="Normal Classes"></TabHeader></ChildContent>
+                <ContentTemplate>
+                    <SfGrid @ref="NormalGrid" DataSource="normalData" AllowExcelExport AllowPdfExport AllowSorting AllowFiltering Toolbar="@toolbar">
+                        <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                        <GridColumns>
+                            <GridColumn Field=@nameof(NormalClassRow.ClassId) HeaderText="ID" IsPrimaryKey Width="50"></GridColumn>
+                            <GridColumn Field=@nameof(NormalClassRow.SemesterName) HeaderText="Semester" Width="80"></GridColumn>
+                            <GridColumn Field=@nameof(NormalClassRow.ProgrammeCode) HeaderText="Programme" Width="80"></GridColumn>
+                            <GridColumn Field=@nameof(NormalClassRow.ClassName) HeaderText="Name" Width="240"></GridColumn>
+                            <GridColumn HeaderText="Combined" Width="95">
+                                <Template>
+                                    @{ var row = context as NormalClassRow; }
+                                    <span class="badge @(row!.IsCombined?"bg-warning":"bg-secondary")">@(row.IsCombined?"Yes":"No")</span>
+                                </Template>
+                            </GridColumn>
+                            <GridColumn HeaderText="Edit" Width="70">
+                                <Template>
+                                    @{ var row = context as NormalClassRow; <a href="@($"/class/edit/{row!.ClassId}")">...</a>; }
+                                </Template>
+                            </GridColumn>
+                            <GridColumn Width="150px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Assessment", IconCss = "e-icons e-calculated-member", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                <GridColumn Width="130px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Attendance", IconCss = "e-icons e-month", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                <GridColumn Width="100px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Report", IconCss = "e-icons e-month", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+
+
+
+                <GridColumn HeaderText="Student" Width="100">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { IconCss = "e-icons e-people", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                <GridColumn HeaderText="Edit" Width="80">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+
+
+                @if (ShowDelete)
+                {
+                    <GridColumn HeaderText="Actions" Width="80">
+                        <GridCommandColumns>
+                            <GridCommandColumn Type="CommandButtonType.Delete"
+                            ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-delete",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                            </GridCommandColumn>
+
+                        </GridCommandColumns>
+                    </GridColumn>
+                }
+                        </GridColumns>
+                        <GridEvents OnToolbarClick="OnToolbarClickNormal" TValue="NormalClassRow"></GridEvents>
+                        <SfSpinner @bind-Visible="VisibleProp"></SfSpinner>
+                    </SfGrid>
+                </ContentTemplate>
+            </TabItem>
+            <TabItem>
+                <ChildContent><TabHeader Text="Combined Groups"></TabHeader></ChildContent>
+                <ContentTemplate>
+                    <SfGrid @ref="CombinedGrid" DataSource="combinedData" AllowExcelExport AllowPdfExport AllowSorting AllowFiltering Toolbar="@toolbar">
+                        <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                        <GridColumns>
+                            <GridColumn Field=@nameof(CombinedGroupRow.GroupId) HeaderText="Group ID" IsPrimaryKey Width="90"></GridColumn>
+                            <GridColumn Field=@nameof(CombinedGroupRow.PrimaryClassId) HeaderText="Primary Class ID" Width="120">
+                                <Template>
+                                    @{ var row = context as CombinedGroupRow; }
+                                    <a href="@($"/class/view/{row!.PrimaryClassId}")">@row!.PrimaryClassId</a>
+                                </Template>
+                            </GridColumn>
+                            <GridColumn Field=@nameof(CombinedGroupRow.SemesterName) HeaderText="Semester" Width="140"></GridColumn>
+                            <GridColumn Field=@nameof(CombinedGroupRow.GroupName) HeaderText="Group Name" Width="240"></GridColumn>
+                            <GridColumn Field=@nameof(CombinedGroupRow.CourseList) HeaderText="Courses" Width="340"></GridColumn>
+                            <GridColumn Field=@nameof(CombinedGroupRow.ClassIdsJoined) HeaderText="Class IDs" Width="260"></GridColumn>
+                        </GridColumns>
+                        <GridEvents OnToolbarClick="OnToolbarClickCombined" TValue="CombinedGroupRow"></GridEvents>
+                        <SfSpinner @bind-Visible="VisibleProp"></SfSpinner>
+                    </SfGrid>
+                </ContentTemplate>
+            </TabItem>
+        </TabItems>
+    </SfTab>
+}
+
+<style>
+    .badge { font-size: .7rem; }
+</style>
+
+@code {
+    public bool IsLoading { get; set; }
+    private SfGrid<NormalClassRow>? NormalGrid { get; set; }
+    private SfGrid<CombinedGroupRow>? CombinedGrid { get; set; }
+    private IEnumerable<ClassDTO> classRows = Enumerable.Empty<ClassDTO>();
+    private IEnumerable<CourseLookup> courseLookup = Enumerable.Empty<CourseLookup>();
+    private IEnumerable<SemesterLookup> semesterLookup = Enumerable.Empty<SemesterLookup>();
+    private bool VisibleProp; private List<object> toolbar = new() { "Search","ExcelExport","PdfExport" };
+
+    private bool ShowDelete { get; set; } = false;
+
+    private class NormalClassRow
+    {
+        public int ClassId { get; set; }
+        public int SemesterId { get; set; }
+        public string SemesterName { get; set; } = string.Empty;
+        public string ProgrammeCode { get; set; } = string.Empty; // CHANGED
+        public string ClassName { get; set; } = string.Empty;
+        public bool IsCombined { get; set; }
+    }
+    private class CombinedGroupRow
+    {
+        public int GroupId { get; set; }
+        public int PrimaryClassId { get; set; }
+        public int SemesterId { get; set; }
+        public string SemesterName { get; set; } = string.Empty;
+        public string GroupName { get; set; } = string.Empty;
+        public string CourseList { get; set; } = string.Empty;
+        public string ClassIdsJoined { get; set; } = string.Empty;
+    }
+    private readonly List<NormalClassRow> normalData = new();
+    private readonly List<CombinedGroupRow> combinedData = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true; VisibleProp = true;
+        await LoadBaseData();
+        await BuildData();
+        VisibleProp = false; IsLoading = false;
+    }
+
+    private async Task LoadBaseData()
+    {
+        // Use enriched class list (includes Programme & Semester info)
+        classRows = await _class_repository.GetAllClass();
+        courseLookup = await _course_repository.GetLookup();
+        semesterLookup = await _semester_repository.GetLookup();
+    }
+
+    private async Task BuildData()
+    {
+        normalData.Clear(); combinedData.Clear();
+        var groups = await _combinedGroupRepository.GetAll();
+        var combinedClassIds = new HashSet<int>(groups.SelectMany(g => g.ClassIds));
+
+        foreach (var cl in classRows)
+        {
+            normalData.Add(new NormalClassRow
+            {
+                ClassId = cl.Id,
+                SemesterId = cl.SemesterId,
+                SemesterName = semesterLookup.FirstOrDefault(s => s.SemesterId == cl.SemesterId)?.Name ?? cl.SemesterId.ToString(),
+                ProgrammeCode = cl.ProgrameCode, // use programme code
+                ClassName = cl.Name ?? (courseLookup.FirstOrDefault(c => c.CourseId == cl.CourseId)?.CodeName ?? cl.CourseId.ToString()),
+                IsCombined = combinedClassIds.Contains(cl.Id)
+            });
+        }
+
+        if (groups.Any())
+        {
+            foreach (var g in groups)
+            {
+                var relatedCourses = classRows.Where(r => g.ClassIds.Contains(r.Id)).Select(r => r.CourseId).Distinct();
+                var courseNames = relatedCourses.Select(cid => courseLookup.FirstOrDefault(c => c.CourseId == cid)?.CodeName ?? cid.ToString());
+                combinedData.Add(new CombinedGroupRow
+                {
+                    GroupId = g.Id,
+                    PrimaryClassId = g.ClassIds.FirstOrDefault(),
+                    SemesterId = g.SemesterId,
+                    SemesterName = semesterLookup.FirstOrDefault(s => s.SemesterId == g.SemesterId)?.Name ?? g.SemesterId.ToString(),
+                    GroupName = g.GroupName,
+                    CourseList = string.Join(", ", courseNames),
+                    ClassIdsJoined = string.Join(", ", g.ClassIds)
+                });
+            }
+        }
+        else
+        {
+            // heuristic groups when no persisted groups exist
+            var heuristicGroups = classRows.GroupBy(c => new { c.SemesterId, c.LecturerId })
+                .Where(g => g.Count() > 1);
+            int tempId = 1; var heuristicCombinedIds = new HashSet<int>();
+            foreach (var g in heuristicGroups)
+            {
+                var memberIds = g.Select(x => x.Id).Distinct().ToList();
+                foreach (var id in memberIds) heuristicCombinedIds.Add(id);
+                var courseNames = g.Select(x => courseLookup.FirstOrDefault(c => c.CourseId == x.CourseId)?.CodeName ?? x.CourseId.ToString()).Distinct();
+                combinedData.Add(new CombinedGroupRow
+                {
+                    GroupId = tempId++,
+                    PrimaryClassId = memberIds.FirstOrDefault(),
+                    SemesterId = g.Key.SemesterId,
+                    SemesterName = semesterLookup.FirstOrDefault(s => s.SemesterId == g.Key.SemesterId)?.Name ?? g.Key.SemesterId.ToString(),
+                    GroupName = $"Combined Group ({memberIds.Count} classes)",
+                    CourseList = string.Join(", ", courseNames),
+                    ClassIdsJoined = string.Join(", ", memberIds)
+                });
+            }
+            if (heuristicCombinedIds.Count > 0)
+            {
+                foreach (var row in normalData)
+                    if (heuristicCombinedIds.Contains(row.ClassId)) row.IsCombined = true;
+            }
+        }
+    }
+
+    private async void OnToolbarClickNormal(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport")) await NormalGrid!.ExportToExcelAsync();
+        else if (args.Item.Id.Contains("_pdfexport")) await NormalGrid!.ExportToPdfAsync();
+    }
+    private async void OnToolbarClickCombined(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport")) await CombinedGrid!.ExportToExcelAsync();
+        else if (args.Item.Id.Contains("_pdfexport")) await CombinedGrid!.ExportToPdfAsync();
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args) => _navigationManager.NavigateTo("create-class");
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; }
+}
+
+

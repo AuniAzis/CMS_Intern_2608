@@ -1,0 +1,350 @@
+﻿@page "/crmleadimport"
+@attribute [Authorize(Roles = "SystemAdmin, Marketing, Counseling, Intern, SLDNRegistry")]
+
+@using ClosedXML.Excel;
+@using Microsoft.AspNetCore.Identity;
+@inject ICrmLeadRepository _crmLeadRepository
+@inject ICrmSchoolRepository _crmSchoolRepository
+@inject ICrmEventRepository _crmEventRepository
+@inject IFileStorageRepository _fileStorageRepository
+@inject UserManager<IdentityUser> UserManager
+
+@inject IJSRuntime _jsRuntime
+
+<h3>Lead Import File</h3>
+
+@*<InputFile OnChange="HandleFileChange" />*@
+
+<div class="row">
+    <div class="col-md-2">
+        <label for="file-upload" class="custom-file-upload">
+            <i class="fa fa-cloud-upload"></i> Import Excel File (.xlxs, .xls)
+        </label>
+        <InputFile id="file-upload" accept=".xlsx, .xls" OnChange="HandleFileChange" style="display: none;" />
+    </div>
+    <div class="col-md-4" >
+        <h6 style="margin:10px;">@selectedFileName</h6>
+    </div>
+    <div class="col-md-6">
+        <a href="@leadExcelTemplateUrl" target="_blank">
+            <button class="btn btn-primary" style="float: right;">Download Excel Template</button>
+        </a>
+    </div>
+</div>
+
+<hr />
+@if (importedDataList != null && importedDataList.Count > 0)
+{
+    <div style="max-width:1100px">
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+            DataSource="importedDataList">
+
+            <GridColumns>
+
+                <GridColumn HeaderText="Formal Name" Field="@nameof(CrmLeadDTO.FormalName)"></GridColumn>
+                <GridColumn HeaderText="Gender" Field="@nameof(CrmLeadDTO.Gender)"></GridColumn>
+                <GridColumn HeaderText="NRIC/Passport" Field="@nameof(CrmLeadDTO.NRIC)"></GridColumn>
+                <GridColumn HeaderText="DOB" Field="@nameof(CrmLeadDTO.DOB)" Format="dd/MM/yyyy"></GridColumn>
+                <GridColumn HeaderText="Mobile" Field="@nameof(CrmLeadDTO.Mobile)"></GridColumn>
+                <GridColumn HeaderText="Email" Field="@nameof(CrmLeadDTO.Email)"></GridColumn>
+                <GridColumn HeaderText="School" Field="@nameof(CrmLeadDTO.CrmSchoolName)"></GridColumn>
+                <GridColumn HeaderText="Event" Field="@nameof(CrmLeadDTO.CrmEventName)"></GridColumn>
+                <GridColumn HeaderText="Status" Field="@nameof(CrmLeadDTO.Status)"></GridColumn>
+                <GridColumn HeaderText="Category" Field="@nameof(CrmLeadDTO.Category)"></GridColumn>
+                <GridColumn HeaderText="Remark" Field="@nameof(CrmLeadDTO.Remarks)"></GridColumn>
+                <GridColumn HeaderText="ParentsName" Field="@nameof(CrmLeadDTO.ParentsName)"></GridColumn>
+                <GridColumn HeaderText="ParentsContact" Field="@nameof(CrmLeadDTO.ParentsContact)"></GridColumn>
+                <GridColumn HeaderText="AreaOfInterest" Field="@nameof(CrmLeadDTO.AreaOfInterest)"></GridColumn>
+                <GridColumn HeaderText="Market" Field="@nameof(CrmLeadDTO.Market)"></GridColumn>
+
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+        <br />
+        <button class="btn btn-success" @onclick="ImportExcel">Import</button>
+        <button class="btn btn-danger" @onclick="ClearList">Clear List</button>
+    </div>
+}
+
+<style>
+    
+    .custom-file-upload {
+        border: 1px solid #ccc;
+        display: inline-block;
+        padding: 6px 12px;
+        cursor: pointer;
+    }
+</style>
+
+@code {
+    private SfGrid<CrmLeadDTO>? SfTableGrid { get; set; }
+
+    private List<CrmLeadDTO> importedDataList = new List<CrmLeadDTO>();
+    public CrmLeadDTO importedData = new CrmLeadDTO();
+    public CrmSchoolDTO school = new CrmSchoolDTO();
+    public CrmEventDTO events = new CrmEventDTO();
+    private bool VisibleProp { get; set; }
+    private bool CheckData { get; set; } = true;
+    private bool CheckSchoolData { get; set; } = true;
+    private bool CheckNRIC { get; set; } = true;
+    HashSet<string> checkedSchools = new HashSet<string>();
+    private MemoryStream excelMemoryStream;
+
+    private string LeadExcelTemplate { get; set; } = "";
+    private string leadExcelTemplateUrl;
+    DateTime dob;
+    private string selectedFileName = "No Selected file";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await GetCurrentAndAllUsers();
+        GenerateExcelTemplate();
+    }
+
+    private async Task HandleFileChange(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        var memoryStream = new MemoryStream();
+        await file.OpenReadStream().CopyToAsync(memoryStream);
+
+        using var workBook = new XLWorkbook(memoryStream);
+        var workSheet = workBook.Worksheet(1);
+
+        bool isFirstRow = true; // Flag to identify the first row
+
+        var fileName = e.GetMultipleFiles().FirstOrDefault();
+        if (fileName != null)
+        {
+            selectedFileName = fileName.Name;
+        }
+        else
+        {
+            selectedFileName = "";
+        }
+
+        foreach (IXLRow row in workSheet.Rows())
+        {
+            if (!isFirstRow) // Skip processing the first row
+            {
+                if (IsRowEmpty(row))
+                {
+                    continue; // Skip completely empty rows
+                }
+
+                bool isDobValid = DateTime.TryParse(row.Cell(4).Value.ToString(), out dob);
+                string mobileValue = row.Cell(5).Value.ToString();
+                importedData = new CrmLeadDTO
+                    {
+                        FormalName = row.Cell(1).Value.ToString(),
+                        Gender = string.IsNullOrEmpty(row.Cell(2).Value.ToString()) ? null : row.Cell(2).Value.ToString(),
+                        NRIC = string.IsNullOrEmpty(row.Cell(3).Value.ToString()) ? null : row.Cell(3).Value.ToString(),
+                        DOB = isDobValid ? dob : (DateTime?)null,
+                        Mobile = string.IsNullOrEmpty(mobileValue) ? null : (mobileValue.StartsWith("0") ? mobileValue : "0" + mobileValue),
+                        Email = string.IsNullOrEmpty(row.Cell(6).Value.ToString()) ? null : row.Cell(6).Value.ToString(),
+                        CrmSchoolName = string.IsNullOrEmpty(row.Cell(7).Value.ToString()) ? null : row.Cell(7).Value.ToString(),
+                        CrmEventName = string.IsNullOrEmpty(row.Cell(8).Value.ToString()) ? null : row.Cell(8).Value.ToString(),
+                        Status = string.IsNullOrEmpty(row.Cell(9).Value.ToString()) ? null : row.Cell(9).Value.ToString(),
+                        Category = string.IsNullOrEmpty(row.Cell(10).Value.ToString()) ? null : row.Cell(10).Value.ToString(),
+                        Remarks = string.IsNullOrEmpty(row.Cell(11).Value.ToString()) ? null : row.Cell(11).Value.ToString(),
+                        ParentsName = string.IsNullOrEmpty(row.Cell(12).Value.ToString()) ? null : row.Cell(12).Value.ToString(),
+                        ParentsContact = string.IsNullOrEmpty(row.Cell(13).Value.ToString()) ? null : row.Cell(13).Value.ToString(),
+                        AreaOfInterest = string.IsNullOrEmpty(row.Cell(14).Value.ToString()) ? null : row.Cell(14).Value.ToString(),
+                        Market = string.IsNullOrEmpty(row.Cell(15).Value.ToString()) ? null : row.Cell(15).Value.ToString()
+                    };
+
+                VisibleProp = true;
+                importedDataList.Add(importedData);
+                VisibleProp = false;
+            }
+            else
+            {
+                isFirstRow = false;
+            }
+        }
+        StateHasChanged();
+    }
+
+    private bool IsRowEmpty(IXLRow row)
+    {
+        foreach (var cell in row.Cells())
+        {
+            if (!string.IsNullOrWhiteSpace(cell.GetValue<string>()))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+
+    private async Task ImportExcel()
+    {
+        foreach (var nric in importedDataList)
+        {
+            if (nric.NRIC != null)
+            {
+                if (!char.IsLetter(nric.NRIC[0]))
+                {
+                    if (nric.NRIC != null && nric.NRIC.Count() < 12)
+                    {
+                        _jsRuntime.ToastrError("Something wrong with " + nric.FormalName + "'s NRIC. Please check your excel file");
+                        CheckNRIC = false;
+
+                    }
+                }
+            }
+        }
+
+        var groupedSchoolData = importedDataList.GroupBy(item => item.CrmSchoolName);
+
+        foreach (var item in groupedSchoolData)
+        {
+            if (item.Key != null)
+            {
+                school = await _crmSchoolRepository.GetIdByName(item.Key);
+                if (school.Id == 0)
+                {
+                    _jsRuntime.ToastrError(item.Key + " not in list, please add in School Partner list");
+                    CheckSchoolData = false;
+                }
+            }
+        }
+
+        var groupedEventData = importedDataList.GroupBy(item => item.CrmEventName);
+
+        foreach (var item in groupedEventData)
+        {
+            if (item.Key != null)
+            {
+                events = await _crmEventRepository.GetIdByName(item.Key);
+                if (events.Id == 0)
+                {
+                    _jsRuntime.ToastrError(item.Key + " not in list, please add in event list");
+                    CheckData = false;
+                }
+            }
+        }
+
+
+        if (CheckNRIC == true && CheckData == true && CheckSchoolData == true)
+        {
+            foreach (var item in importedDataList)
+            {
+                if(item.CrmSchoolName != null)
+                {
+                    school = await _crmSchoolRepository.GetIdByName(item.CrmSchoolName); 
+                }
+
+                if (item.CrmEventName != null)
+                {
+                    events = await _crmEventRepository.GetIdByName(item.CrmEventName);
+                }
+
+                if (item.Gender != null)
+                {
+                    if (item.Gender.ToLower() == "female" || item.Gender == "p" || item.Gender == "perempuan")
+                    {
+                        item.Gender = "F";
+                    }
+                    if (item.Gender.ToLower() == "male" || item.Gender == "l" || item.Gender == "lelaki")
+                    {
+                        item.Gender = "M";
+                    }
+                }
+                if (item.Mobile != null)
+                {
+                    if (!item.Mobile.StartsWith("0"))
+                    {
+                        item.Mobile = 0 + item.Mobile;
+                    }
+                }
+                if (item.NRIC != null)
+                {
+                    if (char.IsLetter(item.NRIC[0]))
+                    {
+                        item.Passport = item.NRIC;
+                        item.NRIC = null;
+                    }
+                }
+                if(school.Id == 0)
+                {
+                    item.CrmSchoolId = null;
+                }
+                else
+                {
+                    item.CrmSchoolId = school.Id;
+                }
+
+                if(events.Id == 0)
+                {
+                    item.CrmEventId = null;
+                }
+                else
+                {
+                    item.CrmEventId = events.Id;
+                }                
+
+                item.Attendance = true;
+                item.CreatedByUserId = currentUserId;
+                importedData = item;
+                await _crmLeadRepository.Create(item);
+            }
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+        }
+        await ClearList();
+    }
+
+    private void GenerateExcelTemplate()
+    {
+        LeadExcelTemplate = _fileStorageRepository.ShowUrlAzure("Lead Template.xlsx");
+
+        leadExcelTemplateUrl = LeadExcelTemplate.Replace(" ", "%20");
+    }
+
+    private async Task ClearList()
+    {
+        importedDataList.Clear();
+        selectedFileName = "No Selected file";
+        StateHasChanged();
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    class UserDropdownLookup
+    {
+        public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+        public string Email { get; set; }
+        public string Name { get; set; }
+    }
+
+    private List<UserDropdownLookup> UserIdEmailLookup = new List<UserDropdownLookup>();
+    private List<string> ListUserRole = new List<string>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users
+        List<UserDropdownLookup> userListUnsorted = new List<UserDropdownLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserDropdownLookup ulk = new UserDropdownLookup();
+            ulk.AssignedToUserId = new Guid(u.Id);
+            ulk.Email = u.Email;
+            userListUnsorted.Add(ulk);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+    }
+
+
+    #endregion USER MANAGEMENT
+}

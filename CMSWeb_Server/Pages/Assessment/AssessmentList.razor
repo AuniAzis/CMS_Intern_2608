@@ -1,0 +1,299 @@
+﻿@page "/assessment"
+
+@inject IJSRuntime _jsRuntime
+@inject IAssessmentRepository _assessmentRepository
+@inject IClassRepository _classRepository
+@inject IAssessmentTypeRepository _assessmentTypeRepository
+@inject NavigationManager _navigationManager
+@using System.Linq
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, TeachingAsistant")]
+
+<h3>Assessment List</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+
+        <div class="row">
+            <div class="col-md-2">
+                <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+            </div>
+        </div>
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+            DataSource="tableData" Toolbar="@toolbar">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true">
+
+            </GridEditSettings>
+
+            <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                    CommandClicked="OnCommandClicked"
+                    OnToolbarClick="ToolbarBtnClickHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    TValue="AssessmentDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(AssessmentDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+                @*<GridForeignColumn HeaderText="Class" TValue="ClassLookup"
+                               Field="@nameof(AssessmentDTO.ClassId)"
+                               ForeignDataSource="classData"
+                               ForeignKeyValue="Name" Width="130px">
+                </GridForeignColumn>*@
+
+                <GridForeignColumn HeaderText="Assessment Type" TValue="AssessmentTypeLookup"
+                               Field="@nameof(AssessmentDTO.AssessmentTypeId)"
+                               ForeignDataSource="assessmentTypeData"
+                               ForeignKeyValue="Name" Width="130px">
+                </GridForeignColumn>
+
+                <GridColumn HeaderText="Name" Field="@nameof(AssessmentDTO.Name)"></GridColumn>
+
+                <GridColumn HeaderText="Edit" Width="80">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                <GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-delete",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-update",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-cancel-icon",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private int DeleteCourseId { get; set; } = 0;
+
+    private SfGrid<AssessmentDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<AssessmentTypeLookup> assessmentTypeData { get; set; }
+    public IEnumerable<ClassLookup> classData { get; set; }
+
+    public IEnumerable<AssessmentDTO> tableData { get; set; }
+
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        VisibleProp = true;
+        assessmentTypeData = await _assessmentTypeRepository.GetLookup();
+        classData = await _classRepository.GetLookup();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        tableData = await _assessmentRepository.GetAll();
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("assessment/create");
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<AssessmentDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _assessmentRepository.Create(args.Data);
+
+            }
+            else if (args.Action == "Edit")
+            {
+                await _assessmentRepository.Update(args.Data);
+            }
+
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<AssessmentDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    tableData = await _assessmentRepository.GetAll();
+                }
+                catch (Exception)
+                {
+                }
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<AssessmentDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("assessment/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private string GetDialogHeaderText(AssessmentDTO course)
+    {
+        if (course.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Course";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {course.Name}";
+        }
+    }
+
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<AssessmentDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach (AssessmentDTO obj in addedRecords)
+        {
+            await _assessmentRepository.Create(obj);
+        }
+        foreach (AssessmentDTO obj in updatedRecords)
+        {
+            await _assessmentRepository.Update(obj);
+        }
+        foreach (AssessmentDTO obj in deletedRecords)
+        {
+            await _assessmentRepository.Delete(obj.Id);
+        }
+
+    }
+
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<AssessmentDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _assessmentRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+}

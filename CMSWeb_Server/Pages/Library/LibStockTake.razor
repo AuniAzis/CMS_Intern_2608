@@ -1,0 +1,355 @@
+@page "/libstocktake"
+@using Microsoft.AspNetCore.Identity
+@attribute [Authorize(Roles = "Librarian, SystemAdmin")]
+
+@inject ILibItemRepository _libItemRepository
+@inject ILibBorrowRepository _libBorrowRepository
+@inject ILibStockTakeSessionRepository _sessionRepository
+@inject ILibStockTakeScanRepository _scanRepository
+@inject IUserRepository _userRepository
+@inject UserManager<IdentityUser> UserManager
+@inject IJSRuntime _jsRuntime
+
+<h3>Library Stock Take</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center"><img src="/images/loading.gif" /></div>
+}
+else
+{
+    <div class="mb-3 d-flex gap-2">
+        @if (ActiveSession == null)
+        {
+            <SfButton CssClass="e-primary" Content="Start Stock Take" @onclick="StartSession" />
+        }
+        else if (ActiveSession.Status == "Active")
+        {
+            <SfButton CssClass="e-danger" Content="Stop & Generate Report" @onclick="StopSession" />
+        }
+        @if (ActiveSession != null)
+        {
+            <span class="badge bg-info align-self-center">Session: @ActiveSession.StartedAt.ToString("dd MMM yyyy HH:mm") (@ActiveSession.Status)</span>
+        }
+    </div>
+
+    @if (ActiveSession != null && ActiveSession.Status == "Active")
+    {
+        <div class="row mb-3">
+            <div class="col-md-4">
+                <label class="form-label fw-bold">Scanner Input</label>
+                <input class="form-control" placeholder="Scan ISBN" @bind="ScanISBN" @bind:event="oninput" @onkeydown="HandleKeyDown" id="scanInput" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-bold">Manual Input</label>
+                <div class="input-group">
+                    <input class="form-control" placeholder="Enter ISBN manually" @bind="ManualISBN" @onkeydown="HandleManualKeyDown" />
+                    <SfButton CssClass="e-primary" Content="Update" @onclick="ManualUpdate" />
+                </div>
+            </div>
+        </div>
+        @if (CurrentItem != null && CurrentItem.Id != 0)
+        {
+            <div class="card mb-3 shadow-sm">
+                <div class="card-body">
+                    <h5 class="card-title mb-2">@CurrentItem.Title <small class="text-muted">(@CurrentItem.ISBN)</small></h5>
+                    <div class="row mb-2">
+                        <div class="col-sm-4"><strong>Total Copies:</strong> @CurrentItem.TotalQuantity</div>
+                        <div class="col-sm-4"><strong>Scanned (this session):</strong> @CurrentItemScanCount</div>
+                        <div class="col-sm-4"><strong>Remaining:</strong> @( (CurrentItem.TotalQuantity ?? 0) - CurrentItemScanCount)</div>
+                    </div>
+                    @if (ShowBorrowerSection)
+                    {
+                        <div class="alert alert-warning py-2 mb-2">
+                            Not all copies scanned yet. Current borrowers (for reconciliation):
+                        </div>
+                        @if (BorrowerNames.Count == 0)
+                        {
+                            <p class="text-muted mb-0">No active borrower records found.</p>
+                        }
+                        else
+                        {
+                            <ul class="mb-0">
+                                @foreach (var name in BorrowerNames)
+                                {
+                                    <li>@name</li>
+                                }
+                            </ul>
+                        }
+                    }
+                    else if ((CurrentItem.TotalQuantity ?? 0) > 0)
+                    {
+                        <div class="alert alert-success py-2 mb-0">All copies scanned.</div>
+                    }
+                </div>
+            </div>
+        }
+    }
+
+    @if (ShowReport && StockTakeReport.Any())
+    {
+        <h4>Stock Take Report</h4>
+        <SfGrid DataSource="StockTakeReport" AllowSorting AllowFiltering AllowExcelExport AllowPdfExport @ref="ReportGrid" Toolbar="@toolbar">
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+           
+            <GridColumns>
+                <GridColumn HeaderText="#" Width="60" TextAlign="TextAlign.Center">
+                    <Template>
+                        @{ var idx = StockTakeReport.IndexOf(context as StockTakeReportRow) + 1; } @idx
+                    </Template>
+                </GridColumn>
+                <GridColumn Field="@nameof(StockTakeReportRow.Title)" HeaderText="Title" Width="250" />
+                <GridColumn Field="@nameof(StockTakeReportRow.ISBN)" HeaderText="ISBN" Width="150" />
+                <GridColumn Field="@nameof(StockTakeReportRow.ExpectedQty)" HeaderText="Expected (Total)" Width="120" TextAlign="TextAlign.Center" />
+                <GridColumn Field="@nameof(StockTakeReportRow.ScannedQty)" HeaderText="Scanned" Width="100" TextAlign="TextAlign.Center" />
+                <GridColumn Field="@nameof(StockTakeReportRow.Difference)" HeaderText="Diff" Width="80" TextAlign="TextAlign.Center" />
+                <GridColumn Field="@nameof(StockTakeReportRow.Borrowers)" HeaderText="Borrowers (if missing)" Width="300" />
+            </GridColumns>
+            <GridToolbarItems>
+                <GridToolbarItem Text="Excel Export" PrefixIcon="e-excelexport" Id="excel" />
+                <GridToolbarItem Text="PDF Export" PrefixIcon="e-pdfexport" Id="pdf" />
+            </GridToolbarItems>
+            <GridEvents OnToolbarClick="OnReportToolbarClick" TValue="StockTakeReportRow" />
+        </SfGrid>
+    }
+}
+
+@code {
+    private bool IsLoading = true;
+    private LibStockTakeSessionDTO? ActiveSession;
+    private LibItemDTO? CurrentItem;
+    private int CurrentItemScanCount = 0;
+    private readonly Dictionary<int,int> _scanCountCache = new();
+    private List<LibBorrowDTO> CurrentBorrowers = new();
+    private List<string> BorrowerNames = new();
+    private bool ShowReport = false;
+    private string ScanISBN { get; set; } = string.Empty;
+    private string ManualISBN { get; set; } = string.Empty;
+    private string _lastLookupIsbn = string.Empty;
+    private bool ShowBorrowerSection => CurrentItem != null && CurrentItem.TotalQuantity.HasValue && CurrentItemScanCount < CurrentItem.TotalQuantity.Value;
+    private System.Threading.Timer? _debounceTimer;
+    private bool _isProcessing = false;
+
+    private List<StockTakeReportRow> StockTakeReport = new();
+    private SfGrid<StockTakeReportRow> ReportGrid;
+
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    class StockTakeReportRow
+    {
+        public int LibItemId { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string ISBN { get; set; } = string.Empty;
+        public int ExpectedQty { get; set; } // from TotalQuantity
+        public int ScannedQty { get; set; }
+        public int Difference => ScannedQty - ExpectedQty;
+        public string Borrowers { get; set; } = string.Empty;
+    }
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; }
+    private Guid currentUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await GetCurrentUser();
+        ActiveSession = await _sessionRepository.GetActive();
+        IsLoading = false;
+    }
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+    }
+
+    private async Task StartSession()
+    {
+        ActiveSession = await _sessionRepository.Create(new LibStockTakeSessionDTO
+        {
+            StartedAt = DateTime.UtcNow.AddHours(8),
+            StartedByUserId = currentUserId,
+            Status = "Active"
+        });
+        _scanCountCache.Clear();
+        await _jsRuntime.ToastrSuccess("Stock take started.");
+    }
+
+    private async Task StopSession()
+    {
+        if (ActiveSession == null) return;
+        ActiveSession = await _sessionRepository.Close(ActiveSession.Id, currentUserId);
+        await BuildReport();
+        ShowReport = true;
+        await _jsRuntime.ToastrSuccess("Stock take stopped. Report generated.");
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            // Cancel any pending debounce
+            _debounceTimer?.Dispose();
+            _debounceTimer = null;
+            await ProcessCurrentInput();
+        }
+        else
+        {
+            // Reset debounce timer - wait 500ms after last character
+            _debounceTimer?.Dispose();
+            _debounceTimer = new System.Threading.Timer(async _ =>
+            {
+                await InvokeAsync(async () =>
+                {
+                    await ProcessCurrentInput();
+                    StateHasChanged();
+                });
+            }, null, 500, System.Threading.Timeout.Infinite);
+        }
+    }
+
+    private async Task HandleManualKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await ManualUpdate();
+        }
+    }
+
+    private async Task ProcessCurrentInput()
+    {
+        if (_isProcessing) return;
+        var isbn = ScanISBN?.Trim() ?? string.Empty;
+        if (isbn.Length == 10 || isbn.Length == 13)
+        {
+            _isProcessing = true;
+            try
+            {
+                await ProcessScan(isbn);
+            }
+            finally
+            {
+                _isProcessing = false;
+            }
+        }
+    }
+
+    private async Task ManualUpdate()
+    {
+        var isbn = ManualISBN?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(isbn))
+        {
+            await _jsRuntime.ToastrError("Please enter an ISBN.");
+            return;
+        }
+        if (!(isbn.Length == 10 || isbn.Length == 13))
+        {
+            await _jsRuntime.ToastrError("ISBN must be 10 or 13 characters.");
+            return;
+        }
+        await ProcessScan(isbn);
+        ManualISBN = string.Empty;
+    }
+
+    private async Task ProcessScan(string isbn)
+    {
+        if (ActiveSession == null || ActiveSession.Status != "Active") { ScanISBN = string.Empty; return; }
+        if (string.IsNullOrWhiteSpace(isbn)) { ScanISBN = string.Empty; return; }
+        if (!(isbn.Length == 10 || isbn.Length == 13)) { ScanISBN = string.Empty; return; }
+        if (_lastLookupIsbn == isbn && (CurrentItem == null || CurrentItem.Id == 0)) { ScanISBN = string.Empty; return; }
+
+        CurrentItem = await _libItemRepository.GetByISBN(isbn);
+        _lastLookupIsbn = isbn;
+        if (CurrentItem == null || CurrentItem.Id == 0)
+        {
+            await _jsRuntime.ToastrError("ISBN not found.");
+            ScanISBN = string.Empty; return;
+        }
+
+        await _scanRepository.Create(new LibStockTakeScanDTO
+        {
+            SessionId = ActiveSession.Id,
+            LibItemId = CurrentItem.Id,
+            ISBN = CurrentItem.ISBN ?? isbn,
+            ScannedByUserId = currentUserId,
+            ScannedAt = DateTime.UtcNow.AddHours(8)
+        });
+
+        if (_scanCountCache.TryGetValue(CurrentItem.Id, out var cached))
+        {
+            cached++; _scanCountCache[CurrentItem.Id] = cached; CurrentItemScanCount = cached;
+        }
+        else
+        {
+            CurrentItemScanCount = await _scanRepository.GetScanCountForItem(ActiveSession.Id, CurrentItem.Id);
+            _scanCountCache[CurrentItem.Id] = CurrentItemScanCount;
+        }
+
+        if (ShowBorrowerSection)
+        {
+            CurrentBorrowers = (await _libBorrowRepository.GetCurrentBorrowersByLibItem(CurrentItem.Id)).ToList();
+            BorrowerNames = await LoadBorrowerNames(CurrentBorrowers);
+        }
+        else
+        {
+            CurrentBorrowers.Clear(); BorrowerNames.Clear();
+        }
+
+        ScanISBN = string.Empty; // always clear after scan
+        StateHasChanged();
+    }
+
+    private async Task<List<string>> LoadBorrowerNames(IEnumerable<LibBorrowDTO> borrows)
+    {
+        var tasks = borrows
+            .Where(b => b.UserId.HasValue)
+            .Select(b => _userRepository.GetDerivedName(b.UserId.Value));
+        var names = await Task.WhenAll(tasks);
+        return names.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().ToList();
+    }
+
+    private async Task BuildReport()
+    {
+        if (ActiveSession == null) return;
+        StockTakeReport.Clear();
+        var scans = await _scanRepository.GetBySession(ActiveSession.Id);
+        var groups = scans.GroupBy(s => s.LibItemId).ToList();
+
+        foreach (var g in groups)
+        {
+            var item = await _libItemRepository.Get(g.Key);
+            var expected = item.TotalQuantity ?? 0;
+            var scanned = g.Count();
+            string borrowers = string.Empty;
+            if (scanned < expected)
+            {
+                var currentBorrowers = await _libBorrowRepository.GetCurrentBorrowersByLibItem(item.Id);
+                var names = await LoadBorrowerNames(currentBorrowers);
+                borrowers = string.Join(", ", names);
+            }
+            StockTakeReport.Add(new StockTakeReportRow
+            {
+                LibItemId = item.Id,
+                Title = item.Title,
+                ISBN = item.ISBN ?? string.Empty,
+                ExpectedQty = expected,
+                ScannedQty = scanned,
+                Borrowers = borrowers
+            });
+        }
+    }
+
+    private async void OnReportToolbarClick(ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("excel"))
+        {
+            await ReportGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("pdf"))
+        {
+            await ReportGrid.ExportToPdfAsync();
+        }
+    }
+}

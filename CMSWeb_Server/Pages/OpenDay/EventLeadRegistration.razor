@@ -1,0 +1,326 @@
+﻿@page "/selfregistration/{id:int}"
+@page "/selfregistration"
+@inject ICrmLeadRepository _crmLeadRepository
+@inject ICrmEventRepository _crmEventRepository
+@inject ICrmSchoolRepository _crmSchoolRepository
+
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _navigationManager
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3>Event Registration (@EventRegister.Name , @EventRegister.EventDate?.ToString("dd MMMM yyyy"))</h3>
+    }
+    else
+    {
+        <h3>Please look for our volunteer (in white)</h3>
+    }
+
+    <div class="col-md-12">
+        @if(IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else if(Id == 163 || Id == 164)
+        {
+            <EditForm Model="LeadRegister" OnValidSubmit="SaveRecordPISF">
+                <DataAnnotationsValidator />
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Name" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@LeadRegister.FormalName"></SfTextBox>
+                        <ValidationMessage For="() => LeadRegister.FormalName"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Contact Number" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@LeadRegister.Mobile"></SfTextBox>
+                        <ValidationMessage For="() => LeadRegister.Mobile"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfDatePicker TValue="DateTime?"
+                                      Placeholder="Date of birth(dd/mm/yyyy)" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="d/M/yyyy"
+                                      Start="@CalendarView.Decade"
+                                      @bind-Value="@LeadRegister.DOB">
+                            <DatePickerEvents TValue="DateTime?" ValueChange="ValueChangeHandlerPISF"></DatePickerEvents>
+                        </SfDatePicker>
+                        <ValidationMessage For="() => LeadRegister.DOB"></ValidationMessage>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfNumericTextBox Placeholder="Age" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Age" Enabled="false"></SfNumericTextBox>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfDropDownList Placeholder="From school" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@LeadRegister.CrmSchoolId" ID="CrmSchoolId"
+                                        DataSource="crmSchoolLookupData" TItem="CrmSchoolLookup"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        TValue="int?">
+                            <DropDownListFieldSettings Text="Name" Value="CrmSchoolId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                </div>
+
+                <div class="form-group py-2">
+                    <button class="btn btn-primary">Register</button>
+                </div>
+            </EditForm>
+        }
+        else
+        {
+            <EditForm Model="LeadRegister" OnValidSubmit="SaveRecord">
+                <DataAnnotationsValidator />
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Name" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@LeadRegister.FormalName"></SfTextBox>
+                        <ValidationMessage For="() => LeadRegister.FormalName"></ValidationMessage>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Email" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@LeadRegister.Email"></SfTextBox>
+                        <ValidationMessage For="() => LeadRegister.Email"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="IC Number" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@LeadRegister.NRIC"></SfTextBox>
+                        <ValidationMessage For="() => LeadRegister.NRIC"></ValidationMessage>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Contact Number" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@LeadRegister.Mobile"></SfTextBox>
+                        <ValidationMessage For="() => LeadRegister.Mobile"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfDatePicker TValue="DateTime?"
+                                  Placeholder="Date of birth(dd/mm/yyyy)" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@LeadRegister.DOB">
+                            <DatePickerEvents TValue="DateTime?" ValueChange="ValueChangeHandler"></DatePickerEvents>
+                        </SfDatePicker>
+                        <ValidationMessage For="() => LeadRegister.DOB"></ValidationMessage>
+                        @*<SfDatePicker TValue="DateTime?">
+                            <DatePickerEvents TValue="DateTime?" ValueChange="ValueChangeHandler"></DatePickerEvents>
+                        </SfDatePicker>*@
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <Syncfusion.Blazor.DropDowns.SfDropDownList DataSource="CategoryList" TItem="string" TValue="string" AllowFiltering="true" FloatLabelType="@FloatLabelType.Auto" Placeholder="Are you a..." @bind-value="@LeadRegister.Category" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                        </Syncfusion.Blazor.DropDowns.SfDropDownList>
+                        <ValidationMessage For="() => LeadRegister.Category"></ValidationMessage>
+                    </div>
+                </div>
+                                
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <Syncfusion.Blazor.DropDowns.SfDropDownList DataSource="MarketList" TItem="string" TValue="string" AllowFiltering="true" FloatLabelType="@FloatLabelType.Auto" Placeholder="Where have you heard of us?" @bind-value="@LeadRegister.Market" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains" bind-Value="((context as CrmLeadDTO).Market)">
+                        </Syncfusion.Blazor.DropDowns.SfDropDownList>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Remarks" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@LeadRegister.Remarks"></SfTextBox>
+                        <ValidationMessage For="() => LeadRegister.Remarks"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="form-group py-2">
+                    <button class="btn btn-primary">Register</button>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+
+@code {
+
+    [Parameter]
+    public int Id { get; set; }
+    public bool IsLoading { get; set; }
+    public int Age { get; set; }
+    private CrmLeadDTO LeadRegister = new CrmLeadDTO();
+    private CrmEventDTO EventRegister = new CrmEventDTO();
+    public IEnumerable<CrmSchoolLookup> crmSchoolLookupData { get; set; }
+
+
+    IEnumerable<String> CategoryList = new List<String>()
+    {
+        "Secondary school student / graduate",
+        "College / university student",
+        "Parent",
+        "Working Adult",
+        "Teacher",
+        "Other"
+    };
+
+    IEnumerable<String> MarketList = new List<String>()
+    {
+        "Road Bunting",
+        "Vitrox College's Website",
+        "Facebook",
+        "Instagram",
+        "Teacher's Recommendation",
+        "Family & Friend's Recommendation",
+        "Education Fair",
+        "Mall Roadshow",
+        "School Visitation",
+        "Workshop/Activities",
+        "Others"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await LoadRecord();
+        IsLoading = false;
+        StateHasChanged();
+
+    }
+
+    private async Task LoadRecord()
+    {
+        EventRegister = await _crmEventRepository.Get(Id);
+        if(EventRegister.Id != 0)
+        {
+            LeadRegister.Status = "NoStatus";
+
+        }
+        crmSchoolLookupData = await _crmSchoolRepository.GetLookup();
+
+    }
+
+    private async Task SaveRecord()
+    {
+        LeadRegister.CrmEventId = Id;
+        LeadRegister = await _crmLeadRepository.Create(LeadRegister);
+        await _jsRuntime.ToastrSuccess("Thank you for your visit. Have a nice day");
+        LeadRegister = new CrmLeadDTO();
+    }
+
+    private async Task SaveRecordPISF()
+    {
+        LeadRegister.CrmEventId = Id;
+        if(LeadRegister.DOB != null)
+        {
+            DateTime dob = LeadRegister.DOB.Value;
+            string NRICstring = dob.ToString("yyMMdd000000");
+
+            Age = CalculateAge(dob);
+            Console.WriteLine($"NRIC: {NRICstring}, Age: {Age}");
+            LeadRegister.NRIC = NRICstring;
+            if (Age > 12 && Age < 24)
+            {
+                LeadRegister.Category = "Student";
+            }
+            else if (Age > 24)
+            {
+                LeadRegister.Category = "Walkin Adult";
+            }
+
+
+            if (Age == 19)
+            {
+                LeadRegister.Status = "Hot05";
+            }
+            else if (Age == 18)
+            {
+                LeadRegister.Status = "Hot";
+            }
+            else if (Age == 17)
+            {
+                LeadRegister.Status = "Warm";
+            }
+            else if (Age == null || Age > 30)
+            {
+                LeadRegister.Status = "NoStatus";
+            }
+            else
+            {
+                LeadRegister.Status = "Cold";
+            }
+        }
+
+        LeadRegister = await _crmLeadRepository.Create(LeadRegister);
+        await _jsRuntime.ToastrSuccess("Thank you for your visit. Have a nice day");
+        LeadRegister = new CrmLeadDTO();
+        Age = 0;
+        StateHasChanged();
+    }
+
+    // Function to calculate age
+    int CalculateAge(DateTime dob)
+    {
+        DateTime today = DateTime.Today;
+        int age = today.Year - dob.Year;
+
+        return age;
+    }
+
+    public async Task ValueChangeHandler(ChangedEventArgs<DateTime?> args)
+    {
+        // Here, you can customize your code.
+
+        //LeadRegister.Status = "Hot";
+        var test = args.Value.ToString();
+        var year1 = test.Substring(test.Length - 16,4);
+
+        var teract = Int32.Parse(year1);
+        if (teract <= 2005 && teract >= 2000)
+        {
+            LeadRegister.Status = "Hot";
+        }
+        else if (teract == 2006)
+        {
+            LeadRegister.Status = "Warm";
+        }
+        else
+        {
+            LeadRegister.Status = "Cold";
+        }
+    }
+
+    public async Task ValueChangeHandlerPISF(ChangedEventArgs<DateTime?> args)
+    {
+        Age = CalculateAge(args.Value.Value);
+        StateHasChanged();
+    }
+
+}

@@ -1,0 +1,133 @@
+﻿@page "/poaverage"
+
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IStudentRepository _studentRepository
+@inject ISemesterRepository _semesterRepository
+@inject IProgrammeRepository _programmeRepository
+
+@inject NavigationManager _navigationManager
+
+<h3>PO Average List</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+       
+        <SfGrid @ref="SfTableGridProgramme" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                DataSource="programmeData" Toolbar="@toolbar">
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+            <GridEvents CommandClicked="OnCommandClicked"
+                        TValue="ProgrammeDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" AllowFiltering="false" Field=@nameof(ProgrammeDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                <GridColumn HeaderText="Name" Field="@nameof(ProgrammeDTO.Name)" AllowFiltering="false" Width="450px"></GridColumn>
+                <GridColumn HeaderText="Code" Field="@nameof(ProgrammeDTO.Code)" AllowFiltering="false" Width="150px"></GridColumn>
+                <!-- New column: V2 page button shown only for Programme Id 1 and 2 -->
+                <GridColumn HeaderText="" AllowFiltering="false">
+                    <Template>
+                        @{
+                            var prog = context as ProgrammeDTO;
+                            if (prog != null && (prog.Id == 1 || prog.Id == 2))
+                            {
+                                <button class="e-btn e-flat" @onclick="(() => NavigateToV2(prog.Id))">ETAC 2024</button>
+                            }
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="" AllowFiltering="false">
+                    <Template>
+                        @{
+                            var prog = context as ProgrammeDTO;
+                            if (prog != null)
+                            {
+                                <button class="e-btn e-flat" @onclick="(() => NavigateToMPU(prog.Id))">MPU</button>
+                            }
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="View" AllowFiltering="false">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions(){Content="Programme", CssClass="e-flat"})"></GridCommandColumn>
+                    </GridCommandColumns>
+                    
+                </GridColumn>
+                <GridColumn HeaderText="View" AllowFiltering="false">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions(){Content="Student", CssClass="e-flat"})"></GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+                
+                
+            </GridColumns>
+
+        </SfGrid>
+    </div>
+}
+
+@code {
+    public bool IsLoading { get; set; } = true;
+
+    private SfGrid<ProgrammeDTO>? SfTableGridProgramme { get; set; }
+
+    public IEnumerable<ProgrammeDTO> programmeData { get; set; }
+
+    public IEnumerable<StudentLookup> studentData { get; set; }
+
+    private int? filterSemesterId = null;
+    private int? filterProgrammeId = null;
+
+
+    private List<object> toolbar = new List<object>
+    {
+        "Search", "ExcelExport", "PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await LoadRecord();
+        IsLoading = false;
+    }
+
+    private async Task LoadRecord()
+    {
+        programmeData = await _programmeRepository.GetAllDipActive();
+
+        StateHasChanged();
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<ProgrammeDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "Programme")
+        {
+            _navigationManager.NavigateTo("ploaverageprogramme/" + args.RowData.Id);
+
+        }
+        if (args.CommandColumn.ButtonOption.Content == "Student")
+        {
+            _navigationManager.NavigateTo("plobystudent/" + args.RowData.Id);
+
+        }
+    }
+
+    private void NavigateToV2(int programmeId)
+    {
+        _navigationManager.NavigateTo($"/ploaverageprogramme-v2/{programmeId}");
+    }
+
+    private void NavigateToMPU(int programmeId)
+    {
+        _navigationManager.NavigateTo($"/ploaveragempu/{programmeId}");
+    }
+
+}

@@ -1,0 +1,369 @@
+@page "/facilitybook"
+
+@inject IJSRuntime _jsRuntime
+@inject IRoomBookingRepository _roomBookingRepository
+@inject IRoomRepository _roomRepository
+@inject NavigationManager _navigationManager
+
+@using System.Linq
+
+@using Microsoft.AspNetCore.Identity
+@inject IUserRepository _userRepository
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Student, Facility, SystemAdmin, Registry, TeachingAsistant")]
+
+<h3>Facility Booking List</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+        @if (IsVisibleStudent) //IsvisibleFacility false, need to show to staff
+        {
+        <div class="col-md-2">
+    <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+</div>
+        }
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+            DataSource="tableData" Toolbar="@toolbar">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="false" AllowEditing="false" AllowDeleting="true">
+
+            </GridEditSettings>
+
+            <GridEvents 
+                    CommandClicked="OnCommandClicked"
+                    OnToolbarClick="ToolbarBtnClickHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    TValue="RoomBookingDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(RoomBookingDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+                <GridForeignColumn HeaderText="Facility" TValue="RoomLookup"
+                               Field="@nameof(RoomBookingDTO.RoomId)"
+                               ForeignDataSource="roomData"
+                               ForeignKeyValue="Name" Width="180px">
+                </GridForeignColumn>
+
+                <GridForeignColumn HeaderText="Requester" TValue="UserLookup"
+                               Field="@nameof(RoomBookingDTO.CreatedByUserId)"
+                               ForeignDataSource="UserIdEmailLookup"
+                               ForeignKeyValue="DerivedName" Width="130px">
+                </GridForeignColumn>
+                <GridColumn HeaderText="Date Use" Field="@nameof(RoomBookingDTO.DateUse)" AllowEditing="false" Format="dd/MM/yyyy"></GridColumn>
+                <GridColumn HeaderText="Day" Field="@nameof(RoomBookingDTO.DateUse)" AllowEditing="false" Format="dd/MM/yyyy">
+                    <Template>
+                        @{
+                            var booking = context as RoomBookingDTO;
+                        }
+                        @booking?.DateUse.ToString("dddd")
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="From" Field="@nameof(RoomBookingDTO.TimeStart)" AllowEditing="false" Format="hh:mm tt"></GridColumn>
+                <GridColumn HeaderText="Until" Field="@nameof(RoomBookingDTO.TimeEnd)" AllowEditing="false" Format="hh:mm tt"></GridColumn>
+                <GridColumn HeaderText="Status" Field="@nameof(RoomBookingDTO.Status)" AllowEditing="false"></GridColumn>
+
+                @*<GridColumn HeaderText="Code" Field="@nameof(ClassDTO.Code)" Width="200px"></GridColumn>
+                <GridColumn HeaderText="Name" Field="@nameof(ClassDTO.Name)"></GridColumn>*@
+                
+                @if (IsVisibleFacility)
+                {
+                    <GridColumn HeaderText="Edit" Width="80">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+
+                    <GridColumn HeaderText="Actions" Width="110">
+                        <GridCommandColumns>
+                            <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-delete",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-update",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-cancel-icon",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+
+                }
+                @if (IsVisibleStudent)
+                {
+                    <GridColumn HeaderText="Edit" Width="80">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "View", IconCss = "e-icons e-eye", CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn> 
+                }
+            </GridColumns>
+
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+
+@code {
+    public bool IsLoading { get; set; } = true;
+
+    private bool IsVisibleFacility { get; set; } = false;
+    private bool IsVisibleStudent { get; set; } = false;
+    private bool IsVisibleRegistry { get; set; } = false;
+
+    private SfGrid<RoomBookingDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<RoomLookup> roomData { get; set; } = Enumerable.Empty<RoomLookup>();
+
+    public IEnumerable<RoomBookingDTO> tableData { get; set; } = Enumerable.Empty<RoomBookingDTO>();
+
+    private bool VisibleProp { get; set; } = false;
+    private bool onlyShowOnlyStudentBooking = true;
+    private string DialogButtonCaption { get; set; }
+
+  
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        await GetCurrentUser();
+        await GetAllUsers();
+        await GetUserAccess();
+        await LoadMainData();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        roomData = await _roomRepository.GetLookup();
+
+        if (onlyShowOnlyStudentBooking)
+        {
+            tableData = await _roomBookingRepository.GetAllByStudentId(currentUserId);
+        }
+        else if (IsVisibleRegistry)
+        {
+            tableData = await _roomBookingRepository.GetAllByNotifyRole("Registry");
+        }
+        else
+        {
+            tableData = await _roomBookingRepository.GetAll();
+        }
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("facilitybook/create");
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<RoomBookingDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _roomBookingRepository.Create(args.Data);
+
+            }
+            else if (args.Action == "Edit")
+            {
+                await _roomBookingRepository.Update(args.Data);
+            }
+
+
+
+        }
+
+        if (args.RequestType.ToString() == "Filtering")
+        {
+            // Save the current filter settings
+            // SavedFilters = SfTableGrid.FilterSettings.Columns.ToList();
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<RoomBookingDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    tableData = await _roomBookingRepository.GetAll();
+                }
+                catch (Exception)
+                {
+                }
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<RoomBookingDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("facilitybook/edit/" + args.RowData.Id);
+        }  
+        else if (args.CommandColumn.ButtonOption.Content == "View")
+        {
+            _navigationManager.NavigateTo("facilitybook/view/" + args.RowData.Id);
+        }        
+    }
+
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<ClassDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _roomBookingRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+
+    //private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+    public IEnumerable<UserLookup> UserIdEmailLookup { get; set; } = Enumerable.Empty<UserLookup>();
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+
+    private async Task GetAllUsers()
+    {
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+        //UserIdEmailLookup = await _userRepository.GetAll();
+
+    }
+
+    private async Task GetUserAccess()
+    {
+        var authState = await AuthenticationState;
+
+        if (authState.User.IsInRole("Student"))
+        {
+            IsVisibleStudent = true;
+        }
+        if (authState.User.IsInRole("Facility") || authState.User.IsInRole("SystemAdmin"))
+        {
+            IsVisibleFacility = true;
+            onlyShowOnlyStudentBooking = false;
+        }
+        if (authState.User.IsInRole("Registry"))
+        {
+            IsVisibleRegistry = true;
+            IsVisibleFacility = true;
+            onlyShowOnlyStudentBooking = false;
+        }
+    }
+    #endregion USER MANAGEMENT
+}
+
+

@@ -1,0 +1,585 @@
+﻿@page "/course"
+
+@inject IJSRuntime _jsRuntime
+@inject ICourseRepository _courseRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IUserRepository _userRepository
+
+@inject NavigationManager _navigationManager
+@using System.Linq
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, TeachingAsistant")]
+
+<h3>Course List</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+
+        @if (ShowCreateEdit)
+        {
+            <div class="row">
+                <div class="col-md-2">
+                    <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+                </div>
+                <div class="col-md-3">
+                    <SfButton Content="Duplicate to Programme..." CssClass="e-outline" IconCss="e-icons e-copy" @onclick="onDuplicateToProgrammeClick"></SfButton>
+                </div>
+            </div>
+        }
+
+        <div class="row g-2 align-items-end mb-2">
+            <div class="col-md-6">
+                <input class="form-control" placeholder="Search by Code, Name, Programme, Lecturer" @oninput="OnSearchInput" value="@SearchText" />
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-secondary" @onclick="ClearSearch">Clear</button>
+            </div>
+        </div>
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+            DataSource="filteredData" Toolbar="@toolbar">
+
+             <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            
+                <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="false" AllowEditing="false" AllowDeleting="true">
+              @*  <HeaderTemplate>
+                    <span>@(GetDialogHeaderText(context as CourseDTO))</span>
+                </HeaderTemplate>
+                <FooterTemplate>
+                    <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                    <SfButton OnClick="@Cancel">Cancel</SfButton>
+                </FooterTemplate>*@
+            </GridEditSettings> 
+            
+            
+
+            <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                    CommandClicked="OnCommandClicked"
+                    OnToolbarClick="ToolbarBtnClickHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    TValue="CourseDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" AllowFiltering="false" Field=@nameof(CourseDTO.Id) HeaderText="ID" Width="50"></GridColumn>
+
+                <GridForeignColumn HeaderText="Programme" TValue="ProgrammeLookup"
+                               Field="@nameof(CourseDTO.ProgrammeId)"
+                               ForeignDataSource="programmeData"
+                                   ForeignKeyValue="CodeWithRemark" Width="140px" FilterSettings="FilterSettings">
+                </GridForeignColumn>
+
+                <GridColumn HeaderText="Code" Field="@nameof(CourseDTO.Code)" AllowFiltering="true" Width="150px" FilterSettings="FilterSettings"></GridColumn>
+                
+                <GridColumn HeaderText="CH" Field="@nameof(CourseDTO.CreditHour)" AllowFiltering="true" Width="50px" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Name" Field="@nameof(CourseDTO.Name)" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridForeignColumn HeaderText="Lecturer" TValue="UserLookup"
+                               Field="@nameof(CourseDTO.LecturerId)"
+                                   ForeignDataSource="UserIdEmailLookup" ForeignKeyValue="DerivedName" Width="300px" FilterSettings="FilterSettings">
+                </GridForeignColumn>
+
+                @if (ShowCreateEdit)
+                {
+                    <GridColumn HeaderText="Edit" Width="80">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(
+                                new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                }
+                
+                @if (ShowDelete)
+                {
+                    <GridColumn HeaderText="Delete" Width="110">
+                        <GridCommandColumns>
+                            <GridCommandColumn Type="CommandButtonType.Delete"
+                                               ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-delete",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                }
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<SfDialog @ref="duplicateDialog" Width="420px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogTemplates>
+        <Header>Duplicate Courses to Programme</Header>
+        <Content>
+            <div class="row g-2">
+                <div class="col-12">
+                    <SfDropDownList Placeholder="From Programme*" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@duplicateFromProgrammeId" TItem="ProgrammeLookup" TValue="int"
+                                DataSource="programmeData" AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                PopupWidth="auto">
+                        <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId"></DropDownListFieldSettings>
+                    </SfDropDownList>
+                </div>
+                <div class="col-12 mt-3">
+                    <SfDropDownList Placeholder="To Programme*" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@duplicateToProgrammeId" TItem="ProgrammeLookup" TValue="int"
+                                DataSource="programmeData" AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                PopupWidth="auto">
+                        <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId"></DropDownListFieldSettings>
+                    </SfDropDownList>
+                </div>
+                <div class="col-12 mt-2">
+                    <small class="text-muted">All courses from the "From" programme will be copied into the "To" programme. Courses whose code already exists in the target programme are skipped.</small>
+                </div>
+            </div>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@DuplicateConfirmClick" Content="Duplicate" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@DuplicateCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private int DeleteCourseId { get; set; } = 0;
+
+    private SfGrid<CourseDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<ProgrammeLookup> programmeData { get; set; }
+
+    public IEnumerable<CourseDTO> tableData { get; set; }
+    private List<CourseDTO> filteredData { get; set; } = new();
+
+    private bool ShowCreateEdit { get; set; } = false;
+    private bool ShowDelete { get; set; } = false;
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+
+    private string SearchText { get; set; } = string.Empty;
+    private const string SearchStorageKey = "CourseList_Search";
+    private bool isDataLoaded = false;
+    private bool applySavedSearchPending = false;
+    private CancellationTokenSource? _searchDebounceCts;
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        //"Add", "Update", "Cancel", 
+        "ExcelExport","PdfExport"
+        //, new ItemModel(){
+        //    Text = "XML Export", TooltipText ="Export Data to XML",
+        //    PrefixIcon = "e-click", Id = "XmlExport"
+        //}
+    };
+
+    FilterSettings FilterSettings = new FilterSettings { Operator = Syncfusion.Blazor.Operator.Contains};
+
+    protected override async Task OnInitializedAsync()
+    {
+        VisibleProp = true;
+        programmeData = await _programmeRepository.GetLookup_IsActive();
+        await GetCurrentAndAllUsers();
+
+        await LoadMainData();
+        
+        // initial filtered data
+        isDataLoaded = true;
+        if (applySavedSearchPending && !string.IsNullOrWhiteSpace(SearchText))
+        {
+            ApplySearchFilter();
+        }
+        else
+        {
+            filteredData = tableData?.ToList() ?? new();
+        }
+        
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var savedSearch = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", SearchStorageKey);
+                if (!string.IsNullOrWhiteSpace(savedSearch))
+                {
+                    SearchText = savedSearch;
+                    if (isDataLoaded)
+                    {
+                        ApplySearchFilter();
+                    }
+                    else
+                    {
+                        applySavedSearchPending = true;
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
+    public async Task LoadMainData()
+    {
+        
+        var authState = await AuthenticationState; //Check if the user is System Admin
+        if (authState.User.IsInRole("SystemAdmin") || authState.User.IsInRole("Registry"))
+        {
+            ShowCreateEdit = true;
+        }
+        if (authState.User.IsInRole("SystemAdmin"))
+        {
+            ShowDelete = true;
+        }
+        tableData = await _courseRepository.GetAll();
+
+    }
+    
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("course/create");
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<CourseDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        //if (args.RequestType.ToString() == "Add") // set default values when user add a new record.
+        //{
+
+        //}
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _courseRepository.Create(args.Data);
+
+            }
+            else if (args.Action == "Edit")
+            {
+                await _courseRepository.Update(args.Data);
+            }
+
+        }
+        else if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        {
+           await _courseRepository.Delete(args.Data.Id);
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<CourseDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    tableData = await _courseRepository.GetAll();
+                }
+                catch (Exception)
+                {
+                }
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+        //else if(args.Item.Id == "XmlExport")
+        //{
+        //    Console.Write("Export to Xml functionality");
+        //}
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<CourseDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("course/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private string GetDialogHeaderText(CourseDTO course)
+    {
+        if (course.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Course";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {course.Code} {course.Name}";
+        }
+    }
+
+    
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<CourseDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach (CourseDTO obj in addedRecords)
+        {
+            await _courseRepository.Create(obj);
+        }
+        foreach (CourseDTO obj in updatedRecords)
+        {
+            await _courseRepository.Update(obj);
+        }
+        foreach (CourseDTO obj in deletedRecords)
+        {
+            await _courseRepository.Delete(obj.Id);
+        }
+
+    }
+
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<CourseDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _courseRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region DUPLICATE_TO_PROGRAMME
+    SfDialog duplicateDialog;
+    private int duplicateFromProgrammeId;
+    private int duplicateToProgrammeId;
+    private bool isDuplicating;
+
+    private async Task onDuplicateToProgrammeClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        duplicateFromProgrammeId = 0;
+        duplicateToProgrammeId = 0;
+        await duplicateDialog.ShowAsync();
+    }
+
+    private async Task DuplicateConfirmClick()
+    {
+        if (isDuplicating) return;
+
+        if (duplicateFromProgrammeId == 0 || duplicateToProgrammeId == 0)
+        {
+            await _jsRuntime.ToastrError("Please select both the From and To programme.");
+            return;
+        }
+        if (duplicateFromProgrammeId == duplicateToProgrammeId)
+        {
+            await _jsRuntime.ToastrError("From and To programme must be different.");
+            return;
+        }
+
+        isDuplicating = true;
+        try
+        {
+            var duplicated = await _courseRepository.DuplicateToProgramme(duplicateFromProgrammeId, duplicateToProgrammeId);
+            var count = duplicated?.Count() ?? 0;
+
+            await duplicateDialog.HideAsync();
+
+            if (count == 0)
+            {
+                await _jsRuntime.ToastrError("No courses were duplicated. The target programme may already have courses with the same codes.");
+            }
+            else
+            {
+                await LoadMainData();
+                ApplySearchFilter();
+                await _jsRuntime.ToastrSuccess($"{count} course(s) duplicated successfully.");
+            }
+        }
+        finally
+        {
+            isDuplicating = false;
+        }
+    }
+
+    private async Task DuplicateCancelClick()
+    {
+        await duplicateDialog.HideAsync();
+    }
+    #endregion DUPLICATE_TO_PROGRAMME
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    //class UserLookup
+    //{
+    //    public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+    //    public string Email { get; set; }
+    //    public string Name { get; set; }
+    //}
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+     
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+    #endregion USER MANAGEMENT
+
+    private async void OnSearchInput(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SearchText = e?.Value?.ToString() ?? string.Empty;
+
+        // Debounce rapid typing to avoid frequent re-renders that can cause missing characters
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts = new CancellationTokenSource();
+        var token = _searchDebounceCts.Token;
+        try
+        {
+            await Task.Delay(250, token);
+            if (!token.IsCancellationRequested)
+            {
+                ApplySearchFilter();
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(SearchText))
+                        await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey);
+                    else
+                        await _jsRuntime.InvokeVoidAsync("localStorage.setItem", SearchStorageKey, SearchText);
+                }
+                catch { }
+            }
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private async void ClearSearch()
+    {
+        _searchDebounceCts?.Cancel();
+        SearchText = string.Empty;
+        ApplySearchFilter();
+        try { await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey); } catch { }
+    }
+
+    private void ApplySearchFilter()
+    {
+        if (string.IsNullOrWhiteSpace(SearchText))
+        {
+            filteredData = tableData?.ToList() ?? new();
+        }
+        else
+        {
+            var term = SearchText.Trim();
+            // Build lookup dictionaries for foreign key values
+            var programmeCodeById = programmeData?.ToDictionary(p => p.ProgrammeId, p => p.Code) ?? new Dictionary<int, string>();
+            var lecturerNameById = UserIdEmailLookup?.ToDictionary(u => u.LecturerId, u => u.DerivedName) ?? new Dictionary<Guid, string>();
+            
+            filteredData = tableData?.Where(x =>
+                Contains(x.Code, term) ||
+                Contains(x.Name, term) ||
+                (programmeCodeById.TryGetValue(x.ProgrammeId, out var progCode) && Contains(progCode, term)) ||
+                (lecturerNameById.TryGetValue(x.LecturerId, out var lecName) && Contains(lecName, term))
+            ).ToList() ?? new();
+        }
+
+        SfTableGrid?.Refresh();
+        StateHasChanged();
+    }
+
+    private static bool Contains(string? source, string term)
+    {
+        if (string.IsNullOrEmpty(source)) return false;
+        return source.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+}
+

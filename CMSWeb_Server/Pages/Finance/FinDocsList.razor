@@ -1,0 +1,901 @@
+﻿@page "/findocslist"
+@using System.Linq
+@using Microsoft.AspNetCore.Identity;
+@using Microsoft.AspNetCore.Identity.UI.Services;
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@inject IJSRuntime _jsRuntime
+@inject Microsoft.JSInterop.IJSRuntime JS
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@attribute [Authorize(Roles = "SystemAdmin, Finance, ExtFinance, Student, Bursary")]
+
+@inject IEmailSender _emailSender
+@inject IUserRepository _userRepository
+@inject ISemesterRepository _semesterRepository
+@inject IStudentRepository _studentRepository
+@inject IFileStorageRepository _fileStorageRepository
+@inject IFinDocsCategoryRepository _finDocsCategoryRepository
+@inject IFinDocsRepository _finDocsRepository
+
+<div style="display: flex; justify-content: space-between; align-items: center;">
+    <h3>Billings</h3>
+
+    @if(showOnlyAdminComponents)
+    {
+        <div>
+            <a href="/fin/bulkupload" class="top-button">Bulk Upload</a>
+            <a href="javascript:void(0)" @onclick="ExcelExport" class="top-button">Excel Export</a>
+            <a href="javascript:void(0)" @onclick="PdfExport" class="top-button">PDF Export</a>
+        </div>
+
+    }
+</div>
+
+<hr />
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+
+else
+{
+    @*<div class="col-md-4">
+        <SfDropDownList TValue="int" TItem="DataGridPageSizeOption" Placeholder="Number of rows to show"
+                        DataSource="@pagingSizeOptionData" @bind-value="@dataGridPagingRowCount">
+            <DropDownListEvents TItem="DataGridPageSizeOption" TValue="int" ValueChange="@pagingValueChangeHandler"></DropDownListEvents>
+            <DropDownListFieldSettings Value="RowCount" Text="Text"></DropDownListFieldSettings>
+        </SfDropDownList>
+    </div>*@
+
+    <SfGrid @ref="SfFinDocsGrid" DataSource="GridData"
+            Toolbar="@toolbarItems"
+            AllowSorting="true"
+            AllowPaging="true" 
+            AllowFiltering="true"
+            AllowReordering="showOnlyAdminComponents"
+            AllowResizing="true"
+            AllowTextWrap="true"
+            AllowExcelExport="showOnlyAdminComponents"
+            AllowPdfExport="showOnlyAdminComponents"
+            EnableStickyHeader="false"
+            ShowColumnMenu="showOnlyAdminComponents"
+            GridLines="GridLine.Both"  >
+
+        <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+        <GridPageSettings PageCount="20" PageSizes="true"></GridPageSettings>
+
+        <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                    CommandClicked="OnCommandClicked"
+                    OnToolbarClick="ToolbarBtnClickHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    RowSelected="RowSelectHandler"
+                    TValue="FinDocsListDTO">
+        </GridEvents>
+
+        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Dialog"
+                          AllowAdding="showOnlyAdminComponents"
+                          AllowEditing="showOnlyAdminComponents"
+                          AllowDeleting="showOnlyAdminComponents">
+            <HeaderTemplate>
+                <span>@(GetDialogHeaderText(context as FinDocsListDTO))</span>
+            </HeaderTemplate>
+
+            <FooterTemplate>
+                <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                <SfButton OnClick="@Cancel">Cancel</SfButton>
+            </FooterTemplate>
+        </GridEditSettings>
+
+
+        <GridSortSettings AllowUnsort="false">
+            <GridSortColumns>
+                <GridSortColumn Field="DateCreated" Direction="SortDirection.Descending"></GridSortColumn>
+            </GridSortColumns>
+        </GridSortSettings>
+
+        <GridColumns>
+            <!--Numbering System-->
+            <GridColumn HeaderText="" Type="ColumnType.Number" AllowAdding="false" AllowFiltering="false" AllowEditing="false" AllowSorting="false"
+                        TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="20px">
+                <Template>
+                    @{
+                        var val = GetRowCounter(context as FinDocsListDTO);
+                        @val.Result
+                    }
+                </Template>
+            </GridColumn>
+
+            <GridColumn HeaderText="ID" IsPrimaryKey="true" Visible="false" AllowAdding="false" Field=@nameof(FinDocsListDTO.Id) ShowInColumnChooser="false"></GridColumn>
+
+            <!-- Attachment-->
+            <GridColumn HeaderText="Attachment" Width="100px" ShowColumnMenu="true">      
+                <Template Context="data">
+                    @{
+                        var rowData = data as FinDocsListDTO;
+                        if (!string.IsNullOrEmpty(rowData.FileName))
+                        {
+                            <a href="#" @onclick:preventDefault="true" @onclick="(() => OpenFile(rowData.FileName))">@rowData.FileName</a>
+                        }
+                    }
+                </Template>
+                
+                <EditTemplate Context="data">
+                    <div class="row">
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b>Upload File (PDF):  </b></span>
+                        @{
+                            var rowData = data as FinDocsListDTO;
+                            if (!string.IsNullOrEmpty(rowData.FileName))
+                            {
+                                <span style="color:Dimgrey;"><b>Current File:</b> @rowData.FileName</span>
+                                <br /><br />
+                                <span style="color:Dimgrey;"><b>Change File:</b></span>
+                            }
+                        }
+                        <InputFile OnChange="LoadFiles" accept=".pdf"></InputFile>
+                    </div>
+                </EditTemplate>
+            </GridColumn>
+
+            <!-- Ref No.-->
+            <GridColumn HeaderText="Ref No." Field="@nameof(FinDocsListDTO.BillRefNo)" Width="80" AllowAdding="false" AllowEditing="false"></GridColumn>
+
+            <!-- Email Id -->
+            <GridForeignColumn HeaderText="Email Id."
+                               TValue="StudentLookup"
+                               Field="@nameof(FinDocsListDTO.StudentId)"
+                               ForeignDataSource="studentLookupData"
+                               ForeignKeyValue="VitroxEmail"
+                               Width="80px"
+                               ShowColumnMenu="false">
+                <EditTemplate>
+                    <SfDropDownList @bind-value="@((context as FinDocsListDTO).StudentId)"
+                                    FloatLabelType="@FloatLabelType.Auto"
+                                    ID="StudentId" AllowFiltering="true"
+                                    DataSource="studentLookupData"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TItem="StudentLookup"
+                                    TValue="int?">
+                        <DropDownListFieldSettings Text="VitroxEmail" Value="StudentId">
+                        </DropDownListFieldSettings>
+                    </SfDropDownList>
+                </EditTemplate>
+            </GridForeignColumn>
+
+            <!-- Name -->
+            <GridForeignColumn HeaderText="Email Id."
+                               TValue="StudentLookup"
+                               Field="@nameof(FinDocsListDTO.StudentId)"
+                               ForeignDataSource="studentLookupData"
+                               ForeignKeyValue="FormalName"
+                               Width="80px"
+                               ShowColumnMenu="false">
+            </GridForeignColumn>
+
+            <!-- Programme -->
+
+            <!-- Semester-->
+            <GridForeignColumn HeaderText="Semester"
+                               TValue="SemesterLookup"
+                               Field="@nameof(FinDocsListDTO.SemesterId)"
+                               ForeignDataSource="semesterLookupData"
+                               ForeignKeyValue="Name"
+                               Width="60px">
+                <EditTemplate>
+                    <SfDropDownList @bind-value="@((context as FinDocsListDTO).SemesterId)"
+                                    ID="SemesterId" AllowFiltering="false"
+                                    DataSource="semesterLookupData"
+                                    TItem="SemesterLookup"
+                                    TValue="int?"
+                                    Placeholder="Semester">
+                        <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                        </DropDownListFieldSettings>
+                    </SfDropDownList>
+                </EditTemplate>
+            </GridForeignColumn>
+
+            <!-- Document Type-->
+            <GridForeignColumn HeaderText="Document Type"
+                               TValue="FinDocsCategoryLookup"
+                               Field="@nameof(FinDocsListDTO.FinDocsCategoryId)"
+                               ForeignDataSource="finDocsCategoryLookupData"
+                               ForeignKeyValue="DocTypeName"
+                               Width="100px"
+                               AllowEditing="true">
+                <EditTemplate>
+                    <SfDropDownList @bind-value="@((context as FinDocsListDTO).FinDocsCategoryId)"
+                                    ID="FinDocsCategoryId" AllowFiltering="false"
+                                    DataSource="finDocsCategoryLookupData"
+                                    TItem="FinDocsCategoryLookup"
+                                    TValue="int?"
+                                    Placeholder="Choose Document Type">
+                        <DropDownListFieldSettings Text="DocTypeName" Value="FinDocsCategoryId">
+                        </DropDownListFieldSettings>
+                    </SfDropDownList>
+                </EditTemplate>
+            </GridForeignColumn>
+
+            <!-- Document Date -->
+
+            <!-- Invoice Amount -->
+
+            <!-- Document Due Date -->
+            <GridColumn HeaderText="Doc. Due Date" Field=@nameof(FinDocsListDTO.DocumentDueDate)
+                        Width="50" Format="dd-MMMM-yy" Visible="true">
+                <EditTemplate>
+                    <SfDatePicker TValue="DateTime?"
+                                  Placeholder="Date"
+                                  FloatLabelType="@FloatLabelType.Never"
+                                  Format="d/M/yy"
+                                  Start="@CalendarView.Year"
+                                @bind-Value="@((context as FinDocsListDTO).DocumentDueDate)">
+                    </SfDatePicker>
+                    <ValidationMessage For="() => (context as FinDocsListDTO).DocumentDueDate"></ValidationMessage>
+                </EditTemplate>
+            </GridColumn>
+
+            <!-- Payment Status -->
+            <GridColumn HeaderText="Payment Status" Field="@nameof(FinDocsListDTO.PaymentStatus)" Width="50">
+                @*<Template>
+                    @{
+                        var paymentStatus = (context as FinDocsListDTO).PaymentStatus;
+                        var icon = ""; // Default icon
+                        switch (paymentStatus)
+                        {
+                            case "Pending":
+                            icon = "&#x23F3;"; // Hourglass Not Done
+                            break;
+                            case "Paid":
+                            icon = "&#x2705;"; // Check Mark Button
+                            break;
+                            case "Refunded":
+                            icon = "&#x1F501;"; // Clockwise Rightwards and Leftwards Open Circle Arrows
+                            break;
+                        }
+                    }
+                    <div style="display: flex; align-items: center;">
+                        <span class="status-icon" style="margin-right: 5px;">@((MarkupString)icon)</span>
+                        <span>@paymentStatus</span>
+                    </div>
+                </Template>*@
+                <EditTemplate>
+                    <SfDropDownList @bind-value="@((context as FinDocsListDTO).PaymentStatus)"
+                                    Placeholder=""
+                                    DataSource="PaymentStatusList"
+                                    TItem="string"
+                                    TValue="string"
+                                    FloatLabelType="@FloatLabelType.Auto">
+                    </SfDropDownList>
+                </EditTemplate>
+            </GridColumn>
+
+            <!-- Amount Due -->
+            <GridColumn HeaderText="Amount Due (RM)" Field="@nameof(FinDocsListDTO.AmountDue)" Width="50">
+                <Template>
+                    @{
+                        var value = (context as FinDocsListDTO).AmountDue;
+                        @(value.HasValue ? value.Value.ToString("0.00") : "NA")
+                    }
+                </Template>
+                <EditTemplate>
+                    <InputNumber @bind-Value="@((context as FinDocsListDTO).AmountDue)"
+                                 Step="0.01"
+                                 Format="N2"
+                                 Placeholder="Enter amount" 
+                                 ShowSpinButton="false"
+                                 Class="amtdue-input">
+                    </InputNumber>
+                </EditTemplate>
+            </GridColumn>
+
+            <!-- Installment -->
+            <GridColumn HeaderText="Instmt" 
+                        Field="@nameof(FinDocsListDTO.InstallmentMode)" 
+                        DisplayAsCheckBox="true" 
+                        Width="30" Visible="showOnlyAdminComponents" 
+                        TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+            </GridColumn>
+
+            <GridColumn HeaderText="Created Date" Field=@nameof(FinDocsListDTO.DateCreated)
+                        Width="50" Format="d/M/yyyy h:mm tt" Visible="false">
+                <EditTemplate>
+                    <SfDatePicker TValue="DateTime"
+                                  Placeholder="Date"
+                                  FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy h:mm tt"
+                                  Start="@CalendarView.Year"
+                    @bind-Value="@((context as FinDocsListDTO).DateCreated)">
+                    </SfDatePicker>
+                    <ValidationMessage For="() => (context as FinDocsListDTO).DateCreated"></ValidationMessage>
+                </EditTemplate>
+            </GridColumn>
+
+            @if (showOnlyAdminComponents)
+            {
+                <GridColumn HeaderText="Quick Actions" Width="60" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                                        IconCss = "e-icons e-edit",
+                                                                        CssClass ="e-flat"
+                                                                    })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                                        IconCss = "e-icons e-delete",
+                                                                        CssClass ="e-flat"
+                                                                    })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                                        IconCss = "e-icons e-update",
+                                                                        CssClass ="e-flat"
+                                                                    })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                                        IconCss = "e-icons e-cancel-icon",
+                                                                        CssClass ="e-flat"
+                                                                    })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            }
+        </GridColumns>
+        <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+    </SfGrid>
+
+    <SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+        <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+        <DialogTemplates>
+            <Header> Delete Record</Header>
+            <Content> You are about to Delete a Record @selectedRowData ?</Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+            <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+
+}
+<br><br />
+
+@* Define custom styles here *@
+<head>
+    <style>
+        .e-headercell {
+            font-size: 15px;
+        }
+
+        <!-- Custom Amount Due-->
+        .amtdue-input {
+            width: 60px; 
+        }
+
+        .amtdue-input::-webkit-inner-spin-button,
+        .amtdue-input::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        <!-- Top Buttons -->
+        .top-button {
+            display: inline-block;
+            width: 100px;
+            height: 30px;
+            line-height: 30px;
+            text-align: center;
+            background-color: #f2f2f2;
+            color: #333;
+            text-decoration: none;
+            font-size: 12px;
+            font-weight: 400;
+            margin-left: 10px;
+        }
+
+        .top-button:first-child {
+                margin-left: 0; /* Remove left margin from the first link */
+            }
+    </style>
+</head>
+
+
+
+@code {
+
+    #region ======= DECLARATIONS ===========
+    public bool IsLoading { get; set; } = true;
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+     
+    //Authorisation
+    private bool showOnlyAdminComponents = false;
+
+    //Validation
+    private bool validationFailed = false;
+
+    //Grid
+    private SfGrid<FinDocsListDTO>? SfFinDocsGrid { get; set; }
+    private IEnumerable<FinDocsListDTO> GridData { get; set; }
+    private IEnumerable<FinDocsListDTO> FileData { get; set; } = new List<FinDocsListDTO>();
+    private FinDocsListDTO FinDocs = new FinDocsListDTO();
+
+    //Files
+    public string PdfURL { get; set; } = "";
+    private string FileNameAdd { get; set; } = "";
+    private IBrowserFile selectedFile;
+
+    //Lookups
+    private IEnumerable<FinDocsCategoryLookup> finDocsCategoryLookupData { get; set; }
+    private IEnumerable<SemesterLookup> semesterLookupData { get; set; }
+    private IEnumerable<StudentLookup> studentLookupData { get; set; }
+    private IEnumerable<String> PaymentStatusList = new List<String>()
+    {
+        "Pending"
+        ,"Paid"
+        ,"Refunded"
+    };
+
+    //numbering system
+    public int RowCounter = 0; //numbering system
+    public async Task<int> GetRowCounter(FinDocsListDTO val)
+    {
+        RowCounter = GridData.IndexOf(val);
+        return RowCounter + 1;
+    }
+    #endregion
+
+    #region ========== GRID CRUD LOGIC ===============
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        toolbarItems = await GetToolbarItems();
+        finDocsCategoryLookupData = await _finDocsCategoryRepository.GetLookup();
+        semesterLookupData = await _semesterRepository.GetLookup();
+        studentLookupData = await _studentRepository.GetLookup();
+
+        await GetCurrentAndAllUsers();
+        await LoadFinDocsGridData();
+
+        VisibleProp = false;
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+
+
+    public async Task LoadFinDocsGridData()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        IEnumerable<FinDocsListDTO> unorderedFinDocsData;
+
+        var authState = await AuthenticationState; // Check User Role 
+
+        if (authState.User.IsInRole("SystemAdmin") || authState.User.IsInRole("Finance") || authState.User.IsInRole("ExtFinance"))
+        {
+            showOnlyAdminComponents = true;
+
+            unorderedFinDocsData = await _finDocsRepository.GetAllFinDocs();
+        }
+
+        else 
+        {
+            unorderedFinDocsData = await _finDocsRepository.GetAllFinDocsAssignedToUserEmail(currentUserEmail);
+        }
+
+        GridData = unorderedFinDocsData.OrderByDescending(o => o.DateCreated).ToList();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<FinDocsListDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach (FinDocsListDTO obj in addedRecords)
+        {
+            await _finDocsRepository.CreateFinDocs(obj);
+        }
+        foreach (FinDocsListDTO obj in updatedRecords)
+        {
+            await _finDocsRepository.UpdateFinDocs(obj);
+        }
+        foreach (FinDocsListDTO obj in deletedRecords)
+        {
+            await _finDocsRepository.DeleteFinDocs(obj.Id);
+        }
+
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<FinDocsListDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.ToString() == "Add") // set default values when user add a new record.
+        {
+            args.Data.CreatedByUserId = currentUserId; // default to current user
+            args.Data.DateCreated = DateTime.UtcNow.AddHours(8);
+
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            // VALIDATIONS
+            FinDocs = args.Data; // Set the FinDocs property to the current data being processed
+            await SubmitValidation(); 
+
+            // Check if any validation failed
+            if (validationFailed)
+            {
+                args.Cancel = true;
+                return;
+            }
+
+            // default values
+            args.Data.DateUpdated = DateTime.UtcNow.AddHours(8);
+
+            // Only update the FileName if a new file is selected
+            if (selectedFile != null)
+            {
+                args.Data.FileName = FileNameAdd; //Set DTO.FIleName to uploaded FileName
+                args.Data.BillRefNo = System.IO.Path.GetFileNameWithoutExtension(FileNameAdd); //Set DTO.BillRefNo to uploaded FileName
+            }
+
+            int isAvailable = FileData.Where(e => e.FileName == FileNameAdd).Count();
+
+            if (isAvailable == 0)
+            {
+                // Upload the stored file
+                if (selectedFile != null)
+                {
+                    await _fileStorageRepository.UploadToAzure(selectedFile);
+                    selectedFile = null; // Reset the stored file after uploading
+                }
+
+                if (!(string.IsNullOrEmpty(FinDocs.FileName)))
+                {
+                    if (args.Action == "Add")
+                    {
+                        await _finDocsRepository.CreateFinDocs(args.Data);
+                        await _jsRuntime.ToastrSuccess("New data added succesfully!");
+                        StateHasChanged();
+                    }
+                    else if (args.Action == "Edit")
+                    {
+                        await _finDocsRepository.UpdateFinDocs(args.Data);
+                        await _jsRuntime.ToastrSuccess("Data edited successfully!");
+                        StateHasChanged();
+                    }
+
+                }
+
+                //GridData = GridData.Append(args.Data).ToList(); // Update GridData list
+                await LoadFinDocsGridData();
+                StateHasChanged();
+                SfFinDocsGrid?.Refresh();// Refresh SfGrid
+            }
+            else
+            {
+                await _jsRuntime.ToastrError("Duplicate file name.");
+                StateHasChanged();
+
+            }
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<FinDocsListDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save)
+            || args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Refresh))
+        {
+            if (args.Action == "Add")
+            {
+                await LoadFinDocsGridData();
+                SfFinDocsGrid?.Refresh();
+                StateHasChanged();
+            }
+
+            else if (args.Action == "Edit")
+            {
+                await LoadFinDocsGridData();
+                SfFinDocsGrid?.Refresh();
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task SubmitValidation()
+    {
+        validationFailed = false; // Reset the flag at the beginning of the validation
+
+        // Check if a file is selected
+        //if (selectedFile == null)
+        //{
+        //    await _jsRuntime.ToastrError("Please select a file to upload!");
+        //    validationFailed = true;
+        //}
+
+        if (FinDocs.Id == 0 && selectedFile == null)
+        {
+            await _jsRuntime.ToastrError("Please select a file to upload!");
+            validationFailed = true;
+        }
+
+        // Check if SemesterId is 0
+        if (FinDocs.SemesterId == 0 || FinDocs.SemesterId == null)
+        {
+            await _jsRuntime.ToastrError("Please select a Semester!");
+            validationFailed = true;
+        }
+
+        // Check if StudentId is 0
+        if (FinDocs.StudentId == 0 || FinDocs.StudentId == null)
+        {
+            await _jsRuntime.ToastrError("Please select a Student!");
+            validationFailed = true;
+        }
+
+        // Check if FinDocsCategoryId is 0
+        if (FinDocs.FinDocsCategoryId == 0 || FinDocs.FinDocsCategoryId == null)
+        {
+            await _jsRuntime.ToastrError("Please choose a file type!");
+            validationFailed = true;
+        }
+    }
+
+    #endregion ========== GRID CRUD LOGIC ===============
+
+    #region ===== GRID EVENTS =====
+
+    #endregion ===== GRID EVENTS =====
+
+
+    #region ============ FILE UPLOAD ====================
+
+    //private async Task LoadFiles(InputFileChangeEventArgs e)
+    //{
+    //    foreach (var file in e.GetMultipleFiles())
+    //    {
+
+    //        System.IO.FileInfo fileInfo = new System.IO.FileInfo(file.Name);
+    //        FileNameAdd = file.Name;
+
+    //        var filename = fileInfo;
+
+    //        if (file.Size > 5000000) //5mb
+    //        {
+    //            await _jsRuntime.ToastrError("exceed size");
+    //        }
+    //        else if (fileInfo.Extension.ToLower() != ".pdf")
+    //        {
+    //            await _jsRuntime.ToastrError("Only PDF files are allowed.");
+    //            return; // Exit the method if the file is not a PDF
+    //        }
+    //        else //file correct
+    //        {
+    //            FinDocs.FileName = FileNameAdd.ToString(); //somehow need this line again
+    //            FinDocs.BillRefNo = System.IO.Path.GetFileNameWithoutExtension(FileNameAdd); //somehow need this line again
+    //            selectedFile = file; // Store the file
+    //            //await _jsRuntime.ToastrSuccess("File selected");
+    //        }
+    //    }   
+    //    StateHasChanged();
+    //}
+
+    private async Task LoadFiles(InputFileChangeEventArgs e)
+    {
+        foreach (var file in e.GetMultipleFiles())
+        {
+            System.IO.FileInfo fileInfo = new System.IO.FileInfo(file.Name);
+
+            if (file.Size > 5000000) //5mb
+            {
+                await _jsRuntime.ToastrError("exceed size");
+            }
+            else if (fileInfo.Extension.ToLower() != ".pdf")
+            {
+                await _jsRuntime.ToastrError("Only PDF files are allowed.");
+                return; // Exit the method if the file is not a PDF
+            }
+            else //file correct
+            {
+                FileNameAdd = file.Name; // Update the FileNameAdd only if a new file is selected
+                FinDocs.FileName = FileNameAdd.ToString();
+                FinDocs.BillRefNo = System.IO.Path.GetFileNameWithoutExtension(FileNameAdd);
+                selectedFile = file; // Store the file
+                                     //await _jsRuntime.ToastrSuccess("File selected");
+            }
+        }
+        StateHasChanged();
+    }
+
+
+    public async Task OpenFile(string fileName)
+    {
+        PdfURL = _fileStorageRepository.ShowUrlAzure(fileName);
+        await _jsRuntime.InvokeVoidAsync("open", PdfURL, "_blank");
+        var newUrl = PdfURL.Replace(" ", "%20");
+        Console.WriteLine(newUrl);
+    }
+
+    //view file using eye icon
+    public async void OnCommandClicked(CommandClickEventArgs<FinDocsListDTO> args)
+    {
+        //if (args.CommandColumn.ButtonOption.Content == " ")
+        //{
+        //    var name = args.RowData.FileName;
+        //    //callfile(name);
+        //    PdfURL = _fileStorageRepository.ShowUrlAzure(name);
+
+        //    await _jsRuntime.InvokeVoidAsync("open", PdfURL, "_blank");
+        //    var newUrl = PdfURL.Replace(" ", "%20");
+        //    Console.WriteLine(newUrl);
+        //}
+    }
+    #endregion ========== FILE UPLOAD =============
+
+    #region ========== USER MANAGEMENT ============
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    //class UserLookup
+    //{
+    //    public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+    //    public string Email { get; set; }
+    //    public string Name { get; set; }
+    //}
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users
+        List<UserLookup> userListUnsorted = new List<UserLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserLookup userData = new UserLookup();
+            userData.AssignedToUserId = new Guid(u.Id);
+            userData.Email = u.Email;
+            userListUnsorted.Add(userData);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+    #endregion ========== USER MANAGEMENT ============
+
+    #region ========== GRID TOOLS =============
+    private string GetDialogHeaderText(FinDocsListDTO obj)
+    {
+        if (obj.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Document Item";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {obj.FileName}";
+        }
+    }
+
+    // Define toolbar items
+    private List<object> toolbarItems = new List<object>();
+
+    private async Task<List<object>> GetToolbarItems()
+    {
+        var toolbarItems = new List<object>();
+
+        var authState = await AuthenticationState;  
+
+        if (authState.User.IsInRole("SystemAdmin") || authState.User.IsInRole("Finance") || authState.User.IsInRole("ExtFinance"))
+        {
+            toolbarItems.Add("Add");
+            toolbarItems.Add("Update");
+            //toolbarItems.Add("Delete");
+            toolbarItems.Add("Search");
+            //toolbarItems.Add("ExcelExport");
+            //toolbarItems.Add("PdfExport");
+        }
+        return toolbarItems;
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfFinDocsGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfFinDocsGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async Task ExcelExport()
+    {
+        await this.SfFinDocsGrid.ExportToExcelAsync();
+    }
+    
+    public async Task PdfExport()
+    {
+        await this.SfFinDocsGrid.ExportToPdfAsync();
+    }
+
+    private async Task Cancel()
+    {
+        await SfFinDocsGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfFinDocsGrid.EndEditAsync();
+    }
+    #endregion ========== GRID TOOLS =============
+
+    #region ====== DELETE_CONFIRMATION =======
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<FinDocsListDTO> Args)
+    {
+        selectedRowData = Args.Data.FileName;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _finDocsRepository.DeleteFinDocs((int)selectedRowId);   // delete from appropriate repository
+        await _jsRuntime.ToastrSuccess("Record deleted!");
+        await confirmDeleteDialog.HideAsync();
+        await LoadFinDocsGridData();    // reload data for the SfGrid
+        SfFinDocsGrid?.Refresh();
+        enableDeleteConfirmation = true;
+
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+  
+}
+ 

@@ -1,0 +1,228 @@
+@page "/student/club/{id:int}"
+
+@using Microsoft.AspNetCore.Identity
+@inject IELEClubRepository _clubRepository
+@inject IELEClubMemberRepository _clubMemberRepository
+@inject IELEClubEventRepository _clubEventRepository
+@inject IStudentRepository _studentRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+
+@attribute [Authorize(Roles = "Student, SystemAdmin")]
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else if (!string.IsNullOrEmpty(ErrorMessage))
+{
+    <div class="alert alert-danger">@ErrorMessage</div>
+}
+else
+{
+    <h3 class="mb-1">@Club.Name</h3>
+    <p class="text-muted mb-3">@Club.Description</p>
+
+    @if (!string.IsNullOrEmpty(StatusMessage))
+    {
+        <div class="alert alert-info">@StatusMessage</div>
+    }
+
+    <div class="mb-3">
+        @if (MyMembership == null)
+        {
+            <button class="btn btn-primary" @onclick="Join">Request to Join</button>
+        }
+        else if (MyMembership.Status == "PendingApproval")
+        {
+            <span class="badge bg-warning text-dark">Join request pending</span>
+        }
+        else if (MyMembership.Status == "Active")
+        {
+            <span class="badge bg-success">You are a @MyMembership.Role</span>
+            @if (MyMembership.Role != "Leader")
+            {
+                <button class="btn btn-sm btn-outline-danger ms-2" @onclick="Leave">Leave Club</button>
+            }
+        }
+        @if (IsLeaderOrOfficer)
+        {
+            <a class="btn btn-outline-primary ms-2" href="@($"/student/club/{Id}/event/create")">Create Event</a>
+        }
+    </div>
+
+    @if (IsLeaderOrOfficer && PendingRequests.Any())
+    {
+        <h5>Pending Join Requests</h5>
+        <div class="table-responsive mb-4" style="max-width:800px">
+            <table class="table table-striped align-middle">
+                <thead><tr><th>Student</th><th>Requested</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var req in PendingRequests)
+                    {
+                        <tr>
+                            <td>@req.StudentName (@req.StudentNumber)</td>
+                            <td>@req.RequestedDate.ToString("dd/MM/yyyy")</td>
+                            <td>
+                                <button class="btn btn-sm btn-success me-1" @onclick="() => ApproveRequest(req.Id)">Approve</button>
+                                <button class="btn btn-sm btn-danger" @onclick="() => RejectRequest(req.Id)">Reject</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <h5>Members (@Members.Count)</h5>
+    <div class="table-responsive mb-4" style="max-width:800px">
+        <table class="table table-striped align-middle">
+            <thead><tr><th>Student</th><th>Role</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var m in Members)
+                {
+                    <tr>
+                        <td>@m.StudentName (@m.StudentNumber)</td>
+                        <td>@m.Role</td>
+                        <td>
+                            @if (IsLeader && m.Role == "Member")
+                            {
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => Promote(m.Id)">Promote to Officer</button>
+                            }
+                            else if (IsLeader && m.Role == "Officer")
+                            {
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => Demote(m.Id)">Demote to Member</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <h5>Events</h5>
+    <div class="table-responsive" style="max-width:900px">
+        <table class="table table-striped align-middle">
+            <thead><tr><th>Title</th><th>Date</th><th>Status</th><th>Points</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var e in Events)
+                {
+                    <tr>
+                        <td>@e.Title</td>
+                        <td>@e.EventDate.ToString("dd/MM/yyyy")</td>
+                        <td><span class="badge bg-secondary">@e.Status</span></td>
+                        <td>@e.PointsValue (@e.PointAwardMode)</td>
+                        <td><a class="btn btn-sm btn-outline-primary" href="@($"/student/club/event/{e.Id}")">View</a></td>
+                    </tr>
+                }
+                @if (!Events.Any())
+                {
+                    <tr><td colspan="5" class="text-center text-muted">No events yet.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private bool IsLoading = true;
+    private string ErrorMessage;
+    private string StatusMessage;
+
+    private ELEClubDTO Club = new();
+    private ELEClubMemberDTO MyMembership;
+    private List<ELEClubMemberDTO> Members = new();
+    private List<ELEClubMemberDTO> PendingRequests = new();
+    private List<ELEClubEventDTO> Events = new();
+
+    private bool IsLeaderOrOfficer => MyMembership != null && MyMembership.Status == "Active" && (MyMembership.Role == "Leader" || MyMembership.Role == "Officer");
+    private bool IsLeader => MyMembership != null && MyMembership.Status == "Active" && MyMembership.Role == "Leader";
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private StudentDTO currentStudent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationState;
+        var currentUser = await UserManager.GetUserAsync(authState.User);
+        currentUserId = new Guid(currentUser.Id);
+        currentStudent = await _studentRepository.GetByStudentVitroxEmail(currentUser.Email);
+
+        if (currentStudent == null || currentStudent.Id <= 0)
+        {
+            ErrorMessage = "Unable to identify your student record.";
+            IsLoading = false;
+            return;
+        }
+
+        await LoadData();
+        IsLoading = false;
+    }
+
+    private async Task LoadData()
+    {
+        Club = await _clubRepository.Get(Id);
+        if (Club == null || Club.Id == 0)
+        {
+            ErrorMessage = "Club not found.";
+            return;
+        }
+
+        var membership = await _clubMemberRepository.GetByClubAndStudent(Id, currentStudent.Id);
+        MyMembership = membership != null && membership.Id > 0 ? membership : null;
+
+        Members = (await _clubMemberRepository.GetMembersByClubId(Id)).ToList();
+        Events = (await _clubEventRepository.GetAllByClubId(Id)).ToList();
+
+        if (IsLeaderOrOfficer)
+        {
+            PendingRequests = (await _clubMemberRepository.GetPendingRequestsByClubId(Id)).ToList();
+        }
+    }
+
+    private async Task Join()
+    {
+        await _clubMemberRepository.RequestJoin(Id, currentStudent.Id, currentUserId);
+        StatusMessage = "Join request sent. The club's leader will review it.";
+        await LoadData();
+    }
+
+    private async Task Leave()
+    {
+        await _clubMemberRepository.Leave(Id, currentStudent.Id);
+        StatusMessage = "You have left the club.";
+        await LoadData();
+    }
+
+    private async Task ApproveRequest(int membershipId)
+    {
+        await _clubMemberRepository.ApproveJoin(membershipId, currentStudent.Id);
+        await LoadData();
+    }
+
+    private async Task RejectRequest(int membershipId)
+    {
+        await _clubMemberRepository.RejectJoin(membershipId, currentStudent.Id);
+        await LoadData();
+    }
+
+    private async Task Promote(int membershipId)
+    {
+        await _clubMemberRepository.PromoteToOfficer(membershipId);
+        await LoadData();
+    }
+
+    private async Task Demote(int membershipId)
+    {
+        await _clubMemberRepository.DemoteToMember(membershipId);
+        await LoadData();
+    }
+}

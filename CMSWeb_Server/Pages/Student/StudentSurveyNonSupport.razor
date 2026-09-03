@@ -1,0 +1,644 @@
+@page "/student/survey-nonsupport/{SemesterId:int}"
+@using System.Globalization
+@using CMS_Models
+@using CMS_Business.Repository.IRepository
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.JSInterop
+
+@inject NavigationManager Navigation
+@inject ISSISurveyRepository SSISurveyRepository
+@inject ISSISurveyQuestionRepository SSISurveyQuestionRepository
+@inject ISSICategoryRepository SSICategoryRepository
+@inject ISSISurveyAnswerRepository SSISurveyAnswerRepository
+@inject ISemesterRepository SemesterRepository
+@inject IUserRepository UserRepository
+@inject IStudentRepository StudentRepository
+@inject IEnrollmentClassRepository EnrollmentClassRepository
+@inject IClassRepository ClassRepository
+@inject UserManager<IdentityUser> UserManager
+@inject IJSRuntime JS
+@using CMS_Business.Services
+@inject IMoodleService MoodleService
+@inject IStudentSurveySuspensionRepository StudentSurveySuspensionRepository
+@inject IStudentFinanceSuspensionRepository StudentFinanceSuspensionRepository
+
+<PageTitle>Non-Support Survey</PageTitle>
+
+<h3>Academic Evaluation for Semester @SemesterName</h3>
+
+<style>
+    /* Keep existing desktop UI, add a mobile-friendly stacked layout */
+    .ssi-option {
+        display: inline-flex;
+        align-items: center;
+        gap: .5rem;
+        padding: .35rem .6rem;
+        border: 1px solid rgba(0,0,0,.1);
+        border-radius: .5rem;
+        background: #fff;
+        cursor: pointer;
+        user-select: none;
+    }
+
+    .ssi-option input[type="radio"] {
+        transform: scale(1.1);
+    }
+
+    .ssi-option-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: .5rem;
+    }
+
+    @@media (min-width: 576px) {
+        .ssi-option-grid {
+            grid-template-columns: 1fr 1fr;
+        }
+    }
+
+    .go-top {
+        position: fixed;
+        right: 1rem;
+        bottom: 1rem;
+        z-index: 1000;
+    }
+</style>
+
+@if (IsLoading)
+{
+    <p>Loading...</p>
+}
+else if (ActiveSurvey == null)
+{
+    <p>No survey available for this semester.</p>
+}
+else if (!IsSurveyActive)
+{
+    <div class="alert alert-warning">
+        @if (IsSurveyEnded)
+        {
+            <p><strong>Survey Closed:</strong> The survey period has ended on @ActiveSurvey.DateEnd.ToString("dd/MM/yyyy").</p>
+        }
+        else
+        {
+            <p><strong>Survey Not Started:</strong> The survey will be available from @ActiveSurvey.DateStart.ToString("dd/MM/yyyy").</p>
+        }
+        <button class="btn btn-secondary" type="button" @onclick="GoBack">Back</button>
+    </div>
+}
+else if (CurrentStudent == null || CurrentStudent.Id <= 0)
+{
+    <p>Unable to determine current student.</p>
+}
+else if (!EnrolledClasses.Any())
+{
+    <p>No enrolled classes found for this student in this semester.</p>
+}
+else if (!NonSupportQuestions.Any())
+{
+    <p>No non-support questions configured for this survey.</p>
+}
+else
+{
+    <EditForm Model="FormModel" OnValidSubmit="HandleValidSubmit">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        @foreach (var cls in EnrolledClasses)
+        {
+            <div class="card mb-3">
+                <div class="card-body">
+                    <h6 class="card-title">@cls.ClassName <span class="text-danger">*</span></h6>
+
+                    @foreach (var lec in cls.Lecturers)
+                    {
+                        <div class="mt-2">
+                            <div class="text-muted" style="font-size:0.9rem">Lecturer: @lec.LecturerName</div>
+
+                            @foreach (var catBlock in NonSupportCategoryBlocks)
+                            {
+                                <div class="mt-3">
+                                    <div class="fw-semibold mb-2">@catBlock.CategoryName</div>
+
+                                    @* Desktop/tablet view (keep current UI) *@
+                                    <div class="table-responsive d-none d-md-block">
+                                        <table class="table table-borderless align-middle">
+                                            <thead>
+                                                <tr>
+                                                    <th style="width:40%"></th>
+                                                    @foreach (var opt in LikertOptions)
+                                                    {
+                                                        <th class="text-center" style="min-width:110px">@opt.Label</th>
+                                                    }
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach (var q in catBlock.Questions)
+                                                {
+                                                    <tr>
+                                                        <td>@q.Question</td>
+                                                        @foreach (var opt in LikertOptions)
+                                                        {
+                                                            <td class="text-center">
+                                                                <input type="checkbox"
+                                                                       checked="@IsChecked(cls.ClassId, lec.LecturerId, q.Id, opt.Value)"
+                                                                       @onclick="() => SetRank(cls.ClassId, lec.LecturerId, q.Id, opt.Value)" />
+                                                            </td>
+                                                        }
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+
+                                    @* Mobile view *@
+                                    <div class="d-block d-md-none">
+                                        @foreach (var q in catBlock.Questions)
+                                        {
+                                            <div class="border rounded p-2 mb-2">
+                                                <div class="fw-semibold mb-2">@q.Question</div>
+
+                                                <div class="ssi-option-grid">
+                                                    @foreach (var opt in LikertOptions)
+                                                    {
+                                                        var id = $"q_{cls.ClassId}_{lec.LecturerId}_{q.Id}_{opt.Value}";
+                                                        <label class="ssi-option" for="@id" @onclick:stopPropagation>
+                                                            <input id="@id" type="checkbox"
+                                                                   checked="@IsChecked(cls.ClassId, lec.LecturerId, q.Id, opt.Value)"
+                                                                   @onclick="() => SetRank(cls.ClassId, lec.LecturerId, q.Id, opt.Value)" />
+                                                            <span>@opt.Label</span>
+                                                        </label>
+                                                    }
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="mt-4">
+                                <label class="form-label">Comment (optional)</label>
+                                <textarea class="form-control" rows="3"
+                                          value="@(LecturerComments.TryGetValue(MakeLecturerKey(cls.ClassId, lec.LecturerId), out var c) ? c : string.Empty)"
+                                          @onchange="e => SetLecturerComment(cls.ClassId, lec.LecturerId, e.Value?.ToString())"></textarea>
+                            </div>
+
+                            <hr />
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
+        <div class="d-flex gap-2 mb-3">
+            <button type="button" class="btn btn-secondary" @onclick="GoBack">Back</button>
+            <button class="btn btn-primary" type="submit" disabled="@(!CanSubmit || IsSubmitting)">Submit Survey</button>
+        </div>
+
+        @if (!CanSubmit)
+        {
+            <div class="alert alert-warning">Please answer all questions for all lecturers before submitting.</div>
+        }
+
+        @if (SubmitSuccess)
+        {
+            <div class="alert alert-success mt-3">Survey submitted successfully!</div>
+        }
+
+        <button type="button" class="btn btn-outline-secondary go-top" title="Go to top" @onclick="GoToTop">Top</button>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public int SemesterId { get; set; }
+
+    private bool IsLoading = true;
+    private bool IsSubmitting = false;
+    private bool SubmitSuccess = false;
+
+    private string SemesterName = string.Empty;
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private Guid _currentUserId;
+    private string _currentUserEmail = string.Empty;
+
+    private StudentDTO? CurrentStudent;
+    private SSISurveyDTO? ActiveSurvey;
+
+    private List<SSICategoryDTO> Categories = new();
+    private List<SSISurveyQuestionDTO> SurveyQuestions = new();
+    private List<SSISurveyQuestionDTO> NonSupportQuestions = new();
+
+    private List<CategoryBlock> NonSupportCategoryBlocks = new();
+
+    private List<EnrolledClassRow> EnrolledClasses = new();
+
+    // Key: "{classId}:{lecturerId}:{questionId}"
+    private readonly Dictionary<string, SurveyAnswerInput> Answers = new();
+
+    // Key: "{classId}:{lecturerId}"
+    private readonly Dictionary<string, string?> LecturerComments = new();
+
+    private bool _alreadySubmitted;
+
+    // Survey date validation
+    private bool IsSurveyStarted;
+    private bool IsSurveyEnded;
+    private bool IsSurveyActive;
+
+    // Track whether user has explicitly answered each question per class+lecturer.
+    private readonly HashSet<string> AnsweredKeys = new();
+
+    private static string MakeKey(int classId, Guid lecturerId, int questionId)
+        => string.Create(CultureInfo.InvariantCulture, $"{classId}:{lecturerId}:{questionId}");
+
+    private static string MakeLecturerKey(int classId, Guid lecturerId)
+        => string.Create(CultureInfo.InvariantCulture, $"{classId}:{lecturerId}");
+
+    private bool IsChecked(int classId, Guid lecturerId, int questionId, int value)
+        => Answers.TryGetValue(MakeKey(classId, lecturerId, questionId), out var a) && a.Rank == value;
+
+    private string GetCategoryName(int categoryId)
+        => Categories.FirstOrDefault(c => c.Id == categoryId)?.CategoryName ?? "Category";
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        await InitializeUserContext();
+
+        // Semester name
+        try
+        {
+            var sem = await SemesterRepository.Get(SemesterId);
+            SemesterName = sem?.Name ?? SemesterId.ToString(CultureInfo.InvariantCulture);
+        }
+        catch
+        {
+            SemesterName = SemesterId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (!string.IsNullOrWhiteSpace(_currentUserEmail))
+        {
+            CurrentStudent = await StudentRepository.GetByStudentVitroxEmail(_currentUserEmail);
+        }
+
+        ActiveSurvey = (await SSISurveyRepository.GetAll()).FirstOrDefault(s => s.SemId == SemesterId);
+        if (ActiveSurvey == null)
+        {
+            IsLoading = false;
+            return;
+        }
+
+        // Check survey date validity
+        var now = DateTime.UtcNow.AddHours(8); // Malaysia time
+        IsSurveyStarted = now >= ActiveSurvey.DateStart.Date;
+        IsSurveyEnded = now.Date > ActiveSurvey.DateEnd.Date;
+        IsSurveyActive = IsSurveyStarted && !IsSurveyEnded;
+
+        if (!IsSurveyActive)
+        {
+            IsLoading = false;
+            return;
+        }
+
+        Categories = (await SSICategoryRepository.GetAll()).ToList();
+        SurveyQuestions = (await SSISurveyQuestionRepository.GetBySurveyId(ActiveSurvey.Id)).ToList();
+
+        var supportCategoryIds = Categories.Where(c => c.Support).Select(c => c.Id).ToHashSet();
+        NonSupportQuestions = SurveyQuestions
+            .Where(q => !supportCategoryIds.Contains(q.SSICategoryId))
+            .OrderBy(q => q.SSICategoryId)
+            .ThenBy(q => q.Id)
+            .ToList();
+
+        NonSupportCategoryBlocks = NonSupportQuestions
+            .GroupBy(q => q.SSICategoryId)
+            .Select(g => new CategoryBlock
+            {
+                CategoryId = g.Key,
+                CategoryName = GetCategoryName(g.Key),
+                Questions = g.ToList()
+            })
+            .OrderBy(b => b.CategoryName)
+            .ToList();
+
+        // Load enrolled classes for this semester
+        if (CurrentStudent != null && CurrentStudent.Id > 0)
+        {
+            var enrollments = (await EnrollmentClassRepository.GetAllEnrollmentByStudentId(CurrentStudent.Id)).ToList();
+
+            foreach (var ec in enrollments)
+            {
+                var cls = await ClassRepository.Get(ec.ClassId);
+                if (cls != null && cls.SemesterId == SemesterId)
+                {
+                    var lecturers = new List<LecturerRow>();
+
+                    var lecturerName = await SafeDerivedName(cls.LecturerId);
+                    lecturers.Add(new LecturerRow(cls.LecturerId, lecturerName));
+
+                    if (cls.SecondLecturerId.HasValue)
+                    {
+                        var secondName = await SafeDerivedName(cls.SecondLecturerId.Value);
+                        lecturers.Add(new LecturerRow(cls.SecondLecturerId.Value, secondName));
+                    }
+
+                    EnrolledClasses.Add(new EnrolledClassRow(ec.ClassId, cls.Name ?? $"Class {ec.ClassId}", lecturers));
+                }
+            }
+        }
+
+        // Default answers + comments
+        foreach (var cls in EnrolledClasses)
+        {
+            foreach (var lec in cls.Lecturers)
+            {
+                var lecKey = MakeLecturerKey(cls.ClassId, lec.LecturerId);
+                if (!LecturerComments.ContainsKey(lecKey))
+                {
+                    LecturerComments[lecKey] = string.Empty;
+                }
+
+                foreach (var q in NonSupportQuestions)
+                {
+                    Answers[MakeKey(cls.ClassId, lec.LecturerId, q.Id)] = new SurveyAnswerInput { Rank = 0 };
+                }
+            }
+        }
+
+        // Preload existing answers per class/lecturer (if any)
+        if (CurrentStudent != null && CurrentStudent.Id > 0)
+        {
+            // Load all existing answers for this student once, then scope them to each class+lecturer.
+            var existingAll = (await SSISurveyAnswerRepository.GetBySurveyStudent(ActiveSurvey.Id, CurrentStudent.Id)).ToList();
+
+            foreach (var cls in EnrolledClasses)
+            {
+                foreach (var lec in cls.Lecturers)
+                {
+                    var existing = existingAll
+                        .Where(a => a.ClassId != null && a.ClassId.Value == cls.ClassId
+                                    && a.LecturerId != null && a.LecturerId.Value == lec.LecturerId)
+                        .ToList();
+
+                    if (existing.Any())
+                    {
+                        _alreadySubmitted = true;
+                    }
+
+                    var existingComment = existing
+                        .Select(x => x.Comment)
+                        .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
+                    if (!string.IsNullOrWhiteSpace(existingComment))
+                    {
+                        LecturerComments[MakeLecturerKey(cls.ClassId, lec.LecturerId)] = existingComment;
+                    }
+
+                    foreach (var a in existing)
+                    {
+                        var key = MakeKey(cls.ClassId, lec.LecturerId, a.SSIQuestionId);
+                        if (Answers.ContainsKey(key))
+                        {
+                            Answers[key] = new SurveyAnswerInput { Rank = a.Rank, ExistingAnswerId = a.Id };
+                            AnsweredKeys.Add(key);
+                        }
+                    }
+                }
+            }
+        }
+
+        IsLoading = false;
+    }
+
+    private async Task<string> SafeDerivedName(Guid lecturerId)
+    {
+        try
+        {
+            var n = await UserRepository.GetDerivedName(lecturerId);
+            return string.IsNullOrWhiteSpace(n) ? "Unknown" : n;
+        }
+        catch
+        {
+            return "Unknown";
+        }
+    }
+
+    private async Task InitializeUserContext()
+    {
+        var principal = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(principal);
+        _currentUserId = new Guid(currentUser!.Id);
+        _currentUserEmail = currentUser.Email ?? string.Empty;
+    }
+
+    private void SetLecturerComment(int classId, Guid lecturerId, string? comment)
+    {
+        LecturerComments[MakeLecturerKey(classId, lecturerId)] = comment;
+    }
+
+    private void SetRank(int classId, Guid lecturerId, int questionId, int rank)
+    {
+        var key = MakeKey(classId, lecturerId, questionId);
+        if (!Answers.TryGetValue(key, out var a))
+        {
+            a = new SurveyAnswerInput();
+            Answers[key] = a;
+        }
+        a.Rank = rank;
+        AnsweredKeys.Add(key);
+    }
+
+    private bool CanSubmit => !_alreadySubmitted && EnrolledClasses
+        .SelectMany(c => c.Lecturers.SelectMany(l => NonSupportQuestions.Select(q => MakeKey(c.ClassId, l.LecturerId, q.Id))))
+        .All(k => AnsweredKeys.Contains(k));
+
+    private async Task HandleValidSubmit()
+    {
+        if (ActiveSurvey == null || CurrentStudent == null || CurrentStudent.Id <= 0) return;
+        if (_alreadySubmitted) return;
+        if (!CanSubmit) return;
+
+        IsSubmitting = true;
+        SubmitSuccess = false;
+
+        foreach (var kvp in Answers)
+        {
+            var parts = kvp.Key.Split(':', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != 3) continue;
+
+            if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var classId)) continue;
+            if (!Guid.TryParse(parts[1], out var lecturerId)) continue;
+            if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var questionId)) continue;
+
+            var input = kvp.Value;
+            LecturerComments.TryGetValue(MakeLecturerKey(classId, lecturerId), out var comment);
+
+            var dto = new SSISurveyAnswerDTO
+            {
+                Id = input.ExistingAnswerId ?? 0,
+                SSISurveyId = ActiveSurvey.Id,
+                SSIQuestionId = questionId,
+                StudentId = CurrentStudent.Id,
+                ClassId = classId,
+                LecturerId = lecturerId,
+                Rank = input.Rank,
+                Comment = comment,
+                CreatedByUserId = _currentUserId,
+                UpdatedByUserId = _currentUserId,
+                UpdatedDate = DateTime.UtcNow.AddHours(8)
+            };
+
+            // No Update method yet: skip if exists to avoid duplicates
+            if (dto.Id > 0)
+            {
+                continue;
+            }
+
+            await SSISurveyAnswerRepository.Create(dto);
+        }
+
+        // Check if both surveys are submitted before enabling Moodle access
+        var hasBothSurveysSubmitted = await CheckBothSurveysSubmitted();
+        if (hasBothSurveysSubmitted)
+        {
+            await EnableMoodleAccess();
+        }
+
+        SubmitSuccess = true;
+        IsSubmitting = false;
+
+        _alreadySubmitted = true;
+    }
+
+    /// <summary>
+    /// Checks if the student has submitted both the Support Survey and the Academic Survey.
+    /// Mirrors StudentSurvey.razor's CheckBothSurveysSubmitted so submitting from either
+    /// survey form can trigger the Moodle auto-unsuspend check.
+    /// </summary>
+    private async Task<bool> CheckBothSurveysSubmitted()
+    {
+        if (ActiveSurvey == null || CurrentStudent == null || CurrentStudent.Id <= 0)
+            return false;
+
+        try
+        {
+            var allAnswers = (await SSISurveyAnswerRepository.GetBySurveyStudent(ActiveSurvey.Id, CurrentStudent.Id)).ToList();
+
+            var supportCategoryIds = Categories.Where(c => c.Support).Select(c => c.Id).ToHashSet();
+            var nonSupportCategoryIds = Categories.Where(c => !c.Support).Select(c => c.Id).ToHashSet();
+
+            var supportQuestionIds = SurveyQuestions
+                .Where(q => supportCategoryIds.Contains(q.SSICategoryId))
+                .Select(q => q.Id)
+                .ToHashSet();
+            var nonSupportQuestionIds = SurveyQuestions
+                .Where(q => nonSupportCategoryIds.Contains(q.SSICategoryId))
+                .Select(q => q.Id)
+                .ToHashSet();
+
+            var enrolledClassIds = EnrolledClasses.Select(c => c.ClassId).ToHashSet();
+
+            var hasSubmittedSupport = allAnswers.Any(a =>
+                (a.ClassId == null || a.ClassId == 0) &&
+                supportQuestionIds.Contains(a.SSIQuestionId));
+
+            var hasSubmittedAcademic = allAnswers.Any(a =>
+                a.ClassId != null &&
+                a.ClassId > 0 &&
+                enrolledClassIds.Contains(a.ClassId.Value) &&
+                nonSupportQuestionIds.Contains(a.SSIQuestionId));
+
+            return hasSubmittedSupport && hasSubmittedAcademic;
+        }
+        catch
+        {
+            // On error, return false to be safe (don't unsuspend)
+            return false;
+        }
+    }
+
+    private async Task EnableMoodleAccess()
+    {
+        if (CurrentStudent == null || string.IsNullOrEmpty(CurrentStudent.VitroxEmail) || ActiveSurvey == null)
+            return;
+
+        try
+        {
+            // Don't lift Moodle access if a finance suspension is still active for this student -
+            // Moodle only has a single suspended flag, so unsuspending here would incorrectly
+            // re-enable access despite unpaid fees.
+            var financeSuspensions = await StudentFinanceSuspensionRepository.GetByStudentId(CurrentStudent.Id);
+            var latestFinance = financeSuspensions.FirstOrDefault();
+            if (latestFinance != null && latestFinance.Action == "Suspended")
+            {
+                return;
+            }
+
+            var success = await MoodleService.UnsuspendUserAsync(CurrentStudent.VitroxEmail);
+
+            await StudentSurveySuspensionRepository.Create(new StudentSurveySuspensionDTO
+            {
+                StudentId = CurrentStudent.Id,
+                SSISurveyId = ActiveSurvey.Id,
+                Action = "Unsuspended",
+                MoodleActionSuccess = success,
+                Remarks = "Automatically unsuspended after student submitted the required SSI survey.",
+                ActionByUserId = _currentUserId
+            });
+        }
+        catch
+        {
+            // Silently fail - survey submission is more important than Moodle update
+        }
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo("/student/surveys");
+    }
+
+    private async Task GoToTop()
+    {
+        await JS.InvokeVoidAsync("window.scrollTo", new { top = 0, behavior = "smooth" });
+    }
+
+    private static readonly List<LikertOption> LikertOptions = new()
+    {
+        new LikertOption(1, "Strongly Disagree"),
+        new LikertOption(2, "Disagree"),
+        new LikertOption(3, "Neither Agree nor Disagree"),
+        new LikertOption(4, "Agree"),
+        new LikertOption(5, "Strongly Agree")
+    };
+
+    private readonly SurveyFormModel FormModel = new();
+
+    public sealed record LikertOption(int Value, string Label);
+
+    public sealed record LecturerRow(Guid LecturerId, string LecturerName);
+
+    public sealed record EnrolledClassRow(int ClassId, string ClassName, List<LecturerRow> Lecturers);
+
+    private sealed class CategoryBlock
+    {
+        public int CategoryId { get; set; }
+        public string CategoryName { get; set; } = string.Empty;
+        public List<SSISurveyQuestionDTO> Questions { get; set; } = new();
+    }
+
+    public sealed class SurveyAnswerInput
+    {
+        public int Rank { get; set; }
+        public int? ExistingAnswerId { get; set; }
+    }
+
+    public sealed class SurveyFormModel
+    {
+        // Intentionally empty
+    }
+}

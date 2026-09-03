@@ -1,0 +1,745 @@
+@page "/plobystudent/{id:int}"
+@page "/plostudent"
+
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject ICourseRepository _courseRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IGradeSchemeRepository _gradeSchemeRepository
+@inject IAssessmentResultRepository _assessmentResultRepository
+@inject IPloTypeRepository _ploTypeRepository
+@inject ISemesterRepository _semesterRepository
+
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+@using Microsoft.AspNetCore.Identity
+@inject IUserRepository _userRepository
+@inject UserManager<IdentityUser> UserManager
+
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+
+
+<h3>PO/PLO Result @ProgrammeData.Name</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+        @if (!HideFromStudent)
+        {
+            <div class="row">
+                <div class="col-md-4">
+                    <SfDropDownList Placeholder="Filter : Student" FloatLabelType="@FloatLabelType.Auto"
+                    @bind-Value="@filterStudentId" ID="StudentId"
+                    DataSource="studentLookupData" TItem="StudentLookup"
+                    AllowFiltering="true"
+                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                    TValue="int?">
+                        <DropDownListFieldSettings Text="FormalName" Value="StudentId">
+                        </DropDownListFieldSettings>
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-2" style="margin-top:24px">
+                    <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                    @* <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter-clear" @onclick="onFilterResetSemester"></SfButton> *@
+                </div>
+            </div>
+
+            <br />
+            <div class="row">
+                <div class="col-md-6">
+                    <h3>Student Name: @StudentData.FormalName</h3>
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-md-6">
+                    <h3>Student Number: @EnrollmentData.StudentNumber</h3>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="row">
+                <div class="col-md-6">
+                    <h3>Student Name: @StudentDataStudent.FormalName</h3>
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-md-6">
+                    <h3>Student Number: @EnrollmentData.StudentNumber</h3>
+                </div>
+            </div>
+        }
+
+
+
+
+        <br /><br />
+        <SfGrid DataSource="@tableData" AutoGenerateColumns="false">
+            <GridColumns>               
+                @foreach (var ploType in ploTypes)
+                {
+                    <GridColumn HeaderText="@ploType" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left" Format="N2">
+                        <Template>
+                            @{
+                                var student = (context as StudentPOAssessment);
+                            }
+                            <span>@GetPloScore(student, ploType)</span>
+                        </Template>
+                    </GridColumn>
+                }
+            </GridColumns>
+        </SfGrid>
+        <br />
+
+    </div>
+    <br />
+    @if (!HideFromStudent)
+    {
+        <NavLink href="poaverage" class="btn btn-secondary">Back</NavLink>
+    }
+    @*  <button class="btn btn-primary" type="button" @onclick="GenerateReport">Generate PO Report</button> *@
+    @* <button class="btn btn-primary" @onclick="GeneratePDFReport">Export to PDF</button> *@
+
+    @*<NavLink onclick="history.back()" class="btn btn-secondary">Back</NavLink>*@
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; } //programmeId
+
+    private SfGrid<StudentPOAssessment>? SfTableGrid { get; set; }
+    public IEnumerable<StudentPOAssessment> tableData { get; set; }
+    public IEnumerable<StudentPOAssessment> OverallPOData { get; set; }
+    private IEnumerable<PloTypeDTO> PLOTypeData { get; set; }
+    public IEnumerable<StudentLookup> studentLookupData { get; set; }
+    public IEnumerable<SemesterLookup> semesterLookupData { get; set; }
+    public IEnumerable<EnrollmentDTO> StudentListData { get; set; }
+    private ProgrammeDTO ProgrammeData = new ProgrammeDTO();
+    private StudentDetailsDTO StudentData = new StudentDetailsDTO();
+    private StudentDTO StudentDataStudent = new StudentDTO();
+    private EnrollmentDTO EnrollmentData = new EnrollmentDTO();
+
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; } = false;
+    public bool HideFromStudent { get; set; } = false;
+    private List<string> ploTypes = new List<string>();
+
+    private int? filterSemesterId = null;
+    private int? filterStudentId = 0;
+
+    public int RowCounter = 0;
+
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    public async Task<int> GetRowCounterStudent(StudentPOAssessment val)
+    {
+        RowCounter = tableData.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        VisibleProp = true;
+        IsLoading = true;
+
+        await GetCurrentUser();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+        IsLoading = false;
+
+    }
+
+    public async Task LoadMainData()
+    {
+
+        semesterLookupData = await _semesterRepository.GetLookup();
+        studentLookupData = await _studentRepository.GetLookupByProgramme(Id);
+        StudentListData = await _enrollmentRepository.GetByProgrammeId(Id);
+        ProgrammeData = await _programmeRepository.Get(Id);
+        PLOTypeData = await _ploTypeRepository.GetAll();
+        if (filterStudentId != null)  // student is specified
+        {
+            tableData = await _assessmentResultRepository.GetPLOAttainmentsByPrgrammeStudent(Id, (int)filterStudentId);
+            if (tableData != null)
+            {
+                tableData = await TransformDataStudentPO(tableData);
+            }
+
+        }
+        else
+        {
+            tableData = await _assessmentResultRepository.GetPLOAttainmentsByPrgrammeStudent(EnrollmentData.ProgrammeId.Value, StudentDataStudent.Id);
+            if (tableData != null)
+            {
+                tableData = await TransformDataStudentPO(tableData);
+            }
+        }
+
+    }
+
+    private async Task<List<StudentPOAssessment>> TransformDataStudentPO(IEnumerable<StudentPOAssessment> rawData)
+    {
+        // Extract unique PLO types
+        ploTypes = rawData.Select(r => r.PloCode).Distinct().ToList();
+
+        // Group data by Student and create StudentPOAssessment objects
+        return rawData
+            .GroupBy(ar => new { ar.StudentId, ar.StudentName, ar.StudentNumber })
+            .Select(g => new StudentPOAssessment
+                {
+                    StudentId = g.Key.StudentId,
+                    StudentName = g.Key.StudentName,
+                    StudentNumber = g.Key.StudentNumber,
+                    PLOs = g.ToDictionary(r => r.PloCode, r => r.AveragePO)
+
+                }).ToList();
+    }
+
+    private double GetPloScore(StudentPOAssessment student, string ploType)
+    {
+        return student.PLOs.TryGetValue(ploType, out var score) ? score : 0;
+    }
+
+    #region Export PDF
+
+    private async Task OnExportButtonClick()
+    {
+        await GeneratePDFReport();
+    }
+
+    float yPoscurrent = 20;
+
+    private async Task GeneratePDFReport()
+    {
+        PdfDocument pdfDocument = new PdfDocument();
+
+        pdfDocument.PageSettings.Orientation = PdfPageOrientation.Landscape;
+        pdfDocument.PageSettings.Margins.All = 20;
+
+        var page = pdfDocument.Pages.Add();
+        AddHeader(pdfDocument, page);
+
+        float yPos = 20;
+
+        foreach (var section in new[] { "Course Details", "Assessments" })
+        {
+
+            if (yPos + yPoscurrent > page.GetClientSize().Height - 100)
+            {
+                page = pdfDocument.Pages.Add();
+                yPos = 20;
+            }
+
+
+            switch (section)
+            {
+                case "Course Details":
+                    yPos = AddOverallStudentTable(pdfDocument, page, yPos);
+                    break;
+                case "Assessments":
+                    yPos = AddOverallProgrammeTable(pdfDocument, page, yPos);
+                    break;
+
+            }
+
+        }
+        // Save the PDF document to a memory stream.
+        using (MemoryStream memoryStream = new MemoryStream())
+        {
+            pdfDocument.Save(memoryStream);
+
+            // Reset the stream position to the beginning.
+            memoryStream.Position = 0;
+
+            // Download the PDF document.
+            var filename = JS.SaveAs("PLO Result List " + ProgrammeData.Name + ".pdf", memoryStream.ToArray());
+        }
+    }
+
+    private float DrawSectionAndTable(PdfPage currentPage, float startY, string title,
+       Func<float> addTableMethod, PdfLayoutFormat layoutFormat)
+    {
+        if (startY + 100 > currentPage.GetClientSize().Height)
+        {
+            var newPage = currentPage.Section.Pages.Add();
+            startY = 50;
+            return DrawSectionAndTable(newPage, startY, title, addTableMethod, layoutFormat);
+        }
+
+        startY = DrawSectionTitle(currentPage, startY, title);
+        return addTableMethod();
+    }
+
+    private float DrawSectionTitle(PdfPage page, float currentY, string title)
+    {
+        var titleFont = new PdfStandardFont(PdfFontFamily.Helvetica, 13, PdfFontStyle.Bold);
+        page.Graphics.DrawString(title, titleFont, PdfBrushes.Black, new PointF(10, currentY));
+        return currentY + 25f;
+    }
+
+    private void AddHeader(PdfDocument pdfDocument, PdfPage page)
+    {
+        RectangleF bounds = new RectangleF(0, 0, page.GetClientSize().Width, 80);
+        PdfPageTemplateElement header = new PdfPageTemplateElement(bounds);
+        pdfDocument.Template.Top = header;
+
+        // Adjust logo position and size
+        string logoPath = Path.Combine(Environment.CurrentDirectory, "wwwroot/images/NEW_logo.png");
+        float logoWidth = 50; // Smaller width
+        float logoHeight = 50; // Smaller height
+        float logoX = 10; // Offset from the left
+        float logoY = 10; // Offset from the top
+        if (File.Exists(logoPath))
+        {
+            using FileStream logoStream = new(logoPath, FileMode.Open, FileAccess.Read);
+            PdfImage image = new PdfBitmap(logoStream);
+            header.Graphics.DrawImage(image, new PointF(logoX, logoY), new SizeF(logoWidth, logoHeight));
+        }
+
+        // Position title to the right of the logo
+        PdfStandardFont fontTitle = new PdfStandardFont(PdfFontFamily.Helvetica, 16, PdfFontStyle.Bold);
+        var formatLeft = new PdfStringFormat() { Alignment = PdfTextAlignment.Left };
+        float titleX = logoX + logoWidth + 30; // Add padding of 20 between logo and title
+        float titleY = logoY + (logoHeight / 2) - 8; // Vertically align the title with the logo
+        header.Graphics.DrawString(
+            "PO/PLO Result List " + ProgrammeData.Name,
+            fontTitle,
+            PdfBrushes.Black,
+            new PointF(titleX, titleY),
+            formatLeft
+        );
+
+        // Draw line at the bottom of the header
+        PdfPen pen = new PdfPen(Color.Gray, 1);
+        header.Graphics.DrawLine(pen, 0, 80, header.Width, 80);
+    }
+
+    private float AddOverallStudentTable(PdfDocument pdfDocument, PdfPage page, float yPos)
+    {
+
+        PdfGrid pdfGrid = new PdfGrid();
+
+        var distinctPLOCode = PLOTypeData.Select(itm => itm.Code).Distinct().ToList();
+        int columnCount = 3 + distinctPLOCode.Count;
+        pdfGrid.Columns.Add(columnCount);
+
+        // Set specific column widths
+        pdfGrid.Columns[0].Width = 30; // Smaller width for "No." column
+        pdfGrid.Columns[1].Width = 100; // Student Number
+        pdfGrid.Columns[2].Width = 150; // Student Name
+
+        // Distribute remaining width evenly among assessment columns
+        float pageWidth = page.GetClientSize().Width - 40; // 40 units total margin (20 each side)
+        float remainingWidth = pageWidth - (30 + 150 + 100); // Subtract fixed column widths
+        float ColumnWidth = remainingWidth / distinctPLOCode.Count;
+
+        for (int i = 3; i < columnCount; i++)
+        {
+            pdfGrid.Columns[i].Width = ColumnWidth;
+        }
+
+        // Add and style header row
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "No.";
+        headerRow.Cells[1].Value = "Student Number";
+        headerRow.Cells[2].Value = "Student Name";
+        for (int i = 0; i < distinctPLOCode.Count; i++)
+        {
+            headerRow.Cells[3 + i].Value = distinctPLOCode[i];
+        }
+
+        // Add data rows
+        int rowNumber = 1;
+        foreach (var student in tableData)
+        {
+            PdfGridRow row = pdfGrid.Rows.Add();
+            row.Cells[0].Value = rowNumber++.ToString();
+            row.Cells[1].Value = student.StudentNumber;
+            row.Cells[2].Value = student.StudentName;
+
+            for (int i = 0; i < distinctPLOCode.Count; i++)
+            {
+                var ploCode = distinctPLOCode[i];
+
+                if (student.PLOs.TryGetValue(ploCode, out double score))
+                {
+                    row.Cells[3 + i].Value = score.ToString("N2"); // Format score to two decimal places
+                }
+                else
+                {
+                    row.Cells[3 + i].Value = "-"; // Empty if no score
+                }
+
+            }
+        }
+
+        yPoscurrent = yPos + (tableData.Count() * 20);
+
+        return DrawTableWithBounds(pdfGrid, page, yPos);
+    }
+
+    private float AddOverallProgrammeTable(PdfDocument pdfDocument, PdfPage page, float startY)
+    {
+        PdfGrid pdfGrid = new PdfGrid();
+        pdfGrid.Columns.Add(4);
+
+        // Center alignment for values
+        var centerAlign = new PdfStringFormat
+            {
+                Alignment = PdfTextAlignment.Center,
+                LineAlignment = PdfVerticalAlignment.Middle
+            };
+
+        // Add and style header row
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "PO/PLO Code";
+        headerRow.Cells[1].Value = "Count of Pass (>=50)";
+        headerRow.Cells[2].Value = "Count of Students";
+        headerRow.Cells[3].Value = "Overall PO Attainment(%)";
+
+        // Apply center alignment to header cells
+        foreach (PdfGridCell cell in headerRow.Cells)
+        {
+            cell.Style.StringFormat = centerAlign;
+            cell.Style.CellPadding = new PdfPaddings(5, 5, 3, 3);
+        }
+
+        if (OverallPOData != null)
+        {
+            foreach (var clo in OverallPOData)
+            {
+                PdfGridRow row = pdfGrid.Rows.Add();
+                row.Cells[0].Value = clo.PloCode;
+                row.Cells[1].Value = clo.CountPass.ToString();
+                row.Cells[2].Value = clo.CountStudents.ToString();
+                row.Cells[3].Value = clo.OverallPOAttainment.ToString();
+
+                // Apply center alignment and padding to each cell in the row
+                foreach (PdfGridCell cell in row.Cells)
+                {
+                    cell.Style.StringFormat = centerAlign;
+                    cell.Style.CellPadding = new PdfPaddings(5, 5, 3, 3);
+                }
+            }
+        }
+
+        yPoscurrent = startY + (OverallPOData.Count() * 20);
+
+        return DrawTableWithBounds(pdfGrid, page, startY);
+    }
+
+    private void StyleHeader(PdfGridRow headerRow)
+    {
+        foreach (PdfGridCell cell in headerRow.Cells)
+        {
+            cell.Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            cell.Style.BackgroundBrush = PdfBrushes.LightGray;
+            // Add padding to header cells
+            cell.Style.CellPadding = new PdfPaddings(3, 3, 3, 3);
+        }
+    }
+
+    private void StyleGrid(PdfGrid grid)
+    {
+        // Style all cells in the grid (except headers which are handled separately)
+        foreach (PdfGridRow row in grid.Rows)
+        {
+            foreach (PdfGridCell cell in row.Cells)
+            {
+                // Add padding to regular cells
+                cell.Style.CellPadding = new PdfPaddings(3, 3, 3, 3);
+            }
+        }
+    }
+
+    private float DrawTableWithBounds(PdfGrid pdfGrid, PdfPage page, float startY)
+    {
+        // Apply styling to all cells
+        StyleGrid(pdfGrid);
+
+        var layoutFormat = new PdfLayoutFormat()
+            {
+                Layout = PdfLayoutType.Paginate,
+                Break = PdfLayoutBreakType.FitPage
+            };
+
+        var bounds = new RectangleF(
+            10,
+            startY,
+            page.GetClientSize().Width - 30,
+            float.MaxValue
+        );
+
+        PdfLayoutResult result = pdfGrid.Draw(
+            page,
+            bounds,
+            layoutFormat
+        );
+
+        return result.Bounds.Bottom + 20;
+    }
+
+    private async Task GenerateReport()
+    {
+        //Create a PDF document.
+        PdfDocument pdfDocument = new PdfDocument();
+
+        pdfDocument.PageSettings.Orientation = PdfPageOrientation.Landscape;
+
+        //Add a new page to the PDF.
+        PdfPage page = pdfDocument.Pages.Add();
+
+        //Add the header at the top.
+        RectangleF bounds = new RectangleF(0, 0, page.GetClientSize().Width, 50);
+        PdfPageTemplateElement header = new PdfPageTemplateElement(bounds);
+        pdfDocument.Template.Top = header;
+
+        //font format
+        PdfStandardFont companyaNameFont = new(PdfFontFamily.Helvetica, 18, PdfFontStyle.Bold);
+        PdfStandardFont companyAddressFont = new(PdfFontFamily.Helvetica, 14, PdfFontStyle.Regular);
+        PdfStringFormat stringFormat = new();
+
+        stringFormat.Alignment = PdfTextAlignment.Center;
+
+        PdfStandardFont companyRegistrationFont = new(PdfFontFamily.Helvetica, 8, PdfFontStyle.Regular);
+
+        //Header
+        string addressText = "PO/PLO Result List " + ProgrammeData.Name;
+        header.Graphics.DrawString(addressText, companyaNameFont, PdfBrushes.Black, new RectangleF(0, 0, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        // String format settings for the table.
+        stringFormat.Alignment = PdfTextAlignment.Center;
+        stringFormat.LineAlignment = PdfVerticalAlignment.Middle; // Center vertically
+
+        PdfGrid pdfGrid = new PdfGrid();
+
+        // Disable header repetition.
+        pdfGrid.RepeatHeader = false;
+
+        // Get distinct attendance dates.
+        var distinctPLOCode = PLOTypeData.Select(itm => itm.Code).Distinct().ToList();
+
+        // Add columns to the grid (2 fixed + distinct dates + 4 for frequency and percentage).
+        pdfGrid.Columns.Add(3 + distinctPLOCode.Count);
+
+        // Set fixed widths for columns 1, 2, and 3.
+        pdfGrid.Columns[0].Width = 50;  // Serial number column
+        pdfGrid.Columns[1].Width = 150; // Student name column
+        pdfGrid.Columns[2].Width = 100; // Student number column
+
+        // Add the header row.
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        headerRow.Cells[0].Value = "#";
+        headerRow.Cells[1].Value = "Student Name";
+        headerRow.Cells[2].Value = "Student Number";
+
+        // Add the dynamic date columns to the header.
+        int ploColumnIndex = 3;
+        foreach (var plo in distinctPLOCode)
+        {
+            headerRow.Cells[ploColumnIndex].Value = plo;
+            ploColumnIndex++;
+        }
+
+        // Style the header row.
+        foreach (PdfGridCell headerCell in headerRow.Cells)
+        {
+            headerCell.Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            headerCell.Style.BackgroundBrush = PdfBrushes.LightGray;
+            headerCell.Style.TextBrush = PdfBrushes.Black;
+            headerCell.StringFormat = stringFormat;
+        }
+
+        var groupedStudents = tableData.GroupBy(itm => new
+        {
+            itm.StudentId,
+            itm.StudentName,
+            itm.StudentNumber,
+            itm.PLOs
+        }).ToList();
+
+        int rowCounter = 1;
+
+        // Iterate through each grouped student.
+        foreach (var student in tableData)
+        {
+            PdfGridRow row = pdfGrid.Rows.Add();
+            row.Cells[0].Value = rowCounter.ToString(); // Serial number
+            row.Cells[1].Value = student.StudentName; // Student name
+            row.Cells[2].Value = student.StudentNumber; // Student number
+
+            // Add PLO scores dynamically.
+            for (int i = 0; i < distinctPLOCode.Count; i++)
+            {
+                var ploCode = distinctPLOCode[i];
+                if (student.PLOs.TryGetValue(ploCode, out double score))
+                {
+                    row.Cells[3 + i].Value = score.ToString("0.00"); // Format score to two decimal places
+                }
+                else
+                {
+                    row.Cells[3 + i].Value = "-"; // Empty if no score
+                }
+            }
+
+            rowCounter++;
+        }
+
+        // Style the table rows if needed.
+        foreach (PdfGridRow gridRow in pdfGrid.Rows)
+        {
+            foreach (PdfGridCell cell in gridRow.Cells)
+            {
+                cell.Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 9);
+                cell.Style.TextBrush = PdfBrushes.Black;
+                cell.StringFormat = stringFormat;
+            }
+        }
+
+        // Draw the PdfGrid on the page below the header.
+        PdfLayoutResult layoutResult = pdfGrid.Draw(page, new PointF(10, 0)); // Adjust the Y value to place the table under the header.
+
+        // Check if there is enough space for the second table
+        float availableSpace = page.GetClientSize().Height - layoutResult.Bounds.Bottom - 50; // Leave some margin
+
+        if (availableSpace < 100) // If space is insufficient, add a new page
+        {
+            page = pdfDocument.Pages.Add();
+        }
+
+
+        // Create second table
+        PdfGrid secondPdfGrid = new PdfGrid();
+
+        // Define columns for the second table (adjust based on your needs)
+        secondPdfGrid.Columns.Add(4); // Example: 3 columns
+
+        // Add header row for the second table
+        PdfGridRow secondHeaderRow = secondPdfGrid.Headers.Add(1)[0];
+        secondHeaderRow.Cells[0].Value = "PO/PLO Code";
+        secondHeaderRow.Cells[1].Value = "Count of Pass (>=50)";
+        secondHeaderRow.Cells[2].Value = "Count of Students";
+        secondHeaderRow.Cells[3].Value = "Overall PO Attainment (%)";
+
+        // Style the header row
+        foreach (PdfGridCell cell in secondHeaderRow.Cells)
+        {
+            cell.Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            cell.Style.BackgroundBrush = PdfBrushes.LightGray;
+            cell.Style.TextBrush = PdfBrushes.Black;
+            cell.StringFormat = stringFormat;
+        }
+
+        // Add data rows for the second table (replace with actual data)
+        foreach (var student in OverallPOData)
+        {
+            PdfGridRow row = pdfGrid.Rows.Add();
+            row.Cells[0].Value = student.PloCode; // Serial number
+            row.Cells[1].Value = student.CountPass; // Student name
+            row.Cells[2].Value = student.CountStudents; // Student number
+            row.Cells[2].Value = student.OverallPOAttainment; // Student number
+
+            rowCounter++;
+        }
+
+        // Style the second table rows
+        foreach (PdfGridRow row in secondPdfGrid.Rows)
+        {
+            foreach (PdfGridCell cell in row.Cells)
+            {
+                cell.Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 9);
+                cell.Style.TextBrush = PdfBrushes.Black;
+                cell.StringFormat = stringFormat;
+            }
+        }
+
+        // Draw the second table, either on the same page or a new page
+        secondPdfGrid.Draw(page, new PointF(10, (availableSpace < 100) ? 50 : layoutResult.Bounds.Bottom + 20)); // Adjust based on page break
+
+
+        // Save the PDF document to a memory stream.
+        using (MemoryStream memoryStream = new MemoryStream())
+        {
+            pdfDocument.Save(memoryStream);
+
+            // Reset the stream position to the beginning.
+            memoryStream.Position = 0;
+
+            // Download the PDF document.
+            var filename = JS.SaveAs("PLO Result List " + ProgrammeData.Name + ".pdf", memoryStream.ToArray());
+        }
+
+        // Clean up the PDF document.
+        pdfDocument.Close(true);
+    }
+
+    #endregion Export PDF
+
+    private async Task onFilter(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+        StudentData = await _studentRepository.GetStudentDetailsByStudentId(filterStudentId.Value);
+        EnrollmentData = await _enrollmentRepository.GetLatestEnrollmentByStudentID(filterStudentId.Value);
+        await LoadMainData();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task onFilterResetSemester(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+        filterSemesterId = null;
+        await LoadMainData();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentUser()
+    {
+
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+        var authState = await AuthenticationState;
+        if (authState.User.IsInRole("Student"))
+        {
+            //get own data, hide dropdown
+            HideFromStudent = true;
+            StudentDataStudent = await _studentRepository.GetByStudentVitroxEmail(currentUserEmail);
+            EnrollmentData = await _enrollmentRepository.GetLatestEnrollmentByStudentID(StudentDataStudent.Id);
+            filterStudentId = null;
+        }
+
+    }
+
+    #endregion USER MANAGEMENT
+}

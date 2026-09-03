@@ -1,0 +1,138 @@
+@page "/rubric/categories/{categoryId:int}/groups"
+
+@using Microsoft.AspNetCore.Identity
+@inject IELERubricRepository _rubricRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+
+@attribute [Authorize(Roles = "StudentAffairs, SystemAdmin")]
+
+<h3 class="mb-1"><span class="oi oi-grid-three-up me-2"></span>@CategoryName - Groups</h3>
+<p class="text-muted mb-3">Each group is one scoring table (e.g. "Club Level", "Office Bearers"). Open a group to build its matrix.</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <a class="btn btn-outline-secondary mb-3" href="/rubric/categories">Back to Categories</a>
+
+    <div class="card mb-3 shadow-sm" style="max-width:700px">
+        <div class="card-body">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label mb-1">New Group Name</label>
+                    <input class="form-control" @bind="NewGroupName" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label mb-1">Value Mode</label>
+                    <select class="form-select" @bind="NewGroupValueMode">
+                        <option value="Points">Points - award a flat value directly</option>
+                        <option value="Multiplier">Multiplier - scales an event's points</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <button class="btn btn-primary w-100" @onclick="AddGroup" disabled="@string.IsNullOrWhiteSpace(NewGroupName)">Add Group</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="table-responsive" style="max-width:900px">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr><th>Name</th><th>Value Mode</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var group in Groups)
+                {
+                    <tr>
+                        <td>@group.Name</td>
+                        <td>@group.ValueMode</td>
+                        <td>
+                            @if (group.IsActive)
+                            {
+                                <span class="badge bg-success">Active</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary">Inactive</span>
+                            }
+                        </td>
+                        <td>
+                            <a class="btn btn-sm btn-outline-primary" href="@($"/rubric/groups/{group.Id}")">Build Matrix</a>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleActive(group)">@(group.IsActive ? "Deactivate" : "Reactivate")</button>
+                        </td>
+                    </tr>
+                }
+                @if (!Groups.Any())
+                {
+                    <tr><td colspan="4" class="text-center text-muted">No groups yet.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int CategoryId { get; set; }
+
+    private bool IsLoading = true;
+    private string CategoryName;
+    private List<ELERubricGroupDTO> Groups = new();
+    private string NewGroupName;
+    private string NewGroupValueMode = "Points";
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationState;
+        var currentUser = await UserManager.GetUserAsync(authState.User);
+        currentUserId = new Guid(currentUser.Id);
+
+        var category = await _rubricRepository.GetCategory(CategoryId);
+        CategoryName = category?.Name ?? "Category";
+
+        await LoadData();
+        IsLoading = false;
+    }
+
+    private async Task LoadData()
+    {
+        Groups = (await _rubricRepository.GetGroupsByCategoryId(CategoryId)).ToList();
+    }
+
+    private async Task AddGroup()
+    {
+        if (string.IsNullOrWhiteSpace(NewGroupName)) return;
+
+        await _rubricRepository.CreateGroup(new ELERubricGroupDTO
+        {
+            CategoryId = CategoryId,
+            Name = NewGroupName,
+            ValueMode = NewGroupValueMode,
+            DisplayOrder = Groups.Count,
+            IsActive = true,
+            CreatedByUserId = currentUserId
+        });
+
+        NewGroupName = string.Empty;
+        await LoadData();
+    }
+
+    private async Task ToggleActive(ELERubricGroupDTO group)
+    {
+        group.IsActive = !group.IsActive;
+        group.UpdatedByUserId = currentUserId;
+        await _rubricRepository.UpdateGroup(group);
+        await LoadData();
+    }
+}

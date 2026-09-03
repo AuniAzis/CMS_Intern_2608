@@ -1,0 +1,280 @@
+@page "/studentacademic/list"
+
+@using CMS_Models
+@using Syncfusion.Blazor.Grids
+@using SfGridTextAlign = Syncfusion.Blazor.Grids.TextAlign
+@attribute [Authorize(Roles = "SystemAdmin, Registry, Faculty, CollageAdmin, Exam, HOP ")]
+
+@inject IExamTypeRepository _examTypeRepository
+@inject ISecondarySubjectRepository _secondarySubjectRepository
+
+<h3>Student Academic - Exam Types</h3>
+
+<SfGrid @ref="SfTableGridExam" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+        DataSource="examTypes" Toolbar="@toolbar">
+    <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"></GridEditSettings>
+    <GridEvents OnToolbarClick="ToolbarBtnClickHandlerExam"
+                OnActionBegin="ActionBeginHandlerExam"
+                OnActionComplete="ActionCompleteHandlerExam"
+                TValue="ExamTypeDTO">
+    </GridEvents>
+    <GridColumns>
+        <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(ExamTypeDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+        <GridColumn HeaderText="Name" Field="@nameof(ExamTypeDTO.Name)"></GridColumn>
+        <GridColumn HeaderText="Code" Field="@nameof(ExamTypeDTO.Code)"></GridColumn>
+         <GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-edit",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-delete",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-update",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-cancel-icon",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+    </GridColumns>
+</SfGrid>
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<br />
+
+<h3>Student Academic - Secondary Subjects</h3>
+<SfGrid @ref="SfTableGridSubject" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+        DataSource="secondarySubjects" Toolbar="@toolbar">
+    <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"></GridEditSettings>
+    <GridEvents OnToolbarClick="ToolbarBtnClickHandlerSubject"
+                OnActionBegin="ActionBeginHandlerSubject"
+                OnActionComplete="ActionCompleteHandlerSubject"
+                TValue="SecondarySubjectDTO">
+    </GridEvents>
+    <GridColumns>
+        <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(SecondarySubjectDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+        <GridForeignColumn HeaderText="Exam Type" TValue="ExamTypeLookup"
+                                                           Field="@nameof(StudentAcademicDTO.ExamTypeId)"
+                                                           ForeignDataSource="examTypeLookupData"
+                                                           ForeignKeyValue="Code"
+                                                           AllowEditing ="true"
+                                                           Width="110px">
+                                        </GridForeignColumn>
+        <GridColumn HeaderText="Name" Field="@nameof(SecondarySubjectDTO.SubjectName)"></GridColumn>
+        <GridColumn HeaderText="Code" Field="@nameof(SecondarySubjectDTO.SubjectCode)"></GridColumn>
+         <GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-edit",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-delete",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-update",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-cancel-icon",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+    </GridColumns>
+</SfGrid>
+
+@code {
+    private SfGrid<ExamTypeDTO>? SfTableGridExam { get; set; }
+    private SfGrid<SecondarySubjectDTO>? SfTableGridSubject { get; set; }
+
+    private IEnumerable<ExamTypeDTO> examTypes { get; set; }
+    private IEnumerable<SecondarySubjectDTO> secondarySubjects { get; set; }
+    public IEnumerable<ExamTypeLookup> examTypeLookupData { get; set; }
+
+    private List<object> toolbar = new List<object> {
+        "Add","Update","Cancel","Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadMainData();
+        SfTableGridExam.Refresh();
+        SfTableGridSubject.Refresh();
+    }
+
+    public async Task LoadMainData()
+    {
+        examTypes = await _examTypeRepository.GetAll();
+        examTypeLookupData = await _examTypeRepository.GetLookup();
+        secondarySubjects = await _secondarySubjectRepository.GetAll();
+    }
+
+    public async void ToolbarBtnClickHandlerExam(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGridExam.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGridExam.ExportToPdfAsync();
+        }
+    }
+
+    public async void ActionBeginHandlerExam(ActionEventArgs<ExamTypeDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _examTypeRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                await _examTypeRepository.Update(args.Data);
+            }
+        }
+    }
+
+    public async void ActionCompleteHandlerExam(ActionEventArgs<ExamTypeDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                // await LoadMainData();
+                SfTableGridExam?.Refresh();
+            }
+        }
+    }
+    
+    
+    public async void ToolbarBtnClickHandlerSubject(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGridSubject.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGridSubject.ExportToPdfAsync();
+        }
+    }
+
+    public async void ActionBeginHandlerSubject(ActionEventArgs<SecondarySubjectDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _secondarySubjectRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                await _secondarySubjectRepository.Update(args.Data);
+            }
+        }
+    }
+
+    public async void ActionCompleteHandlerSubject(ActionEventArgs<SecondarySubjectDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                // await LoadMainData();
+                SfTableGridSubject?.Refresh();
+            }
+        }
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<SemesterDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _examTypeRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGridExam?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+}

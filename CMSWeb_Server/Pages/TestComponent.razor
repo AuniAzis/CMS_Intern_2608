@@ -1,0 +1,149 @@
+﻿@page "/testpagelian"
+
+@using CMSWeb_Server.Service
+@using Syncfusion.Blazor
+
+@inject ISemesterRepository _semesterRepository
+
+<div class="control-wrapper">
+    <SfCalendar TValue="DateTime?" @bind-Value="@SelectedDate">
+        <CalendarEvents TValue="DateTime?" OnRenderDayCell="CustomDates" ValueChange="OnChange"></CalendarEvents>
+    </SfCalendar>
+</div>
+<div id="display-date">
+    <span>Selected Day : @SelectedValue</span>
+</div>
+
+<div class="control-wrapper">
+    <SfCalendar TValue="DateTime?" @bind-Value="@SelectedDate">
+        <CalendarEvents TValue="DateTime?" OnRenderDayCell="@CustomDates2"></CalendarEvents>
+    </SfCalendar>
+</div>
+
+@code {
+    public DateTime? SelectedDate { get; set; }
+    public string SelectedValue { get; set; } = DateTime.Now.ToString("M/d/yyyy");
+    public DateTime? CurrentDate { get; set; } = DateTime.Now;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var fetchedSemesters = await _semesterRepository.GetAll();
+        if (fetchedSemesters != null) 
+        {
+            semesters = fetchedSemesters.ToList(); // Update the semesters list
+        }
+
+        //semesters = new List<SemesterDTO>
+        //{
+        //    new SemesterDTO
+        //    {
+        //        ExamStartDate = DateTime.Today.AddDays(1),  Exam starts 5 days from today
+        //        ExamEndDate = DateTime.Today.AddDays(6),  Exam ends 10 days from today
+        //        SemBreakStartDate = DateTime.Today.AddDays(7),  Semester break starts 15 days from today
+        //        SemBreakEndDate = DateTime.Today.AddDays(10)  Semester break ends 20 days from today
+        //    },
+
+        //};
+    }
+
+    public void CustomDates(RenderDayCellEventArgs args)
+    {
+        var CurrentMonth = CurrentDate.Value.Month;
+        if (args.Date.Month == CurrentMonth && (args.Date.Day == 7 || args.Date.Day == 14 || args.Date.Day == 24 || args.Date.Day == 29))
+        {
+            args.CellData.ClassList += " personal-appointment";
+        }
+        if (args.Date.Month == CurrentMonth && (args.Date.Day == 3 || args.Date.Day == 11 || args.Date.Day == 17 || args.Date.Day == 22))
+        {
+            args.CellData.ClassList += " official-appointment";
+        }
+    }
+
+
+    #region INDEX.razor
+    private List<SemesterDTO> semesters = new List<SemesterDTO>();
+    private void CustomDates2(RenderDayCellEventArgs args)
+    {
+        if (args.Element == null) return; // Ensure args.Element is not null
+
+        var date = args.Date;
+
+        foreach (var semester in semesters)
+        {
+            // Append class for exam start date
+            if (semester.ExamStartDate.Date == date.Date)
+            {
+                args.CellData.ClassList += " personal-appointment";
+            }
+            // Append class for exam end date
+            else if (semester.ExamEndDate.Date == date.Date)
+            {
+                args.CellData.ClassList += " personal-appointment";
+            }
+            // Append class for semester break start date
+            else if (semester.SemBreakStartDate.Date == date.Date)
+            {
+                args.CellData.ClassList += " official-appointment";
+            }
+            // Append class for semester break end date
+            else if (semester.SemBreakEndDate.Date == date.Date)
+            {
+                args.CellData.ClassList += " official-appointment";
+            }
+        }
+    }
+    #endregion
+
+    public void OnChange(ChangedEventArgs<DateTime?> args)
+    {
+        var Count = 0;
+        var CurrentMonth = CurrentDate.Value.Month;
+        if (args.Value.Value.Month == CurrentMonth && (args.Value.Value.Day == 7 || args.Value.Value.Day == 14 || args.Value.Value.Day == 24 || args.Value.Value.Day == 29))
+        {
+            this.SelectedValue = this.SelectedDate?.ToString("M/d/yyyy") + " (Personal appointment)";
+            Count++;
+        }
+        if (args.Value.Value.Month == CurrentMonth && (args.Value.Value.Day == 3 || args.Value.Value.Day == 11 || args.Value.Value.Day == 17 || args.Value.Value.Day == 22))
+        {
+            this.SelectedValue = this.SelectedDate?.ToString("M/d/yyyy") + " (Official appointment)";
+            Count++;
+        }
+        if (Count == 0)
+        {
+            this.SelectedValue = this.SelectedDate?.ToString("M/d/yyyy");
+        }
+    }
+}
+<style>
+    #display-date {
+        max-width: 300px;
+        margin: 0 auto;
+        padding: 15px 0;
+        font-size: 13px;
+    }
+
+    .control-wrapper {
+        width: 300px;
+        margin: 0 auto;
+        padding-top: 20px;
+    }
+
+    .e-calendar .e-content .e-cell.personal-appointment span.e-day,
+    .e-calendar .e-content td:hover.e-cell.personal-appointment span.e-day,
+    .e-calendar .e-content td.e-selected.e-focused-date.e-cell.personal-appointment span.e-day {
+        color: #28a745;
+        font-weight: 800;
+    }
+
+    .e-calendar .e-content .e-cell.official-appointment span.e-day,
+    .e-calendar .e-content td:hover.e-cell.official-appointment span.e-day,
+    .e-calendar .e-content td.e-selected.e-focused-date.e-cell.official-appointment span.e-day {
+        color: #dc3545;
+        font-weight: 800;
+    }
+
+    .e-calendar .e-content td.e-selected.e-focused-date.e-cell.personal-appointment span.e-day,
+    .e-calendar .e-content td.e-selected.e-focused-date.e-cell.official-appointment span.e-day {
+        background-color: #b511485e;
+    }
+</style>

@@ -1,0 +1,1022 @@
+@page "/admin/ssi-nonsupport-average"
+@using System.Globalization
+@using CMS_Models
+@using CMS_Business.Repository.IRepository
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+
+@inject ISemesterRepository SemesterRepository
+@inject ISSISurveyRepository SSISurveyRepository
+@inject ISSISurveyQuestionRepository SSISurveyQuestionRepository
+@inject ISSICategoryRepository SSICategoryRepository
+@inject ISSISurveyAnswerRepository SSISurveyAnswerRepository
+@inject IEnrollmentClassRepository EnrollmentClassRepository
+@inject IClassRepository ClassRepository
+@inject IUserRepository UserRepository
+@inject IEnrollmentRepository EnrollmentRepository
+@inject IIntakeRepository IntakeRepository
+@inject ICourseRepository CourseRepository
+@inject IProgrammeRepository ProgrammeRepository
+@inject UserManager<IdentityUser> UserManager
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+@attribute [Authorize(Roles = "SystemAdmin, HOS, TeachingAsistant")]
+
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@using CMSWeb_Server.Service
+
+<PageTitle>Academic Evaluation Report</PageTitle>
+
+<h3>SSI Academic</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif" alt="Loading..." />
+        <p>Loading data, please wait...</p>
+    </div>
+}
+else
+{
+    <div class="row g-2 align-items-end mb-3">
+        <div class="col-md-3">
+            <label class="form-label">Semester</label>
+            <select class="form-select" value="@(SelectedSemesterId?.ToString() ?? string.Empty)" @onchange="OnSemesterSelectionChanged">
+                <option value="">-- Select Semester --</option>
+                @foreach (var s in Semesters)
+                {
+                    <option value="@s.SemesterId">@s.Name</option>
+                }
+            </select>
+        </div>
+        
+        <div class="col-md-3">
+            <label class="form-label">Programme</label>
+            <div class="input-group">
+                <select class="form-select" value="@(SelectedProgrammeId?.ToString() ?? string.Empty)" @onchange="OnProgrammeSelectionChanged">
+                    <option value="">-- All Programmes --</option>
+                    @foreach (var p in Programmes)
+                    {
+                        <option value="@p.ProgrammeId">@p.Name</option>
+                    }
+                </select>
+                @if (SelectedProgrammeId != null)
+                {
+                    <button class="btn btn-outline-secondary" type="button" @onclick="OnClearProgramme" title="Clear Programme">
+                        <span>&times;</span>
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <label class="form-label">Course</label>
+            <div class="input-group">
+                <select class="form-select" value="@(SelectedCourseId?.ToString() ?? string.Empty)" @onchange="OnCourseSelectionChanged">
+                    <option value="">-- All Courses --</option>
+                    @foreach (var c in FilteredAllCourses)
+                    {
+                        <option value="@c.CourseId">@c.Display</option>
+                    }
+                </select>
+                @if (SelectedCourseId != null)
+                {
+                    <button class="btn btn-outline-secondary" type="button" @onclick="OnClearCourse" title="Clear Course">
+                        <span>&times;</span>
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <label class="form-label">Lecturer</label>
+            <div class="input-group">
+                <select class="form-select" value="@(SelectedLecturerId?.ToString() ?? string.Empty)" @onchange="OnLecturerSelectionChanged">
+                    <option value="">-- All Lecturers --</option>
+                    @foreach (var l in FilteredAllLecturers)
+                    {
+                        <option value="@l.LecturerId">@l.Display</option>
+                    }
+                </select>
+                @if (SelectedLecturerId != null)
+                {
+                    <button class="btn btn-outline-secondary" type="button" @onclick="OnClearLecturer" title="Clear Lecturer">
+                        <span>&times;</span>
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-2 mb-3">
+        <div class="col-md-12 d-flex gap-2">
+            <button class="btn btn-primary" type="button" @onclick="OnFilterClicked">
+                @if (IsFiltering)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                }
+                Filter
+            </button>
+            <button class="btn btn-outline-secondary" type="button" @onclick="ClearFilters" disabled="@(SelectedSemesterId == null)">Clear All</button>
+            <button class="btn btn-success" type="button" @onclick="ExportPdf" disabled="@(CourseReports.Count == 0)">Export PDF</button>
+        </div>
+    </div>
+
+    @if (SelectedSemesterId == null)
+    {
+        <p>Please select a semester.</p>
+    }
+    else if (!HasFiltered)
+    {
+        <p class="text-muted">Select filters and click "Filter" to load the data.</p>
+    }
+    else if (CourseReports.Count == 0)
+    {
+        <p class="text-muted">No data found for the selected filters.</p>
+    }
+    else
+    {
+        @foreach (var rep in CourseReports)
+        {
+            <div class="mb-3 mt-4">
+                <div><b>Semester:</b> @rep.SemesterName</div>
+                <div><b>Course:</b> @rep.CourseDisplay</div>
+                <div><b>Lecturer:</b> @rep.LecturerName</div>
+                <div><b>Number of Student Participate:</b> @rep.StudentCount</div>
+                <div><b>Programme Involved:</b> @rep.ProgrammeParticipated</div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-bordered align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width:20%">Category</th>
+                            <th>Student Evaluation</th>
+                            <th style="width:12%" class="text-end">Average</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (var i = 0; i < rep.Rows.Count; i++)
+                        {
+                            var row = rep.Rows[i];
+                            var isFirstOfCategory = i == 0 || !string.Equals(rep.Rows[i - 1].CategoryName, row.CategoryName, StringComparison.Ordinal);
+
+                            int rowSpan = 1;
+                            if (isFirstOfCategory)
+                            {
+                                for (var j = i + 1; j < rep.Rows.Count; j++)
+                                {
+                                    if (!string.Equals(rep.Rows[j].CategoryName, row.CategoryName, StringComparison.Ordinal)) break;
+                                    rowSpan++;
+                                }
+                            }
+
+                            <tr>
+                                @if (isFirstOfCategory)
+                                {
+                                    <td rowspan="@rowSpan" style="vertical-align: middle; font-weight:600; background:#fafafa;">@row.CategoryName</td>
+                                }
+                                <td>@row.Question</td>
+                                <td class="text-end">@row.Average.ToString("0.00", CultureInfo.InvariantCulture)</td>
+                            </tr>
+                        }
+                        <tr class="table-light">
+                            <td colspan="2" class="text-end"><b>Grand Average</b></td>
+                            <td class="text-end"><b>@rep.OverallAverage.ToString("0.00", CultureInfo.InvariantCulture)</b></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            @if (rep.Comments != null && rep.Comments.Any())
+            {
+                <div class="mt-2">
+                    <b>Comments:</b>
+                    <ul class="mb-0">
+                        @foreach (var c in rep.Comments)
+                        {
+                            <li>@c</li>
+                        }
+                    </ul>
+                </div>
+            }
+        }
+    }
+}
+
+@code {
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private bool IsLoading = true;
+    private bool IsFiltering = false;
+    private bool HasFiltered = false;
+    private bool HasLoadedClasses = false;
+
+    private List<SemesterLookup> Semesters = new();
+    private int? SelectedSemesterId;
+
+    private List<IntakeRow> Intakes = new();
+
+    // All courses and lecturers loaded at init
+    private List<CourseRow> AllCourses = new();
+    private List<CourseRow> FilteredAllCourses = new(); // Filtered by programme selection
+    private List<LecturerRow> AllLecturers = new();
+    private List<LecturerRow> FilteredAllLecturers = new(); // Filtered by course selection
+
+    // Mapping of CourseId to Lecturer IDs (built from Classes)
+    private Dictionary<int, HashSet<Guid>> CourseLecturerMap = new();
+
+    private List<CourseRow> Courses = new();
+    private List<CourseRow> FilteredCourses = new();
+    private int? SelectedCourseId;
+
+    private List<LecturerRow> Lecturers = new();
+    private List<LecturerRow> FilteredLecturers = new();
+    private Guid? SelectedLecturerId;
+
+    private List<ProgrammeLookup> Programmes = new();
+    private int? SelectedProgrammeId;
+
+    private List<ClassRow> Classes = new();
+    private List<ClassRow> FilteredClasses = new();
+
+    private readonly HashSet<int> SelectedClassIds = new();
+    private readonly Dictionary<int, int> _classIntakeMap = new();
+
+    // Cached data to avoid repeated DB calls
+    private Dictionary<Guid, string> _lecturerNameCache = new();
+    private List<ClassDTO> _allClassesCache = new();
+    private Dictionary<int, ClassDTO> _classById = new();
+
+    private ReportModel? Report;
+    private List<ReportModel> CourseReports = new();
+
+    private Guid _currentUserId;
+    private bool _isFaculty;
+    private bool _isSystemAdminOrHOSOrTeachingAssist;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        // Load user context (for Faculty filtering)
+        var principal = (await AuthenticationState).User;
+        _isFaculty = principal.IsInRole("Faculty");
+        _isSystemAdminOrHOSOrTeachingAssist = principal.IsInRole("SystemAdmin") || principal.IsInRole("HOS") || principal.IsInRole("TeachingAsistant");
+
+        var currentUser = await UserManager.GetUserAsync(principal);
+        if (currentUser != null && Guid.TryParse(currentUser.Id, out var uid))
+        {
+            _currentUserId = uid;
+        }
+
+        Semesters = (await SemesterRepository.GetLookup()).Where(x => x.SemesterId >= 12).OrderByDescending(s => s.SemesterId).ToList();
+
+        // Load programmes
+        Programmes = (await ProgrammeRepository.GetLookup_IsActive()).Where(x => x.Name.Contains("Diploma")).OrderBy(p => p.Name).ToList();
+
+        // Load all courses - remove duplicates by course code, include ProgrammeId
+        var allCoursesData = (await CourseRepository.GetAll()).ToList();
+        AllCourses = allCoursesData
+            .Where(c => !string.IsNullOrWhiteSpace(c.Code)) // Only include courses with a code
+            .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase) // Group by code to remove duplicates
+            .Select(g => g.First()) // Take the first course from each group
+            .Select(c => new CourseRow(c.Id, c.ProgrammeId, $"{c.Code} - {c.Name}"))
+            .OrderBy(c => c.Display)
+            .ToList();
+        
+        // Initially show all courses
+        FilteredAllCourses = AllCourses.ToList();
+
+        // Load all lecturers and cache their names
+        var allLecturers = await UserRepository.GetAllLecturerAsync();
+        AllLecturers = allLecturers
+            .Where(l => l.LecturerId != Guid.Empty && !string.IsNullOrWhiteSpace(l.DerivedName))
+            .Select(l => new LecturerRow(l.LecturerId, l.DerivedName ?? "Unknown"))
+            .OrderBy(l => l.Display)
+            .ToList();
+        
+        // Cache lecturer names for fast lookup
+        foreach (var lecturer in allLecturers.Where(l => l.LecturerId != Guid.Empty))
+        {
+            _lecturerNameCache[lecturer.LecturerId] = lecturer.DerivedName ?? "Unknown";
+        }
+        
+        // Initially show all lecturers
+        FilteredAllLecturers = AllLecturers.ToList();
+
+        // Intake lookup
+        var intakeLookup = (await IntakeRepository.GetLookup()).ToList();
+        Intakes = intakeLookup
+            .Select(i => new IntakeRow(i.IntakeId, i.Name))
+            .OrderBy(i => i.Display)
+            .ToList();
+
+        IsLoading = false;
+    }
+
+    private void OnSemesterSelectionChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedSemesterId = int.TryParse(e.Value?.ToString(), out var semId) ? semId : null;
+        
+        // Reset state (but keep Programmes, AllCourses, AllLecturers as they're fixed)
+        Report = null;
+        CourseReports.Clear();
+        Classes.Clear();
+        FilteredClasses.Clear();
+        SelectedClassIds.Clear();
+        SelectedCourseId = null;
+        Courses.Clear();
+        FilteredCourses.Clear();
+        Lecturers.Clear();
+        FilteredLecturers.Clear();
+        SelectedLecturerId = null;
+        SelectedProgrammeId = null;
+        FilteredAllCourses = AllCourses.ToList(); // Reset filtered courses
+        FilteredAllLecturers = AllLecturers.ToList(); // Reset filtered lecturers
+        CourseLecturerMap.Clear(); // Reset course-lecturer mapping
+        _allClassesCache.Clear();
+        _classById.Clear();
+        HasFiltered = false;
+        HasLoadedClasses = false;
+    }
+
+    private async Task OnCourseSelectionChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedCourseId = int.TryParse(e.Value?.ToString(), out var courseId) ? courseId : null;
+
+        if (SelectedCourseId != null && SelectedCourseId != 0)
+        {
+            // Check if we have this mapping cached
+            if (!CourseLecturerMap.ContainsKey(SelectedCourseId.Value))
+            {
+                var classes = await ClassRepository.GetAllByCourse(SelectedCourseId.Value);
+                CourseLecturerMap[SelectedCourseId.Value] = new HashSet<Guid>();
+                
+                foreach (var cls in classes)
+                {
+                    CourseLecturerMap[SelectedCourseId.Value].Add(cls.LecturerId);
+                    if (cls.SecondLecturerId.HasValue)
+                    {
+                        CourseLecturerMap[SelectedCourseId.Value].Add(cls.SecondLecturerId.Value);
+                    }
+                }
+            }
+        }
+
+        // Filter lecturers based on selected course
+        UpdateFilteredLecturers();
+        
+        HasFiltered = false;
+    }
+
+    private void UpdateFilteredLecturers()
+    {
+        if (SelectedCourseId != null && CourseLecturerMap.TryGetValue(SelectedCourseId.Value, out var lecturerIds))
+        {
+            FilteredAllLecturers = AllLecturers.Where(l => lecturerIds.Contains(l.LecturerId)).ToList();
+            
+            // Clear lecturer selection if the selected lecturer is not in the filtered list
+            if (SelectedLecturerId != null && !FilteredAllLecturers.Any(l => l.LecturerId == SelectedLecturerId))
+            {
+                SelectedLecturerId = null;
+            }
+        }
+        else
+        {
+            FilteredAllLecturers = AllLecturers.ToList();
+        }
+    }
+
+    private void OnLecturerSelectionChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedLecturerId = Guid.TryParse(e.Value?.ToString(), out var lecturerId) ? lecturerId : null;
+        HasFiltered = false;
+    }
+
+    private void OnProgrammeSelectionChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedProgrammeId = int.TryParse(e.Value?.ToString(), out var progId) ? progId : null;
+        
+        // Filter courses based on selected programme
+        if (SelectedProgrammeId != null)
+        {
+            FilteredAllCourses = AllCourses.Where(c => c.ProgrammeId == SelectedProgrammeId).ToList();
+            
+            // Clear course selection if the selected course is not in the filtered list
+            if (SelectedCourseId != null && !FilteredAllCourses.Any(c => c.CourseId == SelectedCourseId))
+            {
+                SelectedCourseId = null;
+                // Also reset lecturer filter since course was cleared
+                FilteredAllLecturers = AllLecturers.ToList();
+                SelectedLecturerId = null;
+            }
+        }
+        else
+        {
+            FilteredAllCourses = AllCourses.ToList();
+        }
+        
+        HasFiltered = false;
+    }
+
+    private void OnClearProgramme()
+    {
+        SelectedProgrammeId = null;
+        FilteredAllCourses = AllCourses.ToList(); // Reset to show all courses
+        HasFiltered = false;
+    }
+
+    private void OnClearCourse()
+    {
+        SelectedCourseId = null;
+        FilteredAllLecturers = AllLecturers.ToList(); // Reset to show all lecturers
+        SelectedLecturerId = null; // Clear lecturer selection when course is cleared
+        HasFiltered = false;
+    }
+
+    private void OnClearLecturer()
+    {
+        SelectedLecturerId = null;
+        HasFiltered = false;
+    }
+
+    private async Task OnFilterClicked()
+    {
+        if (SelectedSemesterId == null)
+        {
+            return;
+        }
+
+        IsFiltering = true;
+        StateHasChanged();
+
+        try
+        {
+            // Load classes for the semester if not already loaded
+            if (!HasLoadedClasses)
+            {
+                await LoadClassesForSemester(SelectedSemesterId.Value);
+                HasLoadedClasses = true;
+            }
+
+            ApplyFilters();
+
+            if (FilteredClasses.Any())
+            {
+                SelectedClassIds.Clear();
+                foreach (var c in FilteredClasses)
+                {
+                    SelectedClassIds.Add(c.ClassId);
+                }
+
+                await BuildReport(SelectedSemesterId.Value, SelectedClassIds.ToList());
+            }
+            else
+            {
+                SelectedClassIds.Clear();
+                CourseReports.Clear();
+            }
+
+            HasFiltered = true;
+        }
+        finally
+        {
+            IsFiltering = false;
+        }
+    }
+
+    private void ApplyFilters()
+    {
+        IEnumerable<ClassRow> query = Classes;
+
+        // Programme filtering
+        if (SelectedProgrammeId != null)
+        {
+            query = query.Where(c => c.ProgrameId == SelectedProgrammeId);
+        }
+
+        // Course filtering
+        if (SelectedCourseId != null)
+        {
+            query = query.Where(c => c.CourseId == SelectedCourseId);
+        }
+
+        // Lecturer filtering
+        if (SelectedLecturerId != null)
+        {
+            var lecturerId = SelectedLecturerId.Value;
+            query = query.Where(c => c.LecturerId == lecturerId || (c.SecondLecturerId != null && c.SecondLecturerId == lecturerId));
+        }
+
+        FilteredClasses = query.ToList();
+    }
+
+    private void ToggleClass(int classId, object? value)
+    {
+        var isChecked = value is bool b && b;
+        if (isChecked)
+        {
+            SelectedClassIds.Add(classId);
+        }
+        else
+        {
+            SelectedClassIds.Remove(classId);
+        }
+
+        Report = null;
+    }
+
+    private Task ClearSelected()
+    {
+        SelectedClassIds.Clear();
+        Report = null;
+        return Task.CompletedTask;
+    }
+
+    private async Task BuildReportForSelected()
+    {
+        if (SelectedSemesterId == null || SelectedClassIds.Count == 0)
+        {
+            Report = null;
+            CourseReports.Clear();
+            return;
+        }
+
+        await BuildReport(SelectedSemesterId.Value, SelectedClassIds.ToList());
+    }
+
+    private async Task LoadClassesForSemester(int semesterId)
+    {
+        // Load all classes for the semester in a single call
+        _allClassesCache = (await ClassRepository.GetAllClass())
+            .Where(c => c.SemesterId == semesterId)
+            .ToList();
+        
+        // Build class dictionary for quick lookup
+        _classById = _allClassesCache.ToDictionary(c => c.Id);
+
+        var rows = new List<ClassRow>();
+        var courseIds = new HashSet<int>();
+        var lecturerIds = new HashSet<Guid>();
+        
+        // Clear and rebuild course-lecturer mapping
+        CourseLecturerMap.Clear();
+
+        foreach (var cls in _allClassesCache)
+        {
+            if (cls.Id == 0) continue;
+
+            // Faculty filtering
+            if (_isFaculty && !_isSystemAdminOrHOSOrTeachingAssist && _currentUserId != Guid.Empty)
+            {
+                var isMyClass = cls.LecturerId == _currentUserId || (cls.SecondLecturerId.HasValue && cls.SecondLecturerId.Value == _currentUserId);
+                if (!isMyClass) continue;
+            }
+
+            var lecturerName = GetCachedLecturerName(cls.LecturerId);
+            rows.Add(new ClassRow(cls.Id, cls.CourseId, cls.ProgrammeId, cls.LecturerId, cls.SecondLecturerId, $"{cls.Name} ({lecturerName})"));
+
+            if (cls.CourseId != 0)
+            {
+                courseIds.Add(cls.CourseId);
+                
+                // Build course-lecturer mapping
+                if (!CourseLecturerMap.ContainsKey(cls.CourseId))
+                {
+                    CourseLecturerMap[cls.CourseId] = new HashSet<Guid>();
+                }
+                CourseLecturerMap[cls.CourseId].Add(cls.LecturerId);
+                if (cls.SecondLecturerId.HasValue)
+                {
+                    CourseLecturerMap[cls.CourseId].Add(cls.SecondLecturerId.Value);
+                }
+            }
+            
+            lecturerIds.Add(cls.LecturerId);
+            if (cls.SecondLecturerId.HasValue) lecturerIds.Add(cls.SecondLecturerId.Value);
+        }
+
+        Classes = rows.OrderBy(r => r.Display).ToList();
+
+        // Build lecturer list from cache
+        Lecturers = lecturerIds
+            .Select(lid => new LecturerRow(lid, GetCachedLecturerName(lid)))
+            .OrderBy(l => l.Display)
+            .ToList();
+
+        var allCourses = (await CourseRepository.GetAll()).ToList();
+        Courses = allCourses
+            .Where(c => courseIds.Contains(c.Id))
+            .Select(c => new CourseRow(c.Id, c.ProgrammeId, string.IsNullOrWhiteSpace(c.Code) ? (c.Name ?? $"Course {c.Id}") : $"{c.Code} - {c.Name}"))
+            .OrderBy(c => c.Display)
+            .ToList();
+
+        FilteredClasses = Classes.ToList();
+        FilteredCourses = Courses.ToList();
+        FilteredLecturers = Lecturers.ToList();
+    }
+
+    private string GetCachedLecturerName(Guid lecturerId)
+    {
+        if (_lecturerNameCache.TryGetValue(lecturerId, out var name))
+        {
+            return name;
+        }
+        return "Unknown";
+    }
+
+    private async Task BuildReport(int semesterId, List<int> classIds)
+    {
+        try
+        {
+            Report = null;
+            CourseReports.Clear();
+
+            var semester = await SemesterRepository.Get(semesterId);
+
+            var survey = (await SSISurveyRepository.GetAll()).FirstOrDefault(s => s.SemId == semesterId);
+            if (survey == null)
+            {
+                return;
+            }
+
+            var categories = (await SSICategoryRepository.GetAll()).ToList();
+            var supportCategoryIds = categories.Where(c => c.Support).Select(c => c.Id).ToHashSet();
+
+            var questions = (await SSISurveyQuestionRepository.GetBySurveyId(survey.Id)).ToList();
+            var nonSupportQuestions = questions
+                .Where(q => !supportCategoryIds.Contains(q.SSICategoryId))
+                .OrderBy(q => q.SSICategoryId)
+                .ThenBy(q => q.Id)
+                .ToList();
+
+            // Use cached classes instead of individual DB calls
+            var selectedClasses = classIds
+                .Distinct()
+                .Where(id => _classById.ContainsKey(id))
+                .Select(id => _classById[id])
+                .ToList();
+
+            if (!selectedClasses.Any())
+            {
+                return;
+            }
+
+            // Build student programme map if needed (optimized)
+            var studentProgrammeMap = new Dictionary<int, int>();
+            if (SelectedProgrammeId != null)
+            {
+                var enrollmentClasses = await EnrollmentClassRepository.GetStudentEnrolledSemesterProgramme(semesterId, SelectedProgrammeId.Value);
+                foreach (var ec in enrollmentClasses)
+                {
+                    if (ec.StudentId > 0)
+                    {
+                        studentProgrammeMap[ec.StudentId] = SelectedProgrammeId.Value;
+                    }
+                }
+            }
+
+            var allCourses = (await CourseRepository.GetAll()).ToList();
+            var courseById = allCourses.ToDictionary(c => c.Id);
+
+            string GetCourseCodeFromCourseId(int cid)
+                => courseById.TryGetValue(cid, out var c) && !string.IsNullOrWhiteSpace(c.Code) ? c.Code : cid.ToString(CultureInfo.InvariantCulture);
+
+            string GetCourseDisplayFromCourseId(int cid)
+                => courseById.TryGetValue(cid, out var c) ? $"{c.Code} - {c.Name}" : $"Course {cid}";
+
+            // When a specific lecturer is selected, generate one report per course for that lecturer
+            // When no lecturer is selected, generate separate reports for each course-lecturer combination
+            if (SelectedLecturerId != null)
+            {
+                // Original behavior - one report per course for the selected lecturer
+                var courseGroups = selectedClasses
+                    .GroupBy(c => GetCourseCodeFromCourseId(c.CourseId), StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(g => g.Key)
+                    .ToList();
+
+                foreach (var cg in courseGroups)
+                {
+                    var groupClasses = cg.ToList();
+                    var report = await BuildReportForCourseLecturer(
+                        semester, survey, categories, nonSupportQuestions, 
+                        groupClasses, SelectedLecturerId.Value, studentProgrammeMap, 
+                        GetCourseDisplayFromCourseId, semesterId);
+                    
+                    if (report != null)
+                    {
+                        CourseReports.Add(report);
+                    }
+                }
+            }
+            else
+            {
+                // Build course-lecturer combinations to generate separate reports
+                var courseLecturerCombinations = new List<(string CourseCode, Guid LecturerId, List<ClassDTO> Classes)>();
+
+                var courseGroups = selectedClasses
+                    .GroupBy(c => GetCourseCodeFromCourseId(c.CourseId), StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(g => g.Key)
+                    .ToList();
+
+                foreach (var cg in courseGroups)
+                {
+                    var groupClasses = cg.ToList();
+                    
+                    // Collect all unique lecturers for this course (primary and secondary)
+                    var lecturersInCourse = new HashSet<Guid>();
+                    foreach (var cls in groupClasses)
+                    {
+                        lecturersInCourse.Add(cls.LecturerId);
+                        if (cls.SecondLecturerId.HasValue && cls.SecondLecturerId.Value != Guid.Empty)
+                        {
+                            lecturersInCourse.Add(cls.SecondLecturerId.Value);
+                        }
+                    }
+
+                    // Create a combination for each lecturer in this course
+                    foreach (var lecturerId in lecturersInCourse.OrderBy(lid => GetCachedLecturerName(lid)))
+                    {
+                        courseLecturerCombinations.Add((cg.Key, lecturerId, groupClasses));
+                    }
+                }
+
+                // Generate report for each course-lecturer combination
+                foreach (var (courseCode, lecturerId, classes) in courseLecturerCombinations)
+                {
+                    var report = await BuildReportForCourseLecturer(
+                        semester, survey, categories, nonSupportQuestions, 
+                        classes, lecturerId, studentProgrammeMap, 
+                        GetCourseDisplayFromCourseId, semesterId);
+                    
+                    if (report != null)
+                    {
+                        CourseReports.Add(report);
+                    }
+                }
+            }
+        }
+        finally
+        {
+        }
+    }
+
+    private async Task<ReportModel?> BuildReportForCourseLecturer(
+        SemesterDTO? semester,
+        SSISurveyDTO survey,
+        List<SSICategoryDTO> categories,
+        List<SSISurveyQuestionDTO> nonSupportQuestions,
+        List<ClassDTO> groupClasses,
+        Guid lecturerId,
+        Dictionary<int, int> studentProgrammeMap,
+        Func<int, string> GetCourseDisplayFromCourseId,
+        int semesterId)
+    {
+        var allAnswers = new List<SSISurveyAnswerDTO>();
+        
+        foreach (var cls in groupClasses)
+        {
+            var answers = (await SSISurveyAnswerRepository.GetBySurveyClassLecturer(
+                survey.Id,
+                cls.Id,
+                lecturerId.ToString())).ToList();
+
+            if (SelectedProgrammeId != null)
+            {
+                answers = answers.Where(a => studentProgrammeMap.ContainsKey(a.StudentId)).ToList();
+            }
+
+            allAnswers.AddRange(answers);
+        }
+
+        if (!allAnswers.Any())
+        {
+            return null;
+        }
+
+        var studentCount = allAnswers.Select(a => a.StudentId).Distinct().Count();
+
+        var commentList = allAnswers
+            .Select(a => a.Comment)
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Distinct()
+            .Select(c => c!)
+            .ToList();
+
+        var rows = new List<ReportRow>();
+        foreach (var q in nonSupportQuestions)
+        {
+            var qAnswers = allAnswers.Where(a => a.SSIQuestionId == q.Id).Select(a => a.Rank).ToList();
+            var avg = qAnswers.Count == 0 ? 0.0 : qAnswers.Average();
+            var catName = categories.FirstOrDefault(c => c.Id == q.SSICategoryId)?.CategoryName ?? "Category";
+            rows.Add(new ReportRow(catName, q.Question ?? string.Empty, avg));
+        }
+
+        var overallAverage = rows.Count == 0 ? 0.0 : rows.Average(r => r.Average);
+
+        var courseDisplay = groupClasses
+            .Select(c => GetCourseDisplayFromCourseId(c.CourseId))
+            .FirstOrDefault() ?? "-";
+
+        var lecturerName = GetCachedLecturerName(lecturerId);
+
+        string programmeParticipated;
+        if (SelectedProgrammeId != null)
+        {
+            var selectedProg = Programmes.FirstOrDefault(p => p.ProgrammeId == SelectedProgrammeId.Value);
+            programmeParticipated = selectedProg?.Name ?? "-";
+        }
+        else
+        {
+            programmeParticipated = string.Join(" & ", groupClasses
+                .Select(c => c.ProgrameName)
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct());
+            if (string.IsNullOrWhiteSpace(programmeParticipated))
+            {
+                programmeParticipated = "-";
+            }
+        }
+
+        return new ReportModel(
+            SemesterName: semester?.Name ?? semesterId.ToString(CultureInfo.InvariantCulture),
+            ProgrammeParticipated: programmeParticipated,
+            CourseDisplay: courseDisplay,
+            LecturerName: lecturerName,
+            StudentCount: studentCount,
+            Rows: rows,
+            OverallAverage: overallAverage,
+            Comments: commentList
+        );
+    }
+
+    private async Task<string> SafeDerivedName(Guid lecturerId)
+    {
+        // Use cache first
+        if (_lecturerNameCache.TryGetValue(lecturerId, out var cachedName))
+        {
+            return cachedName;
+        }
+        
+        try
+        {
+            var n = await UserRepository.GetDerivedName(lecturerId);
+            var name = string.IsNullOrWhiteSpace(n) ? "Unknown" : n;
+            _lecturerNameCache[lecturerId] = name;
+            return name;
+        }
+        catch
+        {
+            return "Unknown";
+        }
+    }
+
+    private Task ClearFilters()
+    {
+        SelectedCourseId = null;
+        SelectedLecturerId = null;
+        SelectedProgrammeId = null;
+
+        FilteredCourses = Courses.ToList();
+        FilteredLecturers = Lecturers.ToList();
+        FilteredAllCourses = AllCourses.ToList();
+        FilteredAllLecturers = AllLecturers.ToList();
+
+        SelectedClassIds.Clear();
+        CourseReports.Clear();
+        Report = null;
+        HasFiltered = false;
+
+        return Task.CompletedTask;
+    }
+
+    private async Task ExportPdf()
+    {
+        if (CourseReports.Count == 0) return;
+
+        using var pdfDocument = new PdfDocument();
+        pdfDocument.PageSettings.Margins.All = 20;
+
+        foreach (var rep in CourseReports)
+        {
+            var page = pdfDocument.Pages.Add();
+            var g = page.Graphics;
+
+            var titleFont = new PdfStandardFont(PdfFontFamily.Helvetica, 14, PdfFontStyle.Bold);
+            var labelFont = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            var valueFont = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Regular);
+
+            float y = 0;
+            g.DrawString("Academic Evaluation Report", titleFont, PdfBrushes.Black, new PointF(0, y));
+            y += 24;
+
+            void DrawLabelValue(string label, string value)
+            {
+                g.DrawString(label, labelFont, PdfBrushes.Black, new PointF(0, y));
+                g.DrawString(value, valueFont, PdfBrushes.Black, new PointF(180, y));
+                y += 16;
+            }
+
+            DrawLabelValue("Semester:", rep.SemesterName);
+            DrawLabelValue("Course:", rep.CourseDisplay);
+            DrawLabelValue("Lecturer:", rep.LecturerName);
+            DrawLabelValue("Number of Student Participate:", rep.StudentCount.ToString(CultureInfo.InvariantCulture));
+            DrawLabelValue("Programme Involved:", rep.ProgrammeParticipated);
+            y += 8;
+
+            var grid = new PdfGrid();
+            grid.Columns.Add(3);
+
+            var pageWidth = page.GetClientSize().Width;
+            grid.Columns[0].Width = 140;
+            grid.Columns[2].Width = 70;
+            grid.Columns[1].Width = Math.Max(50, pageWidth - 40 - grid.Columns[0].Width - grid.Columns[2].Width);
+
+            var header = grid.Headers.Add(1)[0];
+            header.Cells[0].Value = "Category";
+            header.Cells[1].Value = "Student Evaluation";
+            header.Cells[2].Value = "Average";
+            foreach (PdfGridCell cell in header.Cells)
+            {
+                cell.Style.Font = labelFont;
+                cell.Style.BackgroundBrush = PdfBrushes.LightGray;
+                cell.Style.CellPadding = new PdfPaddings(4, 4, 3, 3);
+            }
+            header.Cells[2].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+
+            foreach (var r in rep.Rows)
+            {
+                var row = grid.Rows.Add();
+                row.Cells[0].Value = r.CategoryName;
+                row.Cells[1].Value = r.Question;
+                row.Cells[2].Value = r.Average.ToString("0.00", CultureInfo.InvariantCulture);
+                row.Cells[2].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+            }
+
+            var grand = grid.Rows.Add();
+            grand.Cells[0].ColumnSpan = 2;
+            grand.Cells[0].Value = "Grand Average";
+            grand.Cells[0].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+            grand.Cells[0].Style.Font = labelFont;
+            grand.Cells[2].Value = rep.OverallAverage.ToString("0.00", CultureInfo.InvariantCulture);
+            grand.Cells[2].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+            grand.Cells[2].Style.Font = labelFont;
+
+            var layoutFormat = new PdfLayoutFormat { Layout = PdfLayoutType.Paginate };
+            var gridResult = grid.Draw(page, new RectangleF(0, y, pageWidth - 40, float.MaxValue), layoutFormat);
+            y = gridResult.Bounds.Bottom + 12;
+
+            // Comments
+            if (rep.Comments != null && rep.Comments.Any())
+            {
+                var commentTitleFont = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+                g.DrawString("Comments:", commentTitleFont, PdfBrushes.Black, new PointF(0, y));
+                y += 14;
+
+                var commentFont = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Regular);
+                foreach (var c in rep.Comments)
+                {
+                    var text = $"- {c}";
+                    var bounds = new RectangleF(0, y, pageWidth - 40, page.GetClientSize().Height - y);
+                    var format = new PdfStringFormat { WordWrap = PdfWordWrapType.Word };
+                    g.DrawString(text, commentFont, PdfBrushes.Black, bounds, format);
+                    y += commentFont.MeasureString(text, bounds.Width, format).Height + 2;
+
+                    if (y > page.GetClientSize().Height - 20) break;
+                }
+            }
+        }
+
+        using var ms = new MemoryStream();
+        pdfDocument.Save(ms);
+        ms.Position = 0;
+
+        var fileName = $"SSI_NonSupport_Average_{(SelectedSemesterId?.ToString(CultureInfo.InvariantCulture) ?? "")}_{DateTime.UtcNow.AddHours(8):yyyyMMddHHmm}.pdf";
+        await JS.SaveAs(fileName, ms.ToArray());
+    }
+
+    private sealed record IntakeRow(int IntakeId, string Display);
+
+    private sealed record CourseRow(int CourseId, int? ProgrammeId, string Display);
+
+    private sealed record LecturerRow(Guid LecturerId, string Display);
+
+    private sealed record ClassRow(int ClassId, int CourseId, int ProgrameId, Guid? LecturerId, Guid? SecondLecturerId, string Display);
+
+    private sealed record ReportRow(string CategoryName, string Question, double Average);
+
+    private sealed record ReportModel(
+        string SemesterName,
+        string ProgrammeParticipated,
+        string CourseDisplay,
+        string LecturerName,
+        int StudentCount,
+        List<ReportRow> Rows,
+        double OverallAverage,
+        List<string> Comments
+    );
+}

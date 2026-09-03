@@ -1,0 +1,828 @@
+@page "/register"
+
+@inject IStudentRepository _studentRepository
+@inject IStudentAddressRepository _studentAddressRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject ISchoolRepository _schoolRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ISemesterRepository _semesterRepository
+@inject IStaffRepository _staffRepository
+@inject IExamTypeRepository _examTypeRepository
+@inject ISecondarySubjectRepository _secondarySubjectRepository
+@inject IStudentAcademicRepository _studentAcademicRepository
+@inject IStudentGuardianRepository _studentGuardianRepository
+@inject IEmailSender _emailSender
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Identity.UI.Services
+@using System.Text.RegularExpressions
+
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [AllowAnonymous]
+
+<div class="student-page-header">
+    <div class="d-flex align-items-center gap-3">
+        <div class="student-avatar">
+            <span class="oi oi-person"></span>
+        </div>
+        <div>
+            <h4 class="mb-0 fw-bold text-dark">Student Registration</h4>
+            <small class="text-muted">Fill in your details below to register your interest</small>
+        </div>
+    </div>
+</div>
+
+<div class="row my-3">
+    <div class="col-md-10 offset-md-1">
+
+        @if (IsSubmitted)
+        {
+            <div class="card shadow-sm border-0 mt-3">
+                <div class="card-body text-center py-5">
+                    <span class="oi oi-check text-success" style="font-size: 3rem;"></span>
+                    <h4 class="mt-3">Thank you, @SubmittedName!</h4>
+                    <p class="text-muted">Your registration has been received. Your Education Advisor will contact you soon.</p>
+                    <div class="alert alert-info d-inline-block mt-2">
+                        <div>Your Registration Code</div>
+                        <h3 class="mb-0">@SubmittedRegistrationCode</h3>
+                    </div>
+                    <p class="text-muted small mt-3">A confirmation email with this code has been sent to @SubmittedEmail.</p>
+                </div>
+            </div>
+        }
+        else if (IsLoading)
+        {
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+            </div>
+        }
+        else
+        {
+            <EditForm Model="Student" OnValidSubmit="Submit">
+                <DataAnnotationsValidator />
+
+                <!-- Programme & Education Advisor -->
+                <div class="card shadow-sm border-0 mt-3">
+                    <div class="card-header bg-white border-bottom">
+                        <h6 class="mb-0 fw-semibold"><span class="oi oi-book me-2 text-primary"></span> Programme &amp; Education Advisor</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="form-group col-md-6">
+                                <SfDropDownList Placeholder="School*" FloatLabelType="@FloatLabelType.Auto"
+                                                @bind-Value="@NewEnrollment.SchoolId" AllowFiltering="true"
+                                                DataSource="schoolLookupData" TItem="SchoolLookup" TValue="int?"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                                    <DropDownListFieldSettings Text="Name" Value="SchoolId"></DropDownListFieldSettings>
+                                    <DropDownListEvents ValueChange="OnSchoolChange" TItem="SchoolLookup" TValue="int?"></DropDownListEvents>
+                                </SfDropDownList>
+                            </div>
+                            <div class="form-group col-md-6">
+                                <SfDropDownList Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
+                                                @bind-Value="@NewEnrollment.ProgrammeId" AllowFiltering="true"
+                                                DataSource="programmeLookupData" TItem="ProgrammeLookup" TValue="int?"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                PopupWidth="auto">
+                                    <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId"></DropDownListFieldSettings>
+                                    <DropDownListEvents ValueChange="OnProgrammeChange" TItem="ProgrammeLookup" TValue="int?"></DropDownListEvents>
+                                </SfDropDownList>
+                            </div>
+                        </div>
+                        <div class="row g-3 mt-1">
+                            <div class="form-group col-md-4">
+                                <SfDropDownList Placeholder="Starting Semester*" FloatLabelType="@FloatLabelType.Auto"
+                                                @bind-Value="@NewEnrollment.SemesterId" AllowFiltering="true"
+                                                DataSource="semesterLookupData" TItem="SemesterLookup" TValue="int?"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                                    <DropDownListFieldSettings Text="Name" Value="SemesterId"></DropDownListFieldSettings>
+                                </SfDropDownList>
+                            </div>
+                            <div class="form-group col-md-4">
+                                <SfDropDownList Placeholder="Mode of Study*" FloatLabelType="@FloatLabelType.Auto"
+                                                TItem="string" TValue="string" @bind-Value="@NewEnrollment.ModeOfStudy"
+                                                DataSource="ModeStudyList">
+                                </SfDropDownList>
+                            </div>
+                            <div class="form-group col-md-4">
+                                <SfNumericTextBox Placeholder="Duration (Year)*" TValue="double?" FloatLabelType="@FloatLabelType.Auto"
+                                                   @bind-Value="@NewEnrollment.Duration" ValidateDecimalOnType="true" Decimals="1" Step="0.5">
+                                </SfNumericTextBox>
+                            </div>
+                        </div>
+                        <div class="row g-3 mt-1">
+                            <div class="form-group col-md-8">
+                                <SfDropDownList Placeholder="Education Advisor assisting you*" FloatLabelType="@FloatLabelType.Auto"
+                                                @bind-Value="@SelectedEAUserId" AllowFiltering="true"
+                                                DataSource="eaOptions" TItem="EAOption" TValue="Guid?"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                                    <DropDownListFieldSettings Text="Name" Value="UserId"></DropDownListFieldSettings>
+                                </SfDropDownList>
+                                @if (SelectedEAUserId == null && ValidationTriggered)
+                                {
+                                    <div class="text-danger small mt-1">Please select the Education Advisor assisting you.</div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Personal Details -->
+                <div class="card shadow-sm border-0 mt-3">
+                    <div class="card-header bg-white border-bottom">
+                        <h6 class="mb-0 fw-semibold"><span class="oi oi-person me-2 text-primary"></span> Personal Details</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Formal Name*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.FormalName"></SfTextBox>
+                                <ValidationMessage For="@(() => Student.FormalName)" />
+                            </div>
+                            <div class="form-group col-md-3">
+                                <SfTextBox Placeholder="NRIC" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.NRIC"></SfTextBox>
+                            </div>
+                            <div class="form-group col-md-3">
+                                <SfTextBox Placeholder="Passport" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.Passport"></SfTextBox>
+                            </div>
+                        </div>
+                        <div class="row g-3 mt-1">
+                            <div class="col-md-3">
+                                <SfDatePicker TValue="DateTime?" Placeholder="Date of Birth" FloatLabelType="@FloatLabelType.Auto"
+                                              Format="d/M/yyyy" Start="@CalendarView.Decade" @bind-Value="@Student.DOB">
+                                </SfDatePicker>
+                            </div>
+                            <div class="col-md-3">
+                                <SfDropDownList TValue="string" TItem="GenderOption" Placeholder="Gender*" FloatLabelType="@FloatLabelType.Auto"
+                                                DataSource="@genderOptions" @bind-Value="@Student.Gender">
+                                    <DropDownListFieldSettings Value="Code" Text="Text"></DropDownListFieldSettings>
+                                </SfDropDownList>
+                                <ValidationMessage For="@(() => Student.Gender)" />
+                            </div>
+                            <div class="form-group col-md-3">
+                                <SfTextBox Placeholder="Mobile*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.Mobile"></SfTextBox>
+                                <ValidationMessage For="@(() => Student.Mobile)" />
+                            </div>
+                            <div class="form-group col-md-3">
+                                <SfTextBox Placeholder="Home No." FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.HomePhone"></SfTextBox>
+                            </div>
+                        </div>
+                        <div class="row g-3 mt-1">
+                            <div class="form-group col-md-3">
+                                <SfDropDownList Placeholder="Marital Status" FloatLabelType="@FloatLabelType.Auto"
+                                                TItem="string" TValue="string" @bind-Value="@Student.MaritalStatus"
+                                                DataSource="MaritalStatusList">
+                                </SfDropDownList>
+                            </div>
+                            <div class="form-group col-md-3">
+                                <SfTextBox Placeholder="Nationality" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.Nationality"></SfTextBox>
+                            </div>
+                            <div class="form-group col-md-3">
+                                <SfDropDownList Placeholder="Race" FloatLabelType="@FloatLabelType.Auto"
+                                                TItem="string" TValue="string" AllowFiltering="true"
+                                                @bind-Value="@Student.Race" DataSource="RaceList"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                                </SfDropDownList>
+                            </div>
+                            <div class="form-group col-md-3">
+                                <SfDropDownList Placeholder="Religion" FloatLabelType="@FloatLabelType.Auto"
+                                                TItem="string" TValue="string" AllowFiltering="true"
+                                                @bind-Value="@Student.Religion" DataSource="ReligionList"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                                </SfDropDownList>
+                            </div>
+                        </div>
+                        <div class="row g-3 mt-1">
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Personal Email*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.PersonalEmail"></SfTextBox>
+                                <ValidationMessage For="@(() => Student.PersonalEmail)" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Address -->
+                <div class="card shadow-sm border-0 mt-3">
+                    <div class="card-header bg-white border-bottom">
+                        <h6 class="mb-0 fw-semibold"><span class="oi oi-map-marker me-2 text-primary"></span> Address</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Address Line 1*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@StudentAddress.Line1" Autocomplete="AutoComplete.Off"></SfTextBox>
+                            </div>
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Address Line 2" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@StudentAddress.Line2" Autocomplete="AutoComplete.Off"></SfTextBox>
+                            </div>
+                        </div>
+                        <div class="row g-3 mt-1">
+                            <div class="form-group col-md-3">
+                                <SfTextBox Placeholder="Postcode*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@StudentAddress.PostCode" Autocomplete="AutoComplete.Off"></SfTextBox>
+                            </div>
+                            <div class="form-group col-md-3">
+                                <SfTextBox Placeholder="City*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@StudentAddress.City" Autocomplete="AutoComplete.Off"></SfTextBox>
+                            </div>
+                            <div class="form-group col-md-3">
+                                <SfDropDownList DataSource="StateList" TItem="string" TValue="string" AllowFiltering="true"
+                                                Placeholder="State*" @bind-Value="@StudentAddress.State" FloatLabelType="@FloatLabelType.Auto"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                                </SfDropDownList>
+                            </div>
+                            <div class="form-group col-md-3">
+                                <SfTextBox Placeholder="Country*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@StudentAddress.Country" Autocomplete="AutoComplete.Off"></SfTextBox>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Academic Qualification -->
+                <div class="card shadow-sm border-0 mt-3">
+                    <div class="card-header bg-white border-bottom">
+                        <h6 class="mb-0 fw-semibold"><span class="oi oi-graph me-2 text-primary"></span> Academic Qualification</h6>
+                    </div>
+                    <div class="card-body">
+                        @if (AcademicList.Any())
+                        {
+                            <div class="table-responsive mb-4">
+                                <table class="table table-sm table-hover align-middle mb-0 academic-table">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Exam Type</th>
+                                            <th>Subject</th>
+                                            <th>Grade</th>
+                                            <th>Year</th>
+                                            <th class="text-end">Remove</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var item in AcademicList)
+                                        {
+                                            <tr>
+                                                <td>@(examTypeLookupData.FirstOrDefault(e => e.ExamTypeId == item.ExamTypeId)?.Name)</td>
+                                                <td>@(secondarySubjectLookupDataAll.FirstOrDefault(s => s.SecondarySubjectId == item.SecondarySubjectId)?.SubjectName)</td>
+                                                <td>@item.Grade</td>
+                                                <td>@item.ExamYear</td>
+                                                <td class="text-end">
+                                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => RemoveAcademic(item)" title="Remove">
+                                                        <span class="oi oi-trash"></span>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        else
+                        {
+                            <p class="text-muted small mb-4">No academic qualifications added yet. Use the form below to add one or more.</p>
+                        }
+
+                        <div class="academic-add-panel">
+                            <div class="row g-3">
+                                <div class="form-group col-md-6">
+                                    <SfDropDownList Placeholder="Exam Type" FloatLabelType="@FloatLabelType.Auto"
+                                                    @bind-Value="@NewAcademic.ExamTypeId" AllowFiltering="true"
+                                                    DataSource="examTypeLookupData" TItem="ExamTypeLookup" TValue="int"
+                                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                                        <DropDownListFieldSettings Text="Name" Value="ExamTypeId"></DropDownListFieldSettings>
+                                        <DropDownListEvents ValueChange="OnExamTypeChange" TItem="ExamTypeLookup" TValue="int"></DropDownListEvents>
+                                    </SfDropDownList>
+                                </div>
+                                <div class="form-group col-md-6">
+                                    <SfDropDownList Placeholder="Subject" FloatLabelType="@FloatLabelType.Auto"
+                                                    @bind-Value="@NewAcademic.SecondarySubjectId" AllowFiltering="true"
+                                                    DataSource="secondarySubjectLookupData" TItem="SecondarySubjectLookup" TValue="int"
+                                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                                        <DropDownListFieldSettings Text="SubjectName" Value="SecondarySubjectId"></DropDownListFieldSettings>
+                                    </SfDropDownList>
+                                    @if (!ShowAddSubject)
+                                    {
+                                        <button type="button" class="btn btn-link btn-sm p-0 mt-2" @onclick="StartAddSubject" disabled="@(NewAcademic.ExamTypeId == 0)">
+                                            <span class="oi oi-plus me-1"></span> Subject not listed? Add new
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <div class="add-subject-box mt-2">
+                                            <label class="form-label small fw-semibold text-muted mb-2">New Subject</label>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <div class="flex-grow-1">
+                                                    <SfTextBox Placeholder="Subject name" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@NewSubjectName"></SfTextBox>
+                                                </div>
+                                                <button type="button" class="btn btn-success" @onclick="SaveNewSubject">
+                                                    <span class="oi oi-check me-1"></span> Save
+                                                </button>
+                                                <button type="button" class="btn btn-outline-secondary" @onclick="CancelAddSubject">
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                            <div class="row g-3 mt-1 align-items-end">
+                                <div class="form-group col-md-3">
+                                    <SfTextBox Placeholder="Grade" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@NewAcademic.Grade"></SfTextBox>
+                                </div>
+                                <div class="form-group col-md-3">
+                                    <SfNumericTextBox Placeholder="Year" TValue="int?" FloatLabelType="@FloatLabelType.Auto"
+                                                       @bind-Value="@NewAcademic.ExamYear" Format="####" Decimals="0" ShowSpinButton="false">
+                                    </SfNumericTextBox>
+                                </div>
+                                <div class="col-md-6 text-end">
+                                    <button type="button" class="btn btn-primary px-4" @onclick="AddAcademic">
+                                        <span class="oi oi-plus me-1"></span> Add Qualification
+                                    </button>
+                                </div>
+                            </div>
+                            @if (!string.IsNullOrEmpty(AcademicErrorMessage))
+                            {
+                                <div class="text-danger small mt-2">@AcademicErrorMessage</div>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Emergency Contact -->
+                <div class="card shadow-sm border-0 mt-3">
+                    <div class="card-header bg-white border-bottom">
+                        <h6 class="mb-0 fw-semibold"><span class="oi oi-phone me-2 text-primary"></span> Emergency Contact / Guardian</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="form-group col-md-2">
+                                <SfDropDownList Placeholder="Title" FloatLabelType="@FloatLabelType.Auto"
+                                                TItem="string" TValue="string" @bind-Value="@StudentGuardian.Title"
+                                                DataSource="TitleList">
+                                </SfDropDownList>
+                            </div>
+                            <div class="form-group col-md-5">
+                                <SfTextBox Placeholder="Guardian Name*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@StudentGuardian.Name"></SfTextBox>
+                                @if (ValidationTriggered && string.IsNullOrWhiteSpace(StudentGuardian.Name))
+                                {
+                                    <div class="text-danger small mt-1">Guardian Name is required.</div>
+                                }
+                            </div>
+                            <div class="form-group col-md-5">
+                                <SfDropDownList Placeholder="Relationship*" FloatLabelType="@FloatLabelType.Auto"
+                                                TItem="string" TValue="string" @bind-Value="@StudentGuardian.Relationship"
+                                                DataSource="RelationshipList">
+                                </SfDropDownList>
+                                @if (ValidationTriggered && string.IsNullOrWhiteSpace(StudentGuardian.Relationship))
+                                {
+                                    <div class="text-danger small mt-1">Relationship is required.</div>
+                                }
+                            </div>
+                        </div>
+                        <div class="row g-3 mt-1">
+                            <div class="form-group col-md-4">
+                                <SfTextBox Placeholder="IC/Passport" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@StudentGuardian.ICPassport"></SfTextBox>
+                            </div>
+                            <div class="form-group col-md-4">
+                                <SfTextBox Placeholder="Mobile Phone*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@StudentGuardian.MobilePhone"></SfTextBox>
+                                @if (ValidationTriggered && string.IsNullOrWhiteSpace(StudentGuardian.MobilePhone))
+                                {
+                                    <div class="text-danger small mt-1">Mobile Phone is required.</div>
+                                }
+                            </div>
+                            <div class="form-group col-md-4">
+                                <SfTextBox Placeholder="Email*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@StudentGuardian.Email"></SfTextBox>
+                                @if (ValidationTriggered && string.IsNullOrWhiteSpace(StudentGuardian.Email))
+                                {
+                                    <div class="text-danger small mt-1">Email is required.</div>
+                                }
+                            </div>
+                        </div>
+                        <div class="row g-3 mt-1">
+                            <div class="form-group col-md-6">
+                                <SfTextBox Placeholder="Occupation" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@StudentGuardian.Occupation"></SfTextBox>
+                            </div>
+                            <div class="form-group col-md-6">
+                                <SfDropDownList Placeholder="Household Income" FloatLabelType="@FloatLabelType.Auto"
+                                                TItem="string" TValue="string" @bind-Value="@StudentGuardian.HouseholdIncome"
+                                                DataSource="HouseholdIncomeList">
+                                </SfDropDownList>
+                            </div>
+                        </div>
+                        <div class="row g-3 mt-1">
+                            <div class="form-group col-md-12">
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" id="guardianSameAddress"
+                                           checked="@GuardianSameAddress" @onchange="OnGuardianSameAddressChanged" />
+                                    <label class="form-check-label" for="guardianSameAddress">
+                                        Same as address above
+                                    </label>
+                                </div>
+                                <SfTextBox Placeholder="Address" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@StudentGuardian.Address"
+                                           Autocomplete="AutoComplete.Off" Readonly="@GuardianSameAddress"></SfTextBox>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrEmpty(ErrorMessage))
+                {
+                    <div class="alert alert-danger mt-3">@ErrorMessage</div>
+                }
+
+                <div class="mt-4 mb-5">
+                    <button class="btn btn-success px-4" disabled="@IsSubmitting">
+                        <span class="oi oi-check me-1"></span> @(IsSubmitting ? "Submitting..." : "Submit Registration")
+                    </button>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+<style>
+    .student-page-header {
+        background: linear-gradient(135deg, #f8f9ff 0%, #f0f4ff 100%);
+        border-radius: 12px;
+        padding: 20px 24px;
+        border: 1px solid #e2e8f0;
+    }
+
+    .student-avatar {
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: white;
+        font-size: 1.5rem;
+    }
+
+    .card { border-radius: 10px; }
+    .card-header { border-radius: 10px 10px 0 0 !important; }
+
+    .academic-add-panel {
+        background: #f8f9fb;
+        border: 1px dashed #d7dce3;
+        border-radius: 8px;
+        padding: 16px;
+    }
+
+    .academic-table thead th {
+        font-size: 0.8rem;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: #6c757d;
+        border-bottom-width: 1px;
+    }
+
+    .add-subject-box {
+        background: #ffffff;
+        border: 1px solid #d7dce3;
+        border-radius: 8px;
+        padding: 14px 16px;
+    }
+
+    .add-subject-box .btn {
+        white-space: nowrap;
+    }
+</style>
+
+@code {
+    private StudentDTO Student { get; set; } = new StudentDTO();
+    private StudentAddressDTO StudentAddress { get; set; } = new StudentAddressDTO();
+    private StudentGuardianDTO StudentGuardian { get; set; } = new StudentGuardianDTO();
+    private bool GuardianSameAddress { get; set; }
+    private EnrollmentDTO NewEnrollment { get; set; } = new EnrollmentDTO { ModeOfStudy = "Full-time", Duration = 2.5 };
+
+    private Guid? SelectedEAUserId { get; set; }
+    private bool ValidationTriggered { get; set; }
+
+    public bool IsLoading { get; set; } = true;
+    private bool IsSubmitting { get; set; }
+    private bool IsSubmitted { get; set; }
+    private string ErrorMessage { get; set; }
+
+    private string SubmittedName { get; set; }
+    private string SubmittedEmail { get; set; }
+    private string SubmittedRegistrationCode { get; set; }
+
+    private List<SchoolLookup> schoolLookupData = new();
+    private List<ProgrammeLookup> programmeLookupData = new();
+    private List<SemesterLookup> semesterLookupData = new();
+    private List<EAOption> eaOptions = new();
+
+    private List<ExamTypeLookup> examTypeLookupData = new();
+    private List<SecondarySubjectLookup> secondarySubjectLookupData = new();
+    private List<SecondarySubjectLookup> secondarySubjectLookupDataAll = new();
+    private List<StudentAcademicDTO> AcademicList = new();
+    private StudentAcademicDTO NewAcademic = new();
+    private string AcademicErrorMessage { get; set; }
+    private bool ShowAddSubject { get; set; }
+    private string NewSubjectName { get; set; }
+
+    IEnumerable<string> StateList = new List<string>
+    {
+        "Pulau Pinang","Kedah","Perlis","Perak","Selangor","Kelantan","Terengganu",
+        "Pahang","Negeri Sembilan","Johor","Sabah","Sarawak","Labuan","Kuala Lumpur WP","Melaka"
+    };
+
+    IEnumerable<string> MaritalStatusList = new List<string> { "Single", "Married", "Divorced", "Widowed" };
+
+    IEnumerable<string> RaceList = new List<string>
+    {
+        "Bajau","Bidayuh","Chinese","Dayak","Iban","Indian","Kadazan-Dusun","Malay","Melanau","Siamese","Others",
+    };
+
+    IEnumerable<string> ReligionList = new List<string>
+    {
+        "Taoism","Sikhism","Islam","Hinduism","Confucianism","Christianity","Catholicism","Buddhist","Others",
+    };
+
+    IEnumerable<string> TitleList = new List<string> { "Mr", "Mrs", "Ms" };
+    IEnumerable<string> RelationshipList = new List<string> { "Father", "Mother", "Sibling", "Guardian", "Other" };
+    IEnumerable<string> HouseholdIncomeList = new List<string>
+    {
+        "Below MYR 3,000","MYR 3,001 - MYR 5,000","MYR 5,001 - MYR 7,000","MYR 7,001 - MYR 10,000","Above MYR 10,000"
+    };
+
+    IEnumerable<string> ModeStudyList = new List<string> { "Full-time", "Part-time" };
+
+    private class GenderOption
+    {
+        public string Code { get; set; }
+        public string Text { get; set; }
+    }
+
+    private List<GenderOption> genderOptions = new()
+    {
+        new GenderOption { Code = "M", Text = "Male" },
+        new GenderOption { Code = "F", Text = "Female" },
+    };
+
+    public class EAOption
+    {
+        public Guid UserId { get; set; }
+        public string Name { get; set; }
+        public string Email { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        schoolLookupData = (await _schoolRepository.GetLookup()).ToList();
+        semesterLookupData = (await _semesterRepository.GetLookupCurrentOnward()).ToList();
+        examTypeLookupData = (await _examTypeRepository.GetLookup()).ToList();
+        secondarySubjectLookupDataAll = (await _secondarySubjectRepository.GetLookup()).ToList();
+
+        var eaUsers = await UserManager.GetUsersInRoleAsync("Counseling");
+        foreach (var user in eaUsers)
+        {
+            var staff = await _staffRepository.GetStaffByCurrentUserId(new Guid(user.Id));
+            eaOptions.Add(new EAOption
+            {
+                UserId = new Guid(user.Id),
+                Name = string.IsNullOrWhiteSpace(staff?.Name) ? user.Email : staff.Name,
+                Email = user.Email
+            });
+        }
+
+        IsLoading = false;
+    }
+
+    private async void OnSchoolChange(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, SchoolLookup> args)
+    {
+        NewEnrollment.ProgrammeId = null;
+        programmeLookupData = (await _programmeRepository.GetLookupWithSchoolID(args.ItemData?.SchoolId)).ToList();
+        StateHasChanged();
+    }
+
+    private void OnProgrammeChange(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, ProgrammeLookup> args)
+    {
+        if (args.ItemData != null && args.ItemData.Duration != null)
+        {
+            NewEnrollment.Duration = args.ItemData.Duration;
+        }
+    }
+
+    private void OnGuardianSameAddressChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        GuardianSameAddress = e.Value is bool isChecked && isChecked;
+        StudentGuardian.Address = GuardianSameAddress ? BuildStudentAddressString() : null;
+    }
+
+    private string BuildStudentAddressString()
+    {
+        var parts = new[] { StudentAddress.Line1, StudentAddress.Line2, StudentAddress.PostCode, StudentAddress.City, StudentAddress.State, StudentAddress.Country };
+        return string.Join(", ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
+    }
+
+    private async void OnExamTypeChange(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int, ExamTypeLookup> args)
+    {
+        NewAcademic.SecondarySubjectId = 0;
+        secondarySubjectLookupData = args.ItemData != null
+            ? (await _secondarySubjectRepository.GetLookupExamId(args.ItemData.ExamTypeId)).ToList()
+            : new List<SecondarySubjectLookup>();
+        ShowAddSubject = false;
+        NewSubjectName = null;
+        StateHasChanged();
+    }
+
+    private void StartAddSubject()
+    {
+        if (NewAcademic.ExamTypeId == 0)
+        {
+            AcademicErrorMessage = "Please select an Exam Type first.";
+            return;
+        }
+        AcademicErrorMessage = null;
+        NewSubjectName = null;
+        ShowAddSubject = true;
+    }
+
+    private void CancelAddSubject()
+    {
+        ShowAddSubject = false;
+        NewSubjectName = null;
+    }
+
+    private async Task SaveNewSubject()
+    {
+        if (string.IsNullOrWhiteSpace(NewSubjectName))
+        {
+            AcademicErrorMessage = "Please enter a subject name.";
+            return;
+        }
+
+        AcademicErrorMessage = null;
+        var created = await _secondarySubjectRepository.Create(new SecondarySubjectDTO
+        {
+            ExamTypeId = NewAcademic.ExamTypeId,
+            SubjectName = NewSubjectName.Trim(),
+            SubjectCode = NewSubjectName.Trim()
+        });
+
+        var newLookup = new SecondarySubjectLookup
+        {
+            SecondarySubjectId = created.Id,
+            SubjectName = created.SubjectName,
+            SubjectCode = created.SubjectCode
+        };
+        secondarySubjectLookupData.Add(newLookup);
+        secondarySubjectLookupDataAll.Add(newLookup);
+
+        NewAcademic.SecondarySubjectId = created.Id;
+        ShowAddSubject = false;
+        NewSubjectName = null;
+    }
+
+    private void AddAcademic()
+    {
+        AcademicErrorMessage = null;
+
+        if (NewAcademic.ExamTypeId == 0 || NewAcademic.SecondarySubjectId == 0)
+        {
+            AcademicErrorMessage = "Please select an Exam Type and Subject.";
+            return;
+        }
+
+        AcademicList.Add(new StudentAcademicDTO
+        {
+            ExamTypeId = NewAcademic.ExamTypeId,
+            SecondarySubjectId = NewAcademic.SecondarySubjectId,
+            Grade = NewAcademic.Grade,
+            ExamYear = NewAcademic.ExamYear
+        });
+
+        // Keep Exam Type, Subject list and Year selected so multiple subjects from the same sitting are quick to add.
+        NewAcademic = new StudentAcademicDTO
+        {
+            ExamTypeId = NewAcademic.ExamTypeId,
+            ExamYear = NewAcademic.ExamYear
+        };
+    }
+
+    private void RemoveAcademic(StudentAcademicDTO item)
+    {
+        AcademicList.Remove(item);
+    }
+
+    private async Task Submit()
+    {
+        ValidationTriggered = true;
+        ErrorMessage = null;
+
+        if (SelectedEAUserId == null)
+        {
+            return;
+        }
+        if (NewEnrollment.ProgrammeId == null || NewEnrollment.SemesterId == null || NewEnrollment.SchoolId == null)
+        {
+            ErrorMessage = "Please select School, Programme and Starting Semester.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(StudentGuardian.Name) || string.IsNullOrWhiteSpace(StudentGuardian.Relationship)
+            || string.IsNullOrWhiteSpace(StudentGuardian.MobilePhone) || string.IsNullOrWhiteSpace(StudentGuardian.Email))
+        {
+            ErrorMessage = "Please complete the required Emergency Contact / Guardian details.";
+            return;
+        }
+
+        IsSubmitting = true;
+        try
+        {
+            Student.FormalName = SanitizeFormalName(Student.FormalName);
+            var nric = NormalizeNric(Student.NRIC);
+            Student.NRIC = nric;
+
+            if (!string.IsNullOrEmpty(nric))
+            {
+                var existingStudent = await _studentRepository.GetByFormalNameAndNric(Student.FormalName, nric);
+                if (existingStudent != null && existingStudent.Id != 0)
+                {
+                    ErrorMessage = $"A registration for '{Student.FormalName}' with this NRIC already exists. Please contact your Education Advisor.";
+                    return;
+                }
+            }
+
+            Student = await _studentRepository.Create(Student);
+            StudentAddress.StudentId = Student.Id;
+            await _studentAddressRepository.Create(StudentAddress);
+
+            foreach (var academic in AcademicList)
+            {
+                academic.StudentId = Student.Id;
+                await _studentAcademicRepository.Create(academic);
+            }
+
+            if (GuardianSameAddress)
+            {
+                StudentGuardian.Address = BuildStudentAddressString();
+            }
+            StudentGuardian.StudentId = Student.Id;
+            await _studentGuardianRepository.Create(StudentGuardian);
+
+            NewEnrollment.StudentId = Student.Id;
+            NewEnrollment.Status = "Pending";
+            NewEnrollment.EnrollmentType = "Normal";
+            NewEnrollment.IsSelfRegistered = true;
+            NewEnrollment.PicEAUserId = SelectedEAUserId;
+
+            var programme = await _programmeRepository.Get(NewEnrollment.ProgrammeId.Value);
+            var semester = await _semesterRepository.Get(NewEnrollment.SemesterId.Value);
+            var existingEnrollments = await _enrollmentRepository.GetBySemesterAndProgramme(semester.Id, programme.Id);
+            var seq = (existingEnrollments.Count() + 1).ToString("D3");
+            NewEnrollment.StudentNumber = (programme.Code ?? "") + (semester.MonthYear ?? "") + seq;
+
+            NewEnrollment = await _enrollmentRepository.Create(NewEnrollment);
+
+            NewEnrollment.RegistrationCode = $"REG-{DateTime.UtcNow.AddHours(8):yyyyMMdd}-{NewEnrollment.Id:D5}";
+            await _enrollmentRepository.Update(NewEnrollment);
+
+            var ea = eaOptions.FirstOrDefault(e => e.UserId == SelectedEAUserId);
+            var reviewLink = $"{_navigationManager.BaseUri.TrimEnd('/')}/studentv2/edit/{Student.Id}";
+
+            if (ea != null && !string.IsNullOrEmpty(ea.Email))
+            {
+                await _emailSender.SendEmailAsync(ea.Email, "[CMS] New Student Registration - Action Needed",
+                    $"A new prospective student has registered and selected you as their Education Advisor.<br>" +
+                    $"Name: <b>{Student.FormalName}</b><br>" +
+                    $"Registration Code: <b>{NewEnrollment.RegistrationCode}</b><br>" +
+                    $"Please review and confirm this registration at <a href=\"{reviewLink}\">{reviewLink}</a>.<br><br>" +
+                    $"<i>This is an auto generated email.</i>");
+            }
+
+            if (!string.IsNullOrEmpty(Student.PersonalEmail))
+            {
+                await _emailSender.SendEmailAsync(Student.PersonalEmail, "[CMS] Registration Received",
+                    $"Dear {Student.FormalName},<br><br>" +
+                    $"Thank you for registering with us. Your registration code is <b>{NewEnrollment.RegistrationCode}</b>.<br>" +
+                    $"Your Education Advisor, <b>{ea?.Name}</b>, will contact you shortly.<br><br>" +
+                    $"<i>This is an auto generated email.</i>");
+            }
+
+            SubmittedName = Student.FormalName;
+            SubmittedEmail = Student.PersonalEmail;
+            SubmittedRegistrationCode = NewEnrollment.RegistrationCode;
+            IsSubmitted = true;
+        }
+        catch (Exception)
+        {
+            ErrorMessage = "Something went wrong while submitting your registration. Please try again.";
+        }
+        finally
+        {
+            IsSubmitting = false;
+        }
+    }
+
+    public static string SanitizeFormalName(string name)
+    {
+        return Regex.Replace(name ?? string.Empty, "[^-a-zA-Z0-9 .,']", string.Empty);
+    }
+
+    public static string NormalizeNric(string nric)
+    {
+        return string.IsNullOrEmpty(nric) ? nric : nric.Replace("-", "");
+    }
+}

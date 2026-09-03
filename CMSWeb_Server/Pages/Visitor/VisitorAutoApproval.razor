@@ -1,0 +1,214 @@
+@page "/visitor/approve/{token:guid}/{decision:int}"
+@using System.Text.Json;
+@using System.Text;
+@attribute [AllowAnonymous]
+
+@inject IVisitorEventRepository _visitorEventRepository
+@inject IVisitorDetailRepository _visitorDetailRepository
+@inject IUserRepository _userRepository
+@inject IJSRuntime _jsRuntime
+
+@* Anonymous, one-time-token approve/reject link emailed to the visit's staff host - the host
+   has no reason to have a CMS account, so this intentionally can't be a login-based check. *@
+
+<div style="max-width:1100px">
+    <div class="text-center">
+        <h3>Visitor Approval</h3>
+    </div>
+    @if (IsLoading)
+    {
+
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else if (!string.IsNullOrEmpty(ErrorMessage))
+    {
+        <div class="text-center">
+            <div class="alert alert-warning">@ErrorMessage</div>
+        </div>
+    }
+    else
+    {
+        <div class="text-center">
+            @if (VisitorEvent.Status == 1)
+            {
+                <img src="/images/check.gif">
+            }
+            else if (VisitorEvent.Status == 2)
+            {
+                <img src="/images/cross.png">
+            }
+
+            <h3>@resultText</h3>
+            <h3>Visitor ID : @VisitorEvent.VisitorEventName</h3>
+        </div>
+
+    }
+</div>
+
+@code {
+    [Parameter]
+    public Guid Token { get; set; }
+    [Parameter]
+    public int Decision { get; set; } // 1 = approve, 2 = reject
+
+    private VisitorEventDTO VisitorEvent = new VisitorEventDTO();
+    public IEnumerable<VisitorDetailDTO> VisitorDetailList { get; set; } = Enumerable.Empty<VisitorDetailDTO>();
+    public bool IsLoading { get; set; }
+    public string resultText { get; set; } = "";
+    private string? ErrorMessage;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            IsLoading = true;
+            await ProcessRequest();
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ProcessRequest()
+    {
+        // Re-validated against the database inside ConsumeApprovalToken - the decision is only
+        // ever acted on once, even if the link is opened more than once.
+        try
+        {
+            VisitorEvent = await _visitorEventRepository.ConsumeApprovalToken(Token, Decision);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // If the token maps to a real (already-processed) record, show its current state
+            // rather than an error - matches the old "you have already approved/rejected" message.
+            var existing = await _visitorEventRepository.GetByApprovalToken(Token);
+            if (existing == null || existing.Id == 0)
+            {
+                ErrorMessage = ex.Message;
+                return;
+            }
+
+            VisitorEvent = existing;
+            resultText = VisitorEvent.Status switch
+            {
+                1 => "You have approved this visitor",
+                2 => "You have rejected this visitor",
+                _ => ex.Message
+            };
+            return;
+        }
+
+        VisitorDetailList = await _visitorDetailRepository.GetAllByEventId(VisitorEvent.Id);
+
+        if (Decision == 1)
+        {
+            await RegisterApprovedVisitor();
+            resultText = "Approved";
+        }
+        else
+        {
+            resultText = "Rejected";
+        }
+    }
+
+    private async Task RegisterApprovedVisitor()
+    {
+        var host = await _userRepository.GetInitialEmail(VisitorEvent.CreatedByUserId);
+
+        string eventname = "[VA-" + VisitorEvent.Id + "] " + VisitorEvent.VisitorEventName;
+
+        if (VisitorEvent.DayVisit == "null")
+        {
+            VisitorEvent.DayVisit = "";
+        }
+
+        List<VisitorDetailToAddDTO> vDetailsList = new List<VisitorDetailToAddDTO>();
+        List<VisitorCarToAddDTO> vCarDetailsList = new List<VisitorCarToAddDTO>();
+
+        foreach (var item in VisitorDetailList)
+        {
+            VisitorDetailToAddDTO detail = new VisitorDetailToAddDTO
+            {
+                email = item.Email,
+                identity = item.Identity,
+                org_name = item.Company,
+                visitor_name = item.Name
+            };
+            vDetailsList.Add(detail);
+
+            if (item.CarPlate != null)
+            {
+                VisitorCarToAddDTO cardetail = new VisitorCarToAddDTO
+                {
+                    carpark_id = 1,
+                    plate_no = item.CarPlate
+                };
+                if (vCarDetailsList.Count() < 10)
+                {
+                    vCarDetailsList.Add(cardetail);
+                }
+            }
+        }
+
+        VisitorRegisterToAddDTO visitorRegisterToAddDTO = new VisitorRegisterToAddDTO
+        {
+            approver = "chee-kong.low",
+            class_id = 1,
+            end_date = VisitorEvent.EndDate,
+            event_name = eventname,
+            fid = 4,
+            visit_day = VisitorEvent.DayVisit,
+            host_id = host,
+            purpose = VisitorEvent.VisitPurpose,
+            start = VisitorEvent.StartDate,
+            timeslot_id = VisitorEvent.TimeFrame,
+            type_id = VisitorEvent.EventId,
+            v_details = vDetailsList,
+            v_carpark_register = vCarDetailsList
+        };
+
+        var httpClient = new HttpClient();
+        httpClient.DefaultRequestHeaders.Add("ApiKey", "3a24d73a769665257479438323069991f3b7cb4f");
+        var json = JsonSerializer.Serialize(visitorRegisterToAddDTO);
+        var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+        var response = await httpClient.PostAsync("https://vitrox.v-one.my/api/vis/vrs/visitor/external/register", content);
+
+        if (response.IsSuccessStatusCode)
+        {
+            var responseContent = await response.Content.ReadAsStringAsync();
+            await _jsRuntime.ToastrSuccess(responseContent);
+        }
+        else
+        {
+            var responseContent = await response.Content.ReadAsStringAsync();
+            await _jsRuntime.ToastrError(responseContent);
+            if (responseContent.Contains("parking"))
+            {
+                VisitorRegisterToAddDTO visitorRegisterToAddDTOreject = new VisitorRegisterToAddDTO
+                {
+                    approver = "chee-kong.low",
+                    class_id = 1,
+                    end_date = VisitorEvent.EndDate,
+                    event_name = VisitorEvent.VisitorEventName,
+                    fid = 4,
+                    visit_day = VisitorEvent.DayVisit,
+                    host_id = host,
+                    purpose = VisitorEvent.VisitPurpose,
+                    start = VisitorEvent.StartDate,
+                    timeslot_id = VisitorEvent.TimeFrame,
+                    type_id = VisitorEvent.EventId,
+                    v_details = vDetailsList,
+                };
+
+                var httpClientreject = new HttpClient();
+                httpClientreject.DefaultRequestHeaders.Add("ApiKey", "3a24d73a769665257479438323069991f3b7cb4f");
+                var jsonreject = JsonSerializer.Serialize(visitorRegisterToAddDTOreject);
+                var contentreject = new StringContent(jsonreject, Encoding.UTF8, "application/json");
+
+                var responsereject = await httpClientreject.PostAsync("https://vitrox.v-one.my/api/vis/vrs/visitor/external/register", contentreject);
+            }
+        }
+    }
+}

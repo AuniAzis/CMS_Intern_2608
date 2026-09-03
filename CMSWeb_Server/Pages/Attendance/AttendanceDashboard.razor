@@ -1,0 +1,624 @@
+@page "/attendance/dashboard"
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Linq
+@attribute [Authorize(Roles = "SystemAdmin, Registry, HOP, HOS, TeachingAsistant")]
+
+@inject IClassRepository _classRepository
+@inject ISemesterRepository _semesterRepository
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject IAttendanceScheduleRepository _attendanceScheduleRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IAttendanceLetterRepository _attendanceLetterRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ISchoolRepository _schoolRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IUserRepository _userRepository
+@inject IStaffRepository _staffRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager Nav
+@inject IJSRuntime _jsRuntime
+
+<div class="card shadow-sm mb-4">
+    <div class="card-body pb-2">
+        <div class="d-flex align-items-center mb-1">
+            <i class="oi oi-dashboard text-primary me-2" style="font-size:1.5rem;"></i>
+            <h3 class="mb-0">Attendance Dashboard - @_currentSemesterName</h3>
+        </div>
+        @if (!string.IsNullOrEmpty(_scopeDescription))
+        {
+            <p class="text-muted mb-0 ms-4">@_scopeDescription</p>
+        }
+    </div>
+</div>
+
+@if (IsLoading)
+{
+    <div class="text-center py-5"><img src="/images/loading.gif" /></div>
+}
+else
+{
+    <!-- Summary Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <div class="card border-danger shadow-sm h-100">
+                <div class="card-body text-center">
+                    <h1 class="text-danger mb-1">@EmptyAttendanceClasses.Count</h1>
+                    <p class="text-muted mb-0">Classes with <strong>No Attendance</strong> Records</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-warning shadow-sm h-100">
+                <div class="card-body text-center">
+                    <h1 class="text-warning mb-1">@UnmarkedAttendanceClasses.Count</h1>
+                    <p class="text-muted mb-0">Classes with <strong>Unmarked</strong> Attendance (Current Week)</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-secondary shadow-sm h-100">
+                <div class="card-body text-center">
+                    <h1 class="text-secondary mb-1">@HighAbsenceNoLetter.Count</h1>
+                    <p class="text-muted mb-0">Students <strong>&gt;10% Absent</strong> Without Warning Letter</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab Navigation -->
+    <ul class="nav nav-tabs mb-3" role="tablist">
+        <li class="nav-item">
+            <button class="nav-link @(ActiveTab == 1 ? "active" : "")" @onclick="() => ActiveTab = 1">
+                <i class="oi oi-ban me-1"></i>Empty Attendance
+                <span class="badge bg-danger ms-1">@EmptyAttendanceClasses.Count</span>
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(ActiveTab == 2 ? "active" : "")" @onclick="() => ActiveTab = 2">
+                <i class="oi oi-question-mark me-1"></i>Unmarked Attendance
+                <span class="badge bg-warning text-dark ms-1">@UnmarkedAttendanceClasses.Count</span>
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(ActiveTab == 3 ? "active" : "")" @onclick="() => ActiveTab = 3">
+                <i class="oi oi-warning me-1"></i>High Absence - No Letter
+                <span class="badge bg-secondary ms-1">@HighAbsenceNoLetter.Count</span>
+            </button>
+        </li>
+    </ul>
+
+    <!-- Tab 1: Empty Attendance -->
+    @if (ActiveTab == 1)
+    {
+        <div class="card shadow-sm">
+            <div class="card-header bg-light">
+                <h5 class="mb-0"><i class="oi oi-ban text-danger me-2"></i>Classes with No Attendance Records</h5>
+                <small class="text-muted">These classes have zero attendance records for the current semester. Lecturers need to set up attendance.</small>
+            </div>
+            <div class="card-body p-0">
+                @if (!EmptyAttendanceClasses.Any())
+                {
+                    <div class="alert alert-success m-3">All classes have attendance records set up. ?</div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead style="background-color:#f0f4f8;">
+                                <tr>
+                                    <th class="text-center" style="width:40px;">#</th>
+                                    <th>Class Name</th>
+                                    <th>Course</th>
+                                    <th>Course Code</th>
+                                    <th>Lecturer</th>
+                                    <th class="text-center">Students</th>
+                                    <th class="text-center">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (var i = 0; i < EmptyAttendanceClasses.Count; i++)
+                                {
+                                    var row = EmptyAttendanceClasses[i];
+                                    <tr>
+                                        <td class="text-center text-muted">@(i + 1)</td>
+                                        <td class="fw-semibold">@row.ClassName</td>
+                                        <td><small>@row.CourseName</small></td>
+                                        <td><code>@row.CourseCode</code></td>
+                                        <td>@row.LecturerName</td>
+                                        <td class="text-center"><span class="badge bg-light text-dark">@row.TotalStudents</span></td>
+                                        <td class="text-center">
+                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => GoToAttendanceReport(row.ClassId)" title="View Class">
+                                                <i class="oi oi-eye me-1"></i>View
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="text-muted small p-2">Showing @EmptyAttendanceClasses.Count class(es)</div>
+                }
+            </div>
+        </div>
+    }
+
+    <!-- Tab 2: Unmarked Attendance -->
+    @if (ActiveTab == 2)
+    {
+        <div class="card shadow-sm">
+            <div class="card-header bg-light">
+                <h5 class="mb-0"><i class="oi oi-question-mark text-warning me-2"></i>Classes with Unmarked (NULL) Attendance This Week</h5>
+                <small class="text-muted">Classes that have attendance sessions set up but with NULL/unmarked status for the current week (week @_currentWeek, up to @_cutoffDate.ToString("dd MMM yyyy")).</small>
+            </div>
+            <div class="card-body p-0">
+                @if (!UnmarkedAttendanceClasses.Any())
+                {
+                    <div class="alert alert-success m-3">All attendance is marked up to the current week. ?</div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead style="background-color:#f0f4f8;">
+                                <tr>
+                                    <th class="text-center" style="width:40px;">#</th>
+                                    <th>Class Name</th>
+                                    <th>Course Code</th>
+                                    <th>Lecturer</th>
+                                    <th class="text-center">Unmarked Sessions</th>
+                                    <th class="text-center">Students Affected</th>
+                                    <th class="text-center">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (var i = 0; i < UnmarkedAttendanceClasses.Count; i++)
+                                {
+                                    var row = UnmarkedAttendanceClasses[i];
+                                    <tr>
+                                        <td class="text-center text-muted">@(i + 1)</td>
+                                        <td class="fw-semibold">@row.ClassName</td>
+                                        <td><code>@row.CourseCode</code></td>
+                                        <td>@row.LecturerName</td>
+                                        <td class="text-center"><span class="badge bg-warning text-dark">@row.UnmarkedSessionCount</span></td>
+                                        <td class="text-center"><span class="badge bg-light text-dark">@row.StudentsAffected</span></td>
+                                        <td class="text-center">
+                                            <button class="btn btn-sm btn-outline-primary" @onclick="() => GoToAttendanceReport(row.ClassId)" title="View Report">
+                                                <i class="oi oi-bar-chart me-1"></i>Report
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="text-muted small p-2">Showing @UnmarkedAttendanceClasses.Count class(es)</div>
+                }
+            </div>
+        </div>
+    }
+
+    <!-- Tab 3: High Absence No Letter -->
+    @if (ActiveTab == 3)
+    {
+        <div class="card shadow-sm">
+            <div class="card-header bg-light">
+                <h5 class="mb-0"><i class="oi oi-warning text-secondary me-2"></i>Students &gt;10% Absent Without Warning Letter</h5>
+                <small class="text-muted">Students exceeding 10% absence threshold who have not yet been sent a warning letter for that class.</small>
+            </div>
+            <div class="card-body p-0">
+                @if (!HighAbsenceNoLetter.Any())
+                {
+                    <div class="alert alert-success m-3">All students above threshold have been sent warning letters. ?</div>
+                }
+                else
+                {
+                    <!-- Search filters -->
+                    <div class="p-2 border-bottom">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-md-3">
+                                <input type="text" class="form-control form-control-sm" placeholder="Search student..." @bind="SearchStudent" @bind:event="oninput" />
+                            </div>
+                            <div class="col-md-3">
+                                <input type="text" class="form-control form-control-sm" placeholder="Search class..." @bind="SearchClass" @bind:event="oninput" />
+                            </div>
+                            <div class="col-md-2">
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="ClearSearch"><i class="oi oi-x me-1"></i>Clear</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    var filtered = FilteredHighAbsence;
+                    @if (!filtered.Any())
+                    {
+                        <div class="alert alert-warning m-3">No records match your search.</div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead style="background-color:#f0f4f8;">
+                                    <tr>
+                                        <th class="text-center" style="width:40px;">#</th>
+                                        <th>Student No</th>
+                                        <th>Student Name</th>
+                                        <th>Class</th>
+                                        <th class="text-center">% Absent</th>
+                                        <th>Lecturer</th>
+                                        <th class="text-center">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (var i = 0; i < filtered.Count; i++)
+                                    {
+                                        var row = filtered[i];
+                                        <tr>
+                                            <td class="text-center text-muted">@(i + 1)</td>
+                                            <td><code>@row.StudentNumber</code></td>
+                                            <td class="fw-semibold">@row.StudentName</td>
+                                            <td><small>@row.ClassName</small></td>
+                                            <td class="text-center">
+                                                <span class="badge rounded-pill @GetAbsentBadge(row.PercentageAbsent)">@row.PercentageAbsent.ToString("0.##")%</span>
+                                            </td>
+                                            <td><small>@row.LecturerName</small></td>
+                                            <td class="text-center">
+                                                <div class="btn-group" role="group">
+                                                    <button class="btn btn-sm btn-outline-primary" @onclick="() => GoToAttendanceReport(row.ClassId)" title="Report">
+                                                        <i class="oi oi-bar-chart"></i>
+                                                    </button>
+                                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => GoToLetterMonitor()" title="Send Letter">
+                                                        <i class="oi oi-envelope-closed"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="text-muted small p-2">Showing @filtered.Count of @HighAbsenceNoLetter.Count record(s)</div>
+                    }
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private bool IsLoading { get; set; } = true;
+    private int ActiveTab { get; set; } = 1;
+    private string _currentSemesterName = "Semester";
+    private string _scopeDescription = string.Empty;
+    private Guid _currentUserId;
+    private int _currentWeek;
+    private DateTime _cutoffDate;
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    // Data lists
+    public List<EmptyAttendanceRow> EmptyAttendanceClasses { get; set; } = new();
+    public List<UnmarkedAttendanceRow> UnmarkedAttendanceClasses { get; set; } = new();
+    public List<HighAbsenceNoLetterRow> HighAbsenceNoLetter { get; set; } = new();
+
+    // Search
+    private string SearchStudent { get; set; } = string.Empty;
+    private string SearchClass { get; set; } = string.Empty;
+
+    private List<HighAbsenceNoLetterRow> FilteredHighAbsence => HighAbsenceNoLetter
+        .Where(r => (string.IsNullOrEmpty(SearchStudent) || r.StudentName.Contains(SearchStudent, StringComparison.OrdinalIgnoreCase) || r.StudentNumber.Contains(SearchStudent, StringComparison.OrdinalIgnoreCase)) &&
+                     (string.IsNullOrEmpty(SearchClass) || r.ClassName.Contains(SearchClass, StringComparison.OrdinalIgnoreCase)))
+        .ToList();
+
+    private void ClearSearch() { SearchStudent = string.Empty; SearchClass = string.Empty; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        try
+        {
+            var authState = await AuthenticationState;
+            var identityUser = await UserManager.GetUserAsync(authState.User);
+            _currentUserId = new Guid(identityUser.Id);
+
+            var isHop = authState.User.IsInRole("HOP");
+            var isHos = authState.User.IsInRole("HOS");
+            var isAdmin = authState.User.IsInRole("SystemAdmin");
+            var isRegistry = authState.User.IsInRole("Registry");
+
+            // Get current semester
+            var sem = await _semesterRepository.GetCurrentSem();
+            if (sem == null || sem.Id == 0) { IsLoading = false; return; }
+            _currentSemesterName = sem.Name;
+
+            // Calculate current week and cutoff
+            DateTime semesterStart = sem.StartDate.Date;
+            DateTime studyWeekStart = sem.StudyWeekStartDate.Date;
+            DateTime todayLocal = DateTime.UtcNow.AddHours(8).Date;
+            _cutoffDate = todayLocal > studyWeekStart ? studyWeekStart : todayLocal;
+            if (_cutoffDate < semesterStart) _cutoffDate = semesterStart;
+            _currentWeek = ((int)((_cutoffDate - semesterStart).TotalDays / 7)) + 1;
+            if (_currentWeek < 1) _currentWeek = 1;
+
+            // Get all classes for current semester (same as EmptyAttendance.razor)
+            var allClasses = (await _classRepository.GetAll()).Where(c => c.SemesterId == sem.Id).ToList();
+            List<ClassDTO> accessibleClasses;
+            HashSet<int> scopeStudentIds = new();
+
+            if (isAdmin || isRegistry)
+            {
+                accessibleClasses = allClasses;
+                _scopeDescription = "Viewing all programmes";
+            }
+            else if (isHos)
+            {
+                var allSchools = await _schoolRepository.GetAll();
+                var hosSchools = allSchools.Where(s => s.HOSId == _currentUserId).ToList();
+                if (!hosSchools.Any() && !isHop) { IsLoading = false; return; }
+
+                var hosSchoolIds = hosSchools.Select(s => s.Id).ToHashSet();
+                var allProgrammes = await _programmeRepository.GetAllActive();
+                var hosProgrammes = allProgrammes.Where(p => p.SchoolId.HasValue && hosSchoolIds.Contains(p.SchoolId.Value)).ToList();
+
+                _scopeDescription = $"School: {string.Join(", ", hosSchools.Select(s => s.Name))}";
+
+                foreach (var prog in hosProgrammes)
+                {
+                    var enrollments = await _enrollmentRepository.GetByProgrammeId(prog.Id);
+                    foreach (var e in enrollments.Where(e => e.Status == "Active" || e.Status == "Pending"))
+                    {
+                        scopeStudentIds.Add(e.StudentId);
+                    }
+                }
+
+                var allEnrollmentClasses = await _enrollmentClassRepository.GetAll();
+                var studentClassIds = allEnrollmentClasses
+                    .Where(ec => scopeStudentIds.Contains(ec.StudentId))
+                    .Select(ec => ec.ClassId)
+                    .ToHashSet();
+
+                accessibleClasses = allClasses.Where(c => studentClassIds.Contains(c.Id)).ToList();
+
+                if (isHop)
+                {
+                    var hopProgrammes = (await _programmeRepository.GetAllActiveHop(_currentUserId)).ToList();
+                    foreach (var prog in hopProgrammes)
+                    {
+                        var enrollments = await _enrollmentRepository.GetByProgrammeId(prog.Id);
+                        foreach (var e in enrollments.Where(e => e.Status == "Active" || e.Status == "Pending"))
+                        {
+                            scopeStudentIds.Add(e.StudentId);
+                        }
+                    }
+                    var additionalClassIds = allEnrollmentClasses
+                        .Where(ec => scopeStudentIds.Contains(ec.StudentId))
+                        .Select(ec => ec.ClassId)
+                        .ToHashSet();
+                    accessibleClasses = allClasses.Where(c => studentClassIds.Contains(c.Id) || additionalClassIds.Contains(c.Id)).ToList();
+                }
+            }
+            else if (isHop)
+            {
+                var hopProgrammes = (await _programmeRepository.GetAllActiveHop(_currentUserId)).ToList();
+                if (!hopProgrammes.Any()) { IsLoading = false; return; }
+                _scopeDescription = $"Programme: {string.Join(", ", hopProgrammes.Select(p => p.Name))}";
+
+                foreach (var prog in hopProgrammes)
+                {
+                    var enrollments = await _enrollmentRepository.GetByProgrammeId(prog.Id);
+                    foreach (var e in enrollments.Where(e => e.Status == "Active" || e.Status == "Pending"))
+                    {
+                        scopeStudentIds.Add(e.StudentId);
+                    }
+                }
+
+                var allEnrollmentClasses = await _enrollmentClassRepository.GetAll();
+                var studentClassIds = allEnrollmentClasses
+                    .Where(ec => scopeStudentIds.Contains(ec.StudentId))
+                    .Select(ec => ec.ClassId)
+                    .ToHashSet();
+
+                accessibleClasses = allClasses.Where(c => studentClassIds.Contains(c.Id)).ToList();
+            }
+            else
+            {
+                IsLoading = false;
+                return;
+            }
+
+            if (!accessibleClasses.Any()) { IsLoading = false; return; }
+
+            // Build lecturer name cache
+            var lecturerIds = accessibleClasses.Select(c => c.LecturerId).Distinct().ToList();
+            var lecturerNameCache = new Dictionary<Guid, string>();
+            foreach (var lid in lecturerIds)
+            {
+                if (!lecturerNameCache.ContainsKey(lid))
+                {
+                    var name = await _staffRepository.GetStaffNameById(lid);
+                    lecturerNameCache[lid] = !string.IsNullOrWhiteSpace(name) ? name : lid.ToString().Substring(0, 8);
+                }
+            }
+
+            // Build class lookup
+            var classLookup = accessibleClasses.ToDictionary(c => c.Id, c => c);
+            var classIds = accessibleClasses.Select(c => c.Id).ToList();
+
+            // Get all attendance in bulk
+            var allAttendanceDetails = await _attendanceStudentRepository.GetReportAttendanceByClassIds(classIds);
+            var attendanceByClass = (allAttendanceDetails ?? Enumerable.Empty<AttendanceStudentDTO>())
+                .GroupBy(a => a.ClassId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            // === TAB 1: Empty Attendance Classes (SAME logic as EmptyAttendance.razor) ===
+            foreach (var cls in accessibleClasses)
+            {
+                var schedules = await _attendanceScheduleRepository.GetAllByClassId(cls.Id);
+                if (schedules == null || !schedules.Any())
+                {
+                    // Resolve lecturer name - SAME as EmptyAttendance.razor
+                    string lecturerName = string.IsNullOrWhiteSpace(cls.DerivedName)
+                        ? await _userRepository.GetDerivedName(cls.LecturerId)
+                        : cls.DerivedName;
+
+                    EmptyAttendanceClasses.Add(new EmptyAttendanceRow
+                    {
+                        ClassId = cls.Id,
+                        ClassName = cls.Name ?? $"Class {cls.Id}",
+                        CourseCode = cls.Code ?? "-",
+                        CourseName = cls.Course != null ? cls.Course.Name : cls.ClassName ?? cls.Name,
+                        LecturerName = lecturerName,
+                        TotalStudents = cls.TotalStudent
+                    });
+                }
+            }
+            EmptyAttendanceClasses = EmptyAttendanceClasses
+                .OrderBy(c => c.CourseName)
+                .ThenBy(c => c.ClassName)
+                .ToList();
+
+            // === TAB 2: Unmarked Attendance (NULL status) for current week ===
+            foreach (var cls in accessibleClasses)
+            {
+                if (!attendanceByClass.ContainsKey(cls.Id)) continue;
+                var classAttendance = attendanceByClass[cls.Id];
+
+                // Filter to sessions up to cutoff date
+                var upToCutoff = classAttendance.Where(a => a.AttendanceDate.Date <= _cutoffDate).ToList();
+                if (!upToCutoff.Any()) continue;
+
+                // Find NULL/unmarked sessions
+                var nullRecords = upToCutoff.Where(a => string.IsNullOrWhiteSpace(a.Status)).ToList();
+                if (!nullRecords.Any()) continue;
+
+                var studentsAffected = nullRecords.Select(r => r.StudentId).Distinct().Count();
+
+                UnmarkedAttendanceClasses.Add(new UnmarkedAttendanceRow
+                {
+                    ClassId = cls.Id,
+                    ClassName = cls.Name ?? $"Class {cls.Id}",
+                    CourseCode = cls.Code ?? "-",
+                    LecturerName = lecturerNameCache.GetValueOrDefault(cls.LecturerId, "-"),
+                    UnmarkedSessionCount = nullRecords.Select(r => r.AttendanceDate.Date).Distinct().Count(),
+                    StudentsAffected = studentsAffected
+                });
+            }
+            UnmarkedAttendanceClasses = UnmarkedAttendanceClasses.OrderByDescending(c => c.UnmarkedSessionCount).ToList();
+
+            // === TAB 3: Students >10% absent without warning letter ===
+            var allAttendanceFlat = attendanceByClass.Values.SelectMany(v => v).ToList();
+            var grouped = allAttendanceFlat
+                .GroupBy(a => new { a.StudentId, a.ClassId, a.StdName })
+                .Select(g => new
+                {
+                    g.Key.StudentId,
+                    g.Key.ClassId,
+                    g.Key.StdName,
+                    PercentageAbsent = g.Max(x => x.PercentageAbsent)
+                })
+                .Where(g => g.PercentageAbsent >= 10)
+                .ToList();
+
+            // If HOP/HOS, filter to scope students only
+            if (scopeStudentIds.Any())
+            {
+                grouped = grouped.Where(g => scopeStudentIds.Contains(g.StudentId)).ToList();
+            }
+
+            if (grouped.Any())
+            {
+                // Get enrollment data for student numbers
+                var studentIds = grouped.Select(g => g.StudentId).Distinct().ToList();
+                var studentNumberCache = new Dictionary<int, string>();
+                foreach (var sid in studentIds)
+                {
+                    var enrollment = await _enrollmentRepository.GetByStudentIDActivePending(sid);
+                    studentNumberCache[sid] = enrollment?.StudentNumber ?? "-";
+                }
+
+                // Get letters for all student-class pairs
+                var pairs = grouped.Select(g => (g.StudentId, g.ClassId)).Distinct().ToList();
+                var lettersCache = new Dictionary<(int, int), List<AttendanceLetterDTO>>();
+                foreach (var pair in pairs)
+                {
+                    var letters = await _attendanceLetterRepository.GetByStudentClass(pair.StudentId, pair.ClassId);
+                    lettersCache[(pair.StudentId, pair.ClassId)] = letters.ToList();
+                }
+
+                // Filter to those without any letter
+                foreach (var g in grouped)
+                {
+                    var letters = lettersCache.GetValueOrDefault((g.StudentId, g.ClassId), new List<AttendanceLetterDTO>());
+                    if (!letters.Any())
+                    {
+                        var cls = classLookup.GetValueOrDefault(g.ClassId);
+                        HighAbsenceNoLetter.Add(new HighAbsenceNoLetterRow
+                        {
+                            StudentId = g.StudentId,
+                            StudentName = g.StdName ?? "-",
+                            StudentNumber = studentNumberCache.GetValueOrDefault(g.StudentId, "-"),
+                            ClassId = g.ClassId,
+                            ClassName = cls?.Name ?? $"Class {g.ClassId}",
+                            PercentageAbsent = g.PercentageAbsent,
+                            LecturerName = cls != null ? lecturerNameCache.GetValueOrDefault(cls.LecturerId, "-") : "-"
+                        });
+                    }
+                }
+                HighAbsenceNoLetter = HighAbsenceNoLetter
+                    .OrderByDescending(r => r.PercentageAbsent)
+                    .ThenBy(r => r.StudentName)
+                    .ToList();
+            }
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.InvokeVoidAsync("console.error", $"AttendanceDashboard error: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private string GetAbsentBadge(double pct)
+    {
+        if (pct > 30) return "bg-danger";
+        if (pct >= 20) return "bg-warning text-dark";
+        return "bg-secondary";
+    }
+
+    private void GoToAttendanceReport(int classId) => Nav.NavigateTo($"attendancereport/{classId}");
+    private void GoToLetterMonitor() => Nav.NavigateTo("attendance/letter-monitor");
+
+    // Row models
+    public class EmptyAttendanceRow
+    {
+        public int ClassId { get; set; }
+        public string ClassName { get; set; } = string.Empty;
+        public string CourseName { get; set; } = string.Empty;
+        public string CourseCode { get; set; } = string.Empty;
+        public string LecturerName { get; set; } = string.Empty;
+        public int TotalStudents { get; set; }
+    }
+
+    public class UnmarkedAttendanceRow
+    {
+        public int ClassId { get; set; }
+        public string ClassName { get; set; } = string.Empty;
+        public string CourseCode { get; set; } = string.Empty;
+        public string LecturerName { get; set; } = string.Empty;
+        public int UnmarkedSessionCount { get; set; }
+        public int StudentsAffected { get; set; }
+    }
+
+    public class HighAbsenceNoLetterRow
+    {
+        public int StudentId { get; set; }
+        public string StudentName { get; set; } = string.Empty;
+        public string StudentNumber { get; set; } = string.Empty;
+        public int ClassId { get; set; }
+        public string ClassName { get; set; } = string.Empty;
+        public double PercentageAbsent { get; set; }
+        public string LecturerName { get; set; } = string.Empty;
+    }
+}

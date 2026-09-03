@@ -1,0 +1,169 @@
+﻿@page "/sldnstudent"
+
+@inject ISLDNStudentRepository _SLDNStudentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject NavigationManager _navigationManager
+
+@attribute [Authorize(Roles = "SystemAdmin, SLDNRegistry, SLDNInstructor")]
+
+<h3 class="card-title text-primary mb-3 ml-3">SLDN Student List</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="row">
+        <div class="col-md-2">
+            <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+        </div>
+    </div>
+
+    <SfGrid @ref="sldnstudentGrid" TValue="SLDNStudentDTO" DataSource="@SLDNStudents" AllowPaging="true" AllowFiltering="true" AllowSorting="true"
+            AllowExcelExport="true" AllowPdfExport="true" Toolbar="@toolbar">
+
+        <GridEditSettings AllowAdding="true" AllowEditing="false" ShowDeleteConfirmDialog="true" AllowDeleting="true"></GridEditSettings>
+
+        <GridEvents OnActionBegin="ActionBeginHandler"
+                    CommandClicked="OnCommandClicked"
+                    OnToolbarClick="ToolbarBtnClickHandler"
+                    TValue="SLDNStudentDTO">
+        </GridEvents>
+
+        <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+       
+        <GridTemplates>
+            <DetailTemplate>
+                @{
+                    var student = (context as SLDNStudentDTO);
+                    <table class="detailtable" width="100%">
+
+                        <colgroup>
+                            <col width="35%">
+                            <col width="35%">
+                            <col width="30%">
+                        </colgroup>
+                        <tbody>
+                            <tr>
+                                <td>
+                                    <span style="font-weight: 500;">NRIC: </span> @student.NRIC
+                                </td>
+                                <td>
+                                    <span style="font-weight: 500;">Mobile: </span> @student.Mobile
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                }
+            </DetailTemplate>
+        </GridTemplates>
+        <GridColumns>
+            <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(SLDNStudentDTO.Id) HeaderText="ID" Width="80px"></GridColumn>
+            <GridColumn Field=@nameof(SLDNStudentDTO.Name) HeaderText="Name" Width="300px"></GridColumn>
+            <GridColumn Field=@nameof(SLDNStudentDTO.StudentId) HeaderText="Student ID" Width="130px"></GridColumn>
+            @* <GridForeignColumn HeaderText="Programme" TValue="ProgrammeLookup"
+                               Field="@nameof(SLDNStudentDTO.ProgrammeId)"
+                               ForeignDataSource="programmeData"
+                               ForeignKeyValue="Name" Width="300px">
+            </GridForeignColumn> *@
+            <GridColumn HeaderText="Report" Width="80">
+                <GridCommandColumns>
+                    <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Attendance", CssClass = "e-flat" })">
+                    </GridCommandColumn>
+                </GridCommandColumns>
+            </GridColumn>
+            
+            <GridColumn HeaderText="Edit" Width="80">
+                <GridCommandColumns>
+                    <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                    </GridCommandColumn>
+                </GridCommandColumns>
+            </GridColumn>
+
+            <GridColumn HeaderText="Delete" Width="80">
+                <GridCommandColumns>
+                    <GridCommandColumn Type="CommandButtonType.Delete" ButtonOption="@(new CommandButtonOptions() { IconCss = "e-icons e-delete", CssClass = "e-flat" })"></GridCommandColumn>
+                </GridCommandColumns>
+            </GridColumn>
+        </GridColumns>
+    </SfGrid>
+}
+
+
+@code {
+    private bool IsLoading { get; set; } = true;
+    public SfGrid<SLDNStudentDTO> sldnstudentGrid;
+    private IEnumerable<SLDNStudentDTO> SLDNStudents { get; set; } = new List<SLDNStudentDTO>();
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRecord();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        SLDNStudents = await _SLDNStudentRepository.GetAll();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("sldnstudent/create");
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<SLDNStudentDTO> args)
+    {
+        if (args.Action == "Add")
+        {
+            // Insert the changes into your database here.
+            await _SLDNStudentRepository.Create(args.Data);
+        }
+        if (args.Action == "Edit")
+        {
+            await _SLDNStudentRepository.Update(args.Data);
+        }
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        {
+            //Remove the record from your database
+            await _SLDNStudentRepository.Delete(args.Data.Id);
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<SLDNStudentDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("sldnstudent/edit/" + args.RowData.Id);
+        }
+        
+        if (args.CommandColumn.ButtonOption.Content == "Attendance")
+        {
+            _navigationManager.NavigateTo("kyouthreportstudent/" + args.RowData.Id);
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await sldnstudentGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await sldnstudentGrid.ExportToPdfAsync();
+        }
+    }
+}

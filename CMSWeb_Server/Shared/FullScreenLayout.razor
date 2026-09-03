@@ -1,0 +1,153 @@
+@inherits LayoutComponentBase
+@using Syncfusion.Blazor.Layouts
+@using Syncfusion.Blazor.Navigations
+
+<PageTitle>ViTrox Academy CMS</PageTitle>
+
+<div class="fsl-page @(NavHidden ? "fsl-nav-hidden" : "")">
+    <AuthorizeView>
+        <Authorized>
+            @if (!NavHidden)
+            {
+                <div class="fsl-sidebar">
+                    <NavMenu />
+                </div>
+            }
+        </Authorized>
+    </AuthorizeView>
+
+    <main class="fsl-main">
+        <AuthorizeView>
+            <Authorized>
+                @if (!NavHidden)
+                {
+                    <div class="fsl-top-row px-4">
+                        <LoginDisplay></LoginDisplay>
+                    </div>
+                }
+            </Authorized>
+        </AuthorizeView>
+
+        <article class="content px-4" style="@(NavHidden ? "padding-top:8px;" : "")">
+            @Body
+        </article>
+    </main>
+</div>
+
+<button class="fsl-toggle-btn" @onclick="ToggleNav" title="@(NavHidden ? "Show navigation" : "Hide navigation")">
+    @(NavHidden ? "? Show Nav" : "? Hide Nav")
+</button>
+
+@code {
+    private bool NavHidden { get; set; } = true;
+
+    private void ToggleNav()
+    {
+        NavHidden = !NavHidden;
+    }
+}
+
+<style>
+    /* ---- Full Screen Layout styles (mirrors MainLayout) ---- */
+    .fsl-page {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+    }
+
+    .fsl-main {
+        flex: 1;
+    }
+
+    .fsl-sidebar {
+        background-image: linear-gradient(180deg, #4e91f0 0%, #4e91f0 70%);
+    }
+
+    .fsl-top-row {
+        background-color: #f7f7f7;
+        border-bottom: 1px solid #d6d5d5;
+        justify-content: flex-end;
+        height: 3.5rem;
+        display: flex;
+        align-items: center;
+    }
+
+    .fsl-top-row a, .fsl-top-row .btn-link {
+        white-space: nowrap;
+        margin-left: 1.5rem;
+    }
+
+    .fsl-top-row a:first-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    @@media (min-width: 641px) {
+        .fsl-page {
+            flex-direction: row;
+        }
+
+        .fsl-sidebar {
+            width: 250px;
+            height: 100vh;
+            position: sticky;
+            top: 0;
+            background-image: linear-gradient(180deg, #4e91f0 0%, #4e91f0 70%);
+        }
+
+        .fsl-top-row {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+        }
+
+        .fsl-top-row, .fsl-page article {
+            padding-left: 2rem !important;
+            padding-right: 1.5rem !important;
+        }
+    }
+
+    @@media (max-width: 640.98px) {
+        .fsl-top-row:not(.auth) {
+            display: none;
+        }
+
+        .fsl-top-row.auth {
+            justify-content: space-between;
+        }
+
+        .fsl-top-row a, .fsl-top-row .btn-link {
+            margin-left: 0;
+        }
+    }
+
+    /* ---- Nav hidden (full-screen) mode ---- */
+    .fsl-nav-hidden .fsl-main {
+        margin-left: 0 !important;
+        width: 100% !important;
+    }
+
+    /* ---- Toggle button ---- */
+    .fsl-toggle-btn {
+        position: fixed;
+        bottom: 16px;
+        right: 16px;
+        z-index: 9999;
+        padding: 6px 14px;
+        font-size: 13px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        background: #fff;
+        color: #333;
+        cursor: pointer;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+        opacity: 0.85;
+        transition: opacity 0.2s;
+    }
+
+    .fsl-toggle-btn:hover {
+        opacity: 1;
+        background: #f0f0f0;
+    }
+</style>

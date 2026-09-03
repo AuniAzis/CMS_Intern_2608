@@ -1,0 +1,139 @@
+@page "/student/myfiles"
+
+@using Microsoft.AspNetCore.Identity
+@using CMSWeb_Server.Areas.Identity.Pages.Account
+@inject IStudentRepository _studentRepository
+@inject IFileStorageRepository _fileStorageRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "Student")]
+
+<h3>My Files</h3>
+
+<div style="max-width:1100px">
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else if (!string.IsNullOrEmpty(ErrorMessage))
+    {
+        <div class="alert alert-warning">@ErrorMessage</div>
+    }
+    else if (studentDto == null || studentDto.Id == 0)
+    {
+        <div class="alert alert-warning">Student profile not found.</div>
+    }
+    else if (!FileRows.Any())
+    {
+        <div class="alert alert-info">No files have been uploaded for you yet.</div>
+    }
+    else
+    {
+        <SfGrid TItem="FileStorageDTO" DataSource="FileRows" AllowSorting="true" AllowPaging="true" @ref="filesGrid" Toolbar="@toolbar">
+            <GridPageSettings PageSize="10"></GridPageSettings>
+            <GridSortSettings AllowUnsort="false">
+                <GridSortColumns>
+                    <GridSortColumn Field="DateCreated" Direction="SortDirection.Descending"></GridSortColumn>
+                </GridSortColumns>
+            </GridSortSettings>
+            <GridColumns>
+                <GridColumn HeaderText="#" Type="ColumnType.Number" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="50">
+                    <Template>
+                        @{ var idx = FileRows.IndexOf(context as FileStorageDTO) + 1; } @idx
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(FileStorageDTO.FileName) HeaderText="File Name">
+                    <Template>
+                        @{ var row = context as FileStorageDTO; }
+                        <a href="#" @onclick:preventDefault="true" @onclick="() => OpenFile(row!.FileName)">@row!.FileName</a>
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(FileStorageDTO.DateCreated) HeaderText="Date Uploaded" Format="dd/MM/yyyy" Width="150"></GridColumn>
+                <GridColumn HeaderText="Status" Width="220">
+                    <Template>
+                        @{ var row = context as FileStorageDTO; }
+                        @if (row!.AcknowledgeDate.HasValue)
+                        {
+                            <span class="text-success">Acknowledged on @row.AcknowledgeDate.Value.ToString("dd/MM/yyyy")</span>
+                        }
+                        else
+                        {
+                            <span class="text-warning">Pending acknowledgement</span>
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Actions" Width="220" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{ var row = context as FileStorageDTO; }
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => OpenFile(row!.FileName)">Download</button>
+                        @if (!row!.AcknowledgeDate.HasValue)
+                        {
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => NavigateToAcknowledge(row.Id)">Acknowledge</button>
+                        }
+                    </Template>
+                </GridColumn>
+            </GridColumns>
+        </SfGrid>
+    }
+</div>
+
+@code {
+    private SfGrid<FileStorageDTO>? filesGrid;
+    public bool IsLoading { get; set; }
+    private StudentDTO? studentDto;
+    public List<FileStorageDTO> FileRows { get; set; } = new();
+    private List<object> toolbar = new() { "Search" };
+    private string? ErrorMessage { get; set; }
+
+    // Soft launch: only this developer can reach this page, directly or while impersonating a
+    // student - keeps it in sync with the same check in NavMenu.razor.
+    private const string MyFilesPreviewEmail = "nurul-auni.azis@vitrox.edu.my";
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        var authState = await AuthenticationState;
+        var principal = authState.User;
+        var currentUser = await UserManager.GetUserAsync(principal);
+        var email = currentUser?.Email;
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            ErrorMessage = "Unable to identify the current user.";
+            IsLoading = false;
+            return;
+        }
+
+        var isImpersonating = principal.HasClaim(c => c.Type == ImpersonateModel.OriginalAdminIdClaimType);
+        var realAdminEmail = isImpersonating
+            ? principal.FindFirst(ImpersonateModel.OriginalAdminEmailClaimType)?.Value
+            : email;
+
+        if (!string.Equals(realAdminEmail, MyFilesPreviewEmail, StringComparison.OrdinalIgnoreCase))
+        {
+            ErrorMessage = "This feature is not yet available.";
+            IsLoading = false;
+            return;
+        }
+
+        try { studentDto = await _studentRepository.GetByStudentVitroxEmail(email); } catch { studentDto = null; }
+        if (studentDto != null && studentDto.Id > 0)
+        {
+            var files = await _fileStorageRepository.GetAllFileWithStudentId(studentDto.Id);
+            FileRows = files.OrderByDescending(f => f.DateCreated).ToList();
+        }
+        IsLoading = false;
+    }
+
+    public async Task OpenFile(string fileName)
+    {
+        var url = _fileStorageRepository.ShowUrlAzure(fileName);
+        await _jsRuntime.InvokeVoidAsync("open", url, "_blank");
+    }
+
+    private void NavigateToAcknowledge(int fileId) => _navigationManager.NavigateTo($"/fileacknowledgement/{fileId}");
+}

@@ -1,0 +1,263 @@
+﻿@page "/gradescheme"
+
+@inject IJSRuntime _jsRuntime
+@inject IGradeSchemeRepository _gradeSchemeRepository
+@inject NavigationManager _navigationManager
+@using System.Linq
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Faculty, SystemAdmin")]
+
+<h3>Grade Scheme List</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    @*<div style="max-width:1100px">*@
+    <div style="max-width:100%">
+
+       @* <div class="row">
+            <div class="col-md-2">
+                <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+            </div>
+        </div>*@
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+            DataSource="tableData" Toolbar="@toolbar">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true">
+
+            </GridEditSettings>
+
+            <GridEvents 
+                    CommandClicked="OnCommandClicked"
+                    OnToolbarClick="ToolbarBtnClickHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    TValue="GradeSchemeDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(GradeSchemeDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                                
+                <GridColumn HeaderText="Code" Field="@nameof(GradeSchemeDTO.Code)"></GridColumn>
+                <GridColumn HeaderText="Replace GP with Level" Field="@nameof(GradeSchemeDTO.ReplaceGPWithLevel)"></GridColumn>
+                <GridColumn HeaderText="Auto Pass Boundry" Field="@nameof(GradeSchemeDTO.AutoPassBoundry)"></GridColumn>
+                <GridColumn HeaderText="Grade Entry">
+                    <Template>
+                        @{
+                            <div>
+                                <a href="@($"/gradeentry?gradescheme={(context as GradeSchemeDTO).Id}")">Grade Entry List</a>
+                            </div>
+                        }
+                    </Template>
+                </GridColumn>
+                @*<GridColumn HeaderText="Edit" Width="80">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>*@
+
+                <GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-delete",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-update",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-cancel-icon",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private int DeleteGradeSchemeId { get; set; } = 0;
+
+    private SfGrid<GradeSchemeDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<GradeSchemeDTO> tableData { get; set; }
+    private GradeSchemeDTO GradeScheme = new GradeSchemeDTO();
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+    public int gradeSchemeId { get; set; }
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "Add", "Update", "Cancel", "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        VisibleProp = true;
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        tableData = await _gradeSchemeRepository.GetAll();
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("gradescheme/create");
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<GradeSchemeDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                GradeScheme = await _gradeSchemeRepository.Create(args.Data);
+                
+            }
+            else if (args.Action == "Edit")
+            {
+                await _gradeSchemeRepository.Update(args.Data);
+            }
+
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<GradeSchemeDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    tableData = await _gradeSchemeRepository.GetAll();
+                }
+                catch (Exception)
+                {
+                }
+                SfTableGrid?.Refresh();
+                StateHasChanged();
+                _navigationManager.NavigateTo("gradeentry?gradescheme=" + GradeScheme.Id);
+            }
+        }
+    }
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<GradeSchemeDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("gradescheme/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<GradeSchemeDTO> Args)
+    {
+        selectedRowData = Args.Data.Code;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _gradeSchemeRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+}

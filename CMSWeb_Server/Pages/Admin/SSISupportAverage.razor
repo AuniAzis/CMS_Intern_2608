@@ -1,0 +1,538 @@
+@page "/admin/ssi-support-average"
+@using System.Globalization
+@using CMS_Models
+@using CMS_Business.Repository.IRepository
+@using Microsoft.AspNetCore.Components.Authorization
+
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@using CMS_Common
+@using CMSWeb_Server.Service.IService
+
+@inject ISemesterRepository SemesterRepository
+@inject ISSISurveyRepository SSISurveyRepository
+@inject ISSISurveyQuestionRepository SSISurveyQuestionRepository
+@inject ISSICategoryRepository SSICategoryRepository
+@inject ISSISurveyAnswerRepository SSISurveyAnswerRepository
+@inject IEnrollmentClassRepository EnrollmentClassRepository
+@inject IClassRepository ClassRepository
+@inject IEnrollmentRepository EnrollmentRepository
+@inject Microsoft.JSInterop.IJSRuntime JS
+@inject IStaffRepository StaffRepository
+@inject IUserRepository UserRepository
+@inject IExtendedEmailSender EmailSender
+
+@attribute [Authorize(Roles = "SystemAdmin, Registry, Bursary, Facility, CollageAdmin")]
+
+<PageTitle>Support & Services Average</PageTitle>
+
+<h3>ViTrox College Support and Services</h3>
+
+@if (IsLoading)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <div class="row g-2 align-items-end mb-3">
+        <div class="col-md-4">
+            <label class="form-label">Semester</label>
+            <select class="form-select" value="@(SelectedSemesterId?.ToString() ?? string.Empty)" @onchange="async e => await OnSemesterChanged(e)">
+                <option value="">-- Select Semester --</option>
+                @foreach (var s in Semesters)
+                {
+                    <option value="@s.SemesterId">@s.Name</option>
+                }
+            </select>
+        </div>
+
+        <div class="col-md-3">
+            <button class="btn btn-primary" type="button" @onclick="BuildReport" disabled="@(SelectedSemesterId == null)">Calculate</button>
+            <button class="btn btn-outline-secondary ms-2" type="button" @onclick="Clear" disabled="@(SelectedSemesterId == null && Report == null)">Clear</button>
+            <button class="btn btn-success ms-2" type="button" @onclick="ExportPdf" disabled="@(Report == null)">Export PDF</button>
+            <button class="btn btn-info ms-2" type="button" @onclick="SendEmailReport" disabled="@(Report == null || IsSendingEmail)">
+                @if (IsSendingEmail) { <span>Sending...</span> } else { <span>Email Report</span> }
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(EmailStatusMessage))
+    {
+        <div class="alert @(EmailStatusIsError ? "alert-danger" : "alert-success") alert-dismissible fade show" role="alert">
+            @EmailStatusMessage
+            <button type="button" class="btn-close" @onclick="() => EmailStatusMessage = null"></button>
+        </div>
+    }
+
+    @if (SelectedSemesterId == null)
+    {
+        <p>Please select a semester.</p>
+    }
+    else if (Report == null)
+    {
+        <p class="text-muted">No data.</p>
+    }
+    else
+    {
+        <div class="mb-3">
+            <div><b>Semester:</b> @Report.SemesterName</div>
+            <div><b>Programme Involved:</b> All ViTrox College students</div>
+            <div><b>Number of Student Participate:</b> @Report.StudentCount</div>
+        </div>
+
+        @foreach (var block in Report.Blocks)
+        {
+            <h5 class="mt-4">@block.CategoryName</h5>
+
+            <div class="table-responsive">
+                <table class="table table-bordered align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width:28%">Category</th>
+                            <th>Student Evaluation</th>
+                            <th style="width:12%" class="text-end">Average</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in block.Rows)
+                        {
+                            <tr>
+                                <td>@row.CategoryGroupName</td>
+                                <td>@row.Question</td>
+                                <td class="text-end">@row.Average.ToString("0.00", CultureInfo.InvariantCulture)</td>
+                            </tr>
+                        }
+                        <tr>
+                            <td colspan="2" class="text-end"><b>Average</b></td>
+                            <td class="text-end"><b>@block.Average.ToString("0.00", CultureInfo.InvariantCulture)</b></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        <div class="table-responsive mt-3">
+            <table class="table table-bordered">
+                <tbody>
+                    <tr>
+                        <td class="text-end" style="width:88%"><b>Overall Average</b></td>
+                        <td class="text-end"><b>@Report.OverallAverage.ToString("0.00", CultureInfo.InvariantCulture)</b></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private bool IsLoading = true;
+
+    private List<SemesterLookup> Semesters = new();
+    private int? SelectedSemesterId;
+
+    private ReportModel? Report;
+
+    private bool IsSendingEmail = false;
+    private string? EmailStatusMessage;
+    private bool EmailStatusIsError;
+
+    // Store categories for email lookup
+    private List<SSICategoryDTO> _categories = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        Semesters = (await SemesterRepository.GetLookup()).Where(x => x.SemesterId >= 12).OrderByDescending(s => s.SemesterId).ToList();
+        IsLoading = false;
+    }
+
+    private async Task OnSemesterChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedSemesterId = int.TryParse(e.Value?.ToString(), out var semId) ? semId : null;
+        Report = null;
+        await Task.CompletedTask;
+    }
+
+    private Task Clear()
+    {
+        SelectedSemesterId = null;
+        Report = null;
+        return Task.CompletedTask;
+    }
+
+    private async Task BuildReport()
+    {
+        if (SelectedSemesterId == null)
+        {
+            Report = null;
+            return;
+        }
+
+        IsLoading = true;
+        try
+        {
+            var semesterId = SelectedSemesterId.Value;
+            var semester = await SemesterRepository.Get(semesterId);
+
+            var survey = (await SSISurveyRepository.GetAll()).FirstOrDefault(s => s.SemId == semesterId);
+            if (survey == null)
+            {
+                Report = null;
+                return;
+            }
+
+            _categories = (await SSICategoryRepository.GetAll()).ToList();
+            var supportCategoryIds = _categories.Where(c => c.Support).Select(c => c.Id).ToHashSet();
+
+            var questions = (await SSISurveyQuestionRepository.GetBySurveyId(survey.Id)).ToList();
+            var supportQuestions = questions
+                .Where(q => supportCategoryIds.Contains(q.SSICategoryId))
+                .OrderBy(q => q.SSICategoryId)
+                .ThenBy(q => q.Id)
+                .ToList();
+
+            var supportQuestionIds = supportQuestions.Select(q => q.Id).ToHashSet();
+
+            // Participants list: get students from EnrollmentClass for classes in this semester.
+            // Then resolve studentId from Enrollment and keep only Active enrollments.
+            var allEnrollmentClasses = (await EnrollmentClassRepository.GetAll()).ToList();
+            var classIds = allEnrollmentClasses.Select(x => x.ClassId).Distinct().ToList();
+
+            var semesterClassIds = new HashSet<int>();
+            foreach (var classId in classIds)
+            {
+                var cls = await ClassRepository.Get(classId);
+                if (cls != null && cls.SemesterId == semesterId)
+                {
+                    semesterClassIds.Add(classId);
+                }
+            }
+
+            var semesterEnrollmentIds = allEnrollmentClasses
+                .Where(ec => semesterClassIds.Contains(ec.ClassId))
+                .Select(ec => ec.EnrollmentId)
+                .Distinct()
+                .ToList();
+
+            var enrolledStudentIds = new List<int>();
+            foreach (var enrollmentId in semesterEnrollmentIds)
+            {
+                var enrol = await EnrollmentRepository.Get(enrollmentId);
+                if (enrol == null || enrol.Id <= 0) continue;
+                if (!string.Equals(enrol.Status, "Active", StringComparison.OrdinalIgnoreCase)) continue;
+                if (enrol.StudentId <= 0) continue;
+
+                enrolledStudentIds.Add(enrol.StudentId);
+            }
+
+            enrolledStudentIds = enrolledStudentIds.Distinct().ToList();
+
+            // Pull answers only for these support questions.
+            // Not Applicable (rank 0) DOES count as participation.
+            // Averages currently ignore rank 0 so NA doesn't skew the mean.
+            var allAnswersForAveraging = new List<SSISurveyAnswerDTO>();
+            var participatingStudentIds = new HashSet<int>();
+
+            foreach (var studentId in enrolledStudentIds)
+            {
+                var answers = (await SSISurveyAnswerRepository.GetBySurveyStudent(survey.Id, studentId)).ToList();
+                var supportAnswers = answers.Where(a => (a.ClassId == null || a.ClassId == 0)
+                                                       && supportQuestionIds.Contains(a.SSIQuestionId))
+                                            .ToList();
+
+                // Any submitted support answer (including Rank=0) means the student participated.
+                if (supportAnswers.Any())
+                {
+                    participatingStudentIds.Add(studentId);
+                }
+
+                // For averaging: exclude NA (Rank=0)
+                allAnswersForAveraging.AddRange(supportAnswers.Where(a => a.Rank != 0));
+            }
+
+            var studentCount = participatingStudentIds.Count;
+
+            var blocks = new List<CategoryBlock>();
+            foreach (var grp in supportQuestions.GroupBy(q => q.SSICategoryId))
+            {
+                var catId = grp.Key;
+                var catName = _categories.FirstOrDefault(c => c.Id == catId)?.CategoryName ?? "Category";
+
+                var rows = new List<RowModel>();
+                foreach (var q in grp)
+                {
+                    var qAnswers = allAnswersForAveraging.Where(a => a.SSIQuestionId == q.Id).Select(a => a.Rank).ToList();
+                    var avg = qAnswers.Count == 0 ? 0.0 : qAnswers.Average();
+                    rows.Add(new RowModel(catName, q.Question ?? string.Empty, avg));
+                }
+
+                var blockAvg = rows.Count == 0 ? 0.0 : rows.Where(r => r.Average > 0).DefaultIfEmpty(new RowModel("", "", 0)).Average(r => r.Average);
+                blocks.Add(new CategoryBlock(catName, rows, blockAvg));
+            }
+
+            var nonZero = blocks.SelectMany(b => b.Rows).Where(r => r.Average > 0).ToList();
+            var overallAvg = nonZero.Count == 0 ? 0.0 : nonZero.Average(r => r.Average);
+
+            Report = new ReportModel(
+                semester?.Name ?? semesterId.ToString(CultureInfo.InvariantCulture),
+                studentCount,
+                blocks,
+                overallAvg);
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private sealed record RowModel(string CategoryGroupName, string Question, double Average);
+    private sealed record CategoryBlock(string CategoryName, List<RowModel> Rows, double Average);
+    private sealed record ReportModel(string SemesterName, int StudentCount, List<CategoryBlock> Blocks, double OverallAverage);
+
+    private async Task SendEmailReport()
+    {
+        if (Report == null) return;
+
+        IsSendingEmail = true;
+        EmailStatusMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            var pdfBytes = GenerateReportPdfBytes();
+            var fileName = $"SSI_Support_Average_{Report.SemesterName.Replace(" ", "_")}_{DateTime.UtcNow.AddHours(8):yyyyMMddHHmm}.pdf";
+
+            // Collect unique PIC user IDs from support categories
+            var picUserIds = _categories
+                .Where(c => c.Support && c.CategoryPIC.HasValue && c.CategoryPIC.Value != Guid.Empty)
+                .Select(c => c.CategoryPIC!.Value)
+                .Distinct()
+                .ToList();
+
+            if (!picUserIds.Any())
+            {
+                EmailStatusMessage = "No PIC assigned to any support category. Please configure PIC in SSI Category Setup.";
+                EmailStatusIsError = true;
+                return;
+            }
+
+            var recipientEmails = new List<string>();
+            var ccEmails = new List<string>();
+
+            foreach (var picUserId in picUserIds)
+            {
+                // Get PIC email
+                var picEmail = await UserRepository.GetEmail(picUserId);
+                if (!string.IsNullOrWhiteSpace(picEmail))
+                {
+                    recipientEmails.Add(picEmail);
+                }
+
+                // Get PIC's reporting manager via Staff record
+                var picStaff = await StaffRepository.GetStaffByCurrentUserId(picUserId);
+                if (picStaff != null && picStaff.ManagerId.HasValue && picStaff.ManagerId.Value > 0)
+                {
+                    var manager = await StaffRepository.Get(picStaff.ManagerId.Value);
+                    if (manager != null && manager.UserId != Guid.Empty)
+                    {
+                        var managerEmail = await UserRepository.GetEmail(manager.UserId);
+                        if (!string.IsNullOrWhiteSpace(managerEmail))
+                        {
+                            ccEmails.Add(managerEmail);
+                        }
+                    }
+                }
+            }
+
+            recipientEmails = recipientEmails.Distinct().ToList();
+            ccEmails = ccEmails.Where(cc => !recipientEmails.Contains(cc)).Distinct().ToList();
+
+            if (!recipientEmails.Any())
+            {
+                EmailStatusMessage = "Could not resolve any PIC email addresses.";
+                EmailStatusIsError = true;
+                return;
+            }
+
+            var subject = $"[CMS] SSI Support & Services Average Report - {Report.SemesterName}";
+
+            var overallAvgText = Report.OverallAverage.ToString("0.00", CultureInfo.InvariantCulture);
+            var htmlBody = "<html><body style='font-family: Arial, sans-serif;'>"
+                + "<h3>ViTrox College Support and Services - SSI Average Report</h3>"
+                + $"<p><strong>Semester:</strong> {Report.SemesterName}</p>"
+                + $"<p><strong>Programme Involved:</strong> All ViTrox College students</p>"
+                + $"<p><strong>Number of Student Participate:</strong> {Report.StudentCount}</p>"
+                + $"<p><strong>Overall Average:</strong> {overallAvgText}</p>"
+                + "<br/>"
+                + "<p>Please find the detailed SSI Support & Services Average report attached.</p>"
+                + "<br/>"
+                + "<p>Best Regards,<br/>ViTrox College CMS</p>"
+                + "<hr/>"
+                + "<p style='font-size: 11px; color: gray;'><em>This is an auto-generated email. Please do not reply to this email.</em></p>"
+                + "</body></html>";
+
+            var result = await EmailSender.SendAttendanceLetterPdfAsync(
+                recipientEmails,
+                subject,
+                htmlBody,
+                pdfBytes,
+                fileName,
+                ccEmails.Any() ? ccEmails : null);
+
+            if (result.Success)
+            {
+                var toList = string.Join(", ", recipientEmails);
+                var ccList = ccEmails.Any() ? $" | CC: {string.Join(", ", ccEmails)}" : "";
+                EmailStatusMessage = $"Email sent successfully to: {toList}{ccList}";
+                EmailStatusIsError = false;
+            }
+            else
+            {
+                EmailStatusMessage = $"Failed to send email: {result.ErrorMessage}";
+                if (result.InvalidEmails.Any())
+                {
+                    EmailStatusMessage += $" Invalid emails: {string.Join(", ", result.InvalidEmails)}";
+                }
+                EmailStatusIsError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            EmailStatusMessage = $"Error sending email: {ex.Message}";
+            EmailStatusIsError = true;
+        }
+        finally
+        {
+            IsSendingEmail = false;
+            StateHasChanged();
+        }
+    }
+
+    private byte[] GenerateReportPdfBytes()
+    {
+        using var pdfDocument = new PdfDocument();
+        pdfDocument.PageSettings.Margins.All = 20;
+        pdfDocument.PageSettings.Orientation = PdfPageOrientation.Portrait;
+
+        var page = pdfDocument.Pages.Add();
+        var g = page.Graphics;
+        var pageWidth = page.GetClientSize().Width;
+
+        var titleFont = new PdfStandardFont(PdfFontFamily.Helvetica, 14, PdfFontStyle.Bold);
+        var labelFont = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+        var valueFont = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Regular);
+        var headerCellFont = new PdfStandardFont(PdfFontFamily.Helvetica, 9, PdfFontStyle.Bold);
+        var cellFont = new PdfStandardFont(PdfFontFamily.Helvetica, 9, PdfFontStyle.Regular);
+
+        float y = 0;
+
+        g.DrawString("ViTrox College Support and Services", titleFont, PdfBrushes.Black, new PointF(0, y));
+        y += 24;
+        g.DrawString($"Semester: {Report!.SemesterName}", labelFont, PdfBrushes.Black, new PointF(0, y));
+        y += 16;
+        g.DrawString("Programme Involved: All ViTrox College students", valueFont, PdfBrushes.Black, new PointF(0, y));
+        y += 16;
+        g.DrawString($"Number of Student Participate: {Report.StudentCount}", valueFont, PdfBrushes.Black, new PointF(0, y));
+        y += 24;
+
+        foreach (var block in Report.Blocks)
+        {
+            if (y + 60 > page.GetClientSize().Height)
+            {
+                page = pdfDocument.Pages.Add();
+                g = page.Graphics;
+                y = 0;
+            }
+
+            g.DrawString(block.CategoryName, labelFont, PdfBrushes.Black, new PointF(0, y));
+            y += 18;
+
+            var grid = new PdfGrid();
+            grid.Columns.Add(3);
+            grid.Columns[0].Width = pageWidth * 0.28f;
+            grid.Columns[1].Width = pageWidth * 0.56f;
+            grid.Columns[2].Width = pageWidth * 0.16f;
+
+            var header = grid.Headers.Add(1)[0];
+            header.Cells[0].Value = "Category";
+            header.Cells[1].Value = "Student Evaluation";
+            header.Cells[2].Value = "Average";
+            header.Cells[2].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+            foreach (PdfGridCell cell in header.Cells)
+            {
+                cell.Style.Font = headerCellFont;
+                cell.Style.BackgroundBrush = PdfBrushes.LightGray;
+                cell.Style.CellPadding = new PdfPaddings(3, 3, 2, 2);
+            }
+
+            foreach (var row in block.Rows)
+            {
+                var dataRow = grid.Rows.Add();
+                dataRow.Cells[0].Value = row.CategoryGroupName;
+                dataRow.Cells[0].Style.Font = cellFont;
+                dataRow.Cells[1].Value = row.Question;
+                dataRow.Cells[1].Style.Font = cellFont;
+                dataRow.Cells[2].Value = row.Average.ToString("0.00", CultureInfo.InvariantCulture);
+                dataRow.Cells[2].Style.Font = cellFont;
+                dataRow.Cells[2].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+            }
+
+            var avgRow = grid.Rows.Add();
+            avgRow.Cells[0].ColumnSpan = 2;
+            avgRow.Cells[0].Value = "Average";
+            avgRow.Cells[0].Style.Font = headerCellFont;
+            avgRow.Cells[0].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+            avgRow.Cells[2].Value = block.Average.ToString("0.00", CultureInfo.InvariantCulture);
+            avgRow.Cells[2].Style.Font = headerCellFont;
+            avgRow.Cells[2].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+
+            var layoutFormat = new PdfLayoutFormat { Layout = PdfLayoutType.Paginate };
+            var result = grid.Draw(page, new PointF(0, y), layoutFormat);
+            y = result.Bounds.Bottom + 16;
+
+            if (result.Page != page)
+            {
+                page = result.Page;
+                g = page.Graphics;
+            }
+        }
+
+        if (y + 40 > page.GetClientSize().Height)
+        {
+            page = pdfDocument.Pages.Add();
+            g = page.Graphics;
+            y = 0;
+        }
+
+        var overallGrid = new PdfGrid();
+        overallGrid.Columns.Add(2);
+        overallGrid.Columns[0].Width = pageWidth * 0.84f;
+        overallGrid.Columns[1].Width = pageWidth * 0.16f;
+
+        var overallRow = overallGrid.Rows.Add();
+        overallRow.Cells[0].Value = "Overall Average";
+        overallRow.Cells[0].Style.Font = headerCellFont;
+        overallRow.Cells[0].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+        overallRow.Cells[1].Value = Report.OverallAverage.ToString("0.00", CultureInfo.InvariantCulture);
+        overallRow.Cells[1].Style.Font = headerCellFont;
+        overallRow.Cells[1].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+
+        overallGrid.Draw(page, new PointF(0, y));
+
+        using var ms = new MemoryStream();
+        pdfDocument.Save(ms);
+        ms.Position = 0;
+        return ms.ToArray();
+    }
+
+    private async Task ExportPdf()
+    {
+        if (Report == null) return;
+
+        var pdfBytes = GenerateReportPdfBytes();
+        var fileName = $"SSI_Support_Average_{Report.SemesterName.Replace(" ", "_")}_{DateTime.UtcNow.AddHours(8):yyyyMMddHHmm}.pdf";
+        await JS.SaveAs(fileName, pdfBytes);
+    }
+}

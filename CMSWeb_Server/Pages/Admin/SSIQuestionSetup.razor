@@ -1,0 +1,168 @@
+@page "/admin/ssi-question-setup"
+@using CMS_Models
+@using Microsoft.AspNetCore.Components
+@using Syncfusion.Blazor.Grids
+@inject NavigationManager Navigation
+@inject ISSISurveyQuestionRepository SSISurveyQuestionRepository
+@inject ISSICategoryRepository SSICategoryRepository
+
+<PageTitle>SSI Question Setup</PageTitle>
+
+<h3>SSI Question Setup</h3>
+
+@if (IsLoading)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <EditForm Model="EditSurveyQuestion" OnValidSubmit="SaveSurveyQuestion">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <div class="mb-3">
+            <label>Category</label>
+            <InputSelect @bind-Value="EditSurveyQuestion.SSICategoryId" class="form-control">
+                <option value="0">-- Select Category --</option>
+                @foreach (var cat in Categories)
+                {
+                    <option value="@cat.Id">@cat.CategoryName</option>
+                }
+            </InputSelect>
+        </div>
+
+        <div class="mb-3">
+            <label>Question</label>
+            <InputText @bind-Value="EditSurveyQuestion.Question" class="form-control" />
+        </div>
+        <button class="btn btn-primary" type="submit">@(EditSurveyQuestion.Id > 0 ? "Update Question" : "Add Question")</button>
+        @if (EditSurveyQuestion.Id > 0)
+        {
+            <button class="btn btn-secondary ms-2" type="button" @onclick="ClearEdit">Cancel</button>
+        }
+        <button class="btn btn-outline-secondary ms-2" type="button" @onclick="GoBack">Back</button>
+    </EditForm>
+
+    <hr />
+    <h5>Questions</h5>
+
+    <SfGrid DataSource="SurveyQuestions" TValue="SSISurveyQuestionDTO">
+        <GridColumns>
+            <GridColumn HeaderText="Category" Width="200">
+                <Template>
+                    @{
+                        var row = (SSISurveyQuestionDTO)context;
+                    }
+                    @Categories.FirstOrDefault(c => c.Id == row.SSICategoryId)?.CategoryName
+                </Template>
+            </GridColumn>
+            <GridColumn Field=@nameof(SSISurveyQuestionDTO.Question) HeaderText="Question"></GridColumn>
+            <GridColumn HeaderText="Actions" Width="180">
+                <Template>
+                    <button class="btn btn-sm btn-link" @onclick="@(() => StartEdit((SSISurveyQuestionDTO)context))">Edit</button>
+                    <button class="btn btn-sm btn-link text-danger" @onclick="@(() => TryDeleteSurveyQuestion(((SSISurveyQuestionDTO)context).Id))">Delete</button>
+                </Template>
+            </GridColumn>
+        </GridColumns>
+    </SfGrid>
+}
+
+@code {
+    [Parameter] public int? SurveyId { get; set; }
+
+    private bool IsLoading = true;
+    private List<SSISurveyQuestionDTO> SurveyQuestions = new();
+    private List<SSICategoryDTO> Categories = new();
+    private SSISurveyQuestionDTO EditSurveyQuestion = new() { SSICategoryId = 0 };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+        var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        if (int.TryParse(query.Get("surveyId"), out var sid))
+        {
+            SurveyId = sid;
+        }
+
+        Categories = (await SSICategoryRepository.GetAll()).ToList();
+        await ReloadSurveyQuestions();
+        IsLoading = false;
+    }
+
+    private async Task ReloadSurveyQuestions()
+    {
+        if (!SurveyId.HasValue)
+        {
+            SurveyQuestions = new();
+            return;
+        }
+
+        SurveyQuestions = (await SSISurveyQuestionRepository.GetBySurveyId(SurveyId.Value)).ToList();
+    }
+
+    private async Task SaveSurveyQuestion()
+    {
+        if (!SurveyId.HasValue)
+        {
+            return;
+        }
+
+        if (EditSurveyQuestion.SSICategoryId == 0)
+        {
+            // category is required
+            return;
+        }
+
+        if (EditSurveyQuestion.Id > 0)
+        {
+            await SSISurveyQuestionRepository.Update(new SSISurveyQuestionDTO
+            {
+                Id = EditSurveyQuestion.Id,
+                SSISurveyId = SurveyId.Value,
+                SSICategoryId = EditSurveyQuestion.SSICategoryId,
+                Question = EditSurveyQuestion.Question
+            });
+        }
+        else
+        {
+            await SSISurveyQuestionRepository.Create(new SSISurveyQuestionDTO
+            {
+                SSISurveyId = SurveyId.Value,
+                SSICategoryId = EditSurveyQuestion.SSICategoryId,
+                Question = EditSurveyQuestion.Question
+            });
+        }
+
+        ClearEdit();
+        await ReloadSurveyQuestions();
+        StateHasChanged();
+    }
+
+    private void StartEdit(SSISurveyQuestionDTO q)
+    {
+        EditSurveyQuestion = new SSISurveyQuestionDTO
+        {
+            Id = q.Id,
+            SSISurveyId = q.SSISurveyId,
+            SSICategoryId = q.SSICategoryId,
+            Question = q.Question
+        };
+    }
+
+    private void ClearEdit()
+    {
+        EditSurveyQuestion = new SSISurveyQuestionDTO { SSICategoryId = 0 };
+    }
+
+    private async Task TryDeleteSurveyQuestion(int id)
+    {
+        await SSISurveyQuestionRepository.Delete(id);
+        await ReloadSurveyQuestions();
+        StateHasChanged();
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo("/admin/ssi-survey-setup");
+    }
+}

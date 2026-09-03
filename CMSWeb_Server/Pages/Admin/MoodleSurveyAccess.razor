@@ -1,0 +1,848 @@
+@page "/admin/moodle-survey-access"
+@using System.Globalization
+@using CMS_Models
+@using CMS_Business.Repository.IRepository
+@using CMS_Business.Services
+@using Microsoft.AspNetCore.Components.Authorization
+
+@inject ISemesterRepository SemesterRepository
+@inject ISSISurveyRepository SSISurveyRepository
+@inject ISSISurveyAnswerRepository SSISurveyAnswerRepository
+@inject ISSISurveyQuestionRepository SSISurveyQuestionRepository
+@inject ISSICategoryRepository SSICategoryRepository
+@inject IStudentRepository StudentRepository
+@inject IEnrollmentRepository EnrollmentRepository
+@inject IEnrollmentClassRepository EnrollmentClassRepository
+@inject IClassRepository ClassRepository
+@inject IMoodleService MoodleService
+
+@attribute [Authorize(Roles = "SystemAdmin, CollageAdmin")]
+
+<PageTitle>Moodle Survey Access Control</PageTitle>
+
+<h3>Moodle Survey Access Control</h3>
+<p class="text-muted">Manage Moodle access based on survey submission status.</p>
+
+@if (IsLoading)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <div class="row g-2 align-items-end mb-3">
+        <div class="col-md-5">
+            <label class="form-label">Semester</label>
+            <select class="form-select" value="@(SelectedSemesterId?.ToString() ?? string.Empty)" @onchange="async e => await OnSemesterChanged(e)">
+                <option value="">-- Select Semester --</option>
+                @foreach (var s in Semesters)
+                {
+                    <option value="@s.SemesterId">@s.Name</option>
+                }
+            </select>
+        </div>
+    </div>
+
+    @if (SelectedSemesterId == null)
+    {
+        <div class="alert alert-info">Please select a semester to manage Moodle access.</div>
+    }
+    else if (ActiveSurvey == null)
+    {
+        <div class="alert alert-warning">No survey configured for this semester.</div>
+    }
+    else
+    {
+        <div class="card mb-4">
+            <div class="card-header">
+                <strong>Survey Info</strong>
+            </div>
+            <div class="card-body">
+                <div><b>Semester:</b> @SelectedSemesterName</div>
+                <div><b>Survey:</b> @ActiveSurvey.Title</div>
+                <div><b>Period:</b> @ActiveSurvey.DateStart.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) - @ActiveSurvey.DateEnd.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)</div>
+                <div><b>Total Enrolled Students:</b> @TotalStudents</div>
+                <div><b>Submitted Both Surveys:</b> @SubmittedCount</div>
+                <div class="ms-3 text-muted small">
+                    <div>Support Survey: @SupportSubmittedCount</div>
+                    <div>Academic Survey: @AcademicSubmittedCount</div>
+                </div>
+                <div><b>Not Submitted (Either/Both):</b> @(TotalStudents - SubmittedCount)</div>
+                <div class="mt-2">
+                    <b>Moodle Suspended:</b> 
+                    @if (IsLoadingMoodleStatus)
+                    {
+                        <span class="spinner-border spinner-border-sm ms-2"></span>
+                        <span class="text-muted ms-1">Checking...</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-danger">@SuspendedCount</span>
+                        <span class="text-muted ms-2">/ @TotalStudents</span>
+                        <button class="btn btn-sm btn-outline-secondary ms-2" @onclick="RefreshMoodleStatus" disabled="@IsLoadingMoodleStatus">
+                            <i class="bi bi-arrow-clockwise"></i> Refresh
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header bg-danger text-white">
+                <strong>Step 1: Suspend All (Survey Period Starts)</strong>
+            </div>
+            <div class="card-body">
+                <p>Click this button at the <b>start</b> of the survey period to suspend all enrolled students in Moodle.</p>
+                <p class="text-muted small">Students will not be able to access Moodle until they complete both surveys.</p>
+                <button class="btn btn-danger" @onclick="SuspendAllStudents" disabled="@IsProcessing">
+                    @if (IsProcessing && CurrentAction == "suspend")
+                    {
+                        <span class="spinner-border spinner-border-sm me-2"></span>
+                    }
+                    Suspend All Students (@TotalStudents)
+                </button>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header bg-success text-white">
+                <strong>Step 2: Unsuspend All (Survey Period Ends)</strong>
+            </div>
+            <div class="card-body">
+                <p>Click this button at the <b>end</b> of the survey period to restore Moodle access for all students.</p>
+                <p class="text-muted small">Use this if you want to allow all students back regardless of survey completion.</p>
+                <button class="btn btn-success" @onclick="UnsuspendAllStudents" disabled="@IsProcessing">
+                    @if (IsProcessing && CurrentAction == "unsuspend")
+                    {
+                        <span class="spinner-border spinner-border-sm me-2"></span>
+                    }
+                    Unsuspend All Students (@TotalStudents)
+                </button>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header bg-warning">
+                <strong>Sync: Suspend Only Non-Submitters</strong>
+            </div>
+            <div class="card-body">
+                <p>Suspend students who have <b>not submitted both surveys</b>, and unsuspend those who have completed both.</p>
+                <p class="text-muted small">Use this to sync Moodle access with current survey submission status.</p>
+                <button class="btn btn-warning" @onclick="SyncMoodleAccess" disabled="@IsProcessing">
+                    @if (IsProcessing && CurrentAction == "sync")
+                    {
+                        <span class="spinner-border spinner-border-sm me-2"></span>
+                    }
+                    Sync Moodle Access
+                </button>
+            </div>
+        </div>
+
+        @* Individual Student Selection *@
+        <div class="card mb-4">
+            <div class="card-header bg-primary text-white">
+                <strong>Individual Student Control</strong>
+            </div>
+            <div class="card-body">
+                <p>Select individual students to suspend or unsuspend their Moodle access.</p>
+                
+                <div class="row mb-3">
+                    <div class="col-md-3">
+                        <input type="text" class="form-control" placeholder="Search by name, email, or student number..." 
+                               @bind="SearchTerm" @bind:event="oninput" />
+                    </div>
+                    <div class="col-md-2">
+                        <select class="form-select" @bind="FilterStatus">
+                            <option value="All">All Students</option>
+                            <option value="Submitted">Submitted Both</option>
+                            <option value="NotSubmitted">Not Submitted Both</option>
+                            <option value="SupportOnly">Support Only</option>
+                            <option value="AcademicOnly">Academic Only</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <select class="form-select" @bind="FilterMoodleStatus">
+                            <option value="All">All Moodle Status</option>
+                            <option value="Suspended">Suspended in Moodle</option>
+                            <option value="Active">Active in Moodle</option>
+                        </select>
+                    </div>
+                    <div class="col-md-5 d-flex gap-2">
+                        <button class="btn btn-outline-primary" @onclick="SelectAll" disabled="@IsProcessing">
+                            Select All Visible
+                        </button>
+                        <button class="btn btn-outline-secondary" @onclick="DeselectAll" disabled="@IsProcessing">
+                            Deselect All
+                        </button>
+                        <button class="btn btn-danger" @onclick="SuspendSelected" disabled="@(IsProcessing || !SelectedStudentIds.Any())">
+                            @if (IsProcessing && CurrentAction == "suspend-selected")
+                            {
+                                <span class="spinner-border spinner-border-sm me-2"></span>
+                            }
+                            Suspend (@SelectedStudentIds.Count)
+                        </button>
+                        <button class="btn btn-success" @onclick="UnsuspendSelected" disabled="@(IsProcessing || !SelectedStudentIds.Any())">
+                            @if (IsProcessing && CurrentAction == "unsuspend-selected")
+                            {
+                                <span class="spinner-border spinner-border-sm me-2"></span>
+                            }
+                            Unsuspend (@SelectedStudentIds.Count)
+                        </button>
+                    </div>
+                </div>
+
+                <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
+                    <table class="table table-striped table-bordered table-hover align-middle">
+                        <thead class="table-light sticky-top">
+                            <tr>
+                                <th style="width: 50px;">
+                                    <input type="checkbox" @onchange="ToggleSelectAllVisible" 
+                                           checked="@AreAllVisibleSelected" />
+                                </th>
+                                <th style="width: 80px;">#</th>
+                                <th>Student Name</th>
+                                <th style="width: 120px;">Student ID</th>
+                                <th>Email</th>
+                                <th style="width: 180px;">Survey Status</th>
+                                <th style="width: 130px;">Moodle Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @{ var index = 0; }
+                            @foreach (var student in FilteredStudents)
+                            {
+                                index++;
+                                var isSubmittedBoth = SubmittedStudentIds.Contains(student.StudentId);
+                                var isSubmittedSupport = SupportSubmittedStudentIds.Contains(student.StudentId);
+                                var isSubmittedAcademic = AcademicSubmittedStudentIds.Contains(student.StudentId);
+                                var isSuspended = SuspendedStudentIds.Contains(student.StudentId);
+                                <tr class="@(SelectedStudentIds.Contains(student.StudentId) ? "table-primary" : "")">
+                                    <td>
+                                        <input type="checkbox" 
+                                               checked="@SelectedStudentIds.Contains(student.StudentId)"
+                                               @onchange="e => ToggleStudentSelection(student.StudentId, e)" />
+                                    </td>
+                                    <td>@index</td>
+                                    <td>@student.Name</td>
+                                    <td>@student.StudentNumber</td>
+                                    <td>@student.Email</td>
+                                    <td>
+                                        @if (isSubmittedBoth)
+                                        {
+                                            <span class="badge bg-success">Both Submitted</span>
+                                        }
+                                        else
+                                        {
+                                            <div class="d-flex flex-column gap-1">
+                                                @if (isSubmittedSupport)
+                                                {
+                                                    <span class="badge bg-info">Support ?</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-warning text-dark">Support ?</span>
+                                                }
+                                                @if (isSubmittedAcademic)
+                                                {
+                                                    <span class="badge bg-info">Academic ?</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-warning text-dark">Academic ?</span>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (IsLoadingMoodleStatus)
+                                        {
+                                            <span class="spinner-border spinner-border-sm"></span>
+                                        }
+                                        else if (isSuspended)
+                                        {
+                                            <span class="badge bg-danger">Suspended</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-success">Active</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                
+                @if (!FilteredStudents.Any())
+                {
+                    <div class="alert alert-info mt-2">No students match the current filter.</div>
+                }
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(ResultMessage))
+        {
+            <div class="alert @(IsError ? "alert-danger" : "alert-success") mt-3">
+                @ResultMessage
+            </div>
+        }
+
+        @if (ProcessingLog.Any())
+        {
+            <div class="card mt-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <strong>Processing Log</strong>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="ClearLog">Clear Log</button>
+                </div>
+                <div class="card-body" style="max-height: 300px; overflow-y: auto;">
+                    <ul class="list-unstyled mb-0">
+                        @foreach (var log in ProcessingLog)
+                        {
+                            <li class="@(log.StartsWith("?") ? "text-success" : log.StartsWith("?") ? "text-danger" : "")">@log</li>
+                        }
+                    </ul>
+                </div>
+            </div>
+        }
+    }
+}
+
+@code {
+    private bool IsLoading = true;
+    private bool IsProcessing = false;
+    private bool IsLoadingMoodleStatus = false;
+    private string CurrentAction = string.Empty;
+    private string ResultMessage = string.Empty;
+    private bool IsError = false;
+
+    private List<SemesterLookup> Semesters = new();
+    private int? SelectedSemesterId;
+    private string SelectedSemesterName = string.Empty;
+
+    private SSISurveyDTO? ActiveSurvey;
+
+    private int TotalStudents;
+    private int SubmittedCount;
+    private int SupportSubmittedCount;
+    private int AcademicSubmittedCount;
+    private int SuspendedCount;
+
+    private List<StudentInfo> EnrolledStudents = new();
+    private HashSet<int> SubmittedStudentIds = new(); // Students who submitted BOTH surveys
+    private HashSet<int> SupportSubmittedStudentIds = new(); // Students who submitted support survey
+    private HashSet<int> AcademicSubmittedStudentIds = new(); // Students who submitted academic survey
+    private HashSet<int> SelectedStudentIds = new();
+    private HashSet<int> SuspendedStudentIds = new();
+
+    // Semester class IDs for non-support survey validation
+    private HashSet<int> SemesterClassIds = new();
+
+    private List<string> ProcessingLog = new();
+
+    // Filter and search
+    private string SearchTerm = string.Empty;
+    private string FilterStatus = "All";
+    private string FilterMoodleStatus = "All";
+
+    private IEnumerable<StudentInfo> FilteredStudents
+    {
+        get
+        {
+            var filtered = EnrolledStudents.AsEnumerable();
+
+            // Apply search filter
+            if (!string.IsNullOrWhiteSpace(SearchTerm))
+            {
+                var term = SearchTerm.ToLower();
+                filtered = filtered.Where(s =>
+                    s.Name.ToLower().Contains(term) ||
+                    s.Email.ToLower().Contains(term) ||
+                    s.StudentNumber.ToLower().Contains(term));
+            }
+
+            // Apply survey status filter
+            if (FilterStatus == "Submitted")
+            {
+                filtered = filtered.Where(s => SubmittedStudentIds.Contains(s.StudentId));
+            }
+            else if (FilterStatus == "NotSubmitted")
+            {
+                filtered = filtered.Where(s => !SubmittedStudentIds.Contains(s.StudentId));
+            }
+            else if (FilterStatus == "SupportOnly")
+            {
+                filtered = filtered.Where(s => SupportSubmittedStudentIds.Contains(s.StudentId) && !AcademicSubmittedStudentIds.Contains(s.StudentId));
+            }
+            else if (FilterStatus == "AcademicOnly")
+            {
+                filtered = filtered.Where(s => !SupportSubmittedStudentIds.Contains(s.StudentId) && AcademicSubmittedStudentIds.Contains(s.StudentId));
+            }
+
+            // Apply Moodle status filter
+            if (FilterMoodleStatus == "Suspended")
+            {
+                filtered = filtered.Where(s => SuspendedStudentIds.Contains(s.StudentId));
+            }
+            else if (FilterMoodleStatus == "Active")
+            {
+                filtered = filtered.Where(s => !SuspendedStudentIds.Contains(s.StudentId));
+            }
+
+            return filtered.OrderBy(s => s.Name);
+        }
+    }
+
+    private bool AreAllVisibleSelected => FilteredStudents.Any() && FilteredStudents.All(s => SelectedStudentIds.Contains(s.StudentId));
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        Semesters = (await SemesterRepository.GetLookup()).Where(x => x.SemesterId >= 12).OrderByDescending(s => s.SemesterId).ToList();
+        IsLoading = false;
+    }
+
+    private async Task OnSemesterChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedSemesterId = int.TryParse(e.Value?.ToString(), out var semId) ? semId : null;
+        ActiveSurvey = null;
+        TotalStudents = 0;
+        SubmittedCount = 0;
+        SupportSubmittedCount = 0;
+        AcademicSubmittedCount = 0;
+        SuspendedCount = 0;
+        EnrolledStudents.Clear();
+        SubmittedStudentIds.Clear();
+        SupportSubmittedStudentIds.Clear();
+        AcademicSubmittedStudentIds.Clear();
+        SelectedStudentIds.Clear();
+        SuspendedStudentIds.Clear();
+        SemesterClassIds.Clear();
+        ResultMessage = string.Empty;
+        ProcessingLog.Clear();
+        SearchTerm = string.Empty;
+        FilterStatus = "All";
+        FilterMoodleStatus = "All";
+
+        if (SelectedSemesterId == null) return;
+
+        IsLoading = true;
+        try
+        {
+            var sem = await SemesterRepository.Get(SelectedSemesterId.Value);
+            SelectedSemesterName = sem?.Name ?? SelectedSemesterId.Value.ToString(CultureInfo.InvariantCulture);
+
+            ActiveSurvey = (await SSISurveyRepository.GetAll()).FirstOrDefault(s => s.SemId == SelectedSemesterId.Value);
+            if (ActiveSurvey == null) return;
+
+            await LoadEnrolledStudents();
+            await LoadSubmittedStudents();
+            
+            // Load Moodle status after other data is loaded
+            IsLoading = false;
+            StateHasChanged();
+            await LoadMoodleStatus();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task LoadEnrolledStudents()
+    {
+        if (SelectedSemesterId == null) return;
+
+        var allEnrollmentClasses = (await EnrollmentClassRepository.GetAll()).ToList();
+        var classIds = allEnrollmentClasses.Select(x => x.ClassId).Distinct().ToList();
+
+        SemesterClassIds.Clear();
+        foreach (var classId in classIds)
+        {
+            var cls = await ClassRepository.Get(classId);
+            if (cls != null && cls.SemesterId == SelectedSemesterId.Value)
+            {
+                SemesterClassIds.Add(classId);
+            }
+        }
+
+        var semesterEnrollmentIds = allEnrollmentClasses
+            .Where(e => SemesterClassIds.Contains(e.ClassId))
+            .Select(e => e.EnrollmentId)
+            .Distinct()
+            .ToList();
+
+        // Build a map of student to their enrolled class IDs for this semester
+        var studentEnrolledClassIds = new Dictionary<int, HashSet<int>>();
+        foreach (var ec in allEnrollmentClasses.Where(e => SemesterClassIds.Contains(e.ClassId)))
+        {
+            var enrol = await EnrollmentRepository.Get(ec.EnrollmentId);
+            if (enrol == null || enrol.Id <= 0) continue;
+            if (!string.Equals(enrol.Status, "Active", StringComparison.OrdinalIgnoreCase)) continue;
+            if (enrol.StudentId <= 0) continue;
+
+            if (!studentEnrolledClassIds.ContainsKey(enrol.StudentId))
+            {
+                studentEnrolledClassIds[enrol.StudentId] = new HashSet<int>();
+            }
+            studentEnrolledClassIds[enrol.StudentId].Add(ec.ClassId);
+        }
+
+        var enrolled = new Dictionary<int, StudentInfo>();
+        foreach (var enrollmentId in semesterEnrollmentIds)
+        {
+            var enrol = await EnrollmentRepository.Get(enrollmentId);
+            if (enrol == null || enrol.Id <= 0) continue;
+            if (!string.Equals(enrol.Status, "Active", StringComparison.OrdinalIgnoreCase)) continue;
+
+            if (enrol.StudentId > 0 && !enrolled.ContainsKey(enrol.StudentId))
+            {
+                var student = await StudentRepository.Get(enrol.StudentId);
+                if (student != null && student.Id > 0 && !string.IsNullOrEmpty(student.VitroxEmail))
+                {
+                    enrolled[enrol.StudentId] = new StudentInfo
+                    {
+                        StudentId = student.Id,
+                        StudentNumber = enrol.StudentNumber ?? string.Empty,
+                        Name = student.FormalName ?? string.Empty,
+                        Email = student.VitroxEmail,
+                        EnrolledClassIds = studentEnrolledClassIds.ContainsKey(student.Id) 
+                            ? studentEnrolledClassIds[student.Id] 
+                            : new HashSet<int>()
+                    };
+                }
+            }
+        }
+
+        EnrolledStudents = enrolled.Values.ToList();
+        TotalStudents = EnrolledStudents.Count;
+    }
+
+    private async Task LoadSubmittedStudents()
+    {
+        if (ActiveSurvey == null) return;
+
+        var categories = (await SSICategoryRepository.GetAll()).ToList();
+        var supportCategoryIds = categories.Where(c => c.Support).Select(c => c.Id).ToHashSet();
+        var nonSupportCategoryIds = categories.Where(c => !c.Support).Select(c => c.Id).ToHashSet();
+        
+        var questions = (await SSISurveyQuestionRepository.GetBySurveyId(ActiveSurvey.Id)).ToList();
+        var supportQuestionIds = questions
+            .Where(q => supportCategoryIds.Contains(q.SSICategoryId))
+            .Select(q => q.Id)
+            .ToHashSet();
+        var nonSupportQuestionIds = questions
+            .Where(q => nonSupportCategoryIds.Contains(q.SSICategoryId))
+            .Select(q => q.Id)
+            .ToHashSet();
+
+        SubmittedStudentIds.Clear();
+        SupportSubmittedStudentIds.Clear();
+        AcademicSubmittedStudentIds.Clear();
+
+        foreach (var student in EnrolledStudents)
+        {
+            var answers = (await SSISurveyAnswerRepository.GetBySurveyStudent(ActiveSurvey.Id, student.StudentId)).ToList();
+            
+            // Check support survey submission (ClassId == null or ClassId == 0)
+            var hasSubmittedSupport = answers.Any(a => 
+                (a.ClassId == null || a.ClassId == 0) && 
+                supportQuestionIds.Contains(a.SSIQuestionId));
+            
+            // Check academic/non-support survey submission (ClassId matches student's enrolled classes)
+            var hasSubmittedAcademic = answers.Any(a => 
+                a.ClassId != null && 
+                a.ClassId > 0 && 
+                student.EnrolledClassIds.Contains(a.ClassId.Value) && 
+                nonSupportQuestionIds.Contains(a.SSIQuestionId));
+
+            if (hasSubmittedSupport)
+            {
+                SupportSubmittedStudentIds.Add(student.StudentId);
+            }
+
+            if (hasSubmittedAcademic)
+            {
+                AcademicSubmittedStudentIds.Add(student.StudentId);
+            }
+
+            // Student must submit BOTH surveys to be considered fully submitted
+            if (hasSubmittedSupport && hasSubmittedAcademic)
+            {
+                SubmittedStudentIds.Add(student.StudentId);
+            }
+        }
+
+        SubmittedCount = SubmittedStudentIds.Count;
+        SupportSubmittedCount = SupportSubmittedStudentIds.Count;
+        AcademicSubmittedCount = AcademicSubmittedStudentIds.Count;
+    }
+
+    private async Task LoadMoodleStatus()
+    {
+        IsLoadingMoodleStatus = true;
+        SuspendedStudentIds.Clear();
+        SuspendedCount = 0;
+        StateHasChanged();
+
+        try
+        {
+            foreach (var student in EnrolledStudents)
+            {
+                var moodleUser = await MoodleService.GetUserByEmailAsync(student.Email);
+                if (moodleUser != null && moodleUser.Suspended)
+                {
+                    SuspendedStudentIds.Add(student.StudentId);
+                }
+                
+                // Update UI periodically to show progress
+                if (EnrolledStudents.IndexOf(student) % 10 == 0)
+                {
+                    SuspendedCount = SuspendedStudentIds.Count;
+                    StateHasChanged();
+                    await Task.Delay(10);
+                }
+            }
+            
+            SuspendedCount = SuspendedStudentIds.Count;
+        }
+        catch (Exception ex)
+        {
+            ProcessingLog.Add($"Error loading Moodle status: {ex.Message}");
+        }
+        finally
+        {
+            IsLoadingMoodleStatus = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RefreshMoodleStatus()
+    {
+        await LoadMoodleStatus();
+    }
+
+    private void ToggleStudentSelection(int studentId, Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        var isChecked = (bool)(e.Value ?? false);
+        if (isChecked)
+        {
+            SelectedStudentIds.Add(studentId);
+        }
+        else
+        {
+            SelectedStudentIds.Remove(studentId);
+        }
+    }
+
+    private void ToggleSelectAllVisible(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        var isChecked = (bool)(e.Value ?? false);
+        if (isChecked)
+        {
+            foreach (var student in FilteredStudents)
+            {
+                SelectedStudentIds.Add(student.StudentId);
+            }
+        }
+        else
+        {
+            foreach (var student in FilteredStudents)
+            {
+                SelectedStudentIds.Remove(student.StudentId);
+            }
+        }
+    }
+
+    private void SelectAll()
+    {
+        foreach (var student in FilteredStudents)
+        {
+            SelectedStudentIds.Add(student.StudentId);
+        }
+    }
+
+    private void DeselectAll()
+    {
+        SelectedStudentIds.Clear();
+    }
+
+    private void ClearLog()
+    {
+        ProcessingLog.Clear();
+    }
+
+    private async Task SuspendAllStudents()
+    {
+        await ProcessStudents("suspend", suspend: true, all: true);
+    }
+
+    private async Task UnsuspendAllStudents()
+    {
+        await ProcessStudents("unsuspend", suspend: false, all: true);
+    }
+
+    private async Task SyncMoodleAccess()
+    {
+        await ProcessStudents("sync", suspend: false, all: false);
+    }
+
+    private async Task SuspendSelected()
+    {
+        await ProcessSelectedStudents("suspend-selected", suspend: true);
+    }
+
+    private async Task UnsuspendSelected()
+    {
+        await ProcessSelectedStudents("unsuspend-selected", suspend: false);
+    }
+
+    private async Task ProcessSelectedStudents(string action, bool suspend)
+    {
+        if (!SelectedStudentIds.Any()) return;
+
+        IsProcessing = true;
+        CurrentAction = action;
+        ResultMessage = string.Empty;
+        IsError = false;
+        ProcessingLog.Clear();
+        StateHasChanged();
+
+        int successCount = 0;
+        int failCount = 0;
+
+        try
+        {
+            var studentsToProcess = EnrolledStudents.Where(s => SelectedStudentIds.Contains(s.StudentId)).ToList();
+
+            foreach (var student in studentsToProcess)
+            {
+                bool success;
+                if (suspend)
+                {
+                    success = await MoodleService.SuspendUserAsync(student.Email);
+                    ProcessingLog.Add(success
+                        ? $"? Suspended: {student.Name} ({student.Email})"
+                        : $"? Failed to suspend: {student.Name} ({student.Email})");
+                    
+                    // Update local tracking
+                    if (success) SuspendedStudentIds.Add(student.StudentId);
+                }
+                else
+                {
+                    success = await MoodleService.UnsuspendUserAsync(student.Email);
+                    ProcessingLog.Add(success
+                        ? $"? Unsuspended: {student.Name} ({student.Email})"
+                        : $"? Failed to unsuspend: {student.Name} ({student.Email})");
+                    
+                    // Update local tracking
+                    if (success) SuspendedStudentIds.Remove(student.StudentId);
+                }
+
+                if (success) successCount++;
+                else failCount++;
+
+                StateHasChanged();
+                await Task.Delay(100);
+            }
+
+            SuspendedCount = SuspendedStudentIds.Count;
+            ResultMessage = $"Completed: {successCount} successful, {failCount} failed.";
+            IsError = failCount > 0;
+            
+            // Clear selection after processing
+            SelectedStudentIds.Clear();
+        }
+        catch (Exception ex)
+        {
+            ResultMessage = $"Error: {ex.Message}";
+            IsError = true;
+        }
+        finally
+        {
+            IsProcessing = false;
+            CurrentAction = string.Empty;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ProcessStudents(string action, bool suspend, bool all)
+    {
+        IsProcessing = true;
+        CurrentAction = action;
+        ResultMessage = string.Empty;
+        IsError = false;
+        ProcessingLog.Clear();
+        StateHasChanged();
+
+        int successCount = 0;
+        int failCount = 0;
+
+        try
+        {
+            foreach (var student in EnrolledStudents)
+            {
+                bool shouldSuspend;
+                if (all)
+                {
+                    shouldSuspend = suspend;
+                }
+                else
+                {
+                    // Sync mode: suspend if not submitted BOTH surveys, unsuspend if submitted BOTH
+                    shouldSuspend = !SubmittedStudentIds.Contains(student.StudentId);
+                }
+
+                bool success;
+                if (shouldSuspend)
+                {
+                    success = await MoodleService.SuspendUserAsync(student.Email);
+                    ProcessingLog.Add(success
+                        ? $"? Suspended: {student.Name} ({student.Email})"
+                        : $"? Failed to suspend: {student.Name} ({student.Email})");
+                    
+                    // Update local tracking
+                    if (success) SuspendedStudentIds.Add(student.StudentId);
+                }
+                else
+                {
+                    success = await MoodleService.UnsuspendUserAsync(student.Email);
+                    ProcessingLog.Add(success
+                        ? $"? Unsuspended: {student.Name} ({student.Email})"
+                        : $"? Failed to unsuspend: {student.Name} ({student.Email})");
+                    
+                    // Update local tracking
+                    if (success) SuspendedStudentIds.Remove(student.StudentId);
+                }
+
+                if (success) successCount++;
+                else failCount++;
+
+                StateHasChanged();
+                await Task.Delay(100); // Small delay to avoid overwhelming Moodle API
+            }
+
+            SuspendedCount = SuspendedStudentIds.Count;
+            ResultMessage = $"Completed: {successCount} successful, {failCount} failed.";
+            IsError = failCount > 0;
+        }
+        catch (Exception ex)
+        {
+            ResultMessage = $"Error: {ex.Message}";
+            IsError = true;
+        }
+        finally
+        {
+            IsProcessing = false;
+            CurrentAction = string.Empty;
+            StateHasChanged();
+        }
+    }
+
+    private class StudentInfo
+    {
+        public int StudentId { get; set; }
+        public string StudentNumber { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public HashSet<int> EnrolledClassIds { get; set; } = new();
+    }
+}

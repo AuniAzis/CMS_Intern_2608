@@ -1,0 +1,346 @@
+﻿@page "/systemadmin/users"
+
+@inject IUserRepository _userRepository
+
+@inject NavigationManager _navigationManager
+@using System.Linq
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> _userManager
+@inject RoleManager<IdentityRole> _roleManager
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin")]
+
+
+<h3>User List</h3>
+
+ @if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+<div style="max-width:1100px">
+
+    <SfGrid @ref="SfMainGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+        DataSource="gridData" Toolbar="@toolbar">
+
+        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true">
+            <HeaderTemplate>
+                <span>@(GetDialogHeaderText(context as UserRoleDTO))</span>
+            </HeaderTemplate>
+            <FooterTemplate>
+                <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                <SfButton OnClick="@Cancel">Cancel</SfButton>
+            </FooterTemplate>
+        </GridEditSettings>
+
+        <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                CommandClicked="OnCommandClicked"
+                OnToolbarClick="ToolbarBtnClickHandler"
+                OnActionBegin="ActionBeginHandler"
+                OnActionComplete="ActionCompleteHandler"
+                RowSelected="RowSelectHandler"
+                TValue="UserRoleDTO">
+        </GridEvents>
+
+        <GridColumns>
+            <GridColumn IsPrimaryKey="true" Visible="false" AllowAdding="false" Field=@nameof(UserRoleDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+            <GridForeignColumn HeaderText="User*" TValue="UserLookup" 
+                Field="@nameof(UserRoleDTO.UserId)"
+                ForeignDataSource="userLookupData" ForeignKeyValue="Email" Width="200px">
+                <EditTemplate>
+                    <SfDropDownList @bind-value="@((context as UserRoleDTO).UserId)"
+                                ID="UserId" AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                DataSource="userLookupData" TItem="UserLookup"
+                                TValue="Guid">
+                        <DropDownListFieldSettings Text="Email" Value="UserId">
+                        </DropDownListFieldSettings>
+                    </SfDropDownList>
+                </EditTemplate>
+            </GridForeignColumn>
+
+
+
+
+            <GridColumn HeaderText="Quick Actions" Width="110">
+                <GridCommandColumns>
+@*                    <GridCommandColumn Type="CommandButtonType.Edit"
+                                    ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-edit",
+                                                CssClass ="e-flat"
+                                            })">
+
+                    </GridCommandColumn>*@
+                    <GridCommandColumn Type="CommandButtonType.Delete"
+                                    ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-delete",
+                                                CssClass ="e-flat"
+                                            })">
+
+                    </GridCommandColumn>
+                    <GridCommandColumn Type="CommandButtonType.Save"
+                                    ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-update",
+                                                CssClass ="e-flat"
+                                            })">
+
+                    </GridCommandColumn>
+                    <GridCommandColumn Type="CommandButtonType.Cancel"
+                                    ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-cancel-icon",
+                                                CssClass ="e-flat"
+                                            })">
+
+                    </GridCommandColumn>
+                </GridCommandColumns>
+            </GridColumn>
+
+        </GridColumns>
+        <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+    </SfGrid>
+</div
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a user @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+}
+
+@code {
+    public bool IsLoading { get; set; } = true;
+
+    //public int? crmLeadId;
+
+    private SfGrid<UserRoleDTO>? SfMainGrid { get; set; }
+
+    private IEnumerable<UserRoleDTO> gridData { get; set; }
+
+    private IEnumerable<UserLookup> userLookupData { get; set; }
+
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> { 
+        "Add", // "Update", "Cancel", 
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading=true;
+        VisibleProp = true;
+        StateHasChanged();
+
+        await GetCurrentUser();
+
+        // Load lookup data for users and roles (for dropdownlist)
+        userLookupData = _userRepository.GetAllUsers();
+
+        await LoadRecord();
+
+        VisibleProp = false;
+        IsLoading=false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        // load main grid data
+        gridData = await _userRepository.GetAllUserRoleDTO();
+
+        //SfMainGrid?.Refresh();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("useradmin/create");
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<UserRoleDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedDTO = args.Data;
+
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.ToString() == "Add") // set default values when user add a new record.
+        {
+
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if(args.Action == "Add")
+            {
+                //await _userRepository.Create(args.Data.UserId, args.Data.RoleId);
+                await _userRepository.CreateWithDapper(args.Data);
+                await _jsRuntime.ToastrSuccess("Added new role.");
+            }
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<UserRoleDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) 
+            || args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Refresh))
+        {
+            await LoadRecord();
+        } 
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfMainGrid.ExportToExcelAsync();
+
+        }
+        else if(args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfMainGrid.ExportToPdfAsync();
+        }
+        //else if(args.Item.Id == "XmlExport")
+        //{
+        //    Console.Write("Export to Xml functionality");
+        //}
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<UserRoleDTO> args)
+    {
+        if(args.CommandColumn.ButtonOption.Content == "O1")
+        {
+            Console.Write("Custom Operation 1");
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private string GetDialogHeaderText(UserRoleDTO obj)
+    {
+        if(obj.UserId == null)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Role";
+        }
+        else
+        {
+            return "";
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfMainGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfMainGrid.EndEditAsync();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<UserRoleDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach(UserRoleDTO obj in addedRecords)
+        {
+            await _userRepository.Create(obj.UserId, obj.RoleId);
+        }
+        //foreach(UserRoleDTO obj in updatedRecords)
+        //{
+        //    // await _userRepository.Update(obj);
+        //}
+        //foreach(UserRoleDTO obj in deletedRecords)
+        //{
+        //    await _userRepository.Delete(obj.UserId, obj.RoleName);
+        //}
+
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+
+    //public int? selectedRowId;
+    private UserRoleDTO selectedDTO = new UserRoleDTO();
+
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<UserRoleDTO> Args)
+    {
+        selectedDTO = Args.Data;
+    }
+
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        //await _userRepository.Delete(selectedUserId, selectedRoleName);   // delete from appropriate repository
+        await _userRepository.Delete(selectedDTO.UserId, selectedDTO.RoleName);   // delete from appropriate repository
+        await _jsRuntime.ToastrSuccess("Deleted role '" + selectedDTO.RoleName + "' for '" + selectedDTO.UserEmail + "'");
+        await confirmDeleteDialog.HideAsync();
+        await LoadRecord();                              // reload data for the SfGrid
+        enableDeleteConfirmation = true;
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+
+    //private List<UserLookup> UserLookupData = new List<UserLookup>();
+    //private List<UserRoleLookup> RoleLookupData = new List<UserRoleLookup>();
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await _userManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+    #endregion USER MANAGEMENT
+
+}

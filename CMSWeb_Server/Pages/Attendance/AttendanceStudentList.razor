@@ -1,0 +1,137 @@
+﻿@page "/attendstudent/{id:int}/{classid:int}"
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject IStudentRepository _studentRepository
+@inject IClassRepository _classRepository
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+
+<h3>Attendance list</h3>
+
+<div style="max-width:1100px">
+    <div class="row">
+        <h5>Student Name: @Student.FormalName</h5>
+    </div>
+    <div class="row">
+        <h5>Class: @Class.Name</h5>
+    </div>
+    <br/>
+    @if(IsLoading)
+    {
+        <div>
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else
+    {
+        <div>
+            <h5>Class List</h5>
+            <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="attendancestudentdata" Toolbar="@toolbar">
+                <GridColumns>
+                    <GridColumn IsPrimaryKey="true" AllowAdding="false" Visible="true" Field=@nameof(AttendanceStudentDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                    <GridColumn HeaderText="Class Type" Field=@nameof(AttendanceStudentDTO.ClassType)></GridColumn>
+                    <GridColumn HeaderText="Date" Field=@nameof(AttendanceStudentDTO.AttendanceDate) Format="dd/MM/yyyy"></GridColumn>
+                    <GridColumn HeaderText="Time Start" Field=@nameof(AttendanceStudentDTO.TimeStart) Format="hh:mm tt"></GridColumn>
+                    <GridColumn HeaderText="Time End" Field=@nameof(AttendanceStudentDTO.TimeEnd) Format="hh:mm tt"></GridColumn>
+                    <GridColumn HeaderText="Status" Field=@nameof(AttendanceStudentDTO.Status)></GridColumn>
+                    <GridColumn HeaderText="Absent Form" Width="140" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                        <Template>
+                            @{ var row = context as AttendanceStudentDTO; }
+                            @* Old behavior: only allow past/today sessions *@
+                            @* @if (row != null && row.AttendanceDate.Date <= currentDate && (string.IsNullOrWhiteSpace(row.Status) || row.Status == "Absent")) *@
+
+                            @* New behavior: allow applying leave for today/future sessions *@
+                           @*  @if (row != null && row.AttendanceDate.Date > currentDate && (row.Status == null))
+                            {
+                                <button class="btn btn-sm btn-outline-danger" title="Apply leave" @onclick="() => NavigateToAbsentForm(row.Id)">Apply Leave</button>
+                            } *@
+                            @if (row != null && row.AttendanceDate.Date < currentDate && (row.Status == "Absent") && IsCurrentStudent(row.StudentId))
+                            {
+                                <button class="btn btn-sm btn-outline-danger" title="Submit absent reason" @onclick="() => NavigateToAbsentForm(row.Id)">Submit Reason</button>
+                            }
+                            @if (row.Status == "Present")
+                            {
+                                <span class="text-muted" style="font-size:12px;"></span>
+                            }
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+            </SfGrid>
+        </div>
+        <br />
+        <NavLink onclick="history.back()" class="btn btn-secondary">Back</NavLink>
+    }
+
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; } //studentID
+    [Parameter]
+    public int ClassId { get; set; }
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    public IEnumerable<AttendanceStudentDTO> attendancestudentdata = new List<AttendanceStudentDTO>();
+
+    private SfGrid<AttendanceStudentDTO> SfTableGrid { get; set; }
+    private StudentDTO Student = new StudentDTO();
+    private ClassDTO Class = new ClassDTO();
+
+    public bool IsLoading { get; set; }
+    private DateTime currentDate = DateTime.UtcNow.AddHours(8).Date;
+
+    private int currentStudentId = 0;
+
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await InitializeCurrentStudent();
+        Student = await _studentRepository.Get(Id);
+        Class = await _classRepository.Get(ClassId);
+        await LoadRecord();
+        IsLoading = false;
+    }
+
+    private async Task InitializeCurrentStudent()
+    {
+        try
+        {
+            var authState = await AuthenticationState;
+            var principal = authState.User;
+            var currentUser = await UserManager.GetUserAsync(principal);
+            if (currentUser != null && !string.IsNullOrWhiteSpace(currentUser.Email))
+            {
+                // Try to find student by their VitroxEmail (login email)
+                var studentByEmail = await _studentRepository.GetByStudentVitroxEmail(currentUser.Email);
+                if (studentByEmail != null && studentByEmail.Id != 0)
+                {
+                    currentStudentId = studentByEmail.Id;
+                }
+            }
+        }
+        catch
+        {
+            // If we can't determine the current student, leave currentStudentId as 0
+        }
+    }
+
+    private bool IsCurrentStudent(int studentId)
+    {
+        return currentStudentId > 0 && currentStudentId == studentId;
+    }
+
+    private async Task LoadRecord()
+    {
+        attendancestudentdata = await _attendanceStudentRepository.GetAllByStudentClassId(Id, ClassId);
+    }
+
+    private void NavigateToAbsentForm(int attendanceId) => _navigationManager.NavigateTo($"/absentform/{attendanceId}");
+}

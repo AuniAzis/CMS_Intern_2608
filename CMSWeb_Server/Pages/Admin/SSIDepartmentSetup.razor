@@ -1,0 +1,259 @@
+@page "/admin/ssi-department-setup"
+@using CMS_Models
+@using Microsoft.AspNetCore.Components
+@using Syncfusion.Blazor.Grids
+@using Syncfusion.Blazor.Popups
+@using Syncfusion.Blazor.DropDowns
+@inject ISSICategoryRepository SSICategoryRepository
+@inject ISSISurveyQuestionRepository SSISurveyQuestionRepository
+@inject IStaffRepository StaffRepository
+
+@attribute [Authorize(Roles = "SystemAdmin, CollageAdmin")]
+
+<PageTitle>SSI Category Setup</PageTitle>
+
+<h3>SSI Category Setup</h3>
+
+@if (IsLoading)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <EditForm Model="EditCategory" OnValidSubmit="SaveCategory">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+        <div class="mb-3">
+            <label>Department Name</label>
+            <InputText @bind-Value="EditCategory.CategoryName" class="form-control" />
+        </div>
+        <div class="mb-3">
+            <label>Department Code</label>
+            <InputText @bind-Value="EditCategory.CategoryCode" class="form-control" />
+        </div>
+
+        <div class="mb-3 form-check">
+            <InputCheckbox @bind-Value="EditCategory.Support" class="form-check-input" @onchange="OnSupportChanged" />
+            <label class="form-check-label">Support</label>
+        </div>
+
+        @if (EditCategory.Support)
+        {
+            <div class="mb-3 form-check">
+                <InputCheckbox @bind-Value="EditCategory.Applicable" class="form-check-input" />
+                <label class="form-check-label">Applicable</label>
+            </div>
+
+            <div class="mb-3">
+                <label>Sequence</label>
+                <InputNumber @bind-Value="EditCategory.Sequence" class="form-control" />
+            </div>
+
+            <div class="mb-3">
+                <SfDropDownList Placeholder="PIC" FloatLabelType="FloatLabelType.Auto"
+                                @bind-Value="EditCategory.CategoryPIC"
+                                DataSource="PicLookup"
+                                TItem="UserLookup"
+                                TValue="Guid?"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                    <DropDownListFieldSettings Text="DerivedName" Value="LecturerId"></DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+        }
+
+        <button class="btn btn-primary" type="submit">@(EditCategory.Id > 0 ? "Update Category" : "Add Category")</button>
+        @if (EditCategory.Id > 0)
+        {
+            <button class="btn btn-secondary ms-2" type="button" @onclick="ClearForm">Cancel</button>
+        }
+    </EditForm>
+    <hr />
+    <h5>Categories</h5>
+
+    <SfGrid DataSource="Categories" TValue="SSICategoryDTO">
+        <GridColumns>
+            <GridColumn Field=@nameof(SSICategoryDTO.CategoryName) HeaderText="Name"></GridColumn>
+            <GridColumn Field=@nameof(SSICategoryDTO.CategoryCode) HeaderText="Code"></GridColumn>
+            <GridColumn Field=@nameof(SSICategoryDTO.Support) HeaderText="Support" DisplayAsCheckBox="true" Width="90"></GridColumn>
+            <GridColumn Field=@nameof(SSICategoryDTO.Applicable) HeaderText="Applicable" DisplayAsCheckBox="true" Width="90"></GridColumn>
+            <GridColumn Field=@nameof(SSICategoryDTO.Sequence) HeaderText="Sequence" Width="90"></GridColumn>
+            <GridColumn HeaderText="PIC" Width="220">
+                <Template>
+                    @{
+                        var row = (SSICategoryDTO)context;
+                    }
+                    @(row.Support && row.CategoryPIC.HasValue ? GetPicName(row.CategoryPIC) : string.Empty)
+                </Template>
+            </GridColumn>
+            <GridColumn HeaderText="Actions" Width="220">
+                <Template>
+                    <button class="btn btn-sm btn-link" @onclick="@(() => StartEdit(((SSICategoryDTO)context)))">Edit</button>
+                    <button class="btn btn-sm btn-link text-danger" @onclick="@(() => TryDeleteCategory(((SSICategoryDTO)context).Id, ((SSICategoryDTO)context).CategoryName))">Delete</button>
+                </Template>
+            </GridColumn>
+        </GridColumns>
+    </SfGrid>
+
+    <SfDialog Width="450px" IsModal="true" ShowCloseIcon="true" @bind-Visible="IsDeleteBlockedDialogVisible">
+        <DialogTemplates>
+            <Header>Delete Not Allowed</Header>
+            <Content>
+                <p>The category <strong>@BlockedCategoryName</strong> cannot be deleted because one or more questions under this category are assigned to surveys.</p>
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="OK" IsPrimary="true" OnClick="CloseBlockedDialog"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+}
+
+@code {
+    private bool IsLoading = true;
+    private List<SSICategoryDTO> Categories = new();
+    private SSICategoryDTO EditCategory = new();
+
+    private List<UserLookup> PicLookup = new();
+    private readonly Dictionary<Guid, string> _picNameCache = new();
+
+    // Dialog state
+    private bool IsDeleteBlockedDialogVisible = false;
+    private string? BlockedCategoryName;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Categories = (await SSICategoryRepository.GetAll()).ToList();
+        await LoadPicLookup();
+        await WarmPicCache();
+        IsLoading = false;
+    }
+
+    private async Task LoadPicLookup()
+    {
+        var staff = (await StaffRepository.GetAll()).ToList();
+
+        PicLookup = staff
+            .Where(s => !IsExcludedDesignation(s.Designation))
+            .Select(s => new UserLookup
+            {
+                UserId = s.UserId,
+                LecturerId = s.UserId,
+                DerivedName = s.Name,
+                Email = s.Email
+            })
+            .OrderBy(x => x.DerivedName)
+            .ToList();
+    }
+
+    private async Task WarmPicCache()
+    {
+        var ids = Categories
+            .Where(c => c.Support && c.CategoryPIC.HasValue)
+            .Select(c => c.CategoryPIC!.Value)
+            .Distinct()
+            .ToList();
+
+        foreach (var id in ids)
+        {
+            if (_picNameCache.ContainsKey(id)) continue;
+            var name = await StaffRepository.GetStaffNameById(id);
+            _picNameCache[id] = name ?? string.Empty;
+        }
+    }
+
+    private string GetPicName(Guid? userId)
+    {
+        if (!userId.HasValue) return string.Empty;
+        if (_picNameCache.TryGetValue(userId.Value, out var name)) return name;
+        return string.Empty;
+    }
+
+    private static bool IsExcludedDesignation(string? designation)
+    {
+        if (string.IsNullOrWhiteSpace(designation))
+        {
+            return false;
+        }
+
+        // Exclude exact matches and anything SLDN-related
+        if (string.Equals(designation, "Lecturer", StringComparison.OrdinalIgnoreCase)) return true;
+        if (string.Equals(designation, "Instructor", StringComparison.OrdinalIgnoreCase)) return true;
+        if (designation.Contains("SLDN", StringComparison.OrdinalIgnoreCase)) return true;
+
+        return false;
+    }
+
+    private void OnSupportChanged(Microsoft.AspNetCore.Components.ChangeEventArgs _)
+    {
+        if (!EditCategory.Support)
+        {
+            EditCategory.CategoryPIC = null;
+            EditCategory.Applicable = false;
+            EditCategory.Sequence = null;
+        }
+    }
+
+    private async Task SaveCategory()
+    {
+        if (!EditCategory.Support)
+        {
+            EditCategory.CategoryPIC = null;
+            EditCategory.Applicable = false;
+            EditCategory.Sequence = null;
+        }
+
+        if (EditCategory.Id > 0)
+        {
+            await SSICategoryRepository.Update(EditCategory);
+        }
+        else
+        {
+            await SSICategoryRepository.Create(EditCategory);
+        }
+        Categories = (await SSICategoryRepository.GetAll()).ToList();
+        _picNameCache.Clear();
+        await WarmPicCache();
+        ClearForm();
+    }
+
+    private void StartEdit(SSICategoryDTO category)
+    {
+        EditCategory = new SSICategoryDTO
+        {
+            Id = category.Id,
+            CategoryName = category.CategoryName,
+            CategoryCode = category.CategoryCode,
+            Support = category.Support,
+            Applicable = category.Applicable,
+            Sequence = category.Sequence,
+            CategoryPIC = category.CategoryPIC
+        };
+    }
+
+    private void ClearForm()
+    {
+        EditCategory = new SSICategoryDTO();
+    }
+
+    private async Task TryDeleteCategory(int categoryId, string categoryName)
+    {
+        var hasTiedSurvey = await SSISurveyQuestionRepository.HasSurveyForCategory(categoryId);
+        if (hasTiedSurvey)
+        {
+            BlockedCategoryName = categoryName;
+            IsDeleteBlockedDialogVisible = true;
+            StateHasChanged();
+            return;
+        }
+        await SSICategoryRepository.Delete(categoryId);
+        Categories = (await SSICategoryRepository.GetAll()).ToList();
+        _picNameCache.Clear();
+        await WarmPicCache();
+        StateHasChanged();
+    }
+
+    private void CloseBlockedDialog()
+    {
+        IsDeleteBlockedDialogVisible = false;
+    }
+}

@@ -1,0 +1,207 @@
+﻿@*@using CMS_Common*@
+@using Syncfusion.Blazor.Buttons
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Text.RegularExpressions;
+@using System.Globalization;
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@*@inject TokenProvider TokenProvider*@
+
+<AuthorizeView>
+    <Authorized>
+        <span>
+            <span id="boot-icon" class="bi @(GreetingIcon)" style="font-size: 1.5rem; color: @(GreetingIconColor); margin-right: 3px;"></span>
+            <span>@GreetingMessage, </span> <span class="username">@UserName</span>@*@context.User.Identity.Name*@!
+
+            @if ((showSystemAdminLinks) || (showAdminLinks) || (showRegistryLinks) || (showCollageLinks) || (showTeachingAsistantLinks))
+            {
+                <div style=" display: inline-block;">
+                    <div class="dropdown" style="display: inline;">
+                        <a class="dropdown-toggle" href="#" role="button" id="adminDropdownLink" data-bs-toggle="dropdown" aria-expanded="false" >
+                            Admin
+                        </a>
+
+                        <ul class="dropdown-menu" aria-labelledby="adminDropdownLink">
+                            <li><a class="dropdown-item" href="/admin/announcements">Announcements</a></li>
+                            <li><a class="dropdown-item" href="/admin/uploadfile">File Upload</a></li>
+                            <li><a class="dropdown-item" href="/publicholiday">Public Holiday</a></li>
+                            @if (showSystemAdminLinks || showRegistryLinks || showTeachingAsistantLinks)
+                            {
+                                <li class="dropdown-divider"></li>
+                                <li><a class="dropdown-item" href="/admin/documenttemplate"><span class="oi oi-document me-1"></span>Document Templates</a></li>
+                                <li><a class="dropdown-item" href="/admin/emailtestmode"><span class="oi oi-envelope-closed me-1"></span>Email Test Mode</a></li>
+                            }
+                            @if (showSystemAdminLinks)
+                            {
+                                <li class="dropdown-divider"></li> 
+
+                                <!-- Here to add other System Admin links -->
+                                <li><a class="dropdown-item" href="/systemadmin/userroles">User Roles</a></li>
+                                <li><a class="dropdown-item" href="/systemadmin/users">User List</a></li>
+                                <li><a class="dropdown-item" href="/systemadmin/staffs">Staff List</a></li>
+                                <li><a class="dropdown-item" href="/systemadmin/visitingfacultyassignments">Visiting Faculty Assignments</a></li>
+                                <li class="dropdown-divider"></li>
+                                <li><a class="dropdown-item" href="/admin/loginasuser"><span class="oi oi-account-login me-1"></span>Login As User</a></li>
+                                <li><a class="dropdown-item" href="/admin/impersonation-history"><span class="oi oi-list me-1"></span>Impersonation History</a></li>
+                            }
+                        </ul>
+                    </div>
+                </div>
+
+            }
+
+            <a href="Identity/Account/Logout">Logout</a>
+            
+
+            @*<input name="__RequestVerificationToken" type="hidden"
+                   value="@TokenProvider.XsrfToken" />*@
+        </span>
+    </Authorized>
+    <NotAuthorized>
+        
+    </NotAuthorized>
+</AuthorizeView>
+
+<head>
+    <style>
+    
+
+        .username {
+            font-weight: 600; 
+            margin-left: 5px;
+        }
+
+        .dropdown-menu .dropdown-item:hover, .dropdown-menu .dropdown-item:focus {
+            background-color: transparent; 
+            text-decoration: underline; 
+        }
+        
+        .dropdown-menu .dropdown-item {
+            padding: .25rem 1.5rem; 
+        }
+
+    </style>
+</head>
+
+@code {
+    private string? GreetingMessage;
+    private string? GreetingIcon;
+    private string? GreetingIconColor;
+    private string? UserName;
+    private string space = " ";
+    private string authMessage;
+    private string surnameMessage;
+    private bool showAdminLinks = false;
+    private bool showRegistryLinks = false;
+    private bool showSystemAdminLinks = false;
+    private bool showCollageLinks = false;
+    private bool showTeachingAsistantLinks = false;
+
+    private IEnumerable<Claim> claims = Enumerable.Empty<Claim>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // borrowed from https://docs.microsoft.com/en-us/aspnet/core/blazor/security/?view=aspnetcore-6.0
+
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        if (user.Identity.IsAuthenticated)
+        {
+            if (authState.User.IsInRole("SystemAdmin"))
+            {
+                showSystemAdminLinks = true;
+            }
+
+            if (authState.User.IsInRole("Admin")) //MODIFY HERE LATER AFTER ADDING ADMIN ROLE
+            {
+                showAdminLinks = true;
+            }
+
+            if (authState.User.IsInRole("Registry")) 
+            {
+                showRegistryLinks = true;
+            }
+            
+            if (authState.User.IsInRole("CollageAdmin"))
+            {
+                showCollageLinks = true;
+            }
+
+            if (authState.User.IsInRole("TeachingAsistant"))
+            {
+                showTeachingAsistantLinks = true;
+            }
+
+            authMessage = $"{user.Identity.Name} is authenticated.";
+            claims = user.Claims;
+            surnameMessage = $"Surname: {user.FindFirst(c => c.Type == ClaimTypes.Email)?.Value}";
+
+            // Extracting and formatting username from email
+            UserName = ExtractUsernameFromEmail(user.FindFirst(c => c.Type == ClaimTypes.Email)?.Value);
+
+            // For Greeting Message
+            TimeZoneInfo timeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Singapore"); //Singapore time is UTC+8
+            DateTime currentTime = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, timeZone);
+
+            var greetingDetails = GetGreetingDetails(currentTime);
+            GreetingMessage = greetingDetails.Greeting;
+            GreetingIcon = greetingDetails.GreetingIcon;
+            GreetingIconColor = greetingDetails.GreetingIconColor;
+
+        }
+        else
+        {
+            authMessage = "The user is NOT authenticated.";
+            UserName = "";
+        }
+    }
+
+    private string ExtractUsernameFromEmail(string userEmail)
+    {
+        if (!string.IsNullOrEmpty(userEmail))
+        {
+            // Updated regex pattern to match and capture names with hyphens and dots
+            var match = Regex.Match(userEmail, @"^(?:tr_|st_)?([\w.-]+)@vitrox\.(edu\.my|com)$");
+            if (match.Success)
+            {
+                var fullName = CultureInfo.CurrentCulture.TextInfo.ToTitleCase(match.Groups[1].Value.Replace(".", " ").Replace("-", " "));
+                return fullName;
+            }
+        }
+
+        return "Authenticated User";
+    }
+
+    private (string Greeting, string GreetingIcon, string GreetingIconColor) GetGreetingDetails(DateTime time)
+    {
+        int hour = time.Hour;
+        string greeting;
+        string greetingIcon;
+        string greetingIconColor;
+
+        if (hour >= 5 && hour < 12)
+        {
+            greeting = "Good morning";
+            greetingIcon = "bi-cloud-sun";
+            greetingIconColor = "rgb(255, 210, 48)";
+        }
+        else if (hour >= 12 && hour < 18)
+        {
+            greeting = "Good afternoon";
+            greetingIcon = "bi-sun";
+            greetingIconColor = "rgb(255, 220, 92)";
+        }
+        else //if (hour >= 18 && hour < 24)
+        {
+            greeting = "Good evening";
+            greetingIcon = "bi-moon-stars";
+            greetingIconColor = "rgb(132, 77, 213)";
+        }
+
+        return (greeting, greetingIcon, greetingIconColor);
+    }
+
+
+}
+
+

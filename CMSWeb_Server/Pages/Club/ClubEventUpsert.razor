@@ -1,0 +1,166 @@
+@page "/student/club/{clubId:int}/event/create"
+
+@using Microsoft.AspNetCore.Identity
+@inject IELEClubRepository _clubRepository
+@inject IELEClubMemberRepository _clubMemberRepository
+@inject IELEClubEventRepository _clubEventRepository
+@inject IELERubricRepository _rubricRepository
+@inject IStudentRepository _studentRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+
+@attribute [Authorize(Roles = "Student, SystemAdmin")]
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else if (!string.IsNullOrEmpty(ErrorMessage))
+{
+    <div class="alert alert-danger">@ErrorMessage</div>
+}
+else
+{
+    <h3 class="mb-1">Create Event - @Club.Name</h3>
+    <p class="text-muted mb-3">Only the club's leader/officers can create events.</p>
+
+    <div class="card shadow-sm" style="max-width:600px">
+        <div class="card-body">
+            <EditForm Model="Event" OnValidSubmit="Submit">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="mb-3">
+                    <label class="form-label">Title</label>
+                    <InputText class="form-control" @bind-Value="Event.Title" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Description</label>
+                    <InputTextArea class="form-control" rows="3" @bind-Value="Event.Description" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Event Date</label>
+                    <InputDate class="form-control" @bind-Value="Event.EventDate" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Venue</label>
+                    <InputText class="form-control" @bind-Value="Event.Venue" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Max Participants (optional)</label>
+                    <InputNumber class="form-control" @bind-Value="Event.MaxPax" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Event Level</label>
+                    <select class="form-select" @bind="Event.RubricGroupId">
+                        <option value="">-- Select event level --</option>
+                        @foreach (var level in EventLevels)
+                        {
+                            <option value="@level.GroupId">@level.Name</option>
+                        }
+                    </select>
+                    @if (!EventLevels.Any())
+                    {
+                        <div class="form-text text-danger">No event levels are configured yet - ask Student Affairs to set up the Participation rubric.</div>
+                    }
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Hours</label>
+                    <InputNumber class="form-control" @bind-Value="Event.Hours" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Learning Outcomes Achieved</label>
+                    <InputNumber class="form-control" @bind-Value="Event.LearningOutcomeCount" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Point Award Mode</label>
+                    <InputSelect class="form-select" @bind-Value="Event.PointAwardMode">
+                        <option value="Manual">Manual - I'll award points myself after the event</option>
+                        <option value="AutoOnAttendance">Automatic - award when I mark a student as attended</option>
+                    </InputSelect>
+                </div>
+
+                @if (!string.IsNullOrEmpty(SubmitError))
+                {
+                    <div class="alert alert-danger">@SubmitError</div>
+                }
+
+                <button type="submit" class="btn btn-primary">Create &amp; Publish Event</button>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int ClubId { get; set; }
+
+    private bool IsLoading = true;
+    private string ErrorMessage;
+    private string SubmitError;
+    private ELEClubDTO Club = new();
+    private ELEClubEventDTO Event = new() { PointAwardMode = "Manual", EventDate = DateTime.UtcNow.AddHours(8).Date.AddDays(7) };
+    private List<ELERubricGroupLookup> EventLevels = new();
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private StudentDTO currentStudent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationState;
+        var currentUser = await UserManager.GetUserAsync(authState.User);
+        currentUserId = new Guid(currentUser.Id);
+        currentStudent = await _studentRepository.GetByStudentVitroxEmail(currentUser.Email);
+
+        if (currentStudent == null || currentStudent.Id <= 0)
+        {
+            ErrorMessage = "Unable to identify your student record.";
+            IsLoading = false;
+            return;
+        }
+
+        Club = await _clubRepository.Get(ClubId);
+        bool isLeaderOrOfficer = await _clubMemberRepository.IsLeaderOrOfficer(ClubId, currentStudent.Id);
+        if (!isLeaderOrOfficer)
+        {
+            ErrorMessage = "Only this club's leader or officers can create events.";
+            IsLoading = false;
+            return;
+        }
+
+        EventLevels = (await _rubricRepository.GetGroupLookupByCategoryName("Participation")).ToList();
+
+        IsLoading = false;
+    }
+
+    private async Task Submit()
+    {
+        SubmitError = null;
+        Event.ClubId = ClubId;
+        Event.CreatedByStudentId = currentStudent.Id;
+        Event.CreatedByUserId = currentUserId;
+
+        var created = await _clubEventRepository.Create(Event);
+        if (created == null)
+        {
+            SubmitError = "No rubric entry matches this Event Level / Hours / Learning Outcomes combination. Check the values or ask Student Affairs to fill in that cell.";
+            return;
+        }
+
+        await _clubEventRepository.Publish(created.Id);
+        _navigationManager.NavigateTo($"/student/club/{ClubId}");
+    }
+}

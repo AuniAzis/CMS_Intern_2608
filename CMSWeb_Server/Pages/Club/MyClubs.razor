@@ -1,0 +1,120 @@
+@page "/student/club/my"
+
+@using Microsoft.AspNetCore.Identity
+@inject IELEClubRepository _clubRepository
+@inject IELEClubMemberRepository _clubMemberRepository
+@inject IStudentRepository _studentRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+
+@attribute [Authorize(Roles = "Student, SystemAdmin")]
+
+<h3 class="mb-1"><span class="oi oi-person me-2"></span>My Clubs</h3>
+<p class="text-muted mb-3">Clubs you belong to or have proposed</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="mb-3">
+        <button class="btn btn-outline-secondary" @onclick='() => _navigationManager.NavigateTo("/student/club/browse")'>Browse Clubs</button>
+        <a class="btn btn-outline-primary" href="/student/club/points">My Points</a>
+    </div>
+
+    <h5>My Memberships</h5>
+    <div class="table-responsive mb-4" style="max-width:900px">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr><th>Club</th><th>Role</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var m in Memberships)
+                {
+                    <tr>
+                        <td>@m.ClubName</td>
+                        <td>@m.Role</td>
+                        <td><span class="badge @StatusBadgeClass(m.Status)">@m.Status</span></td>
+                        <td>
+                            @if (m.Status == "Active")
+                            {
+                                <a class="btn btn-sm btn-outline-primary" href="@($"/student/club/{m.ClubId}")">View</a>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (!Memberships.Any())
+                {
+                    <tr><td colspan="4" class="text-center text-muted">You haven't joined any clubs yet.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <h5>My Proposed Clubs</h5>
+    <div class="table-responsive" style="max-width:900px">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr><th>Club</th><th>Status</th><th>Remarks</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var c in ProposedClubs)
+                {
+                    <tr>
+                        <td>@c.Name</td>
+                        <td><span class="badge @StatusBadgeClass(c.Status)">@c.Status</span></td>
+                        <td>@c.RejectionRemarks</td>
+                        <td>
+                            @if (c.Status == "Approved")
+                            {
+                                <a class="btn btn-sm btn-outline-primary" href="@($"/student/club/{c.Id}")">View</a>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (!ProposedClubs.Any())
+                {
+                    <tr><td colspan="4" class="text-center text-muted">You haven't proposed any clubs yet.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private bool IsLoading = true;
+    private List<ELEClubMemberDTO> Memberships = new();
+    private List<ELEClubDTO> ProposedClubs = new();
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private StudentDTO currentStudent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationState;
+        var currentUser = await UserManager.GetUserAsync(authState.User);
+        currentStudent = await _studentRepository.GetByStudentVitroxEmail(currentUser.Email);
+
+        if (currentStudent != null && currentStudent.Id > 0)
+        {
+            var memberships = await _clubMemberRepository.GetClubsByStudentId(currentStudent.Id);
+            Memberships = memberships.Where(m => m.Status == "Active" || m.Status == "PendingApproval").ToList();
+            ProposedClubs = (await _clubRepository.GetAllByProposedStudentId(currentStudent.Id)).ToList();
+        }
+
+        IsLoading = false;
+    }
+
+    private string StatusBadgeClass(string status) => status switch
+    {
+        "Approved" or "Active" => "bg-success",
+        "Pending" or "PendingApproval" => "bg-warning text-dark",
+        "Rejected" => "bg-danger",
+        _ => "bg-secondary"
+    };
+}

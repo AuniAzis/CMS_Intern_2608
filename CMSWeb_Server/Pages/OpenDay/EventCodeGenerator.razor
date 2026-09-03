@@ -1,0 +1,55 @@
+﻿@page "/codegenerator/{id:int}"
+
+@inject ICrmEventRepository _crmEventRepository
+
+<div class="row my-2">
+    <h3>Event Code Generator</h3>
+    @if (Id == 216)
+    {
+        <SfQRCodeGenerator Value="@($"https://vacms.azurewebsites.net/T4GRegistration/create")" Height="150px" Width="300px" @ref="@QRcode">
+            <QRCodeGeneratorDisplayText Visibility="false"></QRCodeGeneratorDisplayText>
+        </SfQRCodeGenerator>
+    }
+    else
+    {
+         <SfQRCodeGenerator Value="@($"https://vacms.azurewebsites.net/selfregistration/{Id}")" Height="150px" Width="300px" @ref="@QRcode">
+        <QRCodeGeneratorDisplayText Visibility="false"></QRCodeGeneratorDisplayText>
+    </SfQRCodeGenerator>
+    }
+   
+    <div class="form-group py-2">
+        <button class="btn btn-primary" @onclick="@OnExport">Export</button>
+        <NavLink href="crmevent" class="btn btn-secondary">Back</NavLink>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }    
+    public bool IsLoading { get; set; }
+
+    private CrmEventDTO EventRegister = new CrmEventDTO();
+    SfQRCodeGenerator QRcode;
+
+    public string fileName;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await LoadRecord();
+        IsLoading = false;
+    }
+
+    private async Task LoadRecord()
+    {
+        EventRegister = await _crmEventRepository.Get(Id);
+    }
+
+    private void OnExport()
+    {
+        fileName = EventRegister.Name;
+        QRcode.Export("QRCode - "+ fileName, BarcodeExportType.PNG);
+    }
+}

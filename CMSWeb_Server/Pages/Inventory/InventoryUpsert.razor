@@ -1,0 +1,350 @@
+﻿@page "/inventory/create"
+@page "/inventory/view/{id:int}"
+
+@using Syncfusion.Blazor.RichTextEditor
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@inject IUserRepository _userRepository
+@inject IInventoryRepository _inventoryRepository
+@inject IInventoryFileStorageRepository _inventoryFileStorageRepository
+@inject IInventoryRecordRepository _inventoryRecordRepository
+
+@using Microsoft.AspNetCore.Identity.UI.Services
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+@using Microsoft.AspNetCore.Identity
+
+<div class="row my-2">
+    <h3 class="card-title text-primary mb-3 ml-3">@Title Inventory</h3>
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="Inventory" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+
+                @if (OnlyView)
+                {
+                    <div class="form-row">
+                        <div class="form-group col-md-4">
+                            <SfTextBox Placeholder="Item Name" FloatLabelType="@FloatLabelType.Always"
+                                       @bind-Value="@Inventory.Item"></SfTextBox>
+                            <ValidationMessage For="() => Inventory.Item"></ValidationMessage>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group col-md-6">
+                            <SfNumericTextBox TValue="int" Decimals="0"
+                                              Placeholder="Initial Quantity" FloatLabelType="@FloatLabelType.Always"
+                                              @bind-Value="@Inventory.Quantity"></SfNumericTextBox>
+                            <ValidationMessage For="() => Inventory.Quantity"></ValidationMessage>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group col-md-6">
+                            <SfNumericTextBox TValue="double" Decimals="0"
+                                              Placeholder="Price" FloatLabelType="@FloatLabelType.Always"
+                                              @bind-Value="@File.Price"></SfNumericTextBox>
+                            <ValidationMessage For="() =>File.Price"></ValidationMessage>
+                        </div>
+                    </div>
+
+                    <br>
+                    <div class="col-md-4">
+                        <div class="row">
+                            <span class="label.e-float-text" style="color:Dimgrey; font-size:12px;"><b>Upload Receipt / Documents (Optional, Max File Size = 5MB):  </b></span>
+                            <InputFile OnChange="LoadFiles"></InputFile>
+                        </div>
+                    </div>
+                }
+                @*================================================================================== FILE UPLOAD GRID ===============================================================================*@
+                @if (OnlyViewDocument)
+                {
+                    <h6>Documents</h6>
+
+                    <SfGrid @ref="FileGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                            DataSource="FileData" Width="1600px">
+
+                        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal"
+                                          AllowAdding="false"
+                                          AllowEditing="false"
+                                          AllowDeleting="true">
+                        </GridEditSettings>
+
+                        <GridEvents OnActionBegin="ActionBeginHandler"
+                                    CommandClicked="OnCommandClicked"
+                                    TValue="InventoryFileStorageDTO">
+                        </GridEvents>
+
+                        <GridColumns>
+                            <GridColumn IsPrimaryKey="true"
+                                        Visible="false"
+                                        AllowAdding="false"
+                                        Field=@nameof(InventoryFileStorageDTO.Id)
+                                        HeaderText="ID" Width="80">
+                            </GridColumn>
+
+                            <GridColumn HeaderText="File Name" Field="@nameof(InventoryFileStorageDTO.FileName)" Width="800"></GridColumn>
+                            <GridColumn HeaderText="Price" Field="@nameof(InventoryFileStorageDTO.Price)" Width="100"></GridColumn>
+                            <GridColumn HeaderText="Date" Field="@nameof(InventoryFileStorageDTO.DateCreated)" Width="140"></GridColumn>
+                            <GridColumn HeaderText="View" Width="160">
+                                <GridCommandColumns>
+                                    <GridCommandColumn ButtonOption="@(
+                                                new CommandButtonOptions() { Content = " ", IconCss = "e-icons e-eye", CssClass = "e-flat" })">
+                                    </GridCommandColumn>
+                                </GridCommandColumns>
+                            </GridColumn>
+
+                            <GridColumn HeaderText="Quick Actions" Width="110">
+                                <GridCommandColumns>
+                                    <GridCommandColumn Type="CommandButtonType.Delete"
+                                                       ButtonOption="@(new CommandButtonOptions(){
+                                                                        IconCss = "e-icons e-delete",
+                                                                        CssClass ="e-flat"
+                                                                    })">
+
+                                    </GridCommandColumn>
+                                </GridCommandColumns>
+                            </GridColumn>
+                        </GridColumns>
+                    </SfGrid>
+                }
+                <br>
+                <div class="form-group py-2">
+                    @if (OnlyView)
+                    {
+                        <button class="btn btn-primary">@Title</button>
+                    }
+
+                    <NavLink href="inventorylist" class="btn btn-secondary" style="margin-left: 10px;">Back to list</NavLink>
+                </div>
+                <br>
+            </EditForm>
+        }
+
+    </div>
+</div>
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    public bool IsLoading { get; set; }
+    private string Title { get; set; } = "Create";
+    private InventoryDTO Inventory = new InventoryDTO();
+    public InventoryRecordDTO InventoryRecord = new InventoryRecordDTO();
+    public bool OnlyView = true;
+    public bool OnlyViewDocument = false;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await LoadRecord();
+        }
+
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        if (Id != 0) // view
+        {
+            //update
+            Title = "View";
+            Inventory = await _inventoryRepository.Get(Id);
+            OnlyView = false;
+            OnlyViewDocument = true;
+
+            await GetCurrentUser();
+            await GetCurrentAndAllUsers();
+            await LoadFileGridData();
+        }
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (Inventory.Id == 0)
+        {
+            //create
+            await GetCurrentUser();
+            Inventory.CreatedDate = DateTime.Now;
+            Inventory.CreatedByUserId = currentUserId;
+            Inventory.CurrentQuantity = Inventory.Quantity;
+            Inventory.CurrentQuantity = Inventory.Quantity - InventoryRecord.QuantityUsed;
+            Inventory = await _inventoryRepository.Create(Inventory);
+
+            File.InventoryListId = Inventory.Id;
+            File.CreatedByUserId = currentUserId;
+            File.FileName = FileName;
+
+            await _inventoryFileStorageRepository.Create(File);
+
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+            _navigationManager.NavigateTo("/inventorylist");
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private string currentUserEmail;
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+
+    #endregion USER MANAGEMENT
+
+    #region ====================== File Upload ===============================================
+    private InventoryFileStorageDTO File = new InventoryFileStorageDTO();
+    public IEnumerable<InventoryFileStorageDTO> FileData { get; set; } = new List<InventoryFileStorageDTO>();
+    public SfGrid<InventoryFileStorageDTO> FileGrid;
+
+    public string PdfURL { get; set; } = "";
+    private string FileName { get; set; } = "";
+
+    public async Task LoadFileGridData()
+    {
+        if (Id != 0)
+        {
+            FileData = await _inventoryFileStorageRepository.Get(Id);
+        }
+    }
+
+    private async Task LoadFiles(InputFileChangeEventArgs e)
+    {
+        foreach (var file in e.GetMultipleFiles())
+        {
+
+            if (FileData.Any(x => x.FileName == file.Name))
+            {
+                await _jsRuntime.ToastrError($"File '{file.Name}' already exists in the database");
+            }
+            else
+            {
+                System.IO.FileInfo fileInfo = new System.IO.FileInfo(file.Name);
+                FileName = file.Name;
+
+                var filename = fileInfo;
+
+                if (file.Size > 5000000) //5mb
+                {
+                    await _jsRuntime.ToastrError("exceed size");
+                }
+                else
+                {
+                    await _inventoryFileStorageRepository.UploadToAzure(file);
+                    await _jsRuntime.ToastrSuccess("File uploaded successfully");
+                }
+            }
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<InventoryFileStorageDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<InventoryFileStorageDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == " ")
+        {
+            var name = args.RowData.FileName;
+            //callfile(name);
+            PdfURL = _inventoryFileStorageRepository.ShowUrlAzure(name);
+
+            await _jsRuntime.InvokeVoidAsync("open", PdfURL, "_blank");
+            var newUrl = PdfURL.Replace(" ", "%20");
+            Console.WriteLine(newUrl);
+        }
+    }
+    #endregion
+
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<InventoryFileStorageDTO> Args)
+    {
+        selectedRowData = Args.Data.Id;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _inventoryFileStorageRepository.Delete((int)selectedRowId);   // delete from appropriate repository
+        await confirmDeleteDialog.HideAsync();
+        await LoadFileGridData();                              // reload data for the SfGrid
+
+        FileGrid?.Refresh();
+        enableDeleteConfirmation = true;
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+
+
+
+}
+
+
+
+
+

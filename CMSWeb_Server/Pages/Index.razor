@@ -1,0 +1,654 @@
+﻿@page "/"
+
+@* These 3 lines are required for AppStateService *@
+@*@implements IDisposable*@
+@using CMSWeb_Server.Service
+@using System.Threading
+@using System.Security.Claims
+
+@using Syncfusion.Blazor
+@using CMSWeb_Server.Pages.Student
+
+@inject AppStateService AppStateService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager NavigationManager
+
+@inject ISemesterRepository _semesterRepository
+@inject IAnnouncementRepository _announcementRepository
+@inject IVisitingFacultyAssignmentRepository _visitingFacultyAssignmentRepository
+@inject IProgrammeRepository _programmeRepository
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> _userManager
+
+<PageTitle>ViTrox Academy CMS</PageTitle>
+
+
+<AuthorizeView>
+    <Authorized>
+        <div class="dashboard-hero user-select-none">
+            <span class="bi bi-mortarboard dashboard-hero-icon"></span>
+            <h2>Welcome to Vitrox Academy Campus Management System</h2>
+            <p class="dashboard-hero-subtitle">Here's an overview of your campus activities.</p>
+        </div>
+
+        @* Roles without a dedicated dashboard section yet still see the placeholder notice *@
+        <AuthorizeView Roles="Student, Faculty, VisitingFaculty">
+            <NotAuthorized Context="noDashboardAuth">
+                <div class="update-notification">
+                    <p>The dashboard is currently under development. Stay tuned for updates!</p>
+                </div>
+            </NotAuthorized>
+        </AuthorizeView>
+
+        @* If the user is VisitingFaculty, show their assigned programme(s) and a quick link into Class List *@
+        <AuthorizeView Roles="VisitingFaculty">
+            <Authorized Context="visitingFacultyAuth">
+                <div class="card mx-auto mt-3" style="max-width:600px;">
+                    <div class="card-body text-center">
+                        @if (assignedProgrammeNames.Any())
+                        {
+                            <h5 class="mb-2">Your Assigned Programme(s)</h5>
+                            <p class="text-muted mb-3">You can view classes, attendance, and attendance reports for:</p>
+                            <div class="mb-3">
+                                @foreach (var name in assignedProgrammeNames)
+                                {
+                                    <span class="badge bg-primary me-1 mb-1 p-2">@name</span>
+                                }
+                            </div>
+                            <a href="/class" class="btn btn-primary">Go to Class List</a>
+                        }
+                        else
+                        {
+                            <h5 class="mb-2">No Programme Assigned Yet</h5>
+                            <p class="text-muted mb-0">You haven't been assigned to view any programme's classes yet. Please contact your SystemAdmin to get access.</p>
+                        }
+                    </div>
+                </div>
+            </Authorized>
+        </AuthorizeView>
+
+        @* If the user is a Student, show their timetable *@
+        <AuthorizeView Roles="Student">
+            <Authorized Context="studentAuth">
+                <div class="mt-4">
+                    <MyTimetableScheduler />
+                </div>
+            </Authorized>
+        </AuthorizeView>
+
+        @* If the user is Faculty, show teaching timetable *@
+        <AuthorizeView Roles="Faculty">
+            <Authorized Context="facultyAuth">
+                <div class="mt-4">
+                    <CMSWeb_Server.Pages.Faculty.MyTeachingTimetable />
+                </div>
+            </Authorized>
+        </AuthorizeView>
+
+        @*<div class="welcome-container">
+        <h1>@randomWelcomeMessage</h1>
+        </div>*@
+
+    </Authorized>
+
+    <NotAuthorized>
+        <div class="card my-3 mx-auto mt-1" style="max-width: 900px;">
+            <div class="card-body">
+                <div class="container mt-3">
+                    <div class="row">
+                        <!----- Left Column ----->
+                        <div class="col-md-7">
+                            <!-- Logo and Title -->
+                            <div class="d-flex align-items-center mt-5 user-select-none">
+                                <img src="images/NEW_logo.png" alt="ViTrox Academy Logo" class="logo" />
+                                @*<img src="images/vitrox_college.png" alt="ViTrox College Logo" class="logo" />*@
+                                <div class="ms-3">
+                                    <h2>ViTrox Academy</h2>
+                                    <div class="underline"></div> <!-- Line under the text -->
+                                    <p class="lead">Campus Management System</p>
+                                    
+                                </div>
+                            </div>
+
+                            <br />
+                            <br />
+
+                            <!-- Buttons -->
+                            <div class="d-grid gap-2 mt-2">
+                                <a href="Identity/Account/Login" class="btn btn-primary btn-sm" role="button">Sign in to ViTrox Academy CMS</a>
+                                
+                                <div class="text-center mt-3">
+                                    <a href="Identity/Account/Register" style="font-size: 14px;"> Register </a>
+                                </div>
+                                <br />
+                                <br />
+
+                            </div>
+                        </div>
+
+                        <!-- Vertical Divider -->
+                        <div class="col-md-1 d-none d-md-block">
+                            <div class="vertical-divider" style=" margin-left=5px;"></div>
+                        </div>
+
+                        <!-- Horizontal Divider for Mobile View -->
+                        <hr class="mobile-only-hr-divider">
+
+                        <!----- Right Column ----->
+                        <div class="col-md-4">
+                            <div class="row mt-2">
+                                <!-- Nested Column for Calendar and Accordion -->
+                                <div class="col-12 mb-2">
+                                    <!-- Calendar -->
+                                    @*<SfCalendar TValue="DateTime"></SfCalendar>*@
+                                    <SfCalendar TValue="DateTime?" @bind-Value="@SelectedDate">
+                                        <CalendarEvents TValue="DateTime?" OnRenderDayCell="@CustomDates"></CalendarEvents>
+                                    </SfCalendar>
+                                </div>
+                            </div>
+
+                            <div class="row mt-4">
+                                <div class="col-12">
+                                    <SfAccordion>
+                                        <AccordionItems>
+                                            <AccordionItem Expanded="true">
+                                                <HeaderTemplate>
+                                                    <div class="custom-accordion-header">
+                                                        <span class="header-text">Announcements</span>
+                                                        
+                                                    </div>
+                                                </HeaderTemplate>
+                                                <ContentTemplate>
+                                                    @AnnouncementsTemplate
+                                                </ContentTemplate>
+                                            </AccordionItem>
+
+                                            <AccordionItem Expanded="true">
+                                                <HeaderTemplate>
+                                                    <div class="custom-accordion-header">
+                                                        <span class="header-text">Useful Links</span>
+
+                                                    </div>
+                                                </HeaderTemplate>
+                                                <ContentTemplate>
+                                                    @UsefulLinksTemplate
+                                                </ContentTemplate>
+                                            </AccordionItem>
+                                            
+                                        </AccordionItems>
+                                    </SfAccordion>
+
+                                    <SfDialog @bind-Visible="@IsDialogVisible" Width="500px" ShowCloseIcon="true">
+                                        <DialogTemplates>
+                                            <Header>
+                                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                                    <div>@CurrentAnnouncement?.Title</div>
+                                                    <div><b>@CurrentAnnouncement?.DateCreated.ToString("dd-MM-yyyy")</b></div>
+                                                </div>
+                                            </Header>
+                                            <Content>
+                                                @{
+                                                    var description = @CurrentAnnouncement?.Description;
+                                                }
+                                                <div style="white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word;">
+                                                    @((MarkupString)description)
+                                                </div>
+                                                <br /><br />
+                                            </Content>
+                                        </DialogTemplates>
+                                    </SfDialog>
+
+
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </NotAuthorized>
+</AuthorizeView>
+
+<head>
+ 
+    <style>
+        .exam-start {
+            background-color: #ffcccc;
+        }
+        /* Light red for exam start */
+        .exam-end {
+            background-color: #ccffcc;
+        }
+        /* Light green for exam end */
+        .sem-break-start {
+            background-color: #ccccff;
+        }
+        /* Light blue for semester break start */
+        .sem-break-end {
+            background-color: #ffffcc;
+        }
+        /* Light yellow for semester break end */
+
+
+
+        .dashboard-hero {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 2.5rem 1rem 1.5rem;
+        }
+
+            .dashboard-hero h2 {
+                font-size: 1.6rem;
+                font-weight: 600;
+                margin: 0;
+                color: #212529;
+            }
+
+        .dashboard-hero-icon {
+            font-size: 2.25rem;
+            color: #4e91f0;
+            margin-bottom: 0.5rem;
+        }
+
+        .dashboard-hero-subtitle {
+            color: #6c757d;
+            margin-top: 0.4rem;
+            font-size: 0.95rem;
+        }
+
+        .update-notification {
+            background-color: #f5f7fa96; /* Light grey background for visibility */
+            color: #333; /* Dark text for contrast */
+            padding: 0.6rem 1rem; /* Adjusts padding for the notification */
+            margin: 0 auto; /* Center under the hero */
+            max-width: 480px;
+            text-align: center;
+            border-radius: 8px; /* Rounds the corners of the notification box */
+        }
+
+        .card {
+            max-width: 900px; /* Adjust this value to suit your design */
+            
+            /* You can adjust the following properties as needed */
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+            padding: 20px;
+            padding-right:50px;
+            border-radius: 8px;
+            margin-top:auto;
+            margin-left: auto;
+            margin-right: auto;
+            margin-bottom: 10px;
+
+        }
+
+            .card:hover {
+                box-shadow: 0 8px 16px 0 rgba(0,0,0,0.2);
+            }
+
+        .mt-5 {
+            margin-top: 5.5rem !important;
+        }
+
+        /* Adjust the styles below based on your color scheme and preferences */
+        .container {
+            max-width: 960px;
+        }
+
+        /* Logo Image Style */
+        img {
+            max-width: 100px; /* Adjust as needed */
+        }
+
+        .underline {
+            height: 0.5px; /* Thickness of the line */
+            width: 100%; /* Width of the line */
+            background-color: #b1b7bd; /* Color of the line */
+            margin: 0 auto 10px; /* Center the line and add space below */
+        }
+
+        .d-grid .btn {
+            padding: 9px 10px; /* Smaller padding for a smaller button */
+            font-size: 15px; /* Smaller font size */
+            font-weight: bold;
+            color: white;
+            background-color: #007bff;
+            border-color: #007bff;
+            border-radius: 10px; /* Larger border-radius for a rounder appearance */
+        }
+
+        .sf-calendar .e-content .e-cell {
+            /* Adjust calendar cell styles here */
+        }
+
+        .sf-accordion .e-acrdn-item {
+            /* Adjust accordion item styles here */
+        }
+
+        .e-accordion .e-acrdn-item .e-acrdn-panel {
+            font-size: 15px;
+        }
+
+        .custom-accordion-header {
+            
+        }
+
+            .e-acrdn-item.e-acrdn-active .custom-accordion-header {
+                background-color: #f0f0f0; /
+            }
+
+        .header-text {
+            font-weight: bold; 
+            font-size: 15px;
+            color: #343a40; 
+        }
+
+        .useful-link {
+            color: #007bff; 
+            text-decoration: none; /* Removes underline */
+            font-weight: 600; /* Text semi-bold */
+        }
+
+            .useful-link:hover, .useful-link:focus {
+                color: #004094; /* Darker shade for hover and focus */
+                text-decoration: underline; /* Underline on hover for better UX */
+            }
+
+        
+
+        .announcement-link {
+            color: #007bff;
+            text-decoration: none; /* Removes underline */
+            font-weight: 600; /* Text semi-bold */
+            cursor: pointer;
+        }
+
+            .announcement-link:hover {
+                color: #004094; /* Darker shade for hover */
+                text-decoration: underline;
+            }
+
+        /* Vertical Divider Style */
+        .vertical-divider {
+            border-left: 2px solid #dee2e6; /* Bootstrap's border color */
+            height: 100%;
+            margin-left: 0.5rem;
+        }
+
+        
+        .mobile-only-hr-divider {
+            display: none;  
+            margin-bottom: 35px;
+        }
+
+        @@media (max-width: 768px) and (orientation: portrait) {
+            .vertical-divider {
+                display: none;
+            }
+
+            .mobile-only-hr-divider {
+                display: block;
+            }
+
+        }
+    </style>
+</head>
+
+
+@code {
+    private string authMessage;
+    private string surnameMessage;
+
+    private string currentTime { get; set; }
+    private Timer timer;
+
+    private IEnumerable<Claim> Claims { get; set; }
+    public string UserName { get; set; } = "Unknown";
+    private List<string> assignedProgrammeNames = new();
+
+    #region ===== Useful Links =====
+    public class LinkItem
+    {
+        public string Url { get; set; }
+        public string Text { get; set; }
+    }
+
+    // ADD OR REMOVE LINKS HERE
+    private List<LinkItem> linkItems = new List<LinkItem>
+    {
+        new LinkItem { Url = "https://drive.google.com/file/d/1tko9uTjvTGjKOTTsrZB6lDuQgU8oelMI/view?usp=sharing", Text = "New User Guide" },
+        new LinkItem { Url = "https://learn.vitrox.edu.my/login/index.php", Text = "VCLG LMS" },
+        new LinkItem { Url = "https://live.centralhrms.com/login.php", Text = "WBL Central HR" },
+        new LinkItem { Url = "https://vwallet.vitrox.com.my/login", Text = "V-Wallet" },
+        new LinkItem { Url = "https://localhost:7220/OnlineExam/Online_Exam", Text = "Exam" },
+
+    };
+
+    private RenderFragment UsefulLinksTemplate => builder =>
+    {
+        int sequence = 0;
+        builder.OpenElement(sequence++, "ul");
+
+        foreach (var link in linkItems)
+        {
+            builder.OpenElement(sequence++, "li");
+            builder.OpenElement(sequence++, "a");
+            builder.AddAttribute(sequence++, "href", link.Url);
+            builder.AddAttribute(sequence++, "target", "_blank");
+            builder.AddAttribute(sequence++, "class", "useful-link"); // Custom class for link appearance
+            builder.AddContent(sequence++, link.Text);
+            builder.CloseElement(); // Close <a>
+            builder.CloseElement(); // Close <li>
+        }
+
+        builder.CloseElement(); // Close <ul>
+    };
+    #endregion  ===== Useful Links =======================
+
+    #region ===== Announcements ===========================
+
+    private AnnouncementDTO CurrentAnnouncement { get; set; }
+
+    public class LinkItem_Announcement
+    {
+        public string Url { get; set; }
+        public string Text { get; set; }
+        public string Title { get; set; }
+        public DateTime Date { get; set; }
+        public string Description { get; set; }
+    }
+
+    private List<AnnouncementDTO> announcements = new List<AnnouncementDTO>();
+
+    private RenderFragment AnnouncementsTemplate => builder =>
+    {
+        int sequence = 0;
+        builder.OpenElement(sequence++, "ul");
+
+        foreach (var announcement in announcements)
+        {
+            builder.OpenElement(sequence++, "li");
+            builder.OpenElement(sequence++, "a");
+            builder.AddAttribute(sequence++, "class", "announcement-link");
+            builder.AddAttribute(sequence++, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this, () => ShowAnnouncementDetails(announcement)));
+            builder.AddContent(sequence++, announcement.Title);
+            builder.CloseElement(); // Close <a>
+            builder.CloseElement(); // Close <li>
+        }
+
+        if (!announcements.Any())
+        {
+            builder.OpenElement(sequence++, "li");
+            builder.AddContent(sequence, "No announcements at the moment.");
+            builder.CloseElement();
+        }
+
+        builder.CloseElement(); // Close <ul>
+    };
+
+    bool IsDialogVisible = false;
+
+    private void ShowAnnouncementDetails(AnnouncementDTO announcement) // pop up dialog for announcement details
+    {
+        CurrentAnnouncement = announcement;
+        IsDialogVisible = true;
+    }
+
+    private void CloseDialog()
+    {
+        IsDialogVisible = false;
+    }
+
+    #endregion ===== Announcements =====================
+
+    #region ===== Calendar =============================
+
+    public class CalendarEvent
+    {
+        public DateTime Date { get; set; }
+        public string EventType { get; set; } // For example, "Start", "End", "Exam", "Break"
+        public string Title { get; set; } // Additional info, e.g., semester name
+    }
+
+    private List<CalendarEvent> calendarEvents = new List<CalendarEvent>();
+
+    public DateTime? SelectedDate { get; set; }
+    private List<SemesterDTO> semesters = new List<SemesterDTO>();
+
+    public class SemesterDTO
+    {
+        public DateTime? ExamStartDate { get; set; }
+        public DateTime? ExamEndDate { get; set; }
+        public DateTime? SemBreakStartDate { get; set; }
+        public DateTime? SemBreakEndDate { get; set; }
+        // Add other properties as needed
+    }
+
+    private void CustomDates(RenderDayCellEventArgs args)
+    {
+        if (args.Element == null) return; // Ensure args.Element is not null
+
+        var date = args.Date;
+
+        foreach (var semester in semesters)
+        {
+            // Append class for exam start date
+            if (semester.ExamStartDate.Value == date.Date)
+            {
+                args.CellData.ClassList += " exam-start";
+            }
+            // Append class for exam end date
+            else if (semester.ExamEndDate.Value == date.Date)
+            {
+                args.CellData.ClassList += " exam-end";
+            }
+            // Append class for semester break start date
+            else if (semester.SemBreakStartDate.Value == date.Date)
+            {
+                args.CellData.ClassList += " sem-break-start";
+            }
+            // Append class for semester break end date
+            else if (semester.SemBreakEndDate.Value == date.Date)
+            {
+                args.CellData.ClassList += " sem-break-end";
+            }
+        }
+    }
+
+
+
+    #endregion ===== Calendar ======
+
+    private async Task GetClaimsPrincipalData()
+    {
+        AuthenticationState authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        if (authState is not null)
+        {
+            Claims = authState.User.Claims;
+            Claim givenNameClaim = authState.User.FindFirst("given_name");
+            if (givenNameClaim is not null)
+            {
+                UserName = givenNameClaim.Value;
+            }
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        announcements = (await _announcementRepository.GetAll_Active_Public_Announcements()).ToList();
+
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        if (authState.User.IsInRole("VisitingFaculty"))
+        {
+            var currentUser = await _userManager.GetUserAsync(authState.User);
+            if (currentUser != null)
+            {
+                var currentUserId = new Guid(currentUser.Id);
+                var assignedProgrammeIds = await _visitingFacultyAssignmentRepository.GetProgrammeIdsForVisitingFaculty(currentUserId);
+                if (assignedProgrammeIds.Any())
+                {
+                    var programmeData = await _programmeRepository.GetLookup_IsActive();
+                    assignedProgrammeNames = programmeData
+                        .Where(p => assignedProgrammeIds.Contains(p.ProgrammeId))
+                        .Select(p => p.Name)
+                        .ToList();
+                }
+            }
+        }
+
+        StateHasChanged();
+        //var fetchedSemesters = await _semesterRepository.GetAll(); // Fetch all semester data
+        //if (fetchedSemesters != null) // Ensure fetchedSemesters is not null
+        //{
+        //    semesters = fetchedSemesters.ToList(); // Update the semesters list
+        //}
+
+        semesters = new List<SemesterDTO>
+        {
+            new SemesterDTO
+            {
+                ExamStartDate = DateTime.Today.AddDays(1), // Exam starts 5 days from today
+                ExamEndDate = DateTime.Today.AddDays(6), // Exam ends 10 days from today
+                SemBreakStartDate = DateTime.Today.AddDays(7), // Semester break starts 15 days from today
+                SemBreakEndDate = DateTime.Today.AddDays(10) // Semester break ends 20 days from today
+            },
+        
+        };
+        // To skip landing page & direct user to login page upon opening the webapp ->
+        //var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        //var user = authState.User;
+
+        //if (!user.Identity.IsAuthenticated)
+        //{
+        //    // User is not authenticated, redirect to login page
+        //    NavigationManager.NavigateTo("Identity/Account/Login", true);
+        //}
+
+        DateTime currentTimeUTC8 = DateTime.UtcNow.AddHours(8);
+
+        //simple clock display
+        //currentTime = currentTimeUTC8.ToString("hh:mm:ss tt");
+        //timer = new Timer(UpdateClock, null, 0, 1000); // Update every second
+    }
+
+    //private void UpdateClock(object state)
+    //{
+    //    InvokeAsync(() =>
+    //    {
+    //        currentTime = DateTime.UtcNow.AddHours(8).ToString("hh:mm:ss tt"); // Use UTC time and add the 8-hour offset
+    //        StateHasChanged();
+    //    });
+    //}
+
+    // To prevent memory leaks
+    public void Dispose()
+    {
+        timer?.Dispose();
+    }
+
+
+}

@@ -1,0 +1,229 @@
+@page "/rubric/groups/{groupId:int}"
+
+@using Microsoft.AspNetCore.Identity
+@inject IELERubricRepository _rubricRepository
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "StudentAffairs, SystemAdmin")]
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <h3 class="mb-1">@Detail.Group.Name</h3>
+    <p class="text-muted mb-3">@Detail.Group.CategoryName &middot; Value Mode: <strong>@Detail.Group.ValueMode</strong></p>
+
+    @if (!string.IsNullOrEmpty(StatusMessage))
+    {
+        <div class="alert alert-info">@StatusMessage</div>
+    }
+
+    <div class="row">
+        <div class="col-md-6">
+            <h5>Row Axis</h5>
+            @if (RowAxis == null)
+            {
+                <div class="card shadow-sm mb-3">
+                    <div class="card-body">
+                        <div class="mb-2">
+                            <label class="form-label mb-1">Axis Name (e.g. "Hours")</label>
+                            <input class="form-control" @bind="NewRowAxisName" />
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label mb-1">Match Mode</label>
+                            <select class="form-select" @bind="NewRowAxisMatchMode">
+                                <option value="NumericRange">Numeric Range (e.g. Hours, Learning Outcomes)</option>
+                                <option value="ExactSelect">Exact Select (e.g. Post Held, Position)</option>
+                            </select>
+                        </div>
+                        <button class="btn btn-primary btn-sm" @onclick='() => AddAxis("Row")' disabled="@string.IsNullOrWhiteSpace(NewRowAxisName)">Create Row Axis</button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <AxisEditor Axis="RowAxis" AxisValues="RowAxisValues" OnAddValue="@(v => AddAxisValue(RowAxis.Axis.Id, v))" OnDeleteValue="DeleteAxisValue" />
+            }
+        </div>
+
+        <div class="col-md-6">
+            <h5>Column Axis (optional)</h5>
+            @if (ColumnAxis == null)
+            {
+                <div class="card shadow-sm mb-3">
+                    <div class="card-body">
+                        <p class="text-muted small">Leave this out for single-dimension groups like Organising Committee.</p>
+                        <div class="mb-2">
+                            <label class="form-label mb-1">Axis Name (e.g. "Learning Outcomes")</label>
+                            <input class="form-control" @bind="NewColumnAxisName" />
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label mb-1">Match Mode</label>
+                            <select class="form-select" @bind="NewColumnAxisMatchMode">
+                                <option value="NumericRange">Numeric Range</option>
+                                <option value="ExactSelect">Exact Select</option>
+                            </select>
+                        </div>
+                        <button class="btn btn-primary btn-sm" @onclick='() => AddAxis("Column")' disabled="@string.IsNullOrWhiteSpace(NewColumnAxisName)">Create Column Axis</button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <AxisEditor Axis="ColumnAxis" AxisValues="ColumnAxisValues" OnAddValue="@(v => AddAxisValue(ColumnAxis.Axis.Id, v))" OnDeleteValue="DeleteAxisValue" />
+            }
+        </div>
+    </div>
+
+    @if (RowAxisValues.Any())
+    {
+        <h5 class="mt-3">Matrix</h5>
+        <div class="table-responsive" style="max-width:1100px">
+            <table class="table table-bordered align-middle">
+                <thead>
+                    <tr>
+                        <th>@RowAxis.Axis.Name \ @(ColumnAxis?.Axis.Name ?? "Value")</th>
+                        @if (ColumnAxis != null)
+                        {
+                            @foreach (var col in ColumnAxisValues)
+                            {
+                                <th>@col.Label</th>
+                            }
+                        }
+                        else
+                        {
+                            <th>Value</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in RowAxisValues)
+                    {
+                        <tr>
+                            <th>@row.Label</th>
+                            @if (ColumnAxis != null)
+                            {
+                                @foreach (var col in ColumnAxisValues)
+                                {
+                                    <td>
+                                        <input type="number" class="form-control form-control-sm" style="width:100px"
+                                               value="@GetCellValue(row.Id, col.Id)"
+                                               @onchange="@(e => SaveCell(row.Id, col.Id, e.Value?.ToString()))" />
+                                    </td>
+                                }
+                            }
+                            else
+                            {
+                                <td>
+                                    <input type="number" class="form-control form-control-sm" style="width:100px"
+                                           value="@GetCellValue(row.Id, null)"
+                                           @onchange="@(e => SaveCell(row.Id, null, e.Value?.ToString()))" />
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [Parameter]
+    public int GroupId { get; set; }
+
+    private bool IsLoading = true;
+    private string StatusMessage;
+    private ELERubricGroupDetailDTO Detail = new() { Group = new ELERubricGroupDTO() };
+
+    private ELERubricAxisDetailDTO RowAxis;
+    private ELERubricAxisDetailDTO ColumnAxis;
+    private List<ELERubricAxisValueDTO> RowAxisValues = new();
+    private List<ELERubricAxisValueDTO> ColumnAxisValues = new();
+    private Dictionary<(int, int), decimal> CellValues = new();
+
+    private string NewRowAxisName;
+    private string NewRowAxisMatchMode = "NumericRange";
+    private string NewColumnAxisName;
+    private string NewColumnAxisMatchMode = "NumericRange";
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationState;
+        var currentUser = await UserManager.GetUserAsync(authState.User);
+        currentUserId = new Guid(currentUser.Id);
+
+        await LoadData();
+        IsLoading = false;
+    }
+
+    private async Task LoadData()
+    {
+        Detail = await _rubricRepository.GetGroupDetail(GroupId);
+        RowAxis = Detail.Axes.FirstOrDefault(a => a.Axis.AxisRole == "Row");
+        ColumnAxis = Detail.Axes.FirstOrDefault(a => a.Axis.AxisRole == "Column");
+        RowAxisValues = RowAxis?.AxisValues.OrderBy(v => v.DisplayOrder).ToList() ?? new();
+        ColumnAxisValues = ColumnAxis?.AxisValues.OrderBy(v => v.DisplayOrder).ToList() ?? new();
+
+        CellValues = Detail.Cells.ToDictionary(c => (c.RowAxisValueId, c.ColumnAxisValueId ?? 0), c => c.Value);
+    }
+
+    private decimal? GetCellValue(int rowId, int? colId)
+    {
+        return CellValues.TryGetValue((rowId, colId ?? 0), out var v) ? v : null;
+    }
+
+    private async Task AddAxis(string axisRole)
+    {
+        var name = axisRole == "Row" ? NewRowAxisName : NewColumnAxisName;
+        var matchMode = axisRole == "Row" ? NewRowAxisMatchMode : NewColumnAxisMatchMode;
+        if (string.IsNullOrWhiteSpace(name)) return;
+
+        await _rubricRepository.SaveAxis(new ELERubricAxisDTO
+        {
+            GroupId = GroupId,
+            AxisRole = axisRole,
+            Name = name,
+            MatchMode = matchMode,
+            DisplayOrder = 0,
+            CreatedByUserId = currentUserId
+        });
+
+        await LoadData();
+    }
+
+    private async Task AddAxisValue(int axisId, ELERubricAxisValueDTO newValue)
+    {
+        newValue.AxisId = axisId;
+        newValue.CreatedByUserId = currentUserId;
+        await _rubricRepository.SaveAxisValue(newValue);
+        await LoadData();
+    }
+
+    private async Task DeleteAxisValue(int axisValueId)
+    {
+        await _rubricRepository.DeleteAxisValue(axisValueId);
+        await LoadData();
+    }
+
+    private async Task SaveCell(int rowAxisValueId, int? columnAxisValueId, string rawValue)
+    {
+        if (!decimal.TryParse(rawValue, out var value))
+        {
+            return;
+        }
+
+        await _rubricRepository.SaveCell(GroupId, rowAxisValueId, columnAxisValueId, value, currentUserId);
+        CellValues[(rowAxisValueId, columnAxisValueId ?? 0)] = value;
+        StatusMessage = "Saved.";
+    }
+}

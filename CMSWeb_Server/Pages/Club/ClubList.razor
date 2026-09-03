@@ -1,0 +1,147 @@
+@page "/club/list"
+
+@using Microsoft.AspNetCore.Identity
+@inject IELEClubRepository _clubRepository
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "StudentAffairs, SystemAdmin")]
+
+<h3 class="mb-1"><span class="oi oi-people me-2"></span>Student Clubs</h3>
+<p class="text-muted mb-3">Review club proposals and manage existing clubs</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    @if (!string.IsNullOrEmpty(StatusMessage))
+    {
+        <div class="alert alert-info">@StatusMessage</div>
+    }
+
+    <div class="table-responsive" style="max-width:1200px">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Proposed By</th>
+                    <th>Status</th>
+                    <th>Members</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var club in Clubs)
+                {
+                    <tr>
+                        <td>
+                            <strong>@club.Name</strong>
+                            @if (!string.IsNullOrWhiteSpace(club.Description))
+                            {
+                                <div class="text-muted small">@club.Description</div>
+                            }
+                        </td>
+                        <td>@club.ProposedByStudentName</td>
+                        <td>
+                            <span class="badge @StatusBadgeClass(club.Status)">@club.Status</span>
+                            @if (club.Status == "Approved" && !club.IsActive)
+                            {
+                                <span class="badge bg-secondary">Deactivated</span>
+                            }
+                        </td>
+                        <td>@club.MemberCount</td>
+                        <td>@club.CreatedDate.ToString("dd/MM/yyyy")</td>
+                        <td>
+                            @if (club.Status == "Pending")
+                            {
+                                <button class="btn btn-sm btn-success me-1" @onclick="() => Approve(club.Id)">Approve</button>
+                                <input class="form-control form-control-sm d-inline-block mb-1" style="width:180px" placeholder="Rejection reason"
+                                       @bind="RejectRemarks[club.Id]" />
+                                <button class="btn btn-sm btn-danger" @onclick="() => Reject(club.Id)">Reject</button>
+                            }
+                            else if (club.Status == "Approved")
+                            {
+                                @if (club.IsActive)
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleActive(club.Id, false)">Deactivate</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-outline-success" @onclick="() => ToggleActive(club.Id, true)">Reactivate</button>
+                                }
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (!Clubs.Any())
+                {
+                    <tr><td colspan="6" class="text-center text-muted">No clubs yet.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private bool IsLoading = true;
+    private string StatusMessage;
+    private List<ELEClubDTO> Clubs = new();
+    private Dictionary<int, string> RejectRemarks = new();
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationState;
+        var currentUser = await UserManager.GetUserAsync(authState.User);
+        currentUserId = new Guid(currentUser.Id);
+
+        await LoadClubs();
+        IsLoading = false;
+    }
+
+    private async Task LoadClubs()
+    {
+        Clubs = (await _clubRepository.GetAll()).ToList();
+    }
+
+    private string StatusBadgeClass(string status) => status switch
+    {
+        "Approved" => "bg-success",
+        "Pending" => "bg-warning text-dark",
+        "Rejected" => "bg-danger",
+        _ => "bg-secondary"
+    };
+
+    private async Task Approve(int clubId)
+    {
+        await _clubRepository.Approve(clubId, currentUserId);
+        StatusMessage = "Club approved.";
+        await LoadClubs();
+    }
+
+    private async Task Reject(int clubId)
+    {
+        RejectRemarks.TryGetValue(clubId, out var remarks);
+        await _clubRepository.Reject(clubId, currentUserId, remarks ?? string.Empty);
+        StatusMessage = "Club rejected.";
+        await LoadClubs();
+    }
+
+    private async Task ToggleActive(int clubId, bool isActive)
+    {
+        var club = await _clubRepository.Get(clubId);
+        club.IsActive = isActive;
+        club.UpdatedDate = DateTime.UtcNow.AddHours(8);
+        club.UpdatedByUserId = currentUserId;
+        await _clubRepository.Update(club);
+        await LoadClubs();
+    }
+}

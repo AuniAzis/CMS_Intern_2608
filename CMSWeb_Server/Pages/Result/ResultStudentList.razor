@@ -1,0 +1,477 @@
+﻿@page "/resultstudent"
+
+@using Microsoft.AspNetCore.Identity
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IStudentRepository _studentRepository
+@inject ISemesterRepository _semesterRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+
+<h3>Student List</h3>
+@if (!string.IsNullOrEmpty(_hopProgrammeNames))
+{
+    <p class="text-muted">Programme: <strong>@_hopProgrammeNames</strong></p>
+}
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+        @* <div class="row">
+            <div class="col-md-4">
+                <SfDropDownList Placeholder="Filter : Semester" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@filterSemesterId" ID="SemesterId"
+                                DataSource="semesterLookupData" TItem="SemesterLookup"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2" style="margin-top:24px">
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter-clear" @onclick="onFilterResetSemester"></SfButton>
+            </div>
+            <div class="col-md-4">
+                <SfDropDownList Placeholder="Filter : Programme" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@filterProgrammeId" ID="ProgrammeId"
+                                DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                PopupWidth="auto"
+                                TValue="int?">
+                    <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2" style="margin-top:24px">
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter-clear" @onclick="onFilterResetProgramme"></SfButton>
+            </div>
+        </div> *@
+        <div class="card shadow-sm mb-3">
+            <div class="card-body py-3">
+                <div class="row g-2 align-items-end">
+                    <div class="col">
+                        <label class="form-label small text-muted mb-1">Student</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-white"><i class="e-icons e-user"></i></span>
+                            <input class="form-control" placeholder="Search..." @oninput="e => OnSearchInput(e, nameof(SearchStudent))" value="@SearchStudent" />
+                        </div>
+                    </div>
+                    <div class="col">
+                        <label class="form-label small text-muted mb-1">Student No</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-white"><i class="e-icons e-search"></i></span>
+                            <input class="form-control" placeholder="Search..." @oninput="e => OnSearchInput(e, nameof(SearchStudentNumber))" value="@SearchStudentNumber" />
+                        </div>
+                    </div>
+                    <div class="col">
+                        <label class="form-label small text-muted mb-1">Semester</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-white"><i class="e-icons e-date-time"></i></span>
+                            <input class="form-control" placeholder="Search..." @oninput="e => OnSearchInput(e, nameof(SearchSemester))" value="@SearchSemester" />
+                        </div>
+                    </div>
+                    <div class="col">
+                        <label class="form-label small text-muted mb-1">Programme</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-white"><i class="e-icons e-list-unordered"></i></span>
+                            <input class="form-control" placeholder="Search..." @oninput="e => OnSearchInput(e, nameof(SearchProgramme))" value="@SearchProgramme" />
+                        </div>
+                    </div>
+                    <div class="col">
+                        <label class="form-label small text-muted mb-1">Status</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-white"><i class="e-icons e-check"></i></span>
+                            <input class="form-control" placeholder="Search..." @oninput="e => OnSearchInput(e, nameof(SearchStatus))" value="@SearchStatus" />
+                        </div>
+                    </div>
+                    <div class="col-auto">
+                        <button class="btn btn-outline-secondary btn-sm" @onclick="ClearSearch" title="Clear all filters">
+                            <i class="e-icons e-filter-clear me-1"></i> Clear
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <br>
+        <SfGrid @ref="SfTableGrid" DataSource="tableData" AllowSorting="true" AllowFiltering="true" Toolbar="@toolbar">
+            <GridEvents CommandClicked="OnCommandClicked"
+                        TValue="EnrollmentDTO">
+            </GridEvents>
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            <GridColumns>
+                <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                            TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right" AutoFit="true">
+                    <Template>
+                        @{
+                            var val = GetRowCounter(context as EnrollmentDTO);
+                            @val.Result
+                        }
+                    </Template>
+                </GridColumn>
+                <GridForeignColumn HeaderText="Student" TValue="StudentLookup"
+                                   Field="@nameof(EnrollmentDTO.StudentId)" ForeignDataSource="studentData" ForeignKeyValue="FormalName">
+                </GridForeignColumn>
+                <GridColumn Field="@nameof(EnrollmentDTO.StudentNumber)" HeaderText="Student Number"></GridColumn>
+
+                <GridForeignColumn HeaderText="Semester" TValue="SemesterLookup"
+                                   Field="@nameof(EnrollmentDTO.SemesterId)" ForeignDataSource="semesterLookupData" ForeignKeyValue="Name">
+                </GridForeignColumn>
+                        <GridColumn Field="@nameof(EnrollmentDTO.Status)" HeaderText="Status" Width="130px"></GridColumn>
+
+
+                <GridColumn HeaderText="Result" Width="100px" AllowFiltering="false">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "View", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                <GridColumn HeaderText="All Semesters" Width="120px" AllowFiltering="false">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "View All", CssClass = "e-flat e-primary" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+            </GridColumns>
+            @*<GridSearchSettings Fields="@SearchFields"></GridSearchSettings>*@
+        </SfGrid>
+    </div>
+}
+
+@code {
+    public bool IsLoading { get; set; } = true;
+
+    private SfGrid<EnrollmentDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<EnrollmentDTO> tableData { get; set; } = Enumerable.Empty<EnrollmentDTO>();
+    public IEnumerable<EnrollmentDTO> unfilteredData { get; set; } = Enumerable.Empty<EnrollmentDTO>();
+
+    public IEnumerable<SemesterLookup> semesterLookupData { get; set; }
+    public IEnumerable<ProgrammeLookup> programmeLookupData { get; set; }
+    public IEnumerable<StudentLookup> studentData { get; set; }
+
+    private int? filterSemesterId = null;
+    private int? filterProgrammeId = null;
+    public int RowCounter = 0;
+
+    // HOP role fields
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+    private bool _isHop = false;
+    private HashSet<int> _hopProgrammeIds = new();
+    private string _hopProgrammeNames = string.Empty;
+
+    private List<object> toolbar = new List<object>
+    {
+        "ExcelExport", "PdfExport"
+    };
+
+    private string SearchStudent { get; set; } = string.Empty;
+    private string SearchStudentNumber { get; set; } = string.Empty;
+    private string SearchSemester { get; set; } = string.Empty;
+    private string SearchProgramme { get; set; } = string.Empty;
+    private string SearchStatus { get; set; } = "Active";
+    private const string SearchStorageKey = "ResultStudentList_Search";
+
+    private string[] SearchFields { get; set; } = { "Field1", "Field2", "Field3" };
+
+    private CancellationTokenSource? _searchDebounceCts;
+
+    public async Task<int> GetRowCounter(EnrollmentDTO val)
+    {
+        RowCounter = tableData.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        // Detect HOP role
+        var authState = await AuthenticationState;
+        var identityUser = await UserManager.GetUserAsync(authState.User);
+        if (identityUser != null)
+        {
+            _isHop = authState.User.IsInRole("HOP") 
+                     && !authState.User.IsInRole("SystemAdmin") 
+                     && !authState.User.IsInRole("Registry")
+                     && !authState.User.IsInRole("HOS");
+            if (_isHop)
+            {
+                var currentUserId = new Guid(identityUser.Id);
+                var hopProgrammes = (await _programmeRepository.GetAllActiveHop(currentUserId)).ToList();
+                _hopProgrammeIds = hopProgrammes.Select(p => p.Id).ToHashSet();
+                _hopProgrammeNames = string.Join(", ", hopProgrammes.Select(p => p.Name));
+            }
+        }
+
+        await LoadRecord();
+        try
+        {
+            var saved = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", SearchStorageKey);
+            if (!string.IsNullOrWhiteSpace(saved))
+            {
+                RestoreSearchFromStorage(saved);
+                ApplySearchFilter();
+            }
+        }
+        catch { }
+        IsLoading = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var saved = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", SearchStorageKey);
+                if (!string.IsNullOrWhiteSpace(saved))
+                {
+                    RestoreSearchFromStorage(saved);
+                    ApplySearchFilter();
+                }
+            }
+            catch { }
+        }
+    }
+
+    private void RestoreSearchFromStorage(string saved)
+    {
+        var parts = saved.Split('|');
+        SearchStudent = parts.Length > 0 ? parts[0] : string.Empty;
+        SearchStudentNumber = parts.Length > 1 ? parts[1] : string.Empty;
+        SearchSemester = parts.Length > 2 ? parts[2] : string.Empty;
+        SearchProgramme = parts.Length > 3 ? parts[3] : string.Empty;
+        SearchStatus = parts.Length > 4 ? parts[4] : string.Empty;
+    }
+
+    private string BuildSearchStorageValue()
+    {
+        return $"{SearchStudent}|{SearchStudentNumber}|{SearchSemester}|{SearchProgramme}|{SearchStatus}";
+    }
+
+    private bool HasAnySearch()
+    {
+        return !string.IsNullOrWhiteSpace(SearchStudent) ||
+               !string.IsNullOrWhiteSpace(SearchStudentNumber) ||
+               !string.IsNullOrWhiteSpace(SearchSemester) ||
+               !string.IsNullOrWhiteSpace(SearchProgramme) ||
+               !string.IsNullOrWhiteSpace(SearchStatus);
+    }
+
+    private void ApplySearchFilter()
+    {
+        if (unfilteredData == null || !unfilteredData.Any())
+        {
+            tableData = Enumerable.Empty<EnrollmentDTO>();
+            StateHasChanged();
+            return;
+        }
+        var studentNameById = studentData?.ToDictionary(s => s.StudentId, s => s.FormalName) ?? new Dictionary<int, string>();
+        var semesterNameById = semesterLookupData?.ToDictionary(s => s.SemesterId, s => s.Name) ?? new Dictionary<int, string>();
+        var programmeNameById = programmeLookupData?.ToDictionary(p => p.ProgrammeId, p => p.Name) ?? new Dictionary<int, string>();
+
+        IEnumerable<EnrollmentDTO> filtered = unfilteredData;
+        if (filterSemesterId != null)
+        {
+            filtered = filtered.Where(x => x.SemesterId == filterSemesterId);
+        }
+        if (filterProgrammeId != null)
+        {
+            filtered = filtered.Where(x => x.ProgrammeId == filterProgrammeId);
+        }
+        if (!string.IsNullOrWhiteSpace(SearchStudent))
+        {
+            var term = SearchStudent.Trim();
+            filtered = filtered.Where(x =>
+                Contains(x.FormalName, term) ||
+                (studentNameById.TryGetValue(x.StudentId, out var sName) && Contains(sName, term)));
+        }
+        if (!string.IsNullOrWhiteSpace(SearchStudentNumber))
+        {
+            var term = SearchStudentNumber.Trim();
+            filtered = filtered.Where(x => Contains(x.StudentNumber, term));
+        }
+        if (!string.IsNullOrWhiteSpace(SearchSemester))
+        {
+            var term = SearchSemester.Trim();
+            filtered = filtered.Where(x =>
+                Contains(x.SemesterName, term) ||
+                (x.SemesterId.HasValue && semesterNameById.TryGetValue(x.SemesterId.Value, out var semName) && Contains(semName, term)));
+        }
+        if (!string.IsNullOrWhiteSpace(SearchProgramme))
+        {
+            var term = SearchProgramme.Trim();
+            filtered = filtered.Where(x =>
+                Contains(x.ProgrammeName, term) ||
+                (x.ProgrammeId.HasValue && programmeNameById.TryGetValue(x.ProgrammeId.Value, out var progName) && Contains(progName, term)));
+        }
+        if (!string.IsNullOrWhiteSpace(SearchStatus))
+        {
+            var term = SearchStatus.Trim();
+            filtered = filtered.Where(x => string.Equals(x.Status, term, StringComparison.OrdinalIgnoreCase));
+        }
+        tableData = filtered.ToList();
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        semesterLookupData = await _semesterRepository.GetLookup();
+        programmeLookupData = await _programmeRepository.GetLookup_IsActive();
+        studentData = await _studentRepository.GetLookup();
+
+        if (filterSemesterId != null)
+        {
+            if (filterProgrammeId == null)
+            {
+                unfilteredData = await _enrollmentRepository.GetBySemesterId((int)filterSemesterId);
+            }
+            else
+            {
+                unfilteredData = await _enrollmentRepository.GetBySemesterAndProgramme((int)filterSemesterId, (int)filterProgrammeId);
+            }
+        }
+        else
+        {
+            if (filterProgrammeId == null)
+            {
+                unfilteredData = await _enrollmentRepository.GetAll();
+            }
+            else
+            {
+                unfilteredData = await _enrollmentRepository.GetByProgrammeId((int)filterProgrammeId);
+            }
+        }
+
+        // If HOP, filter to only show students enrolled in HOP's programmes
+        if (_isHop && _hopProgrammeIds.Any())
+        {
+            unfilteredData = unfilteredData.Where(x => x.ProgrammeId.HasValue && _hopProgrammeIds.Contains(x.ProgrammeId.Value));
+        }
+
+        // start with unfilteredData
+        tableData = unfilteredData.ToList();
+        // apply text filter if any
+        ApplySearchFilter();
+    }
+
+    private async Task onFilter(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await LoadRecord();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task onFilterResetSemester(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+        filterSemesterId = null;
+        await LoadRecord();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task onFilterResetProgramme(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+        filterProgrammeId = null;
+        await LoadRecord();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async void OnSearchInput(Microsoft.AspNetCore.Components.ChangeEventArgs e, string field)
+    {
+        var value = e?.Value?.ToString() ?? string.Empty;
+        switch (field)
+        {
+            case nameof(SearchStudent): SearchStudent = value; break;
+            case nameof(SearchStudentNumber): SearchStudentNumber = value; break;
+            case nameof(SearchSemester): SearchSemester = value; break;
+            case nameof(SearchProgramme): SearchProgramme = value; break;
+            case nameof(SearchStatus): SearchStatus = value; break;
+        }
+
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts = new CancellationTokenSource();
+        var token = _searchDebounceCts.Token;
+        try
+        {
+            await Task.Delay(250, token);
+            if (!token.IsCancellationRequested)
+            {
+                ApplySearchFilter();
+                try
+                {
+                    if (!HasAnySearch())
+                        await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey);
+                    else
+                        await _jsRuntime.InvokeVoidAsync("localStorage.setItem", SearchStorageKey, BuildSearchStorageValue());
+                }
+                catch { }
+            }
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private async void ClearSearch()
+    {
+        _searchDebounceCts?.Cancel();
+        SearchStudent = string.Empty;
+        SearchStudentNumber = string.Empty;
+        SearchSemester = string.Empty;
+        SearchProgramme = string.Empty;
+        SearchStatus = string.Empty;
+        ApplySearchFilter();
+        try { await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey); } catch { }
+    }
+
+    private static bool Contains(string? source, string term)
+    {
+        if (string.IsNullOrEmpty(source)) return false;
+        return source.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<EnrollmentDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("class/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "See")
+        {
+            _navigationManager.NavigateTo("resultstudentbysem2/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "View")
+        {
+            _navigationManager.NavigateTo("resultstudentbysem2/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "__")
+        {
+            _navigationManager.NavigateTo("resultstudentbysem2/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "View All")
+        {
+            _navigationManager.NavigateTo("resultstudentallsemesters/" + args.RowData.Id);
+        }
+    }
+}

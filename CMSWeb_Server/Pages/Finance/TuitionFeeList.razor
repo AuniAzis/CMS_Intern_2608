@@ -1,0 +1,264 @@
+@page "/finance/tuitionfee"
+
+@inject IJSRuntime _jsRuntime
+@inject ITuitionFeeRepository _tuitionFeeRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ISemesterRepository _semesterRepository
+@inject IUserRepository _userRepository
+
+@inject NavigationManager _navigationManager
+@using System.Linq
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Finance, Registry, SystemAdmin")]
+
+<h3>Tuition Fee List</h3>
+<p class="text-muted">Manage tuition fees based on programme and starting semester</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1200px">
+        @if (ShowCreateEdit)
+        {
+            <div class="row mb-2">
+                <div class="col-md-2">
+                    <SfButton Content="Add New Fee" CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+                </div>
+            </div>
+        }
+
+        <div class="row g-2 align-items-end mb-2">
+            <div class="col-md-4">
+                <SfDropDownList Placeholder="Filter by Programme" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@filterProgrammeId" ID="ProgrammeId"
+                                DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                PopupWidth="auto"
+                                TValue="int?">
+                    <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2">
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                <SfButton Content="" CssClass="e-secondary" IconCss="e-icons e-filter-clear" @onclick="onFilterReset"></SfButton>
+            </div>
+        </div>
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                DataSource="filteredData" Toolbar="@toolbar" AllowPaging="true">
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            <GridPageSettings PageSize="20"></GridPageSettings>
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="false" AllowEditing="false" AllowDeleting="true">
+            </GridEditSettings>
+
+            <GridEvents CommandClicked="OnCommandClicked"
+                        OnToolbarClick="ToolbarBtnClickHandler"
+                        OnActionBegin="ActionBeginHandler"
+                        TValue="TuitionFeeDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" AllowFiltering="false" Field=@nameof(TuitionFeeDTO.Id) HeaderText="ID" Width="60"></GridColumn>
+
+                <GridColumn HeaderText="Programme" Field="@nameof(TuitionFeeDTO.ProgrammeName)" Width="250px" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Programme Code" Field="@nameof(TuitionFeeDTO.ProgrammeCode)" Width="120px" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Starting Semester" Field="@nameof(TuitionFeeDTO.StartingSemesterName)" Width="150px" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Effective Date" Field="@nameof(TuitionFeeDTO.EffectiveDate)" Width="130px" Format="d" Type="ColumnType.Date" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Fee Amount (RM)" Field="@nameof(TuitionFeeDTO.FeeAmount)" Width="130px" Format="N2" TextAlign="TextAlign.Right" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Fee Per Credit (RM)" Field="@nameof(TuitionFeeDTO.FeePerCredit)" Width="150px" Format="N2" TextAlign="TextAlign.Right" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Active" Field="@nameof(TuitionFeeDTO.IsActive)" Width="80px" DisplayAsCheckBox="true" FilterSettings="FilterSettings"></GridColumn>
+
+                <GridColumn HeaderText="Description" Field="@nameof(TuitionFeeDTO.Description)" Width="200px" FilterSettings="FilterSettings"></GridColumn>
+
+                @if (ShowCreateEdit)
+                {
+                    <GridColumn HeaderText="Edit" Width="80">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                }
+
+                @if (ShowDelete)
+                {
+                    <GridColumn HeaderText="Delete" Width="80">
+                        <GridCommandColumns>
+                            <GridCommandColumn Type="CommandButtonType.Delete"
+                                               ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-delete",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                }
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="300px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header>Delete Tuition Fee</Header>
+        <Content>Are you sure you want to delete this tuition fee record?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="Delete" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+
+@code {
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; } = false;
+    private bool ShowCreateEdit { get; set; } = false;
+    private bool ShowDelete { get; set; } = false;
+
+    private SfGrid<TuitionFeeDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<ProgrammeLookup> programmeLookupData { get; set; } = new List<ProgrammeLookup>();
+    public IEnumerable<TuitionFeeDTO> tableData { get; set; } = new List<TuitionFeeDTO>();
+    public IEnumerable<TuitionFeeDTO> filteredData { get; set; } = new List<TuitionFeeDTO>();
+
+    private int? filterProgrammeId { get; set; }
+
+    private List<object> toolbar = new List<object> { "ExcelExport", "PdfExport", "Search" };
+
+    FilterSettings FilterSettings = new FilterSettings { Operator = Syncfusion.Blazor.Operator.Contains };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        programmeLookupData = await _programmeRepository.GetLookup_IsActive();
+        await LoadMainData();
+
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        var authState = await AuthenticationState;
+        if (authState.User.IsInRole("SystemAdmin") || authState.User.IsInRole("Finance") || authState.User.IsInRole("Registry"))
+        {
+            ShowCreateEdit = true;
+        }
+        if (authState.User.IsInRole("SystemAdmin"))
+        {
+            ShowDelete = true;
+        }
+
+        tableData = await _tuitionFeeRepository.GetAll();
+        filteredData = tableData;
+        SfTableGrid?.Refresh();
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("finance/tuitionfee/create");
+    }
+
+    private async Task onFilter()
+    {
+        if (filterProgrammeId.HasValue && filterProgrammeId.Value > 0)
+        {
+            filteredData = tableData.Where(t => t.ProgrammeId == filterProgrammeId.Value);
+        }
+        else
+        {
+            filteredData = tableData;
+        }
+        SfTableGrid?.Refresh();
+    }
+
+    private async Task onFilterReset()
+    {
+        filterProgrammeId = null;
+        filteredData = tableData;
+        SfTableGrid?.Refresh();
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<TuitionFeeDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("finance/tuitionfee/edit/" + args.RowData.Id);
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<TuitionFeeDTO> args)
+    {
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync();
+            enableDeleteConfirmation = false;
+        }
+    }
+
+    #region DELETE_CONFIRMATION
+    SfDialog confirmDeleteDialog;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _tuitionFeeRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        await _jsRuntime.ToastrSuccess("Tuition fee record deleted successfully.");
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+    #endregion USER MANAGEMENT
+}

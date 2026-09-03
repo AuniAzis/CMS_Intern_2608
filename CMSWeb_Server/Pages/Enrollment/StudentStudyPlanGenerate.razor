@@ -1,0 +1,326 @@
+@page "/studentstudyplan/generate"
+
+@inject IJSRuntime _jsRuntime
+@inject IStudentStudyPlanRepository _studentStudyPlanRepository
+@inject IProgrammePlanRepository _programmePlanRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IIntakeRepository _intakeRepository
+@inject IStudentRepository _studentRepository
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Registry, SystemAdmin, HOP, TeachingAsistant")]
+
+<h3>Generate Student Study Plan</h3>
+<p class="text-muted">Automatically generate study plans for students based on their Programme Plan template.</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <!-- Filter -->
+    <div class="card mb-3">
+        <div class="card-header"><strong>Select Programme & Intake</strong></div>
+        <div class="card-body">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <SfDropDownList Placeholder="Programme" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@selectedProgrammeId"
+                                    DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    PopupWidth="auto"
+                                    TValue="int">
+                        <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId" />
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-4">
+                    <SfDropDownList Placeholder="Intake" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@selectedIntakeId"
+                                    DataSource="intakeLookupData" TItem="IntakeLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int">
+                        <DropDownListFieldSettings Text="Name" Value="IntakeId" />
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-2">
+                    <button class="btn btn-primary" @onclick="LoadData" disabled="@(selectedProgrammeId <= 0 || selectedIntakeId <= 0)">
+                        <span class="oi oi-magnifying-glass me-1"></span> Load
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(StatusMessage))
+    {
+        <div class="alert @StatusAlertClass alert-dismissible fade show">
+            @StatusMessage
+            <button type="button" class="btn-close" @onclick="() => StatusMessage = string.Empty"></button>
+        </div>
+    }
+
+    <!-- Programme Plan Preview -->
+    @if (programmePlanPreview.Any())
+    {
+        <div class="card mb-3">
+            <div class="card-header"><strong>Programme Plan Template Preview</strong></div>
+            <div class="card-body p-2">
+                <table class="table table-bordered table-sm mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Sem</th>
+                            <th>Course Code</th>
+                            <th>Course Name</th>
+                            <th class="text-center">Credit</th>
+                            <th class="text-center">Elective</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var group in programmePlanPreview.GroupBy(p => p.SemSeq).OrderBy(g => g.Key))
+                        {
+                            @foreach (var item in group.OrderBy(x => x.CourseCode))
+                            {
+                                <tr>
+                                    <td>@item.SemSeq</td>
+                                    <td>@item.CourseCode</td>
+                                    <td>@item.CourseName</td>
+                                    <td class="text-center">@item.CreditHour</td>
+                                    <td class="text-center">@(item.IsElective ? "?" : "")</td>
+                                </tr>
+                            }
+                            <tr class="table-info fw-bold">
+                                <td colspan="3">Semester @group.Key Total</td>
+                                <td class="text-center">@group.Sum(x => x.CreditHour)</td>
+                                <td></td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr class="table-dark fw-bold">
+                            <td colspan="3">Grand Total</td>
+                            <td class="text-center">@programmePlanPreview.Sum(x => x.CreditHour)</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    }
+
+    <!-- Students List -->
+    @if (students.Any())
+    {
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong>Students (@students.Count())</strong>
+                <button class="btn btn-success" @onclick="GenerateForAll" disabled="@IsProcessing">
+                    <span class="oi oi-bolt me-1"></span> Generate for All Students
+                </button>
+            </div>
+            <div class="card-body p-2">
+                <table class="table table-bordered table-hover table-sm mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width:40px">#</th>
+                            <th>Student No</th>
+                            <th>Student Name</th>
+                            <th class="text-center">Has Plan</th>
+                            <th style="width:120px">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @{
+                            int rowNum = 1;
+                        }
+                        @foreach (var student in students)
+                        {
+                            var stdId = student.Id;
+                            <tr>
+                                <td>@(rowNum++)</td>
+                                <td>@student.StudentNumber</td>
+                                <td>@student.FormalName</td>
+                                <td class="text-center">
+                                    @if (studentPlanStatus.ContainsKey(stdId) && studentPlanStatus[stdId])
+                                    {
+                                        <span class="badge bg-success">Yes</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-warning text-dark">No</span>
+                                    }
+                                </td>
+                                <td>
+                                    <button class="btn btn-sm btn-outline-primary" @onclick="() => GenerateForStudent(stdId)" disabled="@IsProcessing">
+                                        Generate
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private bool IsLoading { get; set; }
+    private bool IsProcessing { get; set; }
+    private string StatusMessage { get; set; } = string.Empty;
+    private string StatusAlertClass { get; set; } = "alert-info";
+
+    private int selectedProgrammeId { get; set; }
+    private int selectedIntakeId { get; set; }
+
+    private IEnumerable<ProgrammeLookup> programmeLookupData = new List<ProgrammeLookup>();
+    private IEnumerable<IntakeLookup> intakeLookupData = new List<IntakeLookup>();
+    private List<ProgrammePlanDTO> programmePlanPreview = new List<ProgrammePlanDTO>();
+    private List<StudentDTO> students = new List<StudentDTO>();
+    private Dictionary<int, bool> studentPlanStatus = new Dictionary<int, bool>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+        programmeLookupData = await _programmeRepository.GetLookup_IsActive();
+        intakeLookupData = await _intakeRepository.GetLookup();
+        IsLoading = false;
+    }
+
+    private async Task LoadData()
+    {
+        if (selectedProgrammeId <= 0 || selectedIntakeId <= 0) return;
+
+        IsLoading = true;
+        StatusMessage = string.Empty;
+        StateHasChanged();
+
+        // Load programme plan template
+        var planData = await _programmePlanRepository.GetByProgrammeAndIntake(selectedProgrammeId, selectedIntakeId);
+        programmePlanPreview = planData.ToList();
+
+        if (!programmePlanPreview.Any())
+        {
+            StatusMessage = "No Programme Plan found for this combination. Please create the Programme Plan first.";
+            StatusAlertClass = "alert-warning";
+            students = new List<StudentDTO>();
+            IsLoading = false;
+            StateHasChanged();
+            return;
+        }
+
+        // Load students for this programme + intake
+        var studentData = await _studentRepository.GetLookupByIntake(selectedProgrammeId, selectedIntakeId);
+        // We need full student data, so get all and filter
+        var allStudents = await _studentRepository.GetAll();
+        var studentIds = studentData.Select(s => s.StudentId).ToHashSet();
+        students = allStudents.Where(s => studentIds.Contains(s.Id)).OrderBy(s => s.StudentNumber).ToList();
+
+        // Check plan status for each student
+        studentPlanStatus.Clear();
+        foreach (var student in students)
+        {
+            var plans = await _studentStudyPlanRepository.GetByStudentId(student.Id);
+            studentPlanStatus[student.Id] = plans.Any();
+        }
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task GenerateForStudent(int studentId)
+    {
+        IsProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            var result = await _studentStudyPlanRepository.GenerateFromProgrammePlan(
+                studentId, selectedProgrammeId, selectedIntakeId, currentUserId);
+
+            if (result > 0)
+            {
+                studentPlanStatus[studentId] = true;
+                StatusMessage = $"Study plan generated successfully ({result} courses assigned).";
+                StatusAlertClass = "alert-success";
+                await _jsRuntime.ToastrSuccess("Study plan generated successfully.");
+            }
+            else
+            {
+                StatusMessage = "No courses found in Programme Plan template.";
+                StatusAlertClass = "alert-warning";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Error: {ex.Message}";
+            StatusAlertClass = "alert-danger";
+            await _jsRuntime.ToastrError($"Error: {ex.Message}");
+        }
+
+        IsProcessing = false;
+        StateHasChanged();
+    }
+
+    private async Task GenerateForAll()
+    {
+        var confirm = await _jsRuntime.InvokeAsync<bool>("confirm",
+            $"This will generate/replace study plans for ALL {students.Count} students listed. Continue?");
+        if (!confirm) return;
+
+        IsProcessing = true;
+        StateHasChanged();
+
+        int successCount = 0;
+        int failCount = 0;
+
+        foreach (var student in students)
+        {
+            try
+            {
+                var result = await _studentStudyPlanRepository.GenerateFromProgrammePlan(
+                    student.Id, selectedProgrammeId, selectedIntakeId, currentUserId);
+                if (result > 0)
+                {
+                    studentPlanStatus[student.Id] = true;
+                    successCount++;
+                }
+            }
+            catch
+            {
+                failCount++;
+            }
+        }
+
+        StatusMessage = $"Completed: {successCount} student(s) generated successfully.{(failCount > 0 ? $" {failCount} failed." : "")}";
+        StatusAlertClass = failCount > 0 ? "alert-warning" : "alert-success";
+        await _jsRuntime.ToastrSuccess($"{successCount} study plan(s) generated.");
+
+        IsProcessing = false;
+        StateHasChanged();
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        if (currentUser != null)
+        {
+            currentUserId = new Guid(currentUser.Id);
+        }
+    }
+    #endregion USER MANAGEMENT
+}

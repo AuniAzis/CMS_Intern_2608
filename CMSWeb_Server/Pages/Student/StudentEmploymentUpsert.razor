@@ -1,0 +1,120 @@
+@page "/student/employment/edit/{StudentId:int}"
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, Counseling, Marketing, TeachingAsistant")]
+
+@using CMS_Models
+@using Microsoft.AspNetCore.Components.Authorization
+@inject CMS_Business.Repository.IRepository.IStudentEmploymentRepository _studentEmploymentRepository
+@inject CMS_Business.Repository.IRepository.IStudentRepository _studentRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+
+<PageTitle>Student Employment</PageTitle>
+
+<div class="row my-2">
+    <h3 class="card-title text-primary mb-3 ml-3">Student Employment</h3>
+
+    <div class="col-md-8">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <div class="mb-2 text-muted">
+                <div><b>Student:</b> @StudentName</div>
+                <div><b>Last Updated:</b> @Employment.UpdatedDate.ToString("dd/MM/yyyy HH:mm")</div>
+            </div>
+
+            <EditForm Model="Employment" OnValidSubmit="SaveAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="form-group mb-3">
+                    <label>Employment Status</label>
+                    <InputSelect @bind-Value="Employment.EmploymentStatus" class="form-select">
+                        @foreach (var s in EmploymentStatuses)
+                        {
+                            <option value="@s">@s</option>
+                        }
+                    </InputSelect>
+                </div>
+
+                <div class="form-group py-2">
+                    <button class="btn btn-primary" type="submit" disabled="@IsSaving">Save</button>
+                    <button class="btn btn-secondary ms-2" type="button" disabled="@IsSaving" @onclick="Back">Back</button>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public int StudentId { get; set; }
+
+    private bool IsLoading { get; set; } = true;
+    private bool IsSaving { get; set; }
+
+    private StudentEmploymentDTO Employment { get; set; } = new();
+    private string StudentName { get; set; } = string.Empty;
+
+    private List<string> EmploymentStatuses { get; } = new()
+    {
+        "Unknown",
+        "Employed",
+        "Self-employed",
+        "Waiting for Employment",
+        "Further Study",
+        "Unemployed"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        var student = await _studentRepository.Get(StudentId);
+        StudentName = student?.FormalName ?? string.Empty;
+
+        Employment = await _studentEmploymentRepository.GetByStudentId(StudentId);
+        if (Employment == null || Employment.StudentId == 0)
+        {
+            Employment = new StudentEmploymentDTO
+            {
+                StudentId = StudentId,
+                EmploymentStatus = "Unknown",
+                UpdatedDate = DateTime.UtcNow.AddHours(8)
+            };
+        }
+
+        // keep existing non-listed values selectable
+        if (!EmploymentStatuses.Contains(Employment.EmploymentStatus))
+        {
+            EmploymentStatuses.Insert(0, Employment.EmploymentStatus);
+        }
+
+        IsLoading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            IsSaving = true;
+            Employment.StudentId = StudentId;
+            await _studentEmploymentRepository.Upsert(Employment);
+            await _jsRuntime.ToastrSuccess("Employment saved");
+            Back();
+        }
+        catch
+        {
+            await _jsRuntime.ToastrError("Failed to save employment");
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private void Back() => _navigationManager.NavigateTo("/student/employment");
+}

@@ -1,0 +1,2189 @@
+@page "/finance/studentsemesterfee/{StudentId:int}"
+
+@inject IJSRuntime _jsRuntime
+@inject IStudentSemesterFeeRepository _studentSemesterFeeRepository
+@inject IStudentFinanceRecordRepository _studentFinanceRecordRepository
+@inject IPaymentTransactionRepository _paymentTransactionRepository
+@inject IPaymentAllocationRepository _paymentAllocationRepository
+@inject IStudentFinanceSuspensionRepository _studentFinanceSuspensionRepository
+@inject IStudentSurveySuspensionRepository _studentSurveySuspensionRepository
+@inject IStudentRepository _studentRepository
+@inject ISemesterRepository _semesterRepository
+@inject IStudentScholarshipRepository _studentScholarshipRepository
+@inject ITuitionFeeRepository _tuitionFeeRepository
+@inject ITuitionFeeBreakdownRepository _tuitionFeeBreakdownRepository
+@inject IProgrammePlanRepository _programmePlanRepository
+@inject IUserRepository _userRepository
+@inject IPaymentTypeRepository _paymentTypeRepository
+@inject IStudentStudyPlanRepository _studentStudyPlanRepository
+@inject ICreditTransferRepository _creditTransferRepository
+
+@inject NavigationManager _navigationManager
+@using System.Linq
+@using CMS_Business.Services
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject IMoodleService _moodleService
+
+@attribute [Authorize(Roles = "Finance, Registry, SystemAdmin")]
+
+<h3>Student Semester Fees</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <!-- Student Info Card -->
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-3"><strong>Student ID:</strong> @studentSummary?.StudentNumber</div>
+                <div class="col-md-3"><strong>Name:</strong> @studentSummary?.StudentName</div>
+                <div class="col-md-3"><strong>Programme:</strong> @studentSummary?.ProgrammeCode</div>
+                <div class="col-md-3"><strong>Status:</strong> @studentSummary?.EnrollmentStatus</div>
+            </div>
+            <div class="row mt-2">
+                <div class="col-md-3"><strong>Entitled Scholarship (%):</strong> @(scholarshipPercentage?.ToString("N2") ?? "0.00")%</div>
+                <div class="col-md-3"><strong>Entitled Scholarship (RM):</strong> RM @(studentSummary?.ScholarshipAmount.ToString("N2") ?? "0.00")</div>
+                <div class="col-md-3"><strong>Total Tuition Fee (RM):</strong> RM @(studentSummary?.TuitionFeeAmount.ToString("N2") ?? "0.00")</div>
+                <div class="col-md-3"><strong>Total After Scholarship:</strong> RM @(studentSummary?.TotalTuitionFee.ToString("N2") ?? "0.00")</div>
+                <div class="col-md-3"><strong>Total Payable (Whole Programme):</strong> RM @totalPayableAmount.ToString("N2")</div>
+            </div>
+            <div class="row mt-2">
+                <div class="col-md-3">
+                    <strong>Unpaid Balance (Whole Programme):</strong>
+                    <span class="@(TotalUnpaidBalance > 0 ? "text-danger fw-bold" : "text-success")">RM @TotalUnpaidBalance.ToString("N2")</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Epicor & Sale Order Records (Multiple) -->
+    <div class="card mb-3">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <strong>Epicor & Sale Order Records</strong>
+            <button class="btn btn-sm btn-outline-primary" @onclick="OpenAddEpicorDialog">
+                <span class="oi oi-plus me-1"></span> Add Record
+            </button>
+        </div>
+        <div class="card-body p-2">
+            @if (financeRecords.Any())
+            {
+                <table class="table table-bordered table-sm mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Total Tuition Fee in Epicor (RM)</th>
+                            <th>Sale Order No.</th>
+                            <th>Remarks</th>
+                            <th style="width: 120px;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var record in financeRecords)
+                        {
+                            <tr>
+                                <td class="fw-bold text-end">@record.TotalTuitionFeeInEpicor.ToString("N2")</td>
+                                <td>@(record.SaleOrderNo ?? "-")</td>
+                                <td>@(record.Remarks ?? "-")</td>
+                                <td>
+                                    <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => OpenEditEpicorDialog(record)">
+                                        <span class="oi oi-pencil"></span>
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteFinanceRecord(record.Id)">
+                                        <span class="oi oi-trash"></span>
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot class="table-light">
+                        <tr>
+                            <td class="fw-bold text-end">Total: @financeRecords.Sum(r => r.TotalTuitionFeeInEpicor).ToString("N2")</td>
+                            <td colspan="3"></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            }
+            else
+            {
+                <p class="text-muted fst-italic mb-0 p-2">No Epicor & Sale Order records yet.</p>
+            }
+        </div>
+    </div>
+
+    <!-- Semester Fees Grid -->
+    <div style="max-width:1600px">
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowSorting="true"
+                DataSource="semesterFees" Toolbar="@toolbar" AllowPaging="true">
+
+            <GridPageSettings PageSize="20"></GridPageSettings>
+
+            <GridAggregates>
+                <GridAggregate>
+                    <GridAggregateColumns>
+                        <GridAggregateColumn Field="@nameof(StudentSemesterFeeDTO.TuitionFee)" Type="AggregateType.Sum" Format="N2">
+                            <FooterTemplate>
+                                @{
+                                    var aggregate = (context as AggregateTemplateContext);
+                                    <span>Total: RM @aggregate.Sum</span>
+                                }
+                            </FooterTemplate>
+                        </GridAggregateColumn>
+                        <GridAggregateColumn Field="@nameof(StudentSemesterFeeDTO.MiscFee)" Type="AggregateType.Sum" Format="N2">
+                            <FooterTemplate>
+                                @{
+                                    var aggregate = (context as AggregateTemplateContext);
+                                    <span>Total: RM @aggregate.Sum</span>
+                                }
+                            </FooterTemplate>
+                        </GridAggregateColumn>
+                        <GridAggregateColumn Field="@nameof(StudentSemesterFeeDTO.MedicalCheckupReimbursement)" Type="AggregateType.Sum" Format="N2">
+                            <FooterTemplate>
+                                @{
+                                    var aggregate = (context as AggregateTemplateContext);
+                                    <span>Total: RM @aggregate.Sum</span>
+                                }
+                            </FooterTemplate>
+                        </GridAggregateColumn>
+                        <GridAggregateColumn Field="@nameof(StudentSemesterFeeDTO.UnpaidBalance)" Type="AggregateType.Sum" Format="N2">
+                            <FooterTemplate>
+                                @{
+                                    var aggregate = (context as AggregateTemplateContext);
+                                    <span>Total: RM @aggregate.Sum</span>
+                                }
+                            </FooterTemplate>
+                        </GridAggregateColumn>
+                    </GridAggregateColumns>
+                </GridAggregate>
+            </GridAggregates>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                        CommandClicked="OnCommandClicked"
+                        TValue="StudentSemesterFeeDTO"></GridEvents>
+
+            <GridColumns>
+                <GridColumn HeaderText="Semester" Field="@nameof(StudentSemesterFeeDTO.SemesterName)" Width="150px"></GridColumn>
+                <GridColumn HeaderText="Tuition Fee (RM)" Field="@nameof(StudentSemesterFeeDTO.TuitionFee)" Width="150px" Format="N2" TextAlign="TextAlign.Right"></GridColumn>
+                <GridColumn HeaderText="MISC Fee (RM)" Field="@nameof(StudentSemesterFeeDTO.MiscFee)" Width="140px" Format="N2" TextAlign="TextAlign.Right"></GridColumn>
+                <GridColumn HeaderText="Medical Reimbursement (RM)" Field="@nameof(StudentSemesterFeeDTO.MedicalCheckupReimbursement)" Width="200px" Format="N2" TextAlign="TextAlign.Right"></GridColumn>
+                <GridColumn HeaderText="Payment Status" Field="@nameof(StudentSemesterFeeDTO.PaymentStatus)" Width="140px">
+                    <Template>
+                        @{
+                            var data = context as StudentSemesterFeeDTO;
+                            var badgeClass = data.PaymentStatus == "Paid" ? "badge bg-success"
+                                : data.PaymentStatus == "Partial" ? "badge bg-info text-dark"
+                                : "badge bg-warning text-dark";
+                        }
+                        <span class="@badgeClass">@data.PaymentStatus</span>
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Unpaid Balance (RM)" Field="@nameof(StudentSemesterFeeDTO.UnpaidBalance)" Width="160px" Format="N2" TextAlign="TextAlign.Right">
+                    <Template>
+                        @{
+                            var data = context as StudentSemesterFeeDTO;
+                        }
+                        @if (data.UnpaidBalance > 0)
+                        {
+                            <span class="text-danger fw-bold">@data.UnpaidBalance.ToString("N2")</span>
+                        }
+                        else
+                        {
+                            <span class="text-success">0.00</span>
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Invoice Number" Field="@nameof(StudentSemesterFeeDTO.InvoiceNumber)" Width="150px"></GridColumn>
+                <GridColumn HeaderText="Remarks" Field="@nameof(StudentSemesterFeeDTO.Remarks)" Width="180px"></GridColumn>
+                <GridColumn HeaderText="Edit" Width="80">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Edit", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            </GridColumns>
+        </SfGrid>
+    </div>
+
+    <!-- Payment Transactions (actual payments made) -->
+    <div class="card mb-3 mt-3">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <strong><span class="oi oi-credit-card me-1"></span> Payment Transactions</strong>
+            <button class="btn btn-sm btn-outline-primary" @onclick="() => showPaymentTransactions = !showPaymentTransactions">
+                @(showPaymentTransactions ? "Hide" : "Show") Payments
+            </button>
+        </div>
+        @if (showPaymentTransactions)
+        {
+            <div class="card-body p-2">
+                @if (paymentTransactions.Any())
+                {
+                    <table class="table table-sm table-bordered mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Date</th>
+                                <th>Payment Type</th>
+                                <th>Semester</th>
+                                <th>SO No.</th>
+                                <th>Invoice No.</th>
+                                <th class="text-end">Amount (RM)</th>
+                                <th>Method</th>
+                                <th>Status</th>
+                                <th>Remarks</th>
+                                <th style="width: 60px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var txn in paymentTransactions.OrderByDescending(t => t.PaymentDate))
+                            {
+                                <tr>
+                                    <td>@txn.PaymentDate.ToString("dd/MM/yyyy")</td>
+                                    <td>@(txn.PaymentTypeName ?? "-")</td>
+                                    <td>@GetAllocatedSemesterName(txn.Id)</td>
+                                    <td>@(txn.SaleOrderNo ?? "-")</td>
+                                    <td>@(txn.InvoiceNumber ?? "-")</td>
+                                    <td class="text-end">@txn.Amount.ToString("N2")</td>
+                                    <td>@(txn.PaymentMethod ?? "-")</td>
+                                    <td>
+                                        <span class="badge @(txn.Status == "Completed" ? "bg-success" : "bg-warning text-dark")">@txn.Status</span>
+                                    </td>
+                                    <td>@(txn.Description ?? "-")</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-outline-primary" title="Edit"
+                                                @onclick="() => NavigateToEditPayment(txn.Id)">
+                                            <span class="oi oi-pencil"></span>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot class="table-light">
+                            <tr>
+                                <td colspan="5" class="fw-bold text-end">Total:</td>
+                                <td class="fw-bold text-end">@paymentTransactions.Sum(t => t.Amount).ToString("N2")</td>
+                                <td colspan="4"></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                }
+                else
+                {
+                    <p class="text-muted fst-italic mb-0 p-2">No payment records yet.</p>
+                }
+            </div>
+        }
+    </div>
+
+    <!-- Semester Fee Forecast -->
+    @if (studentBreakdowns.Any())
+    {
+        <div class="card mb-3 mt-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong><span class="oi oi-bar-chart me-1"></span> Estimated Semester Payment Forecast</strong>
+                <button class="btn btn-sm btn-outline-primary" @onclick="() => showForecast = !showForecast">
+                    @(showForecast ? "Hide" : "Show") Forecast
+                </button>
+            </div>
+            @if (showForecast)
+            {
+                <div class="card-body p-2">
+                    <small class="text-muted d-block mb-2">Based on tuition fee breakdown and scholarship deduction (@(scholarshipPercentage?.ToString("N2") ?? "0")%)</small>
+                    <table class="table table-sm table-bordered mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Semester</th>
+                                <th>Offered Courses</th>
+                                <th class="text-end">Original Tuition (RM)</th>
+                                <th class="text-end">Scholarship Deduction (RM)</th>
+                                <th class="text-end">Est. Tuition Fee (RM)</th>
+                                <th class="text-end">MISC Fee (RM)</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var bd in studentBreakdowns.OrderBy(b => b.SemesterNumber))
+                            {
+                                var deduction = Math.Round(GetScholarshipDeductionForSemester(bd.SemesterNumber, bd.SemesterTuitionFee), 2);
+                                var estTuition = Math.Round(bd.SemesterTuitionFee - deduction, 2);
+                                if (estTuition < 0) estTuition = 0;
+                                var isAssigned = semesterFees.Count >= bd.SemesterNumber;
+                                var isScholarshipInactive = scholarshipPercentage > 0 && !HasActiveScholarshipForSemester(bd.SemesterNumber);
+                                var semCourses = programmePlanItems.Where(p => p.SemSeq == bd.SemesterNumber).ToList();
+                                <tr class="@(isAssigned ? "" : "text-muted")">
+                                    <td>
+                                        Semester @bd.SemesterNumber
+                                        @if (isScholarshipInactive)
+                                        {
+                                            <span class="badge bg-warning text-dark ms-1" title="Scholarship inactive for this semester">No Scholarship</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (semCourses.Any())
+                                        {
+                                            @foreach (var course in semCourses)
+                                            {
+                                                <span class="badge @(course.IsElective ? "bg-secondary" : "bg-info text-dark") me-1 mb-1" style="font-size: 0.7rem;"
+                                                      title="@course.CourseName (@course.CreditHour cr)">
+                                                    @course.CourseCode
+                                                </span>
+                                            }
+                                            <br />
+                                            <small class="text-muted">@semCourses.Count course(s) | @semCourses.Sum(c => c.CreditHour) credit hrs</small>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted fst-italic">-</span>
+                                        }
+                                    </td>
+                                    <td class="text-end">@bd.SemesterTuitionFee.ToString("N2")</td>
+                                    <td class="text-end text-success">@(deduction > 0 ? $"-{deduction:N2}" : "-")</td>
+                                    <td class="text-end fw-bold">@estTuition.ToString("N2")</td>
+                                    <td class="text-end">@bd.SemesterMiscFee.ToString("N2")</td>
+                                    <td>
+                                        @if (isAssigned)
+                                        {
+                                            <span class="badge bg-success">Assigned</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-light text-dark">Pending</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot class="table-light">
+                            @{
+                                var totalOriginal = studentBreakdowns.Sum(b => b.SemesterTuitionFee);
+                                var totalDeduction = studentBreakdowns.Sum(b =>
+                                    Math.Round(GetScholarshipDeductionForSemester(b.SemesterNumber, b.SemesterTuitionFee), 2));
+                                var totalEst = Math.Round(totalOriginal - totalDeduction, 2);
+                                var totalMisc = studentBreakdowns.Sum(b => b.SemesterMiscFee);
+                            }
+                            <tr>
+                                <td class="fw-bold">Total</td>
+                                <td></td>
+                                <td class="text-end fw-bold">@totalOriginal.ToString("N2")</td>
+                                <td class="text-end fw-bold text-success">@(totalDeduction > 0 ? $"-{totalDeduction:N2}" : "-")</td>
+                                <td class="text-end fw-bold">@totalEst.ToString("N2")</td>
+                                <td class="text-end fw-bold">@totalMisc.ToString("N2")</td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            }
+        </div>
+    }
+
+    <!-- Payment Suspension Actions -->
+    @if (semesterFees.Any(f => f.PaymentStatus == "Pending" || f.PaymentStatus == "Partial"))
+    {
+        <div class="card mb-3 mt-3 border-danger">
+            <div class="card-header bg-danger text-white d-flex justify-content-between align-items-center">
+                <strong><span class="oi oi-warning me-1"></span> Pending Payment � Suspension Actions</strong>
+            </div>
+            <div class="card-body">
+                <p class="text-muted mb-2">
+                    This student has <strong>@semesterFees.Count(f => f.PaymentStatus == "Pending" || f.PaymentStatus == "Partial")</strong> semester(s) with pending payment.
+                    You can disable the student from the system and/or suspend their Moodle access.
+                </p>
+                <div class="d-flex gap-2 mb-3">
+                    <button class="btn btn-danger" @onclick="OpenSuspendDialog" disabled="@isSuspensionProcessing">
+                        @if (isSuspensionProcessing)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                        }
+                        <span class="oi oi-ban me-1"></span> Suspend Student
+                    </button>
+                    <button class="btn btn-success" @onclick="OpenUnsuspendDialog" disabled="@isSuspensionProcessing">
+                        @if (isSuspensionProcessing)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                        }
+                        <span class="oi oi-check me-1"></span> Unsuspend Student
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Suspension History -->
+    @if (suspensionRecords.Any())
+    {
+        <div class="card mb-3 mt-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong><span class="oi oi-list me-1"></span> Suspension History</strong>
+                <button class="btn btn-sm btn-outline-primary" @onclick="() => showSuspensionHistory = !showSuspensionHistory">
+                    @(showSuspensionHistory ? "Hide" : "Show") History
+                </button>
+            </div>
+            @if (showSuspensionHistory)
+            {
+                <div class="card-body p-2">
+                    <table class="table table-sm table-bordered mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Date</th>
+                                <th>Action</th>
+                                <th>Semester</th>
+                                <th>System Disabled</th>
+                                <th>Moodle Suspended</th>
+                                <th>Moodle Result</th>
+                                <th>Remarks</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var record in suspensionRecords)
+                            {
+                                <tr>
+                                    <td>@record.ActionDate.ToString("dd/MM/yyyy HH:mm")</td>
+                                    <td>
+                                        @if (record.Action == "Suspended")
+                                        {
+                                            <span class="badge bg-danger">Suspended</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-success">Unsuspended</span>
+                                        }
+                                    </td>
+                                    <td>@(record.SemesterName ?? "-")</td>
+                                    <td>
+                                        @if (record.IsSystemDisabled)
+                                        {
+                                            <span class="badge bg-danger">Yes</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-secondary">No</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (record.IsMoodleSuspended)
+                                        {
+                                            <span class="badge bg-danger">Yes</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-secondary">No</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (record.IsMoodleSuspended)
+                                        {
+                                            @if (record.MoodleActionSuccess)
+                                            {
+                                                <span class="badge bg-success">Success</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-warning text-dark">Failed</span>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">-</span>
+                                        }
+                                    </td>
+                                    <td>@(record.Remarks ?? "-")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    }
+
+    <div class="mt-3">
+        <NavLink href="finance/studentfinance" class="btn btn-secondary">Back to Finance Summary</NavLink>
+    </div>
+}
+
+<!-- Add/Edit Semester Fee Dialog -->
+<SfDialog @ref="EditDialog" Width="750px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>
+            <span class="e-icons e-edit me-2"></span> @(editingFee.Id > 0 ? "Edit" : "Add") Semester Fee
+        </Header>
+        <Content>
+            <EditForm Model="editingFee" OnValidSubmit="SaveFee">
+                <DataAnnotationsValidator />
+
+                <div class="row mb-3">
+                    <div class="col-md-12">
+                        <SfDropDownList Placeholder="Semester" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-Value="@editingFee.SemesterId"
+                                        DataSource="intakeSemesterLookupData" TItem="SemesterLookup"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        TValue="int"
+                                        Enabled="@(editingFee.Id == 0)">
+                            <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                            </DropDownListFieldSettings>
+                            <DropDownListEvents TItem="SemesterLookup" TValue="int" ValueChange="OnSemesterChanged"></DropDownListEvents>
+                        </SfDropDownList>
+                        <ValidationMessage For="() => editingFee.SemesterId"></ValidationMessage>
+                        @if (editingFee.Id == 0 && intakeSemesterLookupData.Any())
+                        {
+                            <small class="text-muted">Filtered to semesters from student's intake (@studentSummary?.IntakeName)</small>
+                        }
+                    </div>
+                </div>
+
+                @if (autoFilledFromBreakdown)
+                {
+                    <div class="alert alert-info py-2 mb-3">
+                        <small>
+                            <strong>Auto-filled (Semester @selectedSemesterNumber).</strong>
+                            @if (tuitionFeeCalculatedPerCredit)
+                            {
+                                <text>Fee before discount (per credit hour): RM @preDiscountTuitionFee.ToString("N2")</text>
+                            }
+                            else
+                            {
+                                <text>Original Tuition: RM @preDiscountTuitionFee.ToString("N2")</text>
+                            }
+                            @if (scholarshipDeduction > 0)
+                            {
+                                <span> ? After scholarship deduction (RM @scholarshipDeduction.ToString("N2")): <strong>RM @editingFee.TuitionFee.ToString("N2")</strong></span>
+                            }
+                            else if (selectedSemesterNumber > 0 && scholarshipPercentage > 0)
+                            {
+                                <br /><span class="text-warning"><strong>? No scholarship deduction applies to this semester.</strong></span>
+                            }
+                        </small>
+                    </div>
+                }
+
+                @if (selectedSemesterNumber > 0 && editingFee.Id == 0)
+                {
+                    var dialogCourses = GetDialogCourses(selectedSemesterNumber);
+                    @if (dialogCourses.Any())
+                    {
+                        var selectedCount = dialogCourses.Count(c => selectedCourses.ContainsKey(c.CourseId) && selectedCourses[c.CourseId]);
+                        var selectedCredits = dialogCourses.Where(c => selectedCourses.ContainsKey(c.CourseId) && selectedCourses[c.CourseId]).Sum(c => c.CreditHour);
+                        var totalCredits = dialogCourses.Sum(c => c.CreditHour);
+                        var isPartialSelection = selectedCount > 0 && selectedCount < dialogCourses.Count;
+                        var selectedRetakeCredits = dialogCourses.Where(c => c.IsRetake && selectedCourses.ContainsKey(c.CourseId) && selectedCourses[c.CourseId]).Sum(c => c.CreditHour);
+                        var hasRetakeSelected = selectedRetakeCredits > 0;
+                        var hasPlanDeviation = HasPlanDeviationForSemester(selectedSemesterNumber);
+                        var creditTransferCourses = dialogCourses.Where(c => c.IsCreditTransfer).ToList();
+                        var hasCreditTransfer = creditTransferCourses.Any();
+                        <div class="border rounded p-2 mb-3" style="background-color: #f8f9fa;">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <small class="fw-bold">
+                                    <span class="oi oi-book me-1"></span> Offered Courses - Semester @selectedSemesterNumber
+                                    <span class="badge @(dialogCoursesFromStudentStudyPlan ? "bg-primary" : "bg-secondary") ms-1" style="font-size: 0.65rem;">
+                                        @(dialogCoursesFromStudentStudyPlan ? "From student study plan" : "From programme plan template (no study plan yet)")
+                                    </span>
+                                    <span class="text-muted fw-normal ms-1">(@selectedCount/@dialogCourses.Count selected | @selectedCredits/@totalCredits credit hrs)</span>
+                                </small>
+                                <div>
+                                    <button type="button" class="btn btn-sm btn-outline-success py-0 px-1 me-1" style="font-size: 0.7rem;" @onclick="SelectAllCourses">All</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" style="font-size: 0.7rem;" @onclick="DeselectAllCourses">None</button>
+                                </div>
+                            </div>
+                            @if (hasCreditTransfer && matchedFeePerCredit.HasValue && matchedFeePerCredit.Value > 0)
+                            {
+                                <small class="text-success d-block mb-1">
+                                    <span class="oi oi-check me-1"></span>
+                                    Credit transfer exempted (@string.Join(", ", creditTransferCourses.Select(c => c.CourseCode))):
+                                    fee calculated per credit hour @@ RM @matchedFeePerCredit.Value.ToString("N2")/cr for the remaining @selectedCredits cr.
+                                </small>
+                            }
+                            else if (hasPlanDeviation && matchedFeePerCredit.HasValue && matchedFeePerCredit.Value > 0)
+                            {
+                                <small class="text-warning d-block mb-1">
+                                    <span class="oi oi-warning me-1"></span>
+                                    @if (hasRetakeSelected)
+                                    {
+                                        <text>Retake subject(s) detected (@selectedRetakeCredits cr): </text>
+                                    }
+                                    else
+                                    {
+                                        <text>Plan deviation detected in this semester: </text>
+                                    }
+                                    fee calculated per credit hour @@ RM @matchedFeePerCredit.Value.ToString("N2")/cr. Scholarship discount applies only to first-attempt subjects - retake subjects are charged at full rate.
+                                </small>
+                            }
+                            else if (isPartialSelection && matchedFeePerCredit.HasValue && matchedFeePerCredit.Value > 0)
+                            {
+                                <small class="text-info d-block mb-1">
+                                    <span class="oi oi-info me-1"></span> Partial selection: Fee = @selectedCredits cr � RM @matchedFeePerCredit.Value.ToString("N2")/cr = RM @((matchedFeePerCredit.Value * selectedCredits).ToString("N2"))
+                                </small>
+                            }
+                            else if ((hasPlanDeviation || isPartialSelection) && (!matchedFeePerCredit.HasValue || matchedFeePerCredit.Value == 0))
+                            {
+                                <small class="text-warning d-block mb-1">
+                                    <span class="oi oi-warning me-1"></span> Fee per credit not configured � using full semester tuition fee.
+                                </small>
+                            }
+                            <div class="d-flex flex-wrap gap-1">
+                                @foreach (var course in dialogCourses)
+                                {
+                                    var isSelected = selectedCourses.ContainsKey(course.CourseId) && selectedCourses[course.CourseId];
+                                    var courseId = course.CourseId;
+                                    <div class="border rounded px-2 py-1 d-flex align-items-center gap-1"
+                                         style="cursor: pointer; font-size: 0.75rem; @(isSelected ? "background-color: #d4edda; border-color: #28a745 !important;" : "background-color: #fff; border-color: #dee2e6 !important; opacity: 0.6;")"
+                                         @onclick="() => ToggleCourseSelection(courseId)">
+                                        <input type="checkbox" checked="@isSelected" class="form-check-input mt-0" style="pointer-events: none; min-height: 14px; min-width: 14px;" />
+                                        <span class="@(course.IsElective ? "fst-italic" : "")">
+                                            @course.CourseCode � @course.CourseName
+                                            <span class="text-muted">(@course.CreditHour cr)</span>
+                                            @if (course.IsElective)
+                                            {
+                                                <span class="badge bg-secondary ms-1" style="font-size: 0.6rem;">Elective</span>
+                                            }
+                                            @if (course.IsRetake)
+                                            {
+                                                <span class="badge bg-warning text-dark ms-1" style="font-size: 0.6rem;">Retake</span>
+                                            }
+                                            @if (course.IsCreditTransfer)
+                                            {
+                                                <span class="badge bg-success ms-1" style="font-size: 0.6rem;">Credit Transfer</span>
+                                            }
+                                        </span>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                }
+
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <SfNumericTextBox Placeholder="Tuition Fee (RM)" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-Value="@editingFee.TuitionFee" Format="N2" Min="0" ShowSpinButton="false">
+                        </SfNumericTextBox>
+                    </div>
+                    <div class="col-md-6">
+                        <SfNumericTextBox Placeholder="MISC Fee (RM)" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-Value="@editingFee.MiscFee" Format="N2" Min="0" ShowSpinButton="false">
+                        </SfNumericTextBox>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <SfNumericTextBox Placeholder="Medical Checkup Reimbursement (RM) - Optional" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-Value="@editingFee.MedicalCheckupReimbursement" Format="N2" ShowSpinButton="false">
+                        </SfNumericTextBox>
+                        <small class="text-muted">Leave as 0 if not applicable for this semester</small>
+                    </div>
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Payment Status" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-Value="@editingFee.PaymentStatus"
+                                        DataSource="PaymentStatusList" TItem="string"
+                                        TValue="string">
+                        </SfDropDownList>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Invoice Number" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@editingFee.InvoiceNumber">
+                        </SfTextBox>
+                    </div>
+                </div>
+
+                <!-- Installment Option Section -->
+                <div class="border rounded p-3 mb-3" style="background-color: #f0f4ff;">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="mb-0"><span class="oi oi-calendar me-1"></span> Installment Plan</h6>
+                        <SfCheckBox Label="Enable Installment" @bind-Checked="@isInstallmentEnabled" TChecked="bool"
+                                    ValueChange="OnInstallmentToggleChanged"></SfCheckBox>
+                    </div>
+
+                    @if (isInstallmentEnabled)
+                    {
+                        <div class="row mb-2">
+                            <div class="col-md-6">
+                                <SfDropDownList Placeholder="Installment Option" FloatLabelType="@FloatLabelType.Auto"
+                                                @bind-Value="@editingFee.InstallmentOption"
+                                                DataSource="InstallmentOptionList" TItem="string"
+                                                TValue="string">
+                                    <DropDownListEvents TItem="string" TValue="string" ValueChange="OnInstallmentOptionChanged"></DropDownListEvents>
+                                </SfDropDownList>
+                                <small class="text-muted">Select how installments are divided</small>
+                            </div>
+                            <div class="col-md-6">
+                                <SfNumericTextBox Placeholder="Number of Months" FloatLabelType="@FloatLabelType.Auto"
+                                                  @bind-Value="@editingFee.InstallmentMonths" Min="1" Max="24" ShowSpinButton="true">
+                                </SfNumericTextBox>
+                            </div>
+                        </div>
+
+                        <div class="row mb-2">
+                            <div class="col-md-6">
+                                <SfNumericTextBox Placeholder="Invoice Amount (RM)" FloatLabelType="@FloatLabelType.Auto"
+                                                  @bind-Value="@editingFee.InvoiceAmount" Format="N2" Min="0" ShowSpinButton="false">
+                                </SfNumericTextBox>
+                            </div>
+                            <div class="col-md-6">
+                                <SfDatePicker TValue="DateTime?" Placeholder="Semester End Date" FloatLabelType="@FloatLabelType.Auto"
+                                              @bind-Value="@editingFee.SemesterEndDate" Format="dd/MM/yyyy">
+                                </SfDatePicker>
+                            </div>
+                        </div>
+
+                        @if (editingFee.InstallmentMonths > 0)
+                        {
+                            <div class="d-flex gap-2 mb-2">
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="GenerateInstallments">
+                                    <span class="oi oi-reload me-1"></span> Generate Installments
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="AddInstallmentRow">
+                                    <span class="oi oi-plus me-1"></span> Add Row
+                                </button>
+                            </div>
+
+                            @if (editingFee.Installments.Any())
+                            {
+                                <div style="max-height: 300px; overflow-y: auto;">
+                                    <table class="table table-sm table-bordered mb-0" style="font-size: 0.8rem;">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th style="width:60px;">Month</th>
+                                                <th>Amount (RM)</th>
+                                                <th>Outstanding (RM)</th>
+                                                <th>Due Date</th>
+                                                <th>Status</th>
+                                                <th style="width:40px;"></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @for (int i = 0; i < editingFee.Installments.Count; i++)
+                                            {
+                                                var idx = i;
+                                                var inst = editingFee.Installments[idx];
+                                                <tr>
+                                                    <td class="text-center">@inst.MonthNumber</td>
+                                                    <td>
+                                                        <input type="number" step="0.01" class="form-control form-control-sm"
+                                                               value="@inst.InstallmentAmount"
+                                                               @onchange="(e) => OnInstallmentAmountChanged(idx, e)" />
+                                                    </td>
+                                                    <td class="text-end">@inst.OutstandingBalance.ToString("N2")</td>
+                                                    <td>
+                                                        <input type="date" class="form-control form-control-sm"
+                                                               value="@(inst.DueDate?.ToString("yyyy-MM-dd"))"
+                                                               @onchange="(e) => OnInstallmentDateChanged(idx, e)" />
+                                                    </td>
+                                                    <td>
+                                                        <select class="form-select form-select-sm"
+                                                                value="@inst.PaymentStatus"
+                                                                @onchange="(e) => OnInstallmentStatusChanged(idx, e)">
+                                                            <option value="Pending">Pending</option>
+                                                            <option value="Closed">Closed</option>
+                                                        </select>
+                                                    </td>
+                                                    <td>
+                                                        <button type="button" class="btn btn-sm btn-outline-danger p-0 px-1" @onclick="() => RemoveInstallmentRow(idx)">
+                                                            <span class="oi oi-trash"></span>
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                        }
+                    }
+                    else
+                    {
+                        <small class="text-muted fst-italic">Installment plan is not enabled. Full (single) payment applies.</small>
+                    }
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-12">
+                        <SfTextBox Placeholder="Remarks (optional)" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@editingFee.Remarks" Multiline="true">
+                        </SfTextBox>
+                    </div>
+                </div>
+
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn btn-primary">
+                        @(editingFee.Id > 0 ? "Update" : "Save")
+                    </button>
+                    <button type="button" class="btn btn-secondary" @onclick="CloseDialog">Cancel</button>
+                </div>
+            </EditForm>
+        </Content>
+    </DialogTemplates>
+</SfDialog>
+
+<!-- Epicor & Sale Order Dialog -->
+<SfDialog @ref="EpicorDialog" Width="500px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>
+            <span class="e-icons e-edit me-2"></span> @(editingFinanceRecord.Id > 0 ? "Edit" : "Add") Epicor & Sale Order Record
+        </Header>
+        <Content>
+            <EditForm Model="editingFinanceRecord" OnValidSubmit="SaveFinanceRecord">
+                <DataAnnotationsValidator />
+
+                <div class="row mb-3">
+                    <div class="col-md-12">
+                        <SfNumericTextBox Placeholder="Total Tuition Fee in Epicor (RM)" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-Value="@editingFinanceRecord.TotalTuitionFeeInEpicor" Format="N2" Min="0" ShowSpinButton="false">
+                        </SfNumericTextBox>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-12">
+                        <SfTextBox Placeholder="Sale Order No." FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@editingFinanceRecord.SaleOrderNo">
+                        </SfTextBox>
+                    </div>
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-12">
+                        <SfTextBox Placeholder="Remarks (optional)" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@editingFinanceRecord.Remarks" Multiline="true">
+                        </SfTextBox>
+                    </div>
+                </div>
+
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn btn-primary">Save</button>
+                    <button type="button" class="btn btn-secondary" @onclick="CloseEpicorDialog">Cancel</button>
+                </div>
+            </EditForm>
+        </Content>
+    </DialogTemplates>
+</SfDialog>
+
+<!-- Delete Confirmation Dialog -->
+<SfDialog @ref="DeleteConfirmDialog" Width="400px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>Confirm Delete</Header>
+        <Content>
+            <p>Are you sure you want to delete this Epicor & Sale Order record?</p>
+            <p class="text-muted mb-0"><small>This action cannot be undone.</small></p>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteFinanceRecord" Content="Delete" IsPrimary="true" CssClass="e-danger"></DialogButton>
+        <DialogButton OnClick="@CancelDeleteFinanceRecord" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<!-- Suspend Confirmation Dialog -->
+<SfDialog @ref="SuspendConfirmDialog" Width="500px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header><span class="oi oi-ban me-2 text-danger"></span> Confirm Suspension</Header>
+        <Content>
+            <p>Are you sure you want to <strong class="text-danger">suspend</strong> this student due to pending payment?</p>
+            <div class="mb-3">
+                <SfCheckBox Label="Disable student in CMS system" @bind-Checked="@suspendSystemDisable"></SfCheckBox>
+            </div>
+            <div class="mb-3">
+                <SfCheckBox Label="Suspend student in Moodle" @bind-Checked="@suspendMoodle"></SfCheckBox>
+            </div>
+            <div class="mb-3">
+                <SfTextBox Placeholder="Remarks (optional)" FloatLabelType="@FloatLabelType.Auto"
+                           @bind-Value="@suspensionRemarks" Multiline="true">
+                </SfTextBox>
+            </div>
+            <p class="text-muted mb-0"><small>This action will be recorded in the suspension history.</small></p>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmSuspend" Content="Suspend" IsPrimary="true" CssClass="e-danger"></DialogButton>
+        <DialogButton OnClick="@CancelSuspension" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<!-- Unsuspend Confirmation Dialog -->
+<SfDialog @ref="UnsuspendConfirmDialog" Width="500px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header><span class="oi oi-check me-2 text-success"></span> Confirm Unsuspension</Header>
+        <Content>
+            <p>Are you sure you want to <strong class="text-success">unsuspend</strong> this student?</p>
+            <div class="mb-3">
+                <SfCheckBox Label="Re-enable student in CMS system" @bind-Checked="@unsuspendSystemEnable"></SfCheckBox>
+            </div>
+            <div class="mb-3">
+                <SfCheckBox Label="Unsuspend student in Moodle" @bind-Checked="@unsuspendMoodle"></SfCheckBox>
+            </div>
+            <div class="mb-3">
+                <SfTextBox Placeholder="Remarks (optional)" FloatLabelType="@FloatLabelType.Auto"
+                           @bind-Value="@suspensionRemarks" Multiline="true">
+                </SfTextBox>
+            </div>
+            <p class="text-muted mb-0"><small>This action will be recorded in the suspension history.</small></p>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmUnsuspend" Content="Unsuspend" IsPrimary="true" CssClass="e-success"></DialogButton>
+        <DialogButton OnClick="@CancelSuspension" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    [Parameter]
+    public int StudentId { get; set; }
+
+    public bool IsLoading { get; set; }
+    private SfGrid<StudentSemesterFeeDTO>? SfTableGrid { get; set; }
+    private SfDialog? EditDialog { get; set; }
+    private SfDialog? EpicorDialog { get; set; }
+    private SfDialog? DeleteConfirmDialog { get; set; }
+    private SfDialog? SuspendConfirmDialog { get; set; }
+    private SfDialog? UnsuspendConfirmDialog { get; set; }
+
+    private List<StudentSemesterFeeDTO> semesterFees { get; set; } = new List<StudentSemesterFeeDTO>();
+    private IEnumerable<SemesterLookup> semesterLookupData { get; set; } = new List<SemesterLookup>();
+    private List<SemesterLookup> intakeSemesterLookupData { get; set; } = new List<SemesterLookup>();
+    private StudentFinanceSummaryDTO? studentSummary { get; set; }
+    private StudentSemesterFeeDTO editingFee { get; set; } = new StudentSemesterFeeDTO();
+    private StudentFinanceRecordDTO financeRecord { get; set; } = new StudentFinanceRecordDTO();
+    private List<StudentFinanceRecordDTO> financeRecords { get; set; } = new List<StudentFinanceRecordDTO>();
+    private List<PaymentTransactionDTO> paymentTransactions { get; set; } = new List<PaymentTransactionDTO>();
+    private List<PaymentAllocationDTO> paymentAllocations { get; set; } = new List<PaymentAllocationDTO>();
+    private decimal totalPayableAmount { get; set; }
+    private StudentFinanceRecordDTO editingFinanceRecord { get; set; } = new StudentFinanceRecordDTO();
+    private decimal? scholarshipPercentage { get; set; }
+
+    /// <summary>
+    /// Tuition fee assigned via the programme's tuition fee schedule, before any Epicor override -
+    /// the default to prefill a new Epicor & Sale Order record with.
+    /// </summary>
+    private decimal assignedTuitionFeeAmount { get; set; }
+    private decimal TotalUnpaidBalance => semesterFees.Sum(f => f.UnpaidBalance);
+
+    private string GetAllocatedSemesterName(int paymentTransactionId)
+    {
+        var semesterNames = paymentAllocations
+            .Where(a => a.PaymentTransactionId == paymentTransactionId && a.StudentSemesterFeeId.HasValue)
+            .Select(a => semesterFees.FirstOrDefault(f => f.Id == a.StudentSemesterFeeId)?.SemesterName)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct()
+            .ToList();
+        return semesterNames.Any() ? string.Join(", ", semesterNames) : "-";
+    }
+
+    private void NavigateToEditPayment(int paymentTransactionId)
+    {
+        _navigationManager.NavigateTo($"finance/paymenttransaction/edit/{paymentTransactionId}");
+    }
+
+    // Student scholarships for per-semester active check
+    private List<StudentScholarshipDTO> studentScholarshipsList { get; set; } = new List<StudentScholarshipDTO>();
+
+    // Breakdown auto-fill state
+    private List<TuitionFeeBreakdownDTO> studentBreakdowns { get; set; } = new List<TuitionFeeBreakdownDTO>();
+    private bool autoFilledFromBreakdown { get; set; }
+    private int selectedSemesterNumber { get; set; }
+    private decimal originalTuitionFromBreakdown { get; set; }
+    private decimal preDiscountTuitionFee { get; set; }
+    private bool tuitionFeeCalculatedPerCredit { get; set; }
+    private decimal scholarshipDeduction { get; set; }
+    private int? matchedTuitionFeeId { get; set; }
+    private decimal? matchedFeePerCredit { get; set; }
+
+    // Delete confirmation state
+    private int? deleteFinanceRecordId { get; set; }
+
+    // Forecast toggle
+    private bool showForecast { get; set; } = false;
+
+    // Payment Transactions toggle
+    private bool showPaymentTransactions { get; set; } = true;
+
+    // Suspension state
+    private List<StudentFinanceSuspensionDTO> suspensionRecords { get; set; } = new List<StudentFinanceSuspensionDTO>();
+    private bool showSuspensionHistory { get; set; } = false;
+    private bool isSuspensionProcessing { get; set; } = false;
+    private bool suspendSystemDisable { get; set; } = true;
+    private bool suspendMoodle { get; set; } = true;
+    private bool unsuspendSystemEnable { get; set; } = true;
+    private bool unsuspendMoodle { get; set; } = true;
+    private string? suspensionRemarks { get; set; }
+
+    // Programme plan courses
+    private List<ProgrammePlanDTO> programmePlanItems { get; set; } = new List<ProgrammePlanDTO>();
+
+    // All semesters (for date-based tuition fee matching)
+    private List<SemesterDTO> allSemesters { get; set; } = new List<SemesterDTO>();
+
+    // Student's personalized study plan (tracks retakes as duplicate entries for the same course across semesters)
+    private List<StudentStudyPlanDTO> studentStudyPlanItems { get; set; } = new List<StudentStudyPlanDTO>();
+    private bool dialogCoursesFromStudentStudyPlan { get; set; }
+
+    // HOP-verified credit transfer records - a matching course is exempted from the student's fee/plan for that semester
+    private List<CreditTranferDTO> creditTransferItems { get; set; } = new List<CreditTranferDTO>();
+
+    // Course selection state for Add Semester Fee dialog
+    private Dictionary<int, bool> selectedCourses { get; set; } = new Dictionary<int, bool>();
+
+    // Installment toggle state
+    private bool isInstallmentEnabled { get; set; } = false;
+
+    private List<string> PaymentStatusList = new List<string> { "Pending", "Partial", "Paid" };
+    private List<string> InstallmentOptionList = new List<string> { "A. Proposed by parent", "B. Equally divided by month" };
+
+    private List<object> toolbar = new List<object> { "ExcelExport", "Search",
+        new Syncfusion.Blazor.Navigations.ItemModel { Text = "Add Semester Fee", TooltipText = "Add Semester Fee", PrefixIcon = "e-icons e-plus", Id = "AddSemesterFee" }
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+        semesterLookupData = await _semesterRepository.GetLookup();
+        allSemesters = (await _semesterRepository.GetAll()).ToList();
+        studentSummary = await _studentScholarshipRepository.GetStudentFinanceSummaryById(StudentId);
+        assignedTuitionFeeAmount = studentSummary?.TuitionFeeAmount ?? 0m;
+
+        // Filter semesters to student's intake, ordered by start date
+        await BuildIntakeSemesterList();
+
+        // Load breakdown for student's tuition fee + intake
+        await LoadStudentBreakdowns();
+
+        // Load student scholarships for per-semester active checks
+        studentScholarshipsList = (await _studentScholarshipRepository.GetActiveByStudentId(StudentId)).ToList();
+
+        // Load programme plan courses
+        if (studentSummary?.ProgrammeId != null && studentSummary?.IntakeId != null)
+        {
+            programmePlanItems = (await _programmePlanRepository.GetByProgrammeAndIntake(
+                studentSummary.ProgrammeId.Value, studentSummary.IntakeId.Value)).ToList();
+        }
+
+        // Load student's personalized study plan (preferred over the generic plan when available - tracks retakes)
+        studentStudyPlanItems = (await _studentStudyPlanRepository.GetByStudentId(StudentId)).ToList();
+
+        // Load credit transfer records - a HOP-verified transfer exempts that course from the student's fee/plan
+        creditTransferItems = (await _creditTransferRepository.GetAllCreditTranferWithStudentId(StudentId)).ToList();
+
+        financeRecords = (await _studentFinanceRecordRepository.GetAllByStudentId(StudentId)).ToList();
+        paymentTransactions = (await _paymentTransactionRepository.GetByStudentId(StudentId)).ToList();
+        paymentAllocations = (await _paymentAllocationRepository.GetByStudentId(StudentId)).ToList();
+
+        // Total Payable (Whole Programme) = whole-programme tuition (all semesters, billed or not).
+        // Not sourced from StudentFinanceRecord.TotalPayableAmount, which only reflects InvoiceAmount -
+        // a field that stays 0 unless the semester fee uses an installment plan.
+        RecalculateTuitionFeeFromEpicor();
+        suspensionRecords = (await _studentFinanceSuspensionRepository.GetByStudentId(StudentId)).ToList();
+        await LoadData();
+        IsLoading = false;
+    }
+
+    private async Task BuildIntakeSemesterList()
+    {
+        if (studentSummary?.IntakeId != null && studentSummary.IntakeId > 0)
+        {
+            var intakeId = studentSummary.IntakeId.Value;
+
+            // Find the earliest semester for this intake to determine the start point
+            var intakeStartDate = allSemesters
+                .Where(s => s.IntakeId == intakeId)
+                .OrderBy(s => s.StartDate)
+                .Select(s => s.StartDate)
+                .FirstOrDefault();
+
+            if (intakeStartDate != default)
+            {
+                // Show all semesters from the intake's start date onwards
+                var eligibleSemesterIds = allSemesters
+                    .Where(s => s.StartDate >= intakeStartDate)
+                    .OrderBy(s => s.StartDate)
+                    .Select(s => s.Id)
+                    .ToHashSet();
+
+                intakeSemesterLookupData = semesterLookupData
+                    .Where(s => eligibleSemesterIds.Contains(s.SemesterId))
+                    .OrderBy(s => {
+                        var sem = allSemesters.FirstOrDefault(a => a.Id == s.SemesterId);
+                        return sem?.StartDate ?? DateTime.MaxValue;
+                    })
+                    .ToList();
+            }
+            else
+            {
+                intakeSemesterLookupData = semesterLookupData.OrderBy(s => s.SemesterId).ToList();
+            }
+        }
+        else
+        {
+            // Fallback: show all semesters
+            intakeSemesterLookupData = semesterLookupData.OrderBy(s => s.SemesterId).ToList();
+        }
+    }
+
+    private async Task LoadStudentBreakdowns()
+    {
+        if (studentSummary?.ProgrammeId == null || studentSummary?.IntakeId == null) return;
+
+        // Find the matching tuition fee for this student's programme
+        var tuitionFees = await _tuitionFeeRepository.GetByProgrammeId(studentSummary.ProgrammeId.Value);
+        
+        TuitionFeeDTO matchedFee = null;
+
+        // If student has a RegistrationDate, try EffectiveDate-based matching FIRST
+        // EffectiveDate-based fees represent updated fee schedules and should take precedence
+        if (studentSummary.RegistrationDate.HasValue)
+        {
+            matchedFee = tuitionFees
+                .Where(f => f.EffectiveDate.HasValue && f.EffectiveDate.Value <= studentSummary.RegistrationDate.Value)
+                .OrderByDescending(f => f.EffectiveDate.Value)
+                .FirstOrDefault();
+        }
+
+        // If no EffectiveDate match, try matching by StartingSemesterId (exact)
+        if (matchedFee == null)
+        {
+            matchedFee = tuitionFees.FirstOrDefault(f => f.StartingSemesterId == studentSummary.StartingSemesterId);
+        }
+
+        // If no exact match, find the most recent tuition fee whose starting semester is on/before
+        // the student's starting semester (mirrors StudentScholarshipRepository.GetTuitionFeeForStudent)
+        if (matchedFee == null && studentSummary.StartingSemesterId.HasValue)
+        {
+            var studentStartingSemester = allSemesters.FirstOrDefault(s => s.Id == studentSummary.StartingSemesterId.Value);
+            if (studentStartingSemester != null)
+            {
+                matchedFee = tuitionFees
+                    .Where(f =>
+                    {
+                        var feeSemester = allSemesters.FirstOrDefault(s => s.Id == f.StartingSemesterId);
+                        return feeSemester != null && feeSemester.StartDate <= studentStartingSemester.StartDate;
+                    })
+                    .OrderByDescending(f =>
+                    {
+                        var feeSemester = allSemesters.FirstOrDefault(s => s.Id == f.StartingSemesterId);
+                        return feeSemester?.StartDate ?? DateTime.MinValue;
+                    })
+                    .FirstOrDefault();
+            }
+        }
+
+        // Fallback to any active tuition fee
+        if (matchedFee == null)
+        {
+            matchedFee = tuitionFees.FirstOrDefault(f => f.IsActive);
+        }
+
+        if (matchedFee != null)
+        {
+            matchedTuitionFeeId = matchedFee.Id;
+            matchedFeePerCredit = matchedFee.FeePerCredit;
+            var breakdowns = await _tuitionFeeBreakdownRepository.GetByTuitionFeeIdAndIntakeId(matchedFee.Id, studentSummary.IntakeId.Value);
+            studentBreakdowns = breakdowns.ToList();
+        }
+    }
+
+    private async Task LoadData()
+    {
+        var data = await _studentSemesterFeeRepository.GetByStudentId(StudentId);
+        semesterFees = data.ToList();
+    }
+
+    private void OnSemesterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int, SemesterLookup> args)
+    {
+        if (editingFee.Id > 0) return; // Don't auto-fill when editing
+
+        autoFilledFromBreakdown = false;
+        originalTuitionFromBreakdown = 0;
+        preDiscountTuitionFee = 0;
+        tuitionFeeCalculatedPerCredit = false;
+        scholarshipDeduction = 0;
+        selectedSemesterNumber = 0;
+        selectedCourses = new Dictionary<int, bool>();
+
+        if (args.Value <= 0 || !studentBreakdowns.Any()) return;
+
+        // Semester number = number of already saved semester fees + 1 (this will be the next semester)
+        var semesterNumber = semesterFees.Count + 1;
+        selectedSemesterNumber = semesterNumber;
+
+        // Initialize course selection - all selected by default, except courses already covered by a
+        // HOP-verified credit transfer, which are excluded (and unpaid) automatically.
+        var semCourses = GetDialogCourses(semesterNumber);
+        foreach (var course in semCourses)
+        {
+            selectedCourses[course.CourseId] = !course.IsCreditTransfer;
+        }
+
+        // Find matching breakdown
+        var breakdown = studentBreakdowns.FirstOrDefault(b => b.SemesterNumber == semesterNumber);
+        if (breakdown == null) return;
+
+        // Auto-fill from breakdown - the flat breakdown fee only applies when the student is
+        // following the normal programme plan; RecalculateTuitionFromSelectedCourses() below
+        // switches to per-credit-hour calculation if a retake is detected.
+        originalTuitionFromBreakdown = breakdown.SemesterTuitionFee;
+        editingFee.MiscFee = breakdown.SemesterMiscFee;
+        autoFilledFromBreakdown = true;
+
+        RecalculateTuitionFromSelectedCourses();
+
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// A course offered/taken for a semester, unifying programme-plan entries and actual class
+    /// registrations (which additionally carry retake status).
+    /// </summary>
+    private class OfferedCourseItem
+    {
+        public int CourseId { get; set; }
+        public string? CourseCode { get; set; }
+        public string? CourseName { get; set; }
+        public int CreditHour { get; set; }
+        public bool IsElective { get; set; }
+        public bool IsRetake { get; set; }
+        public bool IsCreditTransfer { get; set; }
+    }
+
+    /// <summary>
+    /// Course IDs exempted for this semester via a HOP-verified credit transfer - the student doesn't
+    /// need to take (or pay for) these; unverified/pending transfer requests don't count yet.
+    /// </summary>
+    private HashSet<int> GetCreditTransferCourseIds(int semSeq) =>
+        creditTransferItems.Where(c => c.SemOffered == semSeq && c.IsVerifyHOP)
+            .Select(c => c.CourseId).ToHashSet();
+
+    /// <summary>
+    /// Key used to identify "the same course" across a student's study plan, for retake detection.
+    /// Mirrors StudentStudyPlanList.razor so retake status is consistent across pages.
+    /// </summary>
+    private static string CourseKey(string? courseCode, int courseId) =>
+        !string.IsNullOrWhiteSpace(courseCode) ? courseCode.Trim().ToUpperInvariant() : $"ID:{courseId}";
+
+    /// <summary>
+    /// A course is a retake if it isn't the first occurrence of that course code in the student's
+    /// full study plan history (ordered by semester sequence then Id) - mirrors GetAttemptNumber
+    /// in StudentStudyPlanList.razor.
+    /// </summary>
+    private bool IsRetakeInStudyPlan(StudentStudyPlanDTO item)
+    {
+        var itemKey = CourseKey(item.CourseCode, item.CourseId);
+        var sameCourseItems = studentStudyPlanItems
+            .Where(x => CourseKey(x.CourseCode, x.CourseId) == itemKey)
+            .OrderBy(x => x.SemesterSequence)
+            .ThenBy(x => x.Id)
+            .ToList();
+
+        var index = sameCourseItems.FindIndex(x => x.Id == item.Id);
+        return index > 0;
+    }
+
+    /// <summary>
+    /// Courses offered for a semester: uses the student's personalized study plan (which tracks
+    /// retakes as duplicate entries across semesters) if one has been generated, otherwise falls
+    /// back to the generic programme plan template.
+    /// </summary>
+    private List<OfferedCourseItem> GetDialogCourses(int semesterNumber)
+    {
+        var creditTransferCourseIds = GetCreditTransferCourseIds(semesterNumber);
+
+        if (studentStudyPlanItems.Any())
+        {
+            dialogCoursesFromStudentStudyPlan = true;
+            return studentStudyPlanItems
+                .Where(x => x.SemesterSequence == semesterNumber)
+                .Select(item => new OfferedCourseItem
+                {
+                    CourseId = item.CourseId,
+                    CourseCode = item.CourseCode,
+                    CourseName = item.CourseName,
+                    CreditHour = item.CreditHour,
+                    IsElective = item.IsElective,
+                    IsRetake = IsRetakeInStudyPlan(item),
+                    IsCreditTransfer = creditTransferCourseIds.Contains(item.CourseId)
+                }).ToList();
+        }
+
+        dialogCoursesFromStudentStudyPlan = false;
+        return programmePlanItems.Where(p => p.SemSeq == semesterNumber)
+            .Select(p => new OfferedCourseItem
+            {
+                CourseId = p.CourseId,
+                CourseCode = p.CourseCode,
+                CourseName = p.CourseName,
+                CreditHour = p.CreditHour,
+                IsElective = p.IsElective,
+                IsRetake = false,
+                IsCreditTransfer = creditTransferCourseIds.Contains(p.CourseId)
+            }).ToList();
+    }
+
+    /// <summary>
+    /// True if the student has a retake in the given semester sequence.
+    /// </summary>
+    private bool SemesterHasRetake(int semSeq)
+    {
+        return studentStudyPlanItems.Where(x => x.SemesterSequence == semSeq).Any(IsRetakeInStudyPlan);
+    }
+
+    /// <summary>
+    /// True if the student's own study plan for this semester differs from the programme plan template,
+    /// other than a straight elective-for-elective swap. Every non-elective (compulsory) course in the
+    /// template must appear in the student's plan, and for each elective group in the template exactly
+    /// one of its alternatives must be taken - no more, no fewer. Elective-ness is determined from the
+    /// programme plan (the source of truth for which courses are alternatives of each other), not from
+    /// the student's own IsElective flag, which isn't reliably set on personalized study-plan rows.
+    /// </summary>
+    private bool SemesterPlanDiffersFromProgramme(int semSeq)
+    {
+        if (!studentStudyPlanItems.Any()) return false; // no personalized plan generated yet - nothing to compare against
+
+        var programmeCourses = programmePlanItems.Where(p => p.SemSeq == semSeq).ToList();
+        if (!programmeCourses.Any()) return false; // no template for this semester to compare against
+
+        var studentCourses = studentStudyPlanItems.Where(x => x.SemesterSequence == semSeq).ToList();
+        var studentCodes = studentCourses.Select(s => CourseKey(s.CourseCode, s.CourseId)).ToHashSet();
+
+        // A HOP-verified credit transfer exempts that course - its absence from the student's plan
+        // is expected, not a dropped course, and it satisfies its elective group (if any) on its own.
+        var creditTransferCourseIds = GetCreditTransferCourseIds(semSeq);
+
+        var requiredCodes = programmeCourses.Where(p => !p.IsElective && !creditTransferCourseIds.Contains(p.CourseId))
+            .Select(p => CourseKey(p.CourseCode, p.CourseId)).ToHashSet();
+        if (requiredCodes.Except(studentCodes).Any()) return true; // a compulsory course was dropped
+
+        var electiveCourses = programmeCourses.Where(p => p.IsElective).ToList();
+        var electiveCodes = electiveCourses.Select(p => CourseKey(p.CourseCode, p.CourseId)).ToHashSet();
+
+        // Any student course that is neither a required course nor a recognised elective alternative is unauthorised.
+        if (studentCodes.Except(requiredCodes).Except(electiveCodes).Any()) return true;
+
+        // Each elective group ("pick 1 from group") must be fulfilled exactly once, unless a credit
+        // transfer already covers one of its alternatives.
+        var electiveGroups = electiveCourses.GroupBy(p => string.IsNullOrWhiteSpace(p.ElectiveGroup)
+            ? CourseKey(p.CourseCode, p.CourseId)
+            : p.ElectiveGroup!.Trim().ToUpperInvariant());
+        foreach (var group in electiveGroups)
+        {
+            if (group.Any(p => creditTransferCourseIds.Contains(p.CourseId))) continue;
+
+            var groupCodes = group.Select(p => CourseKey(p.CourseCode, p.CourseId)).ToHashSet();
+            if (groupCodes.Count(c => studentCodes.Contains(c)) != 1) return true; // dropped or double-picked a group
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// True if THIS semester needs per-credit-hour billing instead of the flat breakdown package rate -
+    /// either because it contains a retake, or because the student's study plan otherwise deviates from
+    /// the programme plan template for this semester (see SemesterPlanDiffersFromProgramme). Each semester
+    /// is judged independently: a retake or plan deviation in an earlier semester does NOT carry forward -
+    /// e.g. a retake in semester 2 does not force semester 3 onto per-credit billing if semester 3 itself
+    /// tracks the standard programme plan.
+    /// </summary>
+    private bool HasPlanDeviationForSemester(int semesterNumber)
+    {
+        if (!studentStudyPlanItems.Any()) return false; // no personalized plan generated yet - nothing to compare against
+
+        return SemesterHasRetake(semesterNumber) || SemesterPlanDiffersFromProgramme(semesterNumber);
+    }
+
+    private void ToggleCourseSelection(int courseId)
+    {
+        if (selectedCourses.ContainsKey(courseId))
+        {
+            selectedCourses[courseId] = !selectedCourses[courseId];
+        }
+        RecalculateTuitionFromSelectedCourses();
+        StateHasChanged();
+    }
+
+    private void SelectAllCourses()
+    {
+        var keys = selectedCourses.Keys.ToList();
+        foreach (var key in keys) selectedCourses[key] = true;
+        RecalculateTuitionFromSelectedCourses();
+        StateHasChanged();
+    }
+
+    private void DeselectAllCourses()
+    {
+        var keys = selectedCourses.Keys.ToList();
+        foreach (var key in keys) selectedCourses[key] = false;
+        RecalculateTuitionFromSelectedCourses();
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Tuition fee logic:
+    /// - Student tracking the default programme plan for this AND every prior semester -> flat breakdown fee.
+    /// - Once the student has deviated from the plan in this or any earlier semester (retake, dropped/added
+    ///   course) -> calculated per credit hour from that point onward. Scholarship discount only applies to
+    ///   first-attempt (non-retake) courses in the current semester; retake courses are charged at full rate.
+    /// </summary>
+    private void RecalculateTuitionFromSelectedCourses()
+    {
+        if (selectedSemesterNumber <= 0) return;
+
+        var semCourses = GetDialogCourses(selectedSemesterNumber);
+        var selected = semCourses.Where(c => selectedCourses.ContainsKey(c.CourseId) && selectedCourses[c.CourseId]).ToList();
+        var allSelected = semCourses.Any() && selected.Count == semCourses.Count;
+        var hasRetake = selected.Any(c => c.IsRetake);
+        var hasPlanDeviation = HasPlanDeviationForSemester(selectedSemesterNumber);
+
+        decimal tuitionFee;
+
+        tuitionFeeCalculatedPerCredit = false;
+
+        if (!selected.Any())
+        {
+            tuitionFee = 0;
+            preDiscountTuitionFee = 0;
+            scholarshipDeduction = 0;
+        }
+        else if (!hasPlanDeviation && (allSelected || !semCourses.Any()))
+        {
+            // Normal programme plan - use the fixed breakdown fee, discount applies to the whole amount
+            tuitionFee = originalTuitionFromBreakdown;
+            preDiscountTuitionFee = tuitionFee;
+            scholarshipDeduction = Math.Round(GetScholarshipDeductionForSemester(selectedSemesterNumber, tuitionFee), 2);
+            tuitionFee -= scholarshipDeduction;
+            if (tuitionFee < 0) tuitionFee = 0;
+        }
+        else if (matchedFeePerCredit.HasValue && matchedFeePerCredit.Value > 0)
+        {
+            // Retake and/or partial selection - calculate per credit hour.
+            // Discount only applies to first-attempt (non-retake) courses.
+            tuitionFeeCalculatedPerCredit = true;
+            var normalCredits = selected.Where(c => !c.IsRetake).Sum(c => c.CreditHour);
+            var retakeCredits = selected.Where(c => c.IsRetake).Sum(c => c.CreditHour);
+
+            var normalFee = matchedFeePerCredit.Value * normalCredits;
+            var retakeFee = matchedFeePerCredit.Value * retakeCredits;
+            preDiscountTuitionFee = normalFee + retakeFee;
+
+            scholarshipDeduction = Math.Round(GetScholarshipDeductionForSemester(selectedSemesterNumber, normalFee), 2);
+            normalFee -= scholarshipDeduction;
+            if (normalFee < 0) normalFee = 0;
+
+            tuitionFee = normalFee + retakeFee;
+        }
+        else
+        {
+            // No fee-per-credit configured - fall back to the flat breakdown fee (best effort)
+            tuitionFee = originalTuitionFromBreakdown;
+            preDiscountTuitionFee = tuitionFee;
+            scholarshipDeduction = Math.Round(GetScholarshipDeductionForSemester(selectedSemesterNumber, tuitionFee), 2);
+            tuitionFee -= scholarshipDeduction;
+            if (tuitionFee < 0) tuitionFee = 0;
+        }
+
+        editingFee.TuitionFee = Math.Round(tuitionFee, 2);
+    }
+
+    /// <summary>
+    /// Calculates the scholarship deduction (RM) for a given semester.
+    /// - Percentage scholarships deduct that percentage of the discountable fee.
+    /// - Fixed-amount scholarships are either divided equally across the semesters they
+    ///   apply to (FixedAmountDistribution = "DivideEqually", the default) or deducted
+    ///   one time starting from the first applicable semester, carrying any balance
+    ///   into the following semesters ("OneTime").
+    /// GPA-based scholarships with ActiveSemesters only apply to their active semesters.
+    /// The total deduction is capped at the discountable fee.
+    /// </summary>
+    private decimal GetScholarshipDeductionForSemester(int semesterNumber, decimal discountableFee)
+    {
+        if (discountableFee <= 0 || semesterNumber <= 0)
+            return 0;
+
+        decimal totalDeduction = 0;
+
+        foreach (var scholarship in studentScholarshipsList)
+        {
+            if (!IsScholarshipActiveForSemester(scholarship, semesterNumber))
+                continue;
+
+            var discountValue = scholarship.OverrideDiscountValue ?? scholarship.DiscountValue;
+            if (discountValue <= 0)
+                continue;
+
+            if (scholarship.DiscountType == "Percentage")
+            {
+                totalDeduction += discountableFee * (discountValue / 100);
+            }
+            else if (scholarship.FixedAmountDistribution == "OneTime")
+            {
+                totalDeduction += GetOneTimeDeductionForSemester(scholarship, discountValue, semesterNumber, discountableFee);
+            }
+            else
+            {
+                // DivideEqually (default): spread the fixed amount evenly over the semesters it applies to
+                var applicableSemesters = GetApplicableSemesterCount(scholarship);
+                if (applicableSemesters > 0)
+                {
+                    totalDeduction += discountValue / applicableSemesters;
+                }
+            }
+        }
+
+        return Math.Min(totalDeduction, discountableFee);
+    }
+
+    /// <summary>
+    /// One-time fixed-amount deduction. Two modes:
+    /// - Semesters explicitly selected (scholarship.OneTimeDeductionSemesters is set): the FULL
+    ///   discountValue is deducted independently for EACH selected semester - not a shared/consumed
+    ///   pool. E.g. discountValue=1000 with semesters "2,4" selected deducts RM1000 in semester 2
+    ///   AND another RM1000 in semester 4 (RM2000 total across the programme).
+    /// - No semesters selected (legacy behavior, kept for scholarships created before this option
+    ///   existed): the amount is consumed against semester fees in order, starting from the first
+    ///   applicable semester. Whatever balance is left when this semester is reached is deducted
+    ///   here (capped at the discountable fee).
+    /// </summary>
+    private decimal GetOneTimeDeductionForSemester(StudentScholarshipDTO scholarship, decimal discountValue, int semesterNumber, decimal discountableFee)
+    {
+        if (!string.IsNullOrWhiteSpace(scholarship.OneTimeDeductionSemesters))
+        {
+            var selectedSemesters = scholarship.OneTimeDeductionSemesters
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(s => int.TryParse(s.Trim(), out int n) ? n : 0)
+                .ToHashSet();
+
+            return selectedSemesters.Contains(semesterNumber) ? Math.Min(discountValue, discountableFee) : 0;
+        }
+
+        decimal remaining = discountValue;
+
+        var orderedBreakdowns = studentBreakdowns.OrderBy(b => b.SemesterNumber).ToList();
+        if (!orderedBreakdowns.Any())
+        {
+            // No forecast data - deduct the full amount in the first applicable semester
+            var firstApplicable = Enumerable.Range(1, Math.Max(TotalPlanSemesters, semesterNumber))
+                .FirstOrDefault(s => IsScholarshipActiveForSemester(scholarship, s));
+            return semesterNumber == firstApplicable ? Math.Min(remaining, discountableFee) : 0;
+        }
+
+        foreach (var bd in orderedBreakdowns)
+        {
+            if (!IsScholarshipActiveForSemester(scholarship, bd.SemesterNumber))
+                continue;
+
+            if (bd.SemesterNumber == semesterNumber)
+                return Math.Min(remaining, discountableFee);
+
+            remaining -= Math.Min(remaining, bd.SemesterTuitionFee);
+            if (remaining <= 0)
+                return 0;
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Checks whether a scholarship applies to the given semester.
+    /// Only GPA-based scholarships with an ActiveSemesters list are restricted.
+    /// </summary>
+    private bool IsScholarshipActiveForSemester(StudentScholarshipDTO scholarship, int semesterNumber)
+    {
+        if (!scholarship.IsGpaBased || string.IsNullOrEmpty(scholarship.ActiveSemesters))
+            return true;
+
+        return scholarship.ActiveSemesters
+            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => int.TryParse(s.Trim(), out int n) ? n : 0)
+            .Contains(semesterNumber);
+    }
+
+    /// <summary>
+    /// True when at least one active scholarship applies to the given semester.
+    /// </summary>
+    private bool HasActiveScholarshipForSemester(int semesterNumber)
+    {
+        return studentScholarshipsList.Any(s => IsScholarshipActiveForSemester(s, semesterNumber));
+    }
+
+    /// <summary>
+    /// Total number of semesters in the student's plan (from the fee breakdown,
+    /// falling back to the programme plan).
+    /// </summary>
+    private int TotalPlanSemesters => studentBreakdowns.Any()
+        ? studentBreakdowns.Max(b => b.SemesterNumber)
+        : (programmePlanItems.Any() ? programmePlanItems.Max(p => p.SemSeq) : 0);
+
+    /// <summary>
+    /// Number of semesters a scholarship applies to (for dividing fixed amounts equally).
+    /// </summary>
+    private int GetApplicableSemesterCount(StudentScholarshipDTO scholarship)
+    {
+        var total = TotalPlanSemesters;
+        if (total <= 0)
+            return 0;
+
+        if (scholarship.IsGpaBased && !string.IsNullOrEmpty(scholarship.ActiveSemesters))
+        {
+            return Enumerable.Range(1, total).Count(s => IsScholarshipActiveForSemester(scholarship, s));
+        }
+
+        return total;
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id == "AddSemesterFee")
+        {
+            editingFee = new StudentSemesterFeeDTO { StudentId = StudentId, PaymentStatus = "Pending" };
+            autoFilledFromBreakdown = false;
+            originalTuitionFromBreakdown = 0;
+            preDiscountTuitionFee = 0;
+            tuitionFeeCalculatedPerCredit = false;
+            scholarshipDeduction = 0;
+            selectedSemesterNumber = 0;
+            selectedCourses = new Dictionary<int, bool>();
+            isInstallmentEnabled = false;
+            await EditDialog.ShowAsync();
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<StudentSemesterFeeDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "Edit")
+        {
+            editingFee = new StudentSemesterFeeDTO
+            {
+                Id = args.RowData.Id,
+                StudentId = args.RowData.StudentId,
+                SemesterId = args.RowData.SemesterId,
+                SemesterName = args.RowData.SemesterName,
+                TuitionFee = args.RowData.TuitionFee,
+                MiscFee = args.RowData.MiscFee,
+                MedicalCheckupReimbursement = args.RowData.MedicalCheckupReimbursement,
+                PaymentStatus = args.RowData.PaymentStatus,
+                Remarks = args.RowData.Remarks,
+                InvoiceNumber = args.RowData.InvoiceNumber,
+                InstallmentOption = args.RowData.InstallmentOption,
+                InstallmentMonths = args.RowData.InstallmentMonths,
+                InvoiceAmount = args.RowData.InvoiceAmount,
+                OutstandingBalance = args.RowData.OutstandingBalance,
+                SemesterEndDate = args.RowData.SemesterEndDate,
+                IsDueAlready = args.RowData.IsDueAlready,
+                Installments = args.RowData.Installments?.Select(i => new StudentSemesterFeeInstallmentDTO
+                {
+                    Id = i.Id,
+                    StudentSemesterFeeId = i.StudentSemesterFeeId,
+                    MonthNumber = i.MonthNumber,
+                    InstallmentAmount = i.InstallmentAmount,
+                    OutstandingBalance = i.OutstandingBalance,
+                    DueDate = i.DueDate,
+                    PaidDate = i.PaidDate,
+                    PaymentStatus = i.PaymentStatus,
+                    Remarks = i.Remarks
+                }).ToList() ?? new List<StudentSemesterFeeInstallmentDTO>()
+            };
+            autoFilledFromBreakdown = false;
+            isInstallmentEnabled = !string.IsNullOrEmpty(args.RowData.InstallmentOption);
+            await EditDialog.ShowAsync();
+        }
+    }
+
+    private async Task SaveFee()
+    {
+        if (editingFee.SemesterId <= 0)
+        {
+            await _jsRuntime.ToastrError("Please select a semester.");
+            return;
+        }
+
+        if (editingFee.Id == 0)
+        {
+            var existing = await _studentSemesterFeeRepository.GetByStudentAndSemester(StudentId, editingFee.SemesterId);
+            if (existing != null && existing.Id > 0)
+            {
+                await _jsRuntime.ToastrError("A fee record for this semester already exists.");
+                return;
+            }
+        }
+
+        editingFee.StudentId = StudentId;
+
+        if (editingFee.Id > 0)
+        {
+            editingFee.UpdatedByUserId = currentUserId;
+            await _studentSemesterFeeRepository.Update(editingFee);
+            await _jsRuntime.ToastrSuccess("Semester fee updated successfully.");
+        }
+        else
+        {
+            editingFee.CreatedByUserId = currentUserId;
+            await _studentSemesterFeeRepository.Create(editingFee);
+            await _jsRuntime.ToastrSuccess("Semester fee added successfully.");
+        }
+
+        await LoadData();
+        await EditDialog.HideAsync();
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Total Tuition Fee (RM) normally reflects the programme's assigned tuition fee schedule, but once
+    /// Epicor & Sale Order record(s) exist, Epicor's total is the actual billed amount and takes over -
+    /// scholarship % and Total Payable follow suit so they stay consistent with what's displayed.
+    /// </summary>
+    private void RecalculateTuitionFeeFromEpicor()
+    {
+        if (studentSummary == null) return;
+
+        var epicorTotal = financeRecords.Sum(r => r.TotalTuitionFeeInEpicor);
+        studentSummary.TuitionFeeAmount = epicorTotal > 0 ? epicorTotal : assignedTuitionFeeAmount;
+
+        scholarshipPercentage = studentSummary.TuitionFeeAmount > 0
+            ? (studentSummary.ScholarshipAmount / studentSummary.TuitionFeeAmount) * 100
+            : null;
+
+        totalPayableAmount = studentSummary.TuitionFeeAmount;
+    }
+
+    private async Task OpenAddEpicorDialog()
+    {
+        editingFinanceRecord = new StudentFinanceRecordDTO { StudentId = StudentId, TotalTuitionFeeInEpicor = assignedTuitionFeeAmount };
+        await EpicorDialog.ShowAsync();
+    }
+
+    private async Task OpenEditEpicorDialog(StudentFinanceRecordDTO record)
+    {
+        editingFinanceRecord = new StudentFinanceRecordDTO
+        {
+            Id = record.Id,
+            StudentId = StudentId,
+            TotalTuitionFeeInEpicor = record.TotalTuitionFeeInEpicor,
+            SaleOrderNo = record.SaleOrderNo,
+            Remarks = record.Remarks
+        };
+        await EpicorDialog.ShowAsync();
+    }
+
+    private async Task SaveFinanceRecord()
+    {
+        editingFinanceRecord.StudentId = StudentId;
+
+        if (editingFinanceRecord.Id > 0)
+        {
+            editingFinanceRecord.UpdatedByUserId = currentUserId;
+            await _studentFinanceRecordRepository.Update(editingFinanceRecord);
+            await _jsRuntime.ToastrSuccess("Record updated successfully.");
+        }
+        else
+        {
+            editingFinanceRecord.CreatedByUserId = currentUserId;
+            await _studentFinanceRecordRepository.Create(editingFinanceRecord);
+            await _jsRuntime.ToastrSuccess("Record added successfully.");
+        }
+
+        financeRecords = (await _studentFinanceRecordRepository.GetAllByStudentId(StudentId)).ToList();
+        RecalculateTuitionFeeFromEpicor();
+        await EpicorDialog.HideAsync();
+        StateHasChanged();
+    }
+
+    private async Task DeleteFinanceRecord(int recordId)
+    {
+        deleteFinanceRecordId = recordId;
+        await DeleteConfirmDialog.ShowAsync();
+    }
+
+    private async Task ConfirmDeleteFinanceRecord()
+    {
+        if (deleteFinanceRecordId.HasValue)
+        {
+            await _studentFinanceRecordRepository.Delete(deleteFinanceRecordId.Value);
+            await _jsRuntime.ToastrSuccess("Record deleted successfully.");
+            financeRecords = (await _studentFinanceRecordRepository.GetAllByStudentId(StudentId)).ToList();
+            RecalculateTuitionFeeFromEpicor();
+            deleteFinanceRecordId = null;
+            StateHasChanged();
+        }
+        await DeleteConfirmDialog.HideAsync();
+    }
+
+    private async Task CancelDeleteFinanceRecord()
+    {
+        deleteFinanceRecordId = null;
+        await DeleteConfirmDialog.HideAsync();
+    }
+
+    private async Task CloseDialog()
+    {
+        await EditDialog.HideAsync();
+    }
+
+    private async Task CloseEpicorDialog()
+    {
+        await EpicorDialog.HideAsync();
+    }
+
+    #region INSTALLMENT PLAN HELPERS
+
+    private void OnInstallmentToggleChanged(Syncfusion.Blazor.Buttons.ChangeEventArgs<bool> args)
+    {
+        isInstallmentEnabled = args.Checked;
+        if (!isInstallmentEnabled)
+        {
+            // Clear installment data when disabled
+            editingFee.InstallmentOption = null;
+            editingFee.InstallmentMonths = null;
+            editingFee.InvoiceAmount = 0;
+            editingFee.OutstandingBalance = 0;
+            editingFee.SemesterEndDate = null;
+            editingFee.Installments.Clear();
+        }
+        else
+        {
+            // Default values when enabling
+            editingFee.InstallmentMonths = editingFee.InstallmentMonths ?? 2;
+        }
+        StateHasChanged();
+    }
+
+    private void GenerateInstallments()
+    {
+        if (editingFee.InstallmentMonths == null || editingFee.InstallmentMonths <= 0) return;
+
+        editingFee.Installments.Clear();
+
+        var months = editingFee.InstallmentMonths.Value;
+        var totalAmount = editingFee.InvoiceAmount > 0
+            ? editingFee.InvoiceAmount
+            : (editingFee.TuitionFee + editingFee.MiscFee - editingFee.MedicalCheckupReimbursement);
+
+        if (totalAmount <= 0) return;
+
+        var monthlyAmount = Math.Round(totalAmount / months, 2);
+        var remaining = totalAmount;
+
+        for (int i = 0; i < months; i++)
+        {
+            var amount = (i == months - 1) ? remaining : monthlyAmount;
+            remaining -= amount;
+
+            editingFee.Installments.Add(new StudentSemesterFeeInstallmentDTO
+            {
+                MonthNumber = i + 1,
+                InstallmentAmount = amount,
+                OutstandingBalance = Math.Max(0, remaining),
+                DueDate = editingFee.SemesterEndDate?.AddMonths(i),
+                PaymentStatus = "Pending"
+            });
+        }
+
+        // Auto-set invoice amount if not already set
+        if (editingFee.InvoiceAmount == 0)
+        {
+            editingFee.InvoiceAmount = totalAmount;
+        }
+        editingFee.OutstandingBalance = totalAmount;
+
+        StateHasChanged();
+    }
+
+    private void OnInstallmentOptionChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, string> args)
+    {
+        if (string.IsNullOrEmpty(args.Value) || args.Value == "Full Payment")
+        {
+            editingFee.InstallmentOption = null;
+            editingFee.InstallmentMonths = null;
+            editingFee.InvoiceAmount = 0;
+            editingFee.OutstandingBalance = 0;
+            editingFee.SemesterEndDate = null;
+            editingFee.Installments.Clear();
+        }
+        else
+        {
+            editingFee.InstallmentMonths = editingFee.InstallmentMonths ?? 2;
+        }
+        StateHasChanged();
+    }
+
+    private void OnInstallmentAmountChanged(int index, global::Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        if (decimal.TryParse(e.Value?.ToString(), out decimal newAmount))
+        {
+            editingFee.Installments[index].InstallmentAmount = newAmount;
+            RecalculateOutstandingBalances();
+        }
+    }
+
+    private void OnInstallmentDateChanged(int index, global::Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        if (DateTime.TryParse(e.Value?.ToString(), out DateTime newDate))
+        {
+            editingFee.Installments[index].DueDate = newDate;
+        }
+    }
+
+    private void OnInstallmentStatusChanged(int index, global::Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        editingFee.Installments[index].PaymentStatus = e.Value?.ToString() ?? "Pending";
+    }
+
+    private void AddInstallmentRow()
+    {
+        var nextMonth = editingFee.Installments.Any()
+            ? editingFee.Installments.Max(i => i.MonthNumber) + 1
+            : 1;
+        var lastDate = editingFee.Installments.LastOrDefault()?.DueDate;
+
+        editingFee.Installments.Add(new StudentSemesterFeeInstallmentDTO
+        {
+            MonthNumber = nextMonth,
+            InstallmentAmount = 0,
+            OutstandingBalance = 0,
+            DueDate = lastDate?.AddMonths(1),
+            PaymentStatus = "Pending"
+        });
+    }
+
+    private void RemoveInstallmentRow(int index)
+    {
+        if (index >= 0 && index < editingFee.Installments.Count)
+        {
+            editingFee.Installments.RemoveAt(index);
+            // Re-number
+            for (int i = 0; i < editingFee.Installments.Count; i++)
+            {
+                editingFee.Installments[i].MonthNumber = i + 1;
+            }
+            RecalculateOutstandingBalances();
+        }
+    }
+
+    private void RecalculateOutstandingBalances()
+    {
+        var totalAmount = editingFee.InvoiceAmount > 0
+            ? editingFee.InvoiceAmount
+            : (editingFee.TuitionFee + editingFee.MiscFee - editingFee.MedicalCheckupReimbursement);
+
+        decimal cumulative = 0;
+        for (int i = 0; i < editingFee.Installments.Count; i++)
+        {
+            cumulative += editingFee.Installments[i].InstallmentAmount;
+            editingFee.Installments[i].OutstandingBalance = Math.Max(0, totalAmount - cumulative);
+        }
+
+        editingFee.OutstandingBalance = editingFee.Installments.Any()
+            ? editingFee.Installments.Last().OutstandingBalance
+            : totalAmount;
+    }
+
+    #endregion INSTALLMENT PLAN HELPERS
+
+    #region SUSPENSION ACTIONS
+
+    private async Task OpenSuspendDialog()
+    {
+        suspendSystemDisable = true;
+        suspendMoodle = true;
+        suspensionRemarks = null;
+        await SuspendConfirmDialog.ShowAsync();
+    }
+
+    private async Task OpenUnsuspendDialog()
+    {
+        unsuspendSystemEnable = true;
+        unsuspendMoodle = true;
+        suspensionRemarks = null;
+        await UnsuspendConfirmDialog.ShowAsync();
+    }
+
+    private async Task CancelSuspension()
+    {
+        await SuspendConfirmDialog.HideAsync();
+        await UnsuspendConfirmDialog.HideAsync();
+    }
+
+    private async Task ConfirmSuspend()
+    {
+        if (!suspendSystemDisable && !suspendMoodle)
+        {
+            await _jsRuntime.ToastrError("Please select at least one action.");
+            return;
+        }
+
+        isSuspensionProcessing = true;
+        await SuspendConfirmDialog.HideAsync();
+        StateHasChanged();
+
+        try
+        {
+            bool moodleSuccess = false;
+
+            // Get the latest pending semester for the record
+            var pendingSemester = semesterFees.FirstOrDefault(f => f.PaymentStatus == "Pending" || f.PaymentStatus == "Partial");
+
+            // Disable student in CMS system (lockout via Identity)
+            if (suspendSystemDisable && !string.IsNullOrEmpty(studentSummary?.VitroxEmail))
+            {
+                var aspNetUser = await UserManager.FindByEmailAsync(studentSummary.VitroxEmail);
+                if (aspNetUser != null)
+                {
+                    await _userRepository.SetUserLockout(new Guid(aspNetUser.Id), true);
+                }
+            }
+
+            // Suspend in Moodle
+            if (suspendMoodle && !string.IsNullOrEmpty(studentSummary?.VitroxEmail))
+            {
+                var suspensionReason = $"Your account has been suspended due to unpaid tuition fees for the {pendingSemester?.SemesterName ?? "current"} semester.";
+                if (!string.IsNullOrWhiteSpace(suspensionRemarks))
+                {
+                    suspensionReason += $" {suspensionRemarks}";
+                }
+                moodleSuccess = await _moodleService.SuspendUserAsync(studentSummary.VitroxEmail, suspensionReason);
+            }
+
+            // Record the suspension
+            var record = new StudentFinanceSuspensionDTO
+            {
+                StudentId = StudentId,
+                SemesterId = pendingSemester?.SemesterId ?? 0,
+                Action = "Suspended",
+                IsSystemDisabled = suspendSystemDisable,
+                IsMoodleSuspended = suspendMoodle,
+                MoodleActionSuccess = moodleSuccess,
+                Remarks = suspensionRemarks,
+                ActionByUserId = currentUserId
+            };
+            await _studentFinanceSuspensionRepository.Create(record);
+
+            // Reload suspension history
+            suspensionRecords = (await _studentFinanceSuspensionRepository.GetByStudentId(StudentId)).ToList();
+            showSuspensionHistory = true;
+
+            var messages = new List<string>();
+            if (suspendSystemDisable) messages.Add("System disabled");
+            if (suspendMoodle) messages.Add(moodleSuccess ? "Moodle suspended" : "Moodle suspension failed");
+
+            await _jsRuntime.ToastrSuccess($"Student suspended. {string.Join(", ", messages)}.");
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error: {ex.Message}");
+        }
+        finally
+        {
+            isSuspensionProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ConfirmUnsuspend()
+    {
+        if (!unsuspendSystemEnable && !unsuspendMoodle)
+        {
+            await _jsRuntime.ToastrError("Please select at least one action.");
+            return;
+        }
+
+        isSuspensionProcessing = true;
+        await UnsuspendConfirmDialog.HideAsync();
+        StateHasChanged();
+
+        try
+        {
+            bool moodleSuccess = false;
+
+            // Re-enable student in CMS system (remove lockout via Identity)
+            if (unsuspendSystemEnable && !string.IsNullOrEmpty(studentSummary?.VitroxEmail))
+            {
+                var aspNetUser = await UserManager.FindByEmailAsync(studentSummary.VitroxEmail);
+                if (aspNetUser != null)
+                {
+                    await _userRepository.SetUserLockout(new Guid(aspNetUser.Id), false);
+                }
+            }
+
+            // Unsuspend in Moodle - but not if a separate SSI survey suspension is still active,
+            // since Moodle only has a single suspended flag and this would incorrectly re-enable
+            // access despite the student still not having completed the survey.
+            if (unsuspendMoodle && !string.IsNullOrEmpty(studentSummary?.VitroxEmail))
+            {
+                var surveySuspensions = await _studentSurveySuspensionRepository.GetByStudentId(StudentId);
+                var latestSurveySuspension = surveySuspensions.FirstOrDefault();
+                if (latestSurveySuspension != null && latestSurveySuspension.Action == "Suspended")
+                {
+                    await _jsRuntime.ToastrError("Moodle access was NOT restored: this student is also suspended for an incomplete SSI survey. Resolve that first.");
+                }
+                else
+                {
+                    moodleSuccess = await _moodleService.UnsuspendUserAsync(studentSummary.VitroxEmail);
+                }
+            }
+
+            // Get the latest pending semester for the record
+            var pendingSemester = semesterFees.FirstOrDefault(f => f.PaymentStatus == "Pending" || f.PaymentStatus == "Partial");
+
+            // Record the unsuspension
+            var record = new StudentFinanceSuspensionDTO
+            {
+                StudentId = StudentId,
+                SemesterId = pendingSemester?.SemesterId ?? 0,
+                Action = "Unsuspended",
+                IsSystemDisabled = false,
+                IsMoodleSuspended = false,
+                MoodleActionSuccess = moodleSuccess,
+                Remarks = suspensionRemarks,
+                ActionByUserId = currentUserId
+            };
+            await _studentFinanceSuspensionRepository.Create(record);
+
+            // Reload suspension history
+            suspensionRecords = (await _studentFinanceSuspensionRepository.GetByStudentId(StudentId)).ToList();
+            showSuspensionHistory = true;
+
+            var messages = new List<string>();
+            if (unsuspendSystemEnable) messages.Add("System re-enabled");
+            if (unsuspendMoodle) messages.Add(moodleSuccess ? "Moodle unsuspended" : "Moodle unsuspension failed");
+
+            await _jsRuntime.ToastrSuccess($"Student unsuspended. {string.Join(", ", messages)}.");
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error: {ex.Message}");
+        }
+        finally
+        {
+            isSuspensionProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    #endregion SUSPENSION ACTIONS
+
+    #region USER MANAGEMENT
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        if (currentUser != null)
+        {
+            currentUserId = new Guid(currentUser.Id);
+            currentUserEmail = currentUser.Email;
+        }
+    }
+    #endregion USER MANAGEMENT
+}

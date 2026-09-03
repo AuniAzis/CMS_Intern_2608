@@ -1,0 +1,619 @@
+@page "/finance/paymenttransaction/create"
+@page "/finance/paymenttransaction/edit/{id:int}"
+
+@inject IPaymentTransactionRepository _paymentTransactionRepository
+@inject IPaymentTypeRepository _paymentTypeRepository
+@inject IStudentRepository _studentRepository
+@inject IStudentFinanceRecordRepository _studentFinanceRecordRepository
+@inject IStudentSemesterFeeRepository _studentSemesterFeeRepository
+@inject IPaymentAllocationRepository _paymentAllocationRepository
+
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+
+@attribute [Authorize(Roles = "Finance, Registry, SystemAdmin")]
+
+<div class="container-fluid" style="max-width: 1000px;">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="text-primary mb-1">
+                <span class="oi oi-dollar me-2"></span>
+                @(Id != 0 ? "Edit Payment Record" : "New Payment Record")
+            </h4>
+            <p class="text-muted mb-0" style="font-size: 0.85rem;">
+                @(Id != 0 ? "Update the payment record details below" : "Record a new student payment")
+            </p>
+        </div>
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="text-center py-5">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-sm border-0">
+            <div class="card-body p-4">
+                <EditForm Model="PaymentTransaction" OnValidSubmit="UpsertRecord">
+                    <DataAnnotationsValidator />
+
+                    <h6 class="text-uppercase text-muted fw-bold mb-3" style="font-size: 0.8rem; letter-spacing: 0.05em;">
+                        <span class="oi oi-person me-1"></span> Student
+                    </h6>
+
+                    <div class="row mb-3">
+                        <div class="col-md-8">
+                            <SfAutoComplete Placeholder="Search by Student Name or Student Number*" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@selectedStudentText" ID="StudentId"
+                                            DataSource="studentLookupData" TItem="StudentLookup"
+                                            AllowFiltering="true"
+                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            TValue="string">
+                                <AutoCompleteFieldSettings Text="SearchLabel" Value="SearchLabel">
+                                </AutoCompleteFieldSettings>
+                                <AutoCompleteEvents TItem="StudentLookup" TValue="string" ValueChange="OnStudentChanged" />
+                            </SfAutoComplete>
+                            <ValidationMessage For="() => PaymentTransaction.StudentId"></ValidationMessage>
+                        </div>
+                    </div>
+
+                    @if (selectedStudent != null)
+                    {
+                        <div class="row mb-4">
+                            <div class="col-md-8">
+                                <div class="border rounded p-3 bg-light">
+                                    <div class="row">
+                                        <div class="col-md-4">
+                                            <small class="text-muted d-block">Student Number</small>
+                                            <span class="fw-semibold">@selectedStudent.StudentNumber</span>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <small class="text-muted d-block">Name</small>
+                                            <span class="fw-semibold">@selectedStudent.FormalName</span>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <small class="text-muted d-block">NRIC</small>
+                                            <span class="fw-semibold">@selectedStudent.NRIC</span>
+                                        </div>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(selectedStudent.VitroxEmail))
+                                    {
+                                        <div class="row mt-2">
+                                            <div class="col-md-8">
+                                                <small class="text-muted d-block">Email</small>
+                                                <span class="fw-semibold">@selectedStudent.VitroxEmail</span>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    <hr class="my-3" />
+
+                    <h6 class="text-uppercase text-muted fw-bold mb-3" style="font-size: 0.8rem; letter-spacing: 0.05em;">
+                        <span class="oi oi-spreadsheet me-1"></span> Payment Details
+                    </h6>
+
+                    <div class="row mb-4">
+                        <div class="col-md-6">
+                            <SfDatePicker Placeholder="Payment Date*" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-Value="@PaymentTransaction.PaymentDate"
+                                          Format="dd/MM/yyyy">
+                            </SfDatePicker>
+                        </div>
+                    </div>
+
+                    <h6 class="text-uppercase text-muted fw-bold mb-2" style="font-size: 0.8rem; letter-spacing: 0.05em;">
+                        <span class="oi oi-list-rich me-1"></span> Payment Items
+                    </h6>
+                    <p class="text-muted mb-2" style="font-size: 0.8rem;">
+                        One invoice can cover more than one fee type (e.g. Tuition Fee + MISC Fee) - add a row per item. Each item has its own Invoice Number and Sale Order No. since different fee types can be billed under different Sale Orders.
+                    </p>
+                    @if (PaymentTransaction.StudentId != 0 && !soLookupData.Any())
+                    {
+                        <p class="text-muted mb-2" style="font-size: 0.8rem;">No Sale Order assigned to this student yet (see Epicor &amp; Sale Order Records on their Semester Fee page).</p>
+                    }
+
+                    <div class="table-responsive mb-2">
+                        <table class="table table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="min-width:180px;" class="text-uppercase text-muted small fw-bold">Payment Type</th>
+                                    <th style="min-width:220px;" class="text-uppercase text-muted small fw-bold">Semester (autofills Amount with Unpaid Balance)</th>
+                                    <th style="min-width:150px;" class="text-uppercase text-muted small fw-bold">SO (Sale Order No.)</th>
+                                    <th style="min-width:130px;" class="text-uppercase text-muted small fw-bold">Invoice Number</th>
+                                    <th style="min-width:130px;" class="text-uppercase text-muted small fw-bold">Amount (RM)</th>
+                                    <th style="width:40px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (int i = 0; i < lineItems.Count; i++)
+                                {
+                                    var idx = i;
+                                    var line = lineItems[idx];
+                                    <tr>
+                                        <td>
+                                            <select class="form-select"
+                                                    value="@line.PaymentTypeId"
+                                                    @onchange="(e) => OnLineTypeChanged(idx, e)">
+                                                <option value="">-- Select Payment Type --</option>
+                                                @foreach (var pt in paymentTypeLookupData)
+                                                {
+                                                    <option value="@pt.Id">@pt.Name</option>
+                                                }
+                                            </select>
+                                        </td>
+                                        <td>
+                                            @if (LineIsSemesterFeeCategory(line.PaymentTypeId) && PaymentTransaction.StudentId != 0)
+                                            {
+                                                <select class="form-select"
+                                                        value="@line.SemesterFeeId"
+                                                        @onchange="(e) => OnLineSemesterChanged(idx, e)">
+                                                    <option value="">-- None --</option>
+                                                    @foreach (var sf in semesterFeeLookupData)
+                                                    {
+                                                        var unpaidForType = GetUnpaidBalanceForLine(sf, line.PaymentTypeId);
+                                                        <option value="@sf.Id">@sf.SemesterName (Unpaid: RM @unpaidForType.ToString("N2"))</option>
+                                                    }
+                                                </select>
+                                                @if (!semesterFeeLookupData.Any())
+                                                {
+                                                    <small class="text-muted">No semester fee records for this student.</small>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">-</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            <select class="form-select"
+                                                    value="@line.SaleOrderNo"
+                                                    @onchange="(e) => OnLineSaleOrderNoChanged(idx, e)">
+                                                <option value="">-- None --</option>
+                                                @foreach (var so in soLookupData)
+                                                {
+                                                    <option value="@so">@so</option>
+                                                }
+                                            </select>
+                                        </td>
+                                        <td>
+                                            <input type="text" class="form-control"
+                                                   value="@line.InvoiceNumber"
+                                                   @onchange="(e) => OnLineInvoiceNumberChanged(idx, e)" />
+                                        </td>
+                                        <td>
+                                            <input type="number" step="0.01" class="form-control text-end"
+                                                   value="@line.Amount"
+                                                   @onchange="(e) => OnLineAmountChanged(idx, e)" />
+                                        </td>
+                                        <td class="text-center">
+                                            <button type="button" class="btn btn-outline-danger p-1 px-2" title="Remove item"
+                                                    disabled="@(lineItems.Count <= 1)"
+                                                    @onclick="() => RemoveLineItem(idx)">
+                                                <span class="oi oi-trash"></span>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <ValidationMessage For="() => PaymentTransaction.Amount"></ValidationMessage>
+
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4 mt-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AddLineItem">
+                            <span class="oi oi-plus me-1"></span> Add Payment Item
+                        </button>
+                        <div class="text-end">
+                            <span class="text-muted me-2">Total Amount:</span>
+                            <span class="fs-4 fw-bold text-primary">RM @PaymentTransaction.Amount.ToString("N2")</span>
+                        </div>
+                    </div>
+
+                    <hr class="my-3" />
+
+                    <h6 class="text-uppercase text-muted fw-bold mb-3" style="font-size: 0.8rem; letter-spacing: 0.05em;">
+                        <span class="oi oi-check me-1"></span> Payment Method &amp; Status
+                    </h6>
+
+                    <div class="row mb-4">
+                        <div class="col-md-4">
+                            <SfDropDownList Placeholder="Payment Method*" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@PaymentTransaction.PaymentMethod"
+                                            DataSource="PaymentMethodList" TItem="string"
+                                            TValue="string">
+                            </SfDropDownList>
+                            <ValidationMessage For="() => PaymentTransaction.PaymentMethod"></ValidationMessage>
+                        </div>
+                        <div class="col-md-4">
+                            <SfDropDownList Placeholder="Status" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@PaymentTransaction.Status"
+                                            DataSource="PaymentStatusList" TItem="string"
+                                            TValue="string">
+                            </SfDropDownList>
+                        </div>
+                    </div>
+
+                    <div class="row mb-4">
+                        <div class="col-md-8">
+                            <SfTextBox Placeholder="Remarks (optional)" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@PaymentTransaction.Description"
+                                       Multiline="true">
+                            </SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="d-flex gap-2 pt-2">
+                        <button class="btn btn-primary">
+                            <span class="oi oi-check me-1"></span> @SaveOrUpdateCaption
+                        </button>
+                        <NavLink href="finance/paymenttransaction" class="btn btn-outline-secondary">
+                            <span class="oi oi-arrow-left me-1"></span> Back
+                        </NavLink>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private PaymentTransactionDTO PaymentTransaction = new PaymentTransactionDTO();
+
+    public IEnumerable<StudentLookup> studentLookupData { get; set; } = new List<StudentLookup>();
+    public IEnumerable<PaymentTypeLookup> paymentTypeLookupData { get; set; } = new List<PaymentTypeLookup>();
+    public List<string> soLookupData { get; set; } = new List<string>();
+    public List<StudentSemesterFeeDTO> semesterFeeLookupData { get; set; } = new List<StudentSemesterFeeDTO>();
+    private StudentLookup? selectedStudent { get; set; }
+    private string? selectedStudentText { get; set; }
+
+    /// <summary>
+    /// One row of the Payment Items table - maps 1:1 to a PaymentAllocation on save.
+    /// </summary>
+    private class PaymentLineItem
+    {
+        public int? PaymentTypeId { get; set; }
+        public int? SemesterFeeId { get; set; }
+        public string? InvoiceNumber { get; set; }
+        public string? SaleOrderNo { get; set; }
+        public decimal Amount { get; set; }
+    }
+
+    private List<PaymentLineItem> lineItems = new List<PaymentLineItem> { new PaymentLineItem() };
+
+    /// <summary>
+    /// Sum of Completed-transaction allocations already paid per (semester fee, fee category) -
+    /// lets the Amount (RM) autofill and the Semester dropdown's "Unpaid" label reflect only the
+    /// Tuition or MISC portion of a semester's balance, matching whichever Payment Type the row uses,
+    /// instead of the semester's combined Tuition+MISC balance.
+    /// </summary>
+    private Dictionary<(int SemesterFeeId, string Category), decimal> paidByCategory = new();
+
+    private bool LineIsSemesterFeeCategory(int? paymentTypeId)
+    {
+        var name = paymentTypeLookupData.FirstOrDefault(p => p.Id == paymentTypeId)?.Name;
+        return name?.Contains("Tuition", StringComparison.OrdinalIgnoreCase) == true
+            || name?.Contains("Misc", StringComparison.OrdinalIgnoreCase) == true;
+    }
+
+    private static string GetFeeCategory(string? paymentTypeName)
+    {
+        if (paymentTypeName?.Contains("Tuition", StringComparison.OrdinalIgnoreCase) == true) return "Tuition";
+        if (paymentTypeName?.Contains("Misc", StringComparison.OrdinalIgnoreCase) == true) return "Misc";
+        return "Other";
+    }
+
+    /// <summary>
+    /// Unpaid balance for a specific line's chosen Payment Type against a candidate semester fee -
+    /// e.g. Tuition Fee only shows/uses the Tuition portion, not Tuition+MISC combined.
+    /// </summary>
+    private decimal GetUnpaidBalanceForLine(StudentSemesterFeeDTO sf, int? paymentTypeId)
+    {
+        var category = GetFeeCategory(paymentTypeLookupData.FirstOrDefault(p => p.Id == paymentTypeId)?.Name);
+        var feeAmount = category switch
+        {
+            "Tuition" => sf.TuitionFee,
+            "Misc" => sf.MiscFee,
+            _ => sf.TuitionFee + sf.MiscFee
+        };
+        var alreadyPaid = paidByCategory.TryGetValue((sf.Id, category), out var paid) ? paid : 0m;
+        return Math.Max(0, feeAmount - alreadyPaid);
+    }
+
+    private List<string> PaymentMethodList = new List<string> { "Bank Transfer", "Cash", "Cheque", "Online", "Other" };
+    private List<string> PaymentStatusList = new List<string> { "Completed", "Pending" };
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await GetCurrentUser();
+        await LoadLookupData();
+
+        if (Id != 0)
+        {
+            SaveOrUpdateCaption = "Update";
+            PaymentTransaction = await _paymentTransactionRepository.Get(Id);
+            selectedStudent = studentLookupData.FirstOrDefault(s => s.StudentId == PaymentTransaction.StudentId);
+            selectedStudentText = selectedStudent?.SearchLabel;
+            await LoadSoOptions(PaymentTransaction.StudentId);
+            await LoadSemesterFeeOptions(PaymentTransaction.StudentId);
+
+            var existingAllocations = (await _paymentAllocationRepository.GetAllByPaymentTransactionId(Id)).ToList();
+            lineItems = existingAllocations.Any()
+                ? existingAllocations.Select(a => new PaymentLineItem
+                    {
+                        PaymentTypeId = a.PaymentTypeId,
+                        SemesterFeeId = a.StudentSemesterFeeId,
+                        // Older records predate per-line invoice numbers/SO numbers - fall back to the transaction's
+                        // original (header-level) values until this record is re-saved.
+                        InvoiceNumber = !string.IsNullOrWhiteSpace(a.InvoiceNumber) ? a.InvoiceNumber : PaymentTransaction.InvoiceNumber,
+                        SaleOrderNo = !string.IsNullOrWhiteSpace(a.SaleOrderNo) ? a.SaleOrderNo : PaymentTransaction.SaleOrderNo,
+                        Amount = a.Amount
+                    }).ToList()
+                : new List<PaymentLineItem> { new PaymentLineItem { PaymentTypeId = PaymentTransaction.PaymentTypeId, InvoiceNumber = PaymentTransaction.InvoiceNumber, SaleOrderNo = PaymentTransaction.SaleOrderNo, Amount = PaymentTransaction.Amount } };
+        }
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadLookupData()
+    {
+        studentLookupData = await _studentRepository.GetLookup();
+        paymentTypeLookupData = await _paymentTypeRepository.GetLookup();
+    }
+
+    private async Task LoadSoOptions(int studentId)
+    {
+        if (studentId == 0)
+        {
+            soLookupData = new List<string>();
+            return;
+        }
+
+        var records = await _studentFinanceRecordRepository.GetAllByStudentId(studentId);
+        soLookupData = records
+            .Where(r => !string.IsNullOrWhiteSpace(r.SaleOrderNo))
+            .Select(r => r.SaleOrderNo!)
+            .Distinct()
+            .ToList();
+    }
+
+    private async Task LoadSemesterFeeOptions(int studentId)
+    {
+        if (studentId == 0)
+        {
+            semesterFeeLookupData = new List<StudentSemesterFeeDTO>();
+            paidByCategory = new();
+            return;
+        }
+
+        semesterFeeLookupData = (await _studentSemesterFeeRepository.GetByStudentId(studentId)).ToList();
+
+        var completedTransactionIds = (await _paymentTransactionRepository.GetByStudentId(studentId))
+            .Where(t => t.Status == "Completed")
+            .Select(t => t.Id)
+            .ToHashSet();
+
+        var allocations = (await _paymentAllocationRepository.GetByStudentId(studentId))
+            .Where(a => a.StudentSemesterFeeId.HasValue && completedTransactionIds.Contains(a.PaymentTransactionId));
+
+        paidByCategory = allocations
+            .GroupBy(a => (a.StudentSemesterFeeId!.Value, GetFeeCategory(a.PaymentTypeName)))
+            .ToDictionary(g => g.Key, g => g.Sum(a => a.Amount));
+    }
+
+    private async void OnStudentChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, StudentLookup> args)
+    {
+        selectedStudent = args.ItemData;
+        selectedStudentText = args.Value;
+        PaymentTransaction.StudentId = args.ItemData?.StudentId ?? 0;
+        foreach (var line in lineItems)
+        {
+            line.SemesterFeeId = null;
+            line.SaleOrderNo = null;
+        }
+        await LoadSoOptions(PaymentTransaction.StudentId);
+        await LoadSemesterFeeOptions(PaymentTransaction.StudentId);
+        StateHasChanged();
+    }
+
+    private void OnLineTypeChanged(int idx, global::Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        var line = lineItems[idx];
+        line.PaymentTypeId = int.TryParse(e.Value?.ToString(), out var typeId) ? typeId : (int?)null;
+        if (!LineIsSemesterFeeCategory(line.PaymentTypeId))
+        {
+            line.SemesterFeeId = null;
+        }
+        else if (line.SemesterFeeId.HasValue)
+        {
+            // Semester was already picked - re-autofill for the newly chosen fee type (Tuition vs MISC)
+            var matched = semesterFeeLookupData.FirstOrDefault(s => s.Id == line.SemesterFeeId.Value);
+            if (matched != null)
+            {
+                line.Amount = GetUnpaidBalanceForLine(matched, line.PaymentTypeId);
+                RecalculateTotal();
+            }
+        }
+    }
+
+    private void OnLineSemesterChanged(int idx, global::Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        var line = lineItems[idx];
+        line.SemesterFeeId = int.TryParse(e.Value?.ToString(), out var feeId) ? feeId : (int?)null;
+        var matched = line.SemesterFeeId.HasValue ? semesterFeeLookupData.FirstOrDefault(s => s.Id == line.SemesterFeeId.Value) : null;
+        if (matched != null)
+        {
+            line.Amount = GetUnpaidBalanceForLine(matched, line.PaymentTypeId);
+            RecalculateTotal();
+        }
+    }
+
+    private void OnLineInvoiceNumberChanged(int idx, global::Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        lineItems[idx].InvoiceNumber = e.Value?.ToString();
+    }
+
+    private void OnLineSaleOrderNoChanged(int idx, global::Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString();
+        lineItems[idx].SaleOrderNo = string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    private void OnLineAmountChanged(int idx, global::Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        lineItems[idx].Amount = decimal.TryParse(e.Value?.ToString(), out var amount) ? amount : 0;
+        RecalculateTotal();
+    }
+
+    private void AddLineItem()
+    {
+        lineItems.Add(new PaymentLineItem());
+    }
+
+    private void RemoveLineItem(int idx)
+    {
+        if (lineItems.Count <= 1) return;
+        lineItems.RemoveAt(idx);
+        RecalculateTotal();
+    }
+
+    private void RecalculateTotal()
+    {
+        PaymentTransaction.Amount = lineItems.Sum(l => l.Amount);
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (PaymentTransaction.StudentId == 0)
+        {
+            await _jsRuntime.ToastrError("Please select a student.");
+            return;
+        }
+
+        if (!lineItems.Any(l => l.PaymentTypeId.HasValue && l.Amount > 0))
+        {
+            await _jsRuntime.ToastrError("Please add at least one payment item with a type and an amount.");
+            return;
+        }
+
+        RecalculateTotal();
+        PaymentTransaction.PaymentTypeId = lineItems.FirstOrDefault(l => l.PaymentTypeId.HasValue)?.PaymentTypeId;
+        // Keep the header InvoiceNumber (legacy field, no longer directly editable) in sync with the first
+        // line item's own number - PaymentTransaction.InvoiceNumber may currently hold a comma-joined display
+        // value (set by AttachLineItemInfo when loading for edit), which must not be persisted back as-is.
+        PaymentTransaction.InvoiceNumber = lineItems.FirstOrDefault(l => !string.IsNullOrWhiteSpace(l.InvoiceNumber))?.InvoiceNumber;
+        // Same rationale as InvoiceNumber above - keep the header SaleOrderNo (legacy field) in sync
+        // with the first line item's own SO number.
+        PaymentTransaction.SaleOrderNo = lineItems.FirstOrDefault(l => !string.IsNullOrWhiteSpace(l.SaleOrderNo))?.SaleOrderNo;
+
+        if (PaymentTransaction.Id == 0)
+        {
+            PaymentTransaction.CreatedByUserId = currentUserId;
+            PaymentTransaction.CreatedDate = DateTime.UtcNow.AddHours(8);
+            PaymentTransaction = await _paymentTransactionRepository.Create(PaymentTransaction);
+            Id = PaymentTransaction.Id;
+            SaveOrUpdateCaption = "Update";
+            await SaveLineItemAllocations();
+            await _jsRuntime.ToastrSuccess("Payment record created successfully.");
+            StateHasChanged();
+        }
+        else
+        {
+            PaymentTransaction.UpdatedByUserId = currentUserId;
+            PaymentTransaction.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            await _paymentTransactionRepository.Update(PaymentTransaction);
+            await SaveLineItemAllocations();
+            await _jsRuntime.ToastrSuccess("Payment record updated successfully.");
+        }
+    }
+
+    /// <summary>
+    /// Replaces this transaction's PaymentAllocation rows (one per line item) and recomputes
+    /// Paid/Partial/Pending for every semester fee touched by the old or new set of line items -
+    /// a single invoice can now span more than one semester fee (e.g. two different semesters' tuition).
+    /// </summary>
+    private async Task SaveLineItemAllocations()
+    {
+        var previousAllocations = (await _paymentAllocationRepository.GetAllByPaymentTransactionId(PaymentTransaction.Id)).ToList();
+
+        var newAllocations = lineItems
+            .Where(l => l.PaymentTypeId.HasValue && l.Amount > 0)
+            .Select(l =>
+            {
+                var typeName = paymentTypeLookupData.FirstOrDefault(p => p.Id == l.PaymentTypeId)?.Name ?? "Fee";
+                var semesterFee = l.SemesterFeeId.HasValue ? semesterFeeLookupData.FirstOrDefault(s => s.Id == l.SemesterFeeId.Value) : null;
+                return new PaymentAllocationDTO
+                {
+                    PaymentTransactionId = PaymentTransaction.Id,
+                    PaymentTypeId = l.PaymentTypeId,
+                    StudentSemesterFeeId = l.SemesterFeeId,
+                    ItemDescription = semesterFee != null ? $"{semesterFee.SemesterName} {typeName}" : typeName,
+                    InvoiceNumber = l.InvoiceNumber,
+                    SaleOrderNo = l.SaleOrderNo,
+                    Amount = l.Amount,
+                    CreatedByUserId = currentUserId,
+                    UpdatedByUserId = currentUserId
+                };
+            }).ToList();
+
+        await _paymentAllocationRepository.ReplaceForTransaction(PaymentTransaction.Id, newAllocations);
+
+        var affectedSemesterFeeIds = previousAllocations.Select(a => a.StudentSemesterFeeId)
+            .Concat(newAllocations.Select(a => a.StudentSemesterFeeId))
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct();
+
+        foreach (var semesterFeeId in affectedSemesterFeeIds)
+        {
+            var matchedSemesterFee = await _studentSemesterFeeRepository.Get(semesterFeeId);
+            if (matchedSemesterFee == null || matchedSemesterFee.Id == 0) continue;
+
+            var totalDue = matchedSemesterFee.TuitionFee + matchedSemesterFee.MiscFee;
+            var totalPaid = await _paymentAllocationRepository.GetTotalPaidAmount(semesterFeeId);
+
+            matchedSemesterFee.PaymentStatus = totalPaid <= 0 ? "Pending" : totalPaid >= totalDue ? "Paid" : "Partial";
+            matchedSemesterFee.UpdatedByUserId = currentUserId;
+            matchedSemesterFee.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            await _studentSemesterFeeRepository.Update(matchedSemesterFee);
+        }
+
+        await LoadSemesterFeeOptions(PaymentTransaction.StudentId);
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        if (currentUser != null)
+        {
+            currentUserId = new Guid(currentUser.Id);
+            currentUserEmail = currentUser.Email;
+        }
+    }
+    #endregion USER MANAGEMENT
+}

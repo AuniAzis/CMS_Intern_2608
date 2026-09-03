@@ -1,0 +1,178 @@
+﻿@page "/T4GRegistrationList"
+@inject IVisitorDetailRepository _visitorDetailRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+
+<h3>T4G Registration List</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1200px">
+
+        <div class="row">
+            <div class="col-md-6">
+                <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+           
+                <SfButton Content="Registration QR Code" CssClass="e-primary" Disabled="@btnDisable" @onclick="showQRCodeClick"></SfButton>
+                <SfDialog Width="300px" IsModal="true" ShowCloseIcon="true" @bind-Visible="showQRDialog">
+                    <DialogTemplates>
+                        <Header>
+                            QR Code - T4G Grand Finale
+                        </Header>
+                        <Content>
+                            <SfQRCodeGenerator Value="@($"https://vacms.azurewebsites.net/T4GRegistration/create")" Height="150px" Width="300px" @ref="@QRcode">
+                                <QRCodeGeneratorDisplayText Visibility="false"></QRCodeGeneratorDisplayText>
+                            </SfQRCodeGenerator>
+                            <DialogButtons>
+                                <DialogButton Content="Download Registration QR Code" @onclick="@OnExport"></DialogButton>
+                            </DialogButtons>
+                        </Content>
+                    </DialogTemplates>
+                </SfDialog>
+            </div>
+            <br />
+        </div>
+
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                DataSource="VisitorDetailData" Toolbar="@toolbar">
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="false" AllowEditing="true" AllowDeleting="true">
+
+            </GridEditSettings>
+
+           <GridEvents CommandClicked="OnCommandClicked"
+                        OnToolbarClick="ToolbarBtnClickHandler"
+                        OnActionBegin="ActionBeginHandler"
+                        OnActionComplete="ActionCompleteHandler"
+                        TValue="VisitorDetailDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowEditing="true" AllowAdding="false" AllowFiltering="false" Field=@nameof(ClassDTO.Id) HeaderText="ID" Width="50"></GridColumn>
+
+                <GridColumn HeaderText="Name" Field="@nameof(VisitorDetailDTO.Name)" Width="120px"></GridColumn>
+                <GridColumn HeaderText="Email" Field="@nameof(VisitorDetailDTO.Email)" Width="120px"></GridColumn>
+                <GridColumn HeaderText="Identity" Field="@nameof(VisitorDetailDTO.Identity)"></GridColumn>
+                <GridColumn HeaderText="Mobile" Field="@nameof(VisitorDetailDTO.Remark)"></GridColumn>
+                <GridColumn HeaderText="Category" Field="@nameof(VisitorDetailDTO.Company)"></GridColumn>
+                <GridColumn HeaderText="Car Plate" Field="@nameof(VisitorDetailDTO.CarPlate)"></GridColumn>
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+
+
+    </div>
+}
+
+<style>
+    body {
+        background-color: #203064;
+        color: white;
+    }
+</style>
+
+@code {
+    public bool IsLoading { get; set; }
+    private SfGrid<VisitorDetailDTO>? SfTableGrid { get; set; }
+    public IEnumerable<VisitorDetailDTO> VisitorDetailData { get; set; }
+    SfQRCodeGenerator QRcode;
+    public string fileName;
+    private bool btnDisable = false;
+    private bool showQRDialog = false;
+
+    private bool VisibleProp { get; set; } = false;
+
+    private List<object> toolbar = new List<object>
+    {
+        "ExcelExport", "PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        VisibleProp = true;
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        VisitorDetailData = await _visitorDetailRepository.GetAllByEventId(62);
+    }
+
+    private void OnExport()
+    {
+        //fileName = VisitorDetailData.Name;
+        QRcode.Export("QRCode - T4G Grand Finale", BarcodeExportType.PNG);
+    }
+
+    private async Task showQRCodeClick()
+    {
+        showQRDialog = true;
+        StateHasChanged();
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<VisitorDetailDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _visitorDetailRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                await _visitorDetailRepository.Update(args.Data);
+                await _jsRuntime.ToastrSuccess("Record updated successfully");
+            }
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<VisitorDetailDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                VisitorDetailData = await _visitorDetailRepository.GetAllByEventId(61);
+                SfTableGrid?.Refresh();
+            }
+            SfTableGrid?.Refresh();
+        }
+        StateHasChanged();
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<VisitorDetailDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("T4GRegistration/create");
+    }
+}

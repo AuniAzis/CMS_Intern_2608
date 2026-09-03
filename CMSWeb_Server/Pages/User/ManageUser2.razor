@@ -1,0 +1,36 @@
+﻿@page "/manageruser2"
+
+@inject IUserRepository _userRepository
+@using Microsoft.AspNetCore.Identity;
+@using Syncfusion.Blazor.Grids
+
+<h3>ManageUser2</h3>
+
+<SfGrid TValue="string" DataSource="@UserEmails">
+    <GridColumns>
+        <GridColumn Field="." HeaderText="User Email"></GridColumn>
+    </GridColumns>
+</SfGrid>
+
+@code {
+
+    protected override async Task OnInitializedAsync()
+    {
+        await GetAllUsers();
+    }
+
+    #region USER MANAGEMENT
+
+    public List<string> UserEmails { get; set; }
+
+    private async Task GetAllUsers()
+    {
+        // Assuming GetAllActiveUser returns a List<IdentityUser>
+        var activeUsers = _userRepository.GetAllActiveUser();
+
+        // Extract emails from IdentityUser objects
+        UserEmails = activeUsers.Select(user => user.Email).ToList();
+    }
+
+    #endregion USER MANAGEMENT
+}

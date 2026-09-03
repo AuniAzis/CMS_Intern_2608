@@ -1,0 +1,809 @@
+﻿@page "/visit/create"
+@page "/visit/edit/{id:int}"
+
+@using ClosedXML.Excel;
+@using Microsoft.AspNetCore.Identity;
+@using Newtonsoft.Json;
+@using System.Text.RegularExpressions;
+@using System.Text;
+@inject UserManager<IdentityUser> UserManager
+@inject IUserRepository _userRepository
+@inject IStaffRepository _staffRepository
+@inject IVisitorEventRepository _visitorEventRepository
+@inject IVisitorDetailRepository _visitorDetailRepository
+
+@inject IJSRuntime _jsRuntime
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Edit Visitor: @VisitorEvent.VisitorEventName</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Visitor Registration</h3>
+    }
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            @if(ManagerInitialEmail != "")
+            {
+                <div class="row"><h6 class="card-title mb-3 ml-3">Important note!</h6></div>
+                <div class="row"><h6 class="card-title">Please make sure you connected to <b>ViTrox Wi-Fi/VPN</b></h6></div>
+                <div class="row"><h6 class="card-title">All registration applicable for <b>LEVEL 1</b> approval only.</h6></div>
+                <div class="row"><h6 class="card-title">If registration need approval from <b>MR CHU JENN WENG</b> please proceed to <a href="https://vitrox.v-one.my/vis/visit-list" target="_blank"><b>V-One</b></a> </h6></div>
+            }
+            else
+            {
+                <h3>No approval manager has been assigned to you. Please contact the system administrator</h3>
+            }
+
+            <EditForm Model="VisitorEvent" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+                @if (ShowUserDrop)
+                {
+                    <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Host" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@HostInitialEmail"></SfTextBox>
+                    </div>
+                    
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Manager" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@ManagerInitialEmail"></SfTextBox>
+                    </div>
+                </div> 
+                }
+               
+                
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Event Name" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@VisitorEvent.VisitorEventName" Enabled=IsVisible></SfTextBox>
+                        <ValidationMessage For="() => VisitorEvent.VisitorEventName"></ValidationMessage>
+                    </div>
+
+                    <div class="col-md-6">
+                        <SfDateRangePicker TValue="DateTime" Placeholder="Visit Date" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-StartDate="@VisitorEvent.StartDate" @bind-EndDate="@VisitorEvent.EndDate"
+                                       Enabled=IsVisible Format="dd/MM/yyyy">
+                            <DateRangePickerEvents TValue="DateTime" ValueChange="OnDateRangeChange"></DateRangePickerEvents>
+                        </SfDateRangePicker>
+                    </div>
+                </div>
+
+                <div class="row">
+
+                    @if (IsVisible)
+                    {
+                        <div class="col-md-4">
+
+                            <SfMultiSelect TItem="VisitorDay" TValue="string[]" Placeholder="Visit Day" Mode="VisualMode.CheckBox" DataSource="@FilteredVisitorDayData" FloatLabelType="@FloatLabelType.Auto" @bind-Value=@DayArray Enabled=IsVisible>
+                                <MultiSelectFieldSettings Value="VisitorDayId" Text="VisitorDayText"></MultiSelectFieldSettings>
+                            </SfMultiSelect>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="col-md-4">
+                            <SfTextBox Placeholder="Day Visit" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@SelectedDay" Enabled=IsVisible></SfTextBox>
+                        </div>
+                    }
+
+                    <div class="col-md-4">
+                        <SfDropDownList Placeholder="Visitor Type" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@VisitorEvent.EventId"
+                                    DataSource="@VisitorTypeData" TItem="VisitorType"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int" TData="string" Enabled=IsVisible>
+                            <DropDownListFieldSettings Text="VisitorTypeText" Value="VisitorTypeId"></DropDownListFieldSettings>
+
+                        </SfDropDownList>
+                        <ValidationMessage For="() => VisitorEvent.EventId"></ValidationMessage>
+                    </div>
+
+                    <div class="col-md-4">
+                        <SfDropDownList Placeholder="Visit Time Frame" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@VisitorEvent.TimeFrame"
+                                    DataSource="@VisitorTimeData" TItem="VisitorTime"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int" Enabled=IsVisible>
+                            <DropDownListFieldSettings Text="VisitorTimeText" Value="VisitorTimeId"></DropDownListFieldSettings>
+
+                        </SfDropDownList>
+
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-12">
+                        <SfTextBox Placeholder="Visit Purpose" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@VisitorEvent.VisitPurpose" Enabled=IsVisible></SfTextBox>
+                        <ValidationMessage For="() => VisitorEvent.VisitPurpose"></ValidationMessage>
+                    </div>
+                </div>
+
+
+                <br>
+                @if (Id == 0)
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <h5>Visitor Infomation</h5>
+                        </div>
+
+                        <div class="col-md-5" style="position: relative;">
+                            <label for="file-upload" class="custom-file-upload">
+                                <i class="fa fa-cloud-upload"></i> Import Excel File
+                            </label>
+                            <InputFile id="file-upload" OnChange="HandleFileChange" style="display: none;" />
+
+                        </div>
+                        <div class="col-md-1" style="position: relative;">
+                            <button class="btn btn-primary" type="button" style="position: absolute; right: 0;" @onclick="Add">Add Visitor</button>
+                        </div>
+
+
+                    </div>
+                    @foreach (var visitor in VisitorDetailData)
+                    {
+                        <div class="form-row">
+                            <div class="row">
+                                <div class="col-md-3">
+                                    <SfTextBox Placeholder="Visitor Name" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@visitor.Name"></SfTextBox>
+                                </div>
+
+                                <div class="col-md-2">
+                                    <SfTextBox Placeholder="Visitor IC / Passport No " FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@visitor.Identity"></SfTextBox>
+                                </div>
+
+                                <div class="col-md-3">
+                                    <SfTextBox Placeholder="Company Name " FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@visitor.Company"></SfTextBox>
+                                </div>
+
+                                <div class="col-md-2">
+                                    <SfTextBox Placeholder="E-mail" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@visitor.Email"></SfTextBox>
+                                </div>
+
+                                <div class="col-md-1">
+                                    <SfTextBox Placeholder="Car Plate" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@visitor.CarPlate"></SfTextBox>
+                                </div>
+                                <div class="col-md-1" style="position: relative;">
+                                    <button class="btn btn-danger" type="button" style="position: absolute; bottom: 0;" @onclick="() => Remove(visitor)">Delete</button>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <h5>Visitor Infomation</h5>
+                        </div>
+
+                    </div>
+                    <div>
+                        <SfGrid @ref="VisitorGridData" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                        DataSource="VisitorDetailList" Toolbar="@toolbar">
+
+                            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"></GridEditSettings>
+
+                            <GridEvents OnActionBegin="ActionBeginHandler"
+                                OnActionComplete="ActionCompleteHandler"
+                                TValue="VisitorDetailDTO">
+                            </GridEvents>
+
+                            <GridColumns>
+                                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(VisitorDetailDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+                                <GridColumn HeaderText="Name" Field="@nameof(VisitorDetailDTO.Name)"></GridColumn>
+                                <GridColumn HeaderText="Identity" Field="@nameof(VisitorDetailDTO.Identity)"></GridColumn>
+                                <GridColumn HeaderText="Company" Field="@nameof(VisitorDetailDTO.Company)"></GridColumn>
+                                <GridColumn HeaderText="Email" Field="@nameof(VisitorDetailDTO.Email)"></GridColumn>
+                                <GridColumn HeaderText="Car Plate" Field="@nameof(VisitorDetailDTO.CarPlate)"></GridColumn>
+                                <GridColumn HeaderText="Remark" Field="@nameof(VisitorDetailDTO.Remark)" AllowAdding=false AllowEditing=false></GridColumn>
+                                <GridColumn>
+                                    <GridCommandColumns>
+                                        <GridCommandColumn Type="CommandButtonType.Save"
+                                                   ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-update",
+                                                CssClass ="e-flat"
+                                            })">
+
+                                        </GridCommandColumn>
+                                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                                   ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-cancel-icon",
+                                                CssClass ="e-flat"
+                                            })">
+                                        </GridCommandColumn>
+                                    </GridCommandColumns>
+                                </GridColumn>
+
+                            </GridColumns>
+                        </SfGrid>
+                    </div>
+                }
+
+                <div class="form-group py-2">
+                    @if (Id != 0)
+                    {
+                        @*<NavLink href="visitor" class="btn btn-success">Resend to VRS</NavLink>*@
+                        <button class="btn btn-success" type="button" @onclick="CallApiToResend">Resend to VRS</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-primary" type="submit">Register Visitor</button>                        
+                    }
+                    &nbsp
+                    <NavLink href="visitor" class="btn btn-secondary">Back to Visitor list</NavLink> 
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+<style>
+    .custom-file-upload {
+        float: right;
+        border: 1px solid #ccc;
+        display: inline-block;
+        padding: 6px 12px;
+        cursor: pointer;
+    }
+</style>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    SfGrid<VisitorDetailDTO> VisitorGridData;
+    private VisitorEventDTO VisitorEvent = new VisitorEventDTO();
+    public IEnumerable<VisitorDetailDTO> VisitorDetailList { get; set; }
+    private List<VisitorDay> FilteredVisitorDayData { get; set; }
+    private VisitorDetailDTO VisitorDetail = new VisitorDetailDTO();
+    public List<VisitorDetailDTO> VisitorDetailData = new List<VisitorDetailDTO>();
+
+    List<VisitorDetailToAddDTO> vDetailsList = new List<VisitorDetailToAddDTO>();
+    List<VisitorCarToAddDTO> vCarDetailsList = new List<VisitorCarToAddDTO>();
+    VisitorRegisterToAddDTO visitorRegisterToAddDTO = new VisitorRegisterToAddDTO();
+
+    public bool IsLoading { get; set; }
+    private bool IsVisible { get; set; } = true;
+    private bool ShowUserDrop { get; set; } = false;
+
+    private Guid currentUserId;
+    private Guid managerUserId;
+    private string ManagerInitialEmail;
+    private string ManagerInitialEmailToResend;
+    private string HostInitialEmail;
+    private string HostInitialEmailToResend;
+    private string[] DayArray;
+    private string SelectedDay;
+
+    #region pre define
+    private List<object> toolbar = new List<object>
+    {
+        "Add", "Cancel"
+    };
+
+    public List<VisitorType> VisitorTypeData = new List<VisitorType>
+    {
+        new VisitorType { VisitorTypeId = 6, VisitorTypeText = "Customer" },
+        new VisitorType { VisitorTypeId = 7, VisitorTypeText = "School Visitation" },
+        new VisitorType { VisitorTypeId = 9, VisitorTypeText = "Event (AGM, Open Day, etc)" }
+    };
+
+    public List<VisitorClass> VisitorClassData = new List<VisitorClass>
+    {
+        new VisitorClass { VisitorClassId = 1, VisitorClassText = "Level 1" },
+        new VisitorClass { VisitorClassId = 2, VisitorClassText = "Level 2" }
+    };
+
+    public List<VisitorTime> VisitorTimeData = new List<VisitorTime>
+    {
+        new VisitorTime { VisitorTimeId = 1, VisitorTimeText = "Morning" },
+        new VisitorTime { VisitorTimeId = 2, VisitorTimeText = "Afternoon" },
+        new VisitorTime { VisitorTimeId = 3, VisitorTimeText = "Full" }
+    };
+
+    public List<VisitorDay> VisitorDayData = new List<VisitorDay>
+    {
+        new VisitorDay { VisitorDayId = 0, VisitorDayText = "Sunday" },
+        new VisitorDay { VisitorDayId = 1, VisitorDayText = "Monday" },
+        new VisitorDay { VisitorDayId = 2, VisitorDayText = "Tuesday" },
+        new VisitorDay { VisitorDayId = 3, VisitorDayText = "Wednesday" },
+        new VisitorDay { VisitorDayId = 4, VisitorDayText = "Thursday" },
+        new VisitorDay { VisitorDayId = 5, VisitorDayText = "Friday" },
+        new VisitorDay { VisitorDayId = 6, VisitorDayText = "Saturday" }
+    };
+    #endregion pre define
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+
+        string day = DateTime.Now.DayOfWeek.ToString();
+        FilteredVisitorDayData = VisitorDayData.Where(x => x.VisitorDayText == day).ToList();
+
+        GetCurrentUserAndManager();
+        LoadRecord();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    #region Load Record
+    private async Task LoadRecord()
+    {
+        if(Id != 0) //edit data
+        {
+
+            VisitorEvent = await _visitorEventRepository.Get(Id);
+            VisitorDetailList = await _visitorDetailRepository.GetAllByEventId(Id);
+            await GetHostEmailToResend();
+            await GetManagerEmailToResend();
+
+            if (VisitorEvent.DayVisit != null)
+            {
+                // Retrieve the stored array value from the database
+                string storedArrayValue = VisitorEvent.DayVisit;
+
+                // Remove the brackets and split the array value
+                string[] retrievedArray = storedArrayValue.Trim('[', ']').Split(',');
+
+                // Create a new list to store the day names
+                List<string> dayNames = new List<string>();
+
+                // Map the array values to day names
+                foreach (string value in retrievedArray)
+                {
+                    if (int.TryParse(value, out int dayId))
+                    {
+                        VisitorDay visitorDay = VisitorDayData.FirstOrDefault(d => d.VisitorDayId == dayId);
+                        if (visitorDay != null)
+                        {
+                            dayNames.Add(visitorDay.VisitorDayText);
+                        }
+                    }
+                }
+
+                // Convert the day names list to an array
+                string[] dayNamesArray = dayNames.ToArray();
+
+                SelectedDay = string.Join(", ", dayNamesArray);
+                VisitorGridData?.Refresh();
+            }
+
+
+            IsVisible = false;
+        }
+        else
+        {
+            // This is a JavaScript interop call to execute some client-side code
+            await _jsRuntime.InvokeVoidAsync("clientFunctions.logMessage", FilteredVisitorDayData);
+            var authState = await AuthenticationState;
+            if (authState.User.IsInRole("SystemAdmin"))
+            {
+                ShowUserDrop = true;
+            }
+        }
+
+    }
+
+    #endregion Load Record
+
+    #region Upsert Record
+    private async Task UpsertRecord()
+    {
+        try
+        {
+            if (VisitorDetailData.Count() > 0)
+            {
+                string serializedCheckboxValues = JsonConvert.SerializeObject(DayArray);
+                string DayOutput = Regex.Replace(serializedCheckboxValues, "\"", "");
+
+                VisitorEvent.DayVisit = DayOutput;
+                VisitorEvent.CreatedTime = DateTime.UtcNow.AddHours(8);
+                VisitorEvent.UpdatedTime = DateTime.UtcNow.AddHours(8);
+                VisitorEvent.ApprovalDate = DateTime.UtcNow.AddHours(8);
+                VisitorEvent.CreatedByUserId = currentUserId;
+                VisitorEvent.ApproverId = managerUserId;
+                VisitorEvent.UpdatedByUserId = managerUserId;
+                VisitorEvent = await _visitorEventRepository.Create(VisitorEvent);
+                Id = VisitorEvent.Id;
+
+                foreach (var item in VisitorDetailData)
+                {
+                    VisitorDetail.Id = 0;
+                    VisitorDetail.VisitorEventId = Id;
+                    VisitorDetail.Name = item.Name;
+                    VisitorDetail.Identity = item.Identity;
+                    VisitorDetail.Company = item.Company;
+                    VisitorDetail.Email = item.Email;
+                    VisitorDetail.CreatedByUserId = currentUserId;
+                    VisitorDetail.UpdatedByUserId = currentUserId;
+                    VisitorDetail.CreatedTime = DateTime.UtcNow.AddHours(8);
+                    VisitorDetail.UpdatedTime = DateTime.UtcNow.AddHours(8);
+                    VisitorDetail.CarPlate = item.CarPlate;
+                    VisitorDetail = await _visitorDetailRepository.Create(VisitorDetail);
+                }
+                //Console.WriteLine("----upsert OK!----");
+                await _jsRuntime.InvokeVoidAsync("clientFunctions.logMessage", "----upsert OK!----");
+                await CallApi();               
+
+            }
+            else
+            {
+                await _jsRuntime.ToastrError("Add at least 1 visitor");
+            }
+            await LoadRecord();
+
+        }
+        catch (Exception ex)
+        {
+            //Console.WriteLine(ex.Message);
+            await _jsRuntime.InvokeVoidAsync("clientFunctions.logMessage", ex.Message);
+            await _jsRuntime.ToastrError("Something when wrong, please contact your system administrator. Code:Visitorx0");
+        }
+
+    }
+    #endregion Upsert Record
+
+    #region API setup
+    private async Task CallApi()
+    {
+        try
+        {
+            Console.WriteLine("----Setup API----");
+            string eventname = "[VA-" + VisitorEvent.Id + "] " + VisitorEvent.VisitorEventName;
+
+
+            visitorRegisterToAddDTO = new VisitorRegisterToAddDTO
+                {
+                    approver = ManagerInitialEmail,
+                    class_id = 1,
+                    end_date = VisitorEvent.EndDate,
+                    event_name = eventname,
+                    fid = 4,
+                    visit_day = VisitorEvent.DayVisit,
+                    host_id = HostInitialEmail,
+                    purpose = VisitorEvent.VisitPurpose,
+                    start = VisitorEvent.StartDate,
+                    timeslot_id = VisitorEvent.TimeFrame,
+                    type_id = VisitorEvent.EventId,
+                    v_details = vDetailsList, // Assign the vDetailsList to the v_details property
+                    v_carpark_register = vCarDetailsList // assign the vCarDetailsList to the v_carpark_register
+                };
+
+            // Iterate over your data source and add VisitorDetailToAddDTO objects to the vDetailsList
+            foreach (var item in VisitorDetailData)
+            {
+                // Create a new VisitorDetailToAddDTO object and populate its properties
+                VisitorDetailToAddDTO detail = new VisitorDetailToAddDTO
+                    {
+                        email = item.Email,
+                        identity = item.Identity,
+                        org_name = item.Company,
+                        visitor_name = item.Name
+                    };
+
+                // Add the VisitorDetailToAddDTO object to the vDetailsList
+                vDetailsList.Add(detail);
+
+                //if (item.CarPlate != null)
+                //{
+                //    VisitorCarToAddDTO cardetail = new VisitorCarToAddDTO
+                //        {
+                //            carpark_id = 1,
+                //            plate_no = item.CarPlate
+                //        };
+                //    if (vCarDetailsList.Count() < 10)
+                //    {
+                //        vCarDetailsList.Add(cardetail);
+                //    }
+                //}
+            }
+            Console.WriteLine("----Setup API OK!----");
+            await _jsRuntime.InvokeVoidAsync("clientFunctions.logMessage", "----setup model OK!----");
+            await PostApi();
+        }
+        catch (Exception ex)
+        {
+            //Console.WriteLine(ex.Message);
+            await _jsRuntime.InvokeVoidAsync("clientFunctions.logMessage", ex.Message);
+            await _jsRuntime.ToastrError("Your data have been recorded but something when wrong, please contact your system administrator. Code:Visitorx1.");
+        }
+    }
+
+    private async Task CallApiToResend()
+    {
+        try
+        {
+            Console.WriteLine("----Setup API Resend----");
+            string eventname = "[VA-" + VisitorEvent.Id + "] " + VisitorEvent.VisitorEventName;
+
+            visitorRegisterToAddDTO = new VisitorRegisterToAddDTO
+                {
+                    approver = ManagerInitialEmailToResend,
+                    class_id = 1,
+                    end_date = VisitorEvent.EndDate,
+                    event_name = eventname,
+                    fid = 4,
+                    visit_day = VisitorEvent.DayVisit,
+                    host_id = HostInitialEmailToResend,
+                    purpose = VisitorEvent.VisitPurpose,
+                    start = VisitorEvent.StartDate,
+                    timeslot_id = VisitorEvent.TimeFrame,
+                    type_id = VisitorEvent.EventId,
+                    v_details = vDetailsList, // Assign the vDetailsList to the v_details property
+                    v_carpark_register = vCarDetailsList // assign the vCarDetailsList to the v_carpark_register
+                };
+
+            // Iterate over your data source and add VisitorDetailToAddDTO objects to the vDetailsList
+            foreach (var item in VisitorDetailList)
+            {
+                // Create a new VisitorDetailToAddDTO object and populate its properties
+                VisitorDetailToAddDTO detail = new VisitorDetailToAddDTO
+                    {
+                        email = item.Email,
+                        identity = item.Identity,
+                        org_name = item.Company,
+                        visitor_name = item.Name
+                    };
+
+                // Add the VisitorDetailToAddDTO object to the vDetailsList
+                vDetailsList.Add(detail);
+
+                //if (item.CarPlate != null)
+                //{
+                //    VisitorCarToAddDTO cardetail = new VisitorCarToAddDTO
+                //        {
+                //            carpark_id = 1,
+                //            plate_no = item.CarPlate
+                //        };
+                //    if (vCarDetailsList.Count() < 10)
+                //    {
+                //        vCarDetailsList.Add(cardetail);
+                //    }
+                //}
+            }
+            Console.WriteLine("----Setup API resend OK!----");
+            await _jsRuntime.InvokeVoidAsync("clientFunctions.logMessage", "----setup model OK!----");
+            await PostApi();
+        }
+        catch (Exception ex)
+        {
+            //Console.WriteLine(ex.Message);
+            await _jsRuntime.InvokeVoidAsync("clientFunctions.logMessage", ex.Message);
+            await _jsRuntime.ToastrError("Your data have been recorded but something when wrong, please contact your system administrator. Code:Visitorx1");
+        }
+    }
+    #endregion API setup
+
+    #region Handle API
+    private async Task PostApi()
+    {
+        try
+        {
+            Console.WriteLine("----Setup post API----");
+
+            //development phase
+            //var httpClient = new HttpClient();
+            //httpClient.DefaultRequestHeaders.Add("ApiKey", "fac4faf416e21dcb22504c9564b14c9684d7c1d8");
+
+            //var json = System.Text.Json.JsonSerializer.Serialize(visitorRegisterToAddDTO);
+            //var content = new StringContent(json, Encoding.UTF8, "application/json");
+            //var response = await httpClient.PostAsync("https://dev-mis.v-one.ai/api/vis/vrs/visitor/external/register", content);
+
+            //Live 
+            var httpClient = new HttpClient();
+            httpClient.DefaultRequestHeaders.Add("ApiKey", "3a24d73a769665257479438323069991f3b7cb4f");
+            await Task.Delay(TimeSpan.FromSeconds(1));
+
+            var json = System.Text.Json.JsonSerializer.Serialize(visitorRegisterToAddDTO);
+            var content = new StringContent(json, Encoding.UTF8, "application/json");
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            var response = await httpClient.PostAsync("https://vitrox.v-one.my/api/vis/vrs/visitor/external/register", content);
+
+
+            if (response.IsSuccessStatusCode)
+            {
+                // Request successful, handle the response
+                var responseContent = await response.Content.ReadAsStringAsync();
+                await _jsRuntime.ToastrSuccess(responseContent);
+                await _jsRuntime.InvokeVoidAsync("clientFunctions.logMessage", responseContent);
+                VisitorEvent.VRSupdate = responseContent;
+                VisitorEvent.UpdatedTime = DateTime.UtcNow.AddHours(8);
+                await _visitorEventRepository.Update(VisitorEvent);
+            }
+            else
+            {
+                var responseReasonPhrase = response.ReasonPhrase.ToString();
+                await _jsRuntime.ToastrError(responseReasonPhrase);
+                await _jsRuntime.InvokeVoidAsync("clientFunctions.logMessage", responseReasonPhrase);
+                VisitorEvent.VRSupdate = responseReasonPhrase;
+                VisitorEvent.UpdatedTime = DateTime.UtcNow.AddHours(8);
+                await _visitorEventRepository.Update(VisitorEvent);
+            }            
+            Console.WriteLine(response);
+        }
+        catch (Exception ex)
+        {
+            //Console.WriteLine(ex.Message);
+            await _jsRuntime.InvokeVoidAsync("clientFunctions.logMessage", ex.Message);
+            await _jsRuntime.ToastrError("Your data have been recorded but something when wrong, please contact your system administrator. Code:Visitorx2");
+        }
+    }
+    #endregion Handle API
+
+    public void OnDateRangeChange(RangePickerEventArgs<DateTime> args)
+    {
+        List<string> SelectedDayData = new List<string>();
+        string day = args.StartDate.DayOfWeek.ToString();
+        int totalday = Convert.ToInt32(args.DaySpan);
+
+        if (args.DaySpan >= 1)
+        {
+            for (int i = 1; i <= totalday; i++)
+            {
+                DateTime newdate = args.StartDate.AddDays(i - 1);
+                SelectedDayData.Add(newdate.DayOfWeek.ToString());
+            }
+        }
+
+        FilteredVisitorDayData = VisitorDayData.Where(x => x.VisitorDayText == day).ToList();
+        List<VisitorDay> dayNames = new List<VisitorDay>();
+        FilteredVisitorDayData.Clear();
+        foreach (var item in SelectedDayData)
+        {
+            dayNames = VisitorDayData.Where(x => x.VisitorDayText == item).ToList();
+            FilteredVisitorDayData.AddRange(dayNames);
+        }
+    }
+
+    #region visitor detail management
+    public async Task Add()
+    {
+        VisitorDetailData.Add(new VisitorDetailDTO());
+    }
+
+    public async Task Remove(VisitorDetailDTO visitorDetailDTO)
+    {
+        VisitorDetailData.Remove(visitorDetailDTO);
+    }
+
+    #region grid setup
+    public async void ActionBeginHandler(ActionEventArgs<VisitorDetailDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                args.Data.VisitorEventId = Id;
+                args.Data.UpdatedTime = DateTime.UtcNow.AddHours(8);
+                args.Data.CreatedTime = DateTime.UtcNow.AddHours(8);
+                if (VisitorEvent.Status == 1)
+                {
+                    args.Data.Remark = "Added on " + DateTime.UtcNow.AddHours(8).ToString("dd/MM/yyyy");
+                }
+                await _visitorDetailRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                args.Data.UpdatedTime = DateTime.UtcNow.AddHours(8);
+                args.Data.Remark = "Edited on " + DateTime.UtcNow.AddHours(8).ToString("dd/MM/yyyy");
+                await _visitorDetailRepository.Update(args.Data);
+            }
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<VisitorDetailDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await LoadRecord();
+                VisitorGridData?.Refresh();
+            }
+        }
+    }
+
+    #endregion grid setup
+
+    #region Import File
+    private async Task HandleFileChange(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        var memoryStream = new MemoryStream();
+        await file.OpenReadStream().CopyToAsync(memoryStream);
+
+        using var workBook = new XLWorkbook(memoryStream);
+        var workSheet = workBook.Worksheet(1);
+
+        bool isFirstRow = true; // Flag to identify the first row
+
+        foreach (IXLRow row in workSheet.Rows())
+        {
+            if (!isFirstRow) // Skip processing the first row
+            {
+                VisitorDetail = new VisitorDetailDTO
+                    {
+                        Name = row.Cell(1).Value.ToString(),
+                        Identity = row.Cell(2).Value.ToString(),
+                        Company = row.Cell(3).Value.ToString(),
+                        Email = row.Cell(4).Value.ToString(),
+                        CarPlate = string.IsNullOrEmpty(row.Cell(5).Value.ToString()) ? null : row.Cell(5).Value.ToString()
+
+                    };
+
+                VisitorDetailData.Add(VisitorDetail);
+            }
+            else
+            {
+                isFirstRow = false;
+            }
+        }
+        StateHasChanged();
+    }
+    #endregion Import File
+
+    #endregion visitor detail management
+
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private async Task GetCurrentUserAndManager()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+
+        //get current user initial email = host
+        HostInitialEmail = await _userRepository.GetInitialEmail(currentUserId);
+
+        managerUserId = await _staffRepository.GetManagerEmail(currentUserId);
+        ManagerInitialEmail = await _userRepository.GetInitialEmail(managerUserId);
+
+        StateHasChanged();
+    }
+
+    private async Task GetHostEmailToResend()
+    {
+        HostInitialEmailToResend = await _userRepository.GetInitialEmail(VisitorEvent.CreatedByUserId);
+
+        StateHasChanged();
+    }
+    
+    private async Task GetManagerEmailToResend()
+    {
+        HostInitialEmailToResend = await _userRepository.GetInitialEmail(VisitorEvent.CreatedByUserId);
+        ManagerInitialEmailToResend = await _userRepository.GetInitialEmail(VisitorEvent.ApproverId);
+
+        StateHasChanged();
+    }
+
+     
+
+    #endregion USER MANAGEMENT
+}

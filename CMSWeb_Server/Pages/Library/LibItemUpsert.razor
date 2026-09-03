@@ -1,0 +1,581 @@
+﻿@page "/libitem/create"
+@page "/libitem/edit/{id:int}"
+
+@inject ILibItemRepository _libItemRepository
+@inject ILibItemTypeRepository _libItemTypeRepository
+@inject ILibImageStorageRepository _libImageStorageRepository
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+@using System.Drawing;
+
+@*@inject IFileUpload _fileUpload*@
+@inject IJSRuntime _jsRuntime
+@attribute [Authorize(Roles = "Librarian, SystemAdmin")]
+
+<div class="row my-2">
+    <h3 class="card-title text-primary mb-3 ml-3">@Title Library Item</h3>
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="LibItem" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+
+                @*Borrowed from https://www.syncfusion.com/blogs/post/spice-up-your-blazor-editform-with-syncfusion-blazor-components.aspx*@
+
+                <SfTab>
+                    <TabItems>
+                        <TabItem>
+                            <ChildContent>
+                                <TabHeader Text="General"></TabHeader>
+                            </ChildContent>
+                            <ContentTemplate>
+                                <div class="form-row mt-3">
+                                    <div class="form-group col-md-4">
+                                        <SfDropDownList Placeholder="Item Type" FloatLabelType="@FloatLabelType.Auto"
+                                                        @bind-value="@LibItem.LibItemTypeId" ID="LibItemTypeId"
+                                                        DataSource="libItemTypeLookupData" TItem="LibItemTypeLookup"
+                                                        AllowFiltering="true"
+                                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                        TValue="int?">
+                                            <DropDownListFieldSettings Text="Name" Value="LibItemTypeId">
+                                            </DropDownListFieldSettings>
+                                            <ValidationMessage For="() => LibItem.LibItemTypeId"></ValidationMessage>
+                                        </SfDropDownList>
+                                    </div>
+                                </div>
+
+
+                                <div class="form-row">
+                                    <div class="form-group col-md-4">
+                                        @*<label class="col-form-label">First Name :</label>*@
+                                        <SfTextBox Placeholder="Title" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Title"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Title"></ValidationMessage>
+                                    </div>
+                                    <div class="form-group col-md-4">
+                                        @*<label class="col-form-label">First Name :</label>*@
+                                        <SfTextBox Placeholder="ShortTitle" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.ShortTitle"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.ShortTitle"></ValidationMessage>
+                                    </div>
+                                </div>
+
+
+                                <div class="form-row">
+                                    <div class="form-group col-md-4">
+                                        <SfTextBox Placeholder="Main Author" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Authors"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Authors"></ValidationMessage>
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="form-group col-md-3">
+                                        <SfTextBox Placeholder="Author 1 First Name" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Author1FirstName"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Author1FirstName"></ValidationMessage>
+                                    </div>
+                                    <div class="form-group col-md-3">
+                                        <SfTextBox Placeholder="Author 1 Last Name" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Author1LastName"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Author1LastName"></ValidationMessage>
+                                    </div>
+                                </div>
+
+                                <div class="row">
+                                    <div class="form-group col-md-3">
+                                        <SfTextBox Placeholder="Author 2 First Name" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Author2FirstName"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Author2FirstName"></ValidationMessage>
+                                    </div>
+                                    <div class="form-group col-md-3">
+                                        <SfTextBox Placeholder="Author 2 Last Name" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Author2LastName"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Author2LastName"></ValidationMessage>
+                                    </div>
+                                </div>
+
+                                <div class="row">
+                                    <div class="form-group col-md-3">
+                                        <SfTextBox Placeholder="Author 3 First Name" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Author3FirstName"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Author3FirstName"></ValidationMessage>
+                                    </div>
+                                    <div class="form-group col-md-3">
+                                        <SfTextBox Placeholder="Author 3 Last Name" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Author3LastName"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Author3LastName"></ValidationMessage>
+                                    </div>
+                                </div>
+
+                                <div class="row">
+                                    <div class="form-group col-md-3">
+                                        <SfTextBox Placeholder="Author 4 First Name" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Author4FirstName"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Author4FirstName"></ValidationMessage>
+                                    </div>
+                                    <div class="form-group col-md-3">
+                                        <SfTextBox Placeholder="Author 4 Last Name" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Author4LastName"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Author4LastName"></ValidationMessage>
+                                    </div>
+                                </div>
+
+                                <div class="row">
+                                    @*<div class="form-group col-md-3">
+                                <SfTextBox Placeholder="Series" FloatLabelType="@FloatLabelType.Always"
+                                @bind-Value="@LibItem.Series"></SfTextBox>
+                                <ValidationMessage For="() => LibItem.Series"></ValidationMessage>
+                                </div>
+                                <div class="form-group col-md-3">
+                                <SfTextBox Placeholder="SeriesNumber" FloatLabelType="@FloatLabelType.Always"
+                                @bind-Value="@LibItem.SeriesNumber"></SfTextBox>
+                                <ValidationMessage For="() => LibItem.SeriesNumber"></ValidationMessage>
+                                </div>*@
+                                    <div class="form-group col-md-3">
+                                        <SfTextBox Placeholder="Edition" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Edition"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Edition"></ValidationMessage>
+                                    </div>
+
+                                    <div class="form-group col-md-3">
+                                        <SfNumericTextBox TValue="int?" Decimals="0"
+                                                          Placeholder="Year" FloatLabelType="@FloatLabelType.Always"
+                                                          @bind-Value="@LibItem.Year"></SfNumericTextBox>
+                                        <ValidationMessage For="() => LibItem.Year"></ValidationMessage>
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="form-group col-md-3">
+                                        <SfNumericTextBox TValue="int?" Decimals="0"
+                                                          Placeholder="Volume" FloatLabelType="@FloatLabelType.Always"
+                                                          @bind-Value="@LibItem.Volume"></SfNumericTextBox>
+                                        <ValidationMessage For="() => LibItem.Volume"></ValidationMessage>
+                                    </div>
+                                    <div class="form-group col-md-3">
+                                        <SfNumericTextBox TValue="int?" Decimals="0"
+                                                          Placeholder="No of Volumes" FloatLabelType="@FloatLabelType.Always"
+                                                          @bind-Value="@LibItem.NoOfVolumes"></SfNumericTextBox>
+                                        <ValidationMessage For="() => LibItem.NoOfVolumes"></ValidationMessage>
+                                    </div>
+                                </div>
+
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfTextBox Placeholder="CallNumber" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.CallNumber"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.CallNumber"></ValidationMessage>
+                                    </div>
+                                </div>
+
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfTextBox Placeholder="ISBN" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.ISBN"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.ISBN"></ValidationMessage>
+                                    </div>
+                                </div>
+
+
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfTextBox Placeholder="Publisher" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Publisher"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Publisher"></ValidationMessage>
+                                    </div>
+                                    <div class="form-group col-md-6">
+                                        <SfTextBox Placeholder="Place" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.Place"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.Place"></ValidationMessage>
+                                    </div>
+                                </div>
+
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfTextBox Placeholder="Location" FloatLabelType="@FloatLabelType.Always"
+                                                   @bind-Value="@LibItem.BookLocation"></SfTextBox>
+                                        <ValidationMessage For="() => LibItem.BookLocation"></ValidationMessage>
+                                    </div>
+                                </div>
+
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfNumericTextBox TValue="int?" Decimals="0"
+                                                          Placeholder="Actual Quantity" FloatLabelType="@FloatLabelType.Always"
+                                                          @bind-Value="@LibItem.TotalQuantity"></SfNumericTextBox>
+                                        <ValidationMessage For="() => LibItem.TotalQuantity"></ValidationMessage>
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfNumericTextBox TValue="int?" Decimals="0"
+                                                          Placeholder="Current Quantity" FloatLabelType="@FloatLabelType.Always"
+                                                          @bind-Value="@LibItem.CurrentQuantity"></SfNumericTextBox>
+                                        <ValidationMessage For="() => LibItem.CurrentQuantity"></ValidationMessage>
+                                    </div>
+                                </div>
+                                <br>
+                                <div class="form-row">
+                                    <div class="form-group col-md-4">
+                                        <span class="label.e-float-text" style="color:Dimgrey;"><b>Upload Image (Optional, Max File Size = 5MB):  </b></span>
+                                        <InputFile OnChange="LoadFiles"></InputFile>
+                                    </div>
+                                </div>
+
+                            </ContentTemplate>
+                        </TabItem>
+                        <TabItem>
+                            <ChildContent>
+                                <TabHeader Text="Descriptions"></TabHeader>
+                            </ChildContent>
+                            <ContentTemplate>
+                                <div class="form-row">
+                                    <div class="form-group col-md-10">
+                                        <SfRichTextEditor Placeholder="Abstract" FloatLabelType="@FloatLabelType.Always"
+                                                          @bind-value="@LibItem.Abstract"></SfRichTextEditor>
+                                    </div>
+                                    <div class="form-group col-md-10">
+                                        <SfRichTextEditor Placeholder="Remarks" FloatLabelType="@FloatLabelType.Always"
+                                                          @bind-value="@LibItem.Remarks"></SfRichTextEditor>
+                                    </div>
+                                </div>
+
+                            </ContentTemplate>
+                        </TabItem>
+                    </TabItems>
+                </SfTab>
+
+                <div class="form-group py-2">
+                    <button class="btn btn-primary">@Title</button>
+                    <NavLink href="libitemlist" class="btn btn-secondary">Back to list</NavLink>
+                </div>
+
+            </EditForm>
+        }
+    </div>
+
+</div>
+
+@*================== FILE UPLOAD GRID ===============================================================================*@
+
+<SfGrid @ref="FileGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+        DataSource="FileData">
+
+    <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal"
+                      AllowAdding="false"
+                      AllowEditing="false"
+                      AllowDeleting="true">
+    </GridEditSettings>
+
+    <GridEvents OnActionBegin="ActionBeginHandler"
+                CommandClicked="OnCommandClicked"
+                TValue="LibImageStorageDTO">
+    </GridEvents>
+
+    <GridColumns>
+        <GridColumn IsPrimaryKey="true"
+                    Visible="false"
+                    AllowAdding="false"
+                    Field=@nameof(LibImageStorageDTO.Id)
+                    HeaderText="ID" Width="80">
+        </GridColumn>
+
+        <GridColumn HeaderText="File Name" Field="@nameof(LibImageStorageDTO.FileName)"></GridColumn>
+
+        <GridColumn HeaderText="View" Width="160">
+            <GridCommandColumns>
+                <GridCommandColumn ButtonOption="@(
+                                                new CommandButtonOptions() { Content = " ", IconCss = "e-icons e-eye", CssClass = "e-flat" })">
+                </GridCommandColumn>
+            </GridCommandColumns>
+        </GridColumn>
+
+        <GridColumn HeaderText="Quick Actions" Width="110">
+            <GridCommandColumns>
+                <GridCommandColumn Type="CommandButtonType.Delete"
+                                   ButtonOption="@(new CommandButtonOptions(){
+                                                                        IconCss = "e-icons e-delete",
+                                                                        CssClass ="e-flat"
+                                                                    })">
+
+                </GridCommandColumn>
+                <GridCommandColumn Type="CommandButtonType.Save"
+                                   ButtonOption="@(new CommandButtonOptions(){
+                                                                        IconCss = "e-icons e-update",
+                                                                        CssClass ="e-flat"
+                                                                    })">
+
+                </GridCommandColumn>
+                <GridCommandColumn Type="CommandButtonType.Cancel"
+                                   ButtonOption="@(new CommandButtonOptions(){
+                                                                        IconCss = "e-icons e-cancel-icon",
+                                                                        CssClass ="e-flat"
+                                                                    })">
+                </GridCommandColumn>
+            </GridCommandColumns>
+        </GridColumn>
+
+    </GridColumns>
+</SfGrid>
+
+@code {
+
+    [Parameter]
+    public int Id { get; set; }
+
+    public IEnumerable<LibItemTypeLookup> libItemTypeLookupData { get; set; }
+
+    private LibItemDTO LibItem = new LibItemDTO();
+
+    private string Title { get; set; } = "Create";
+    public bool IsLoading { get; set; }
+
+    public int? typeId;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await LoadRecord();
+        }
+
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        libItemTypeLookupData = await _libItemTypeRepository.GetLookup();
+
+        if (Id != 0) // editing a record
+        {
+            //update
+            Title = "Update";
+            LibItem = await _libItemRepository.Get(Id);
+
+            await GetCurrentUser();
+
+            await LoadFileGridData();
+        }
+        else 
+        {
+            // IF LibItemType is specified
+            var uri = _navigationManager.ToAbsoluteUri(_navigationManager.Uri);
+            if (QueryHelpers.ParseQuery(uri.Query).TryGetValue("type", out var _stringValue))
+            {
+                if (!string.IsNullOrEmpty(_stringValue))
+                {
+                    typeId = Convert.ToInt32(_stringValue);
+                    LibItem.LibItemTypeId = typeId;
+                }
+            }
+        }
+
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (LibItem.Id == 0)
+        {
+            var errorMessage = "";
+            if (LibItem.LibItemTypeId == null)
+            {
+                errorMessage += "Please enter item type. <br/>";
+            }
+            if (LibItem.Title == null)
+            {
+                errorMessage += "Please enter title.";
+            }
+            if (!string.IsNullOrEmpty(errorMessage))
+            {
+                await _jsRuntime.ToastrError(errorMessage);
+            }
+            else
+            {
+                //create
+                LibItem.CurrentQuantity = LibItem.TotalQuantity;
+                await _libItemRepository.Create(LibItem);
+
+                File.LibItemId = LibItem.Id;
+                File.CreatedByUserId = currentUserId;
+                File.FileName = FileName;
+                await _libImageStorageRepository.Create(File);
+
+                await _jsRuntime.ToastrSuccess("Library record created successfully.");
+            }
+        }
+        else
+        {
+            //update
+
+            await _libItemRepository.Update(LibItem);
+            // int isAvailable = FileData.Where(e => e.FileName == FileName).Count();
+            // if (isAvailable == 0)
+            // {
+            //     if (!(string.IsNullOrEmpty(File.FileName)))
+            //     {
+
+            //         File.LibItemId = LibItem.Id;
+            //         File.CreatedByUserId = currentUserId;
+            //         File.FileName = FileName;
+
+            //         await _libImageStorageRepository.Create(File);
+            //     }
+
+            //     await _jsRuntime.ToastrSuccess("Record updated successfully.");
+            // }
+        }
+        _navigationManager.NavigateTo("libitemlist");
+    }
+
+    #region File Upload
+    private LibImageStorageDTO File = new LibImageStorageDTO();
+    public IEnumerable<LibImageStorageDTO> FileData { get; set; } = new List<LibImageStorageDTO>();
+    public SfGrid<LibImageStorageDTO> FileGrid;
+
+    public string PdfURL { get; set; } = "";
+    private string FileName { get; set; } = "";
+
+    public async Task LoadFileGridData()
+    {
+        if (Id != 0)
+        {
+            FileData = await _libImageStorageRepository.Get(Id);
+        }
+    }
+
+    private async Task LoadFiles(InputFileChangeEventArgs e)
+    {
+        foreach (var file in e.GetMultipleFiles())
+        {
+
+            if (FileData.Any(x => x.FileName == file.Name))
+            {
+                await _jsRuntime.ToastrError($"File '{file.Name}' already exists in the database");
+            }
+            else
+            {
+                System.IO.FileInfo fileInfo = new System.IO.FileInfo(file.Name);
+                FileName = file.Name;
+                var filename = fileInfo;
+
+                if (file.Size > 5000000) //5mb
+                {
+                    await _jsRuntime.ToastrError("exceed size");
+                }
+                else
+                {
+                    await _libImageStorageRepository.UploadToAzure(file);
+                    int isAvailable = FileData.Where(e => e.FileName == FileName).Count();
+                    if (isAvailable == 0)
+                    {
+
+                        File.LibItemId = LibItem.Id;
+                        File.CreatedByUserId = currentUserId;
+                        File.FileName = FileName;
+
+                        await _libImageStorageRepository.Create(File);
+
+                        await _jsRuntime.ToastrSuccess("Picture uploaded successfully");
+                    }
+                    else
+                    {
+                        await _jsRuntime.ToastrError("Picture name already exist");
+                    }
+
+                    FileData = await _libImageStorageRepository.Get(Id);
+                    FileGrid.Refresh();
+                }
+
+            }
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<LibImageStorageDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<LibImageStorageDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == " ")
+        {
+            var name = args.RowData.FileName;
+            //callfile(name);
+            PdfURL = _libImageStorageRepository.ShowUrlAzure(name);
+
+            await _jsRuntime.InvokeVoidAsync("open", PdfURL, "_blank");
+            var newUrl = PdfURL.Replace(" ", "%20");
+            Console.WriteLine(newUrl);
+        }
+    }
+    #endregion File Upload
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<TktTicketUpdateDTO> Args)
+    {
+        selectedRowData = Args.Data.Description;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _libImageStorageRepository.Delete((int)selectedRowId);   // delete from appropriate repository
+        await confirmDeleteDialog.HideAsync();
+        await LoadFileGridData();
+        FileGrid?.Refresh();
+        enableDeleteConfirmation = true;
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private string currentUserEmail;
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+
+    #endregion USER MANAGEMENT
+}

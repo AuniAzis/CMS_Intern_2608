@@ -1,0 +1,255 @@
+﻿@page "/staff/create"
+@page "/staff/edit/{id:int}"
+
+@inject IStaffRepository _staffRepository
+@inject IUserRepository _userRepository
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.WebUtilities
+@inject UserManager<IdentityUser> UserManager
+@inject IJSRuntime _jsRuntime
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3>Edit Staff: @Staff.Name</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Staff</h3>
+    }
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="Staff" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Staff Name*" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@Staff.Name"></SfTextBox>
+                        <ValidationMessage For="() => Staff.Name"></ValidationMessage>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Email*" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@Staff.Email"></SfTextBox>
+                        <ValidationMessage For="() => Staff.Email"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Designation" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@Staff.Designation"></SfTextBox>
+                        <ValidationMessage For="() => Staff.Designation"></ValidationMessage>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Guid" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@GuidAsString" Enabled=false></SfTextBox>
+                        <ValidationMessage For="() => Staff.UserId"></ValidationMessage>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfCheckBox Label="Is Reporting Manager" @bind-Checked="@Staff.IsReportingManager"></SfCheckBox>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfCheckBox Label="Have Reporting Manager" @bind-Checked="@Staff.HaveReportingManager"></SfCheckBox>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfCheckBox Label="Is Resigned" @bind-Checked="@Staff.IsResigned"></SfCheckBox>
+                    </div>
+                </div>
+                @if (Staff.HaveReportingManager)
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList Placeholder="Manager" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-value="@Staff.ManagerId" ID="ManagerId" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    DataSource="staffLookupData" TItem="StaffLookup"
+                                    TValue="int?">
+                                <DropDownListFieldSettings Text="Name" Value="ManagerId">
+                                </DropDownListFieldSettings>
+                                <ValidationMessage For="() => Staff.ManagerId"></ValidationMessage>
+                            </SfDropDownList>
+                        </div>
+                    </div>
+                }
+                
+
+                <div class="form-group py-2">
+                    <button class="btn btn-primary">@SaveOrUpdateCaption staff</button>
+                    <NavLink href="/systemadmin/staffs" class="btn btn-secondary">Back to staff list</NavLink>
+                </div>
+
+            </EditForm>
+        }
+
+
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private StaffDTO Staff = new StaffDTO();
+    public IEnumerable<StaffLookup> staffLookupData { get; set; }
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+    //private bool IsSystemAdmin { get; set; } = false;
+
+    private bool VisibleProp { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await GetAllUsers();
+        await LoadRecord();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        staffLookupData = await _staffRepository.GetLookup();
+
+        if (Id != 0) //editing a staff record
+        {
+            SaveOrUpdateCaption = "Update";
+            Staff = await _staffRepository.Get(Id);
+
+        }
+
+        IsLoading = false;
+        //await GetUserAccess();
+
+        StateHasChanged();
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (Staff.Id == 0)
+        {
+            //create new record
+            Staff.UserId = await _userRepository.GetGuidByEmail(Staff.Email);
+
+            Staff = await _staffRepository.Create(Staff);
+            Id = Staff.Id;
+            await _jsRuntime.ToastrSuccess("Staff record created successfully.");
+
+        }
+        else
+        {
+            //edit existing             
+            Staff.UserId = await _userRepository.GetGuidByEmail(Staff.Email);
+            
+            await _staffRepository.Update(Staff);
+            await _jsRuntime.ToastrSuccess("Staff record updated successfully");
+        }
+    }
+
+    //private async Task GetUserAccess()
+    //{
+    //    var authState = await AuthenticationState; //Check if the user is system admin
+    //    if (authState.User.IsInRole("SystemAdmin"))
+    //    {
+    //        IsSystemAdmin = true;
+    //    }
+
+    //}
+
+    private string GuidAsString
+    {
+        get => Staff.UserId.ToString(); // Convert Guid to string for the textbox
+        set
+        {
+            if (Guid.TryParse(value, out var parsedGuid))
+            {
+                Staff.UserId = parsedGuid; // Convert string back to Guid
+            }
+            else
+            {
+                // Handle invalid input here
+            }
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+
+    //private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+    public IEnumerable<UserLookup> UserIdEmailLookup { get; set; }
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+
+    private async Task GetAllUsers()
+    {
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+        //UserIdEmailLookup = await _userRepository.GetAll();
+
+    }
+    #endregion USER MANAGEMENT
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialogCLO;
+    SfDialog confirmDeleteDialogAssessment;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+
+    private async void ConfirmDeleteDialogCancelClickCLO()
+    {
+        await confirmDeleteDialogCLO.HideAsync();
+    }
+
+    private async void ConfirmDeleteDialogCancelClickAssessment()
+    {
+        await confirmDeleteDialogAssessment.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+}

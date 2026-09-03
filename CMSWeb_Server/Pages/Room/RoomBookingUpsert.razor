@@ -1,0 +1,415 @@
+﻿@page "/facilitybook/create"
+@page "/facilitybook/edit/{id:int}"
+@page "/facilitybook/view/{bookingid:int}"
+@inject IRoomBookingRepository _roomBookingRepository
+@inject IRoomRepository _roomRepository
+@inject ITktCategoryRepository _tktCategoryRepository
+@inject IEmailSender _emailSender
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.Identity.UI.Services
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject IUserRepository _userRepository
+
+@inject IJSRuntime _jsRuntime
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Update Booking: @Room.Name - @User.Name</h3>
+    }
+    else if (BookingId != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">View Booking: @Room.Name</h3>
+
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Booking</h3>
+    }
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            @if (IsVisibleFacility) //IsvisibleFacility false, no need to show to staff
+            {
+                <div class="row"><h6 class="card-title mb-3 ml-3">Guideline for Student Facility Booking</h6></div>
+                <div class="row"><h6 class="card-title">1. The reservation has to be made at least 72 hours (3 days) before the event</h6></div>
+                <div class="row"><h6 class="card-title">2. The requester has to be responsible on the purpose of coordinating the use of the facility. In terms of condition of the facility</h6></div>
+            }
+            else //show this to staff
+            {
+                <div class="row"><h6 class="card-title mb-3 ml-3">Guideline to update booking</h6></div>
+                <div class="row"><h6 class="card-title">Please add the remarks if application have been reject</h6></div>
+            }
+
+            <EditForm Model="RoomBook" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Facility" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-Value="@RoomBook.RoomId" ID="RoomId"
+                                        DataSource="roomData" TItem="RoomLookup"
+                                        AllowFiltering="true" Enabled="IsVisibleFacility"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        TValue="int">
+                            <DropDownListFieldSettings Text="NameWithCapacity" Value="RoomId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime"
+                                      Placeholder="Date" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="d/M/yyyy" Enabled="IsVisibleFacility"
+                                      @bind-Value="@RoomBook.DateUse" Min="RoomBook.DateUse"></SfDatePicker>
+                        <ValidationMessage For="() => RoomBook.DateUse"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-3">
+                        <SfTimePicker TValue="DateTime?"
+                                      Placeholder="From" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="hh:mm tt" Enabled="IsVisibleFacility"
+                                      Start="@CalendarView.Decade"
+                                      @bind-Value="@RoomBook.TimeStart"></SfTimePicker>
+                        <ValidationMessage For="() => RoomBook.TimeStart"></ValidationMessage>
+                    </div>
+                    <div class="col-md-3">
+                        <SfTimePicker TValue="DateTime?"
+                                      Placeholder="Until" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="hh:mm tt" Enabled="IsVisibleFacility"
+                                      Start="@CalendarView.Decade"
+                                      @bind-Value="@RoomBook.TimeEnd"></SfTimePicker>
+                        <ValidationMessage For="() => RoomBook.TimeEnd"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Purpose" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@RoomBook.EventName" Enabled="IsVisibleFacility"></SfTextBox>
+                        <ValidationMessage For="() => RoomBook.EventName"></ValidationMessage>
+                    </div>
+                </div>
+                @if (!IsVisibleFacility || IsStudentView || BookingId != 0) //IsvisibleFacility false, need to be true, show to facility
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDropDownList DataSource="StatusList" TItem="string" TValue="string" AllowFiltering="true"
+                                            Placeholder="Status" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-value="@RoomBook.Status" Enabled="IsVisibleStudent"
+                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            bind-Value="((context as RoomBook).Status)">
+                            </SfDropDownList>
+                        </div>
+                    </div>
+                    <br>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfRichTextEditor Placeholder="Remark" FloatLabelType="@FloatLabelType.Auto" Enabled="IsVisibleStudent"
+                                              @bind-Value="@RoomBook.Remark"></SfRichTextEditor>
+                        </div>
+                    </div>
+                }
+
+                <div class="form-group py-2">
+                    @if (IsValidate || !IsVisibleStudent && BookingId == 0)
+                    {
+                        <button class="btn btn-primary">@SaveOrUpdateCaption Booking </button>
+                    }
+                    @if (BookingId != 0 && RoomBook.Status == "New" && !IsVisibleStudent)
+                    {
+                        <button type="button" class="btn btn-danger" @onclick="WithdrawBooking">Withdraw Booking</button>
+                    }
+                    <NavLink href="facilitybook" class="btn btn-secondary">Back to booking list</NavLink>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    [Parameter]
+    public int BookingId { get; set; }
+
+    private RoomBookingDTO RoomBook = new RoomBookingDTO();
+    private RoomDTO Room = new RoomDTO();
+    private UserDTO User = new UserDTO();
+
+    public IEnumerable<RoomLookup> roomData { get; set; }
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+    private bool IsVisibleStudent { get; set; } = true;
+    private bool IsVisibleFacility { get; set; } = true;
+    private bool IsValidate { get; set; } = false;
+    private bool IsStudentView { get; set; } = false;
+    private string CMSLink = "https://vacms.azurewebsites.net/";
+
+    IEnumerable<String> StatusList = new List<String>()
+    {
+        "New",
+        "Approve",
+        "Reject"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await GetCurrentAndAllUsers();
+
+        await LoadRecord();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await GetUserAccess();
+
+        // Students only see rooms that allow student booking
+        if (IsVisibleFacility) // IsVisibleFacility is true for students
+        {
+            roomData = await _roomRepository.GetLookupActiveStudentBookable();
+        }
+        else
+        {
+            roomData = await _roomRepository.GetLookupActive();
+        }
+
+        if (Id != 0) // editing a RoomBook record
+        {
+            SaveOrUpdateCaption = "Update";
+            RoomBook = await _roomBookingRepository.Get(Id);
+            Room = await _roomRepository.Get(RoomBook.RoomId);
+            User.Name = await _userRepository.GetDerivedName(RoomBook.CreatedByUserId);
+            if (RoomBook.Status == "New")
+            {
+                IsValidate = true;
+                //IsStudentView = fal;
+            }
+        }
+
+        if (BookingId != 0) // editing a RoomBook record
+        {
+            //SaveOrUpdateCaption = "Update";
+            RoomBook = await _roomBookingRepository.Get(BookingId);
+            Room = await _roomRepository.Get(RoomBook.RoomId);
+            User.Name = await _userRepository.GetDerivedName(RoomBook.CreatedByUserId);
+
+        }
+
+        StateHasChanged();
+        IsLoading = false;
+    }
+    private async Task UpsertRecord()
+    {
+        var errorMessage = "";
+        if (RoomBook.Id == 0)
+        {
+            if(RoomBook.RoomId == 0)
+            {
+                errorMessage += "Please choose room. ";
+            }
+            if (RoomBook.EventName == null)
+            {
+                errorMessage += "Please enter purpose. ";
+            }
+            if (RoomBook.TimeEnd <= RoomBook.TimeStart)
+            {
+                errorMessage += "Please update time.";
+            }
+            if (!string.IsNullOrEmpty(errorMessage))
+            {
+                await _jsRuntime.ToastrError(errorMessage);
+            }
+            else
+            {
+                //create new record
+                RoomBook.Status = "New";
+                RoomBook.CreatedByUserId = currentUserId;
+                RoomBook = await _roomBookingRepository.Create(RoomBook);
+                Room = await _roomRepository.Get(RoomBook.RoomId);
+                User.Name = await _userRepository.GetDerivedName(RoomBook.CreatedByUserId);
+                Id = RoomBook.Id;
+                IsLoading = true;
+                StateHasChanged();
+
+                // Get users to notify based on the room's NotifyRole
+                var notifyEmails = await GetUsersToNotifyByRole(Room.NotifyRole);
+                string combinedEmails = string.Join(", ", notifyEmails);
+
+                if (!string.IsNullOrEmpty(combinedEmails))
+                {
+                    await _emailSender.SendEmailAsync(combinedEmails, "[CMS] New Facility Booking", "New facility booking for <br><br> " + Room.Name + "<br>" + User.Name + "<br>" + RoomBook.DateUse.ToString("dd/MM/yyyy") + ". <br><br> Please login to  <a href=" + CMSLink + "> CMS</a> to verify it. <br><br><i> This is an auto generated email. Please do not reply to this email.</i>");
+                }
+
+                IsLoading = false;
+                await _jsRuntime.ToastrSuccess("Record created successfully.");
+
+                _navigationManager.NavigateTo("facilitybook");
+
+                StateHasChanged();
+            }
+
+        }
+        else // edit existing record
+        {
+            RoomBook.UpdatedByUserId = currentUserId;
+            await _roomBookingRepository.Update(RoomBook);
+            User.Email = await _userRepository.GetEmail(RoomBook.CreatedByUserId);
+            await _jsRuntime.ToastrSuccess("RoomBook record updated successfully.");
+            IsValidate = false;
+            StateHasChanged();
+            if (RoomBook.Status == "Approve")
+            {
+                await _emailSender.SendEmailAsync(User.Email, "[CMS] Facility Booking Update", "Your facility booking have been Approved, please login to <a href=" + CMSLink + "> CMS</a> to see the details.<br><br><i> This is an auto generated email. Please do not reply to this email.</i>");
+
+            }
+            else
+            {
+                await _emailSender.SendEmailAsync(User.Email, "[CMS] Facility Booking Update", "Your facility booking have been Rejected, please login to <a href=" + CMSLink + "> CMS</a> to see the details.<br><br><i> This is an auto generated email. Please do not reply to this email.</i>");
+
+            }
+            //await LoadRecord();
+            StateHasChanged();
+        }
+    }
+
+    private async Task WithdrawBooking()
+    {
+        var confirmed = await _jsRuntime.InvokeAsync<bool>("confirm", "Are you sure you want to withdraw this booking?");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        IsLoading = true;
+        StateHasChanged();
+
+        // Update status to Withdrawn
+        RoomBook.Status = "Withdrawn";
+        RoomBook.UpdatedByUserId = currentUserId;
+        RoomBook.UpdatedDate = DateTime.UtcNow.AddHours(8);
+        await _roomBookingRepository.Update(RoomBook);
+
+        // Send email to PIC based on the room's NotifyRole
+        Room = await _roomRepository.Get(RoomBook.RoomId);
+        User.Name = await _userRepository.GetDerivedName(RoomBook.CreatedByUserId);
+
+        var notifyEmails = await GetUsersToNotifyByRole(Room.NotifyRole);
+        string combinedEmails = string.Join(", ", notifyEmails);
+
+        if (!string.IsNullOrEmpty(combinedEmails))
+        {
+            await _emailSender.SendEmailAsync(combinedEmails, "[CMS] Facility Booking Withdrawn",
+                "A facility booking has been withdrawn: <br><br> " +
+                "<b>Facility:</b> " + Room.Name + "<br>" +
+                "<b>Requester:</b> " + User.Name + "<br>" +
+                "<b>Date:</b> " + RoomBook.DateUse.ToString("dd/MM/yyyy") + "<br>" +
+                "<b>Time:</b> " + (RoomBook.TimeStart?.ToString("hh:mm tt") ?? "") + " - " + (RoomBook.TimeEnd?.ToString("hh:mm tt") ?? "") + "<br>" +
+                "<b>Purpose:</b> " + RoomBook.EventName + "<br><br>" +
+                "Please login to <a href=" + CMSLink + "> CMS</a> for more details. <br><br>" +
+                "<i>This is an auto generated email. Please do not reply to this email.</i>");
+        }
+
+        IsLoading = false;
+        await _jsRuntime.ToastrSuccess("Booking has been withdrawn successfully.");
+        _navigationManager.NavigateTo("facilitybook");
+    }
+
+    /// <summary>
+    /// Gets the list of email addresses for users in the specified role.
+    /// Falls back to "Facility" role if no role is specified.
+    /// </summary>
+    private async Task<List<string>> GetUsersToNotifyByRole(string? roleName)
+    {
+        var emails = new List<string>();
+        
+        // Default to "Facility" if no role is specified
+        var roleToNotify = string.IsNullOrEmpty(roleName) ? "Facility" : roleName;
+        
+        var usersInRole = await UserManager.GetUsersInRoleAsync(roleToNotify);
+        foreach (var user in usersInRole)
+        {
+            emails.Add(user.Email);
+        }
+        
+        return emails;
+    }
+
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    class UserDropdownLookup
+    {
+        public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+        public string Email { get; set; }
+        public string Name { get; set; }
+    }
+
+    private List<UserDropdownLookup> UserIdEmailLookup = new List<UserDropdownLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users
+        List<UserDropdownLookup> userListUnsorted = new List<UserDropdownLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserDropdownLookup ulk = new UserDropdownLookup();
+            ulk.AssignedToUserId = new Guid(u.Id);
+            ulk.Email = u.Email;
+            userListUnsorted.Add(ulk);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+    }
+
+    private async Task GetUserAccess()
+    {
+        var authState = await AuthenticationState; //Check if the user is student
+        if (authState.User.IsInRole("Student"))
+        {
+            IsVisibleStudent = false;
+        }
+
+        var roles = new[] { "Facility", "Registry", "SystemAdmin", "TeachingAsistant" };
+        if (roles.Any(role => authState.User.IsInRole(role)))
+        {
+            IsVisibleFacility = false;
+        }
+    }
+
+    #endregion USER MANAGEMENT
+
+}

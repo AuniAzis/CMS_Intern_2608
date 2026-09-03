@@ -1,0 +1,250 @@
+﻿@page "/enrollment/acceptance/{id:int}"
+
+@using Microsoft.AspNetCore.Identity;
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, Marketing, Finance, Bursary, Counseling, TeachingAsistant")]
+@inject Microsoft.JSInterop.IJSRuntime JS
+@inject IUserRepository _userRepository
+
+@inject UserManager<IdentityUser> UserManager
+@using CMS_Common
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IStudentRepository _studentRepository
+@inject ISemesterRepository _semesterRepository
+@inject IFileStorageRepository _fileStorageRepository
+
+@inject IJSRuntime _jsRuntime
+
+<h3>Enrollment Acceptance </h3>
+<br />
+<br />
+
+<p>
+    @if (DateTime.Now >= Semester.OrientationDate)
+    {
+        <h5> I, @Student.FormalName with National Registration Identity Card Number (NRIC) (@Student.NRIC), hereby accept the offer.</h5>
+    }
+    else
+    {
+        <h5>I, @Student.FormalName with National Registration Identity Card Number (NRIC) (@Student.NRIC), hereby accept the offer and will begin on @Semester.OrientationDate.ToString("dd/M/yyyy")</h5>
+    }
+
+    <br /><br />
+    @if (BtnAccptOfferLetterDisable && Enrollment.AcceptanceDate != null)
+    {
+
+        <h5>Date: @Enrollment.AcceptanceDate.Value.ToString("dd/MM/yyyy")</h5>
+
+
+    }
+    else
+    {
+        <h5>Date: N/A </h5>
+    }
+
+    <br /><br />
+
+    @if (BtnAccptOfferLetterDisable)
+    {
+        <button class="btn btn-primary" @onclick="printClick">Print Acknowledgement</button>
+    }
+
+    <NavLink href="enrollment" class="btn btn-secondary ms-3 ">Back To Enrollment List</NavLink>
+</p>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private EnrollmentDTO Enrollment = new EnrollmentDTO();
+    private StudentDTO Student = new StudentDTO();
+    private SemesterDTO Semester = new SemesterDTO();
+
+    public bool IsLoading { get; set; }
+    private bool BtnAccptOfferLetterDisable = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await LoadRecord();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        if (Id != 0) //editing a course record
+        {
+            Enrollment = await _enrollmentRepository.Get(Id);
+            Student = await _studentRepository.Get(Enrollment.StudentId);
+            if (Enrollment.SemesterId.HasValue)
+            {
+                Semester = await _semesterRepository.Get(Enrollment.SemesterId.Value);
+            }
+
+            if (Enrollment.Status != "Pending")
+            {
+                BtnAccptOfferLetterDisable = true;
+            }
+        }
+
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+
+    async void printClick()
+    {
+
+        //Create a PDF document.
+        PdfDocument pdfDocument = new PdfDocument();
+        //Add a new page to the PDF.
+        PdfPage page = pdfDocument.Pages.Add();
+
+        //Add the header at the top.
+        RectangleF bounds = new RectangleF(0, 0, pdfDocument.Pages[0].GetClientSize().Width, 700);
+        PdfPageTemplateElement header = new PdfPageTemplateElement(bounds);
+        pdfDocument.Template.Top = header;
+
+        float pageWidth = page.GetClientSize().Width;
+        float logoX = 20f;
+        float maxLogoW = 120f;
+        float maxLogoH = 80f;
+        float logoDrawW = maxLogoW;
+        float logoDrawH = maxLogoH;
+        float textStartX = logoX + maxLogoW + 20f;
+        float headerWidth = pageWidth - textStartX - 20f;
+
+        // Load and draw logo — calculate draw size at 300 DPI for print quality
+        try
+        {
+            string logofilename = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "NEW_logo.png");
+            if (File.Exists(logofilename))
+            {
+                using FileStream logoStream = new(logofilename, FileMode.Open, FileAccess.Read, FileShare.Read);
+                PdfBitmap logo = new PdfBitmap(logoStream);
+
+                // Points = pixels / targetDPI * 72 (PDF points per inch)
+                float targetDpi = 300f;
+                float logoWidthPt = (logo.Width / targetDpi) * 72f;
+                float logoHeightPt = (logo.Height / targetDpi) * 72f;
+
+                // Constrain to max header area while maintaining aspect ratio
+                float logoScale = Math.Min(1f, Math.Min(maxLogoW / logoWidthPt, maxLogoH / logoHeightPt));
+                logoDrawW = logoWidthPt * logoScale;
+                logoDrawH = logoHeightPt * logoScale;
+
+                header.Graphics.DrawImage(logo, new PointF(logoX, 0), new SizeF(logoDrawW, logoDrawH));
+            }
+        }
+        catch { }
+
+        //font format
+        PdfStandardFont companyaNameFont = new(PdfFontFamily.Helvetica, 14, PdfFontStyle.Bold);
+        PdfStandardFont companyAddressFont = new(PdfFontFamily.Helvetica, 9, PdfFontStyle.Regular);
+        PdfStandardFont companyRegistrationFont = new(PdfFontFamily.Helvetica, 9, PdfFontStyle.Regular);
+        PdfStandardFont companyOperatedFont = new(PdfFontFamily.Helvetica, 8, PdfFontStyle.Italic);
+        PdfStringFormat stringFormat = new();
+
+        PdfStringFormat leftAlign = new() { Alignment = PdfTextAlignment.Left };
+
+        //Header - College name and details (right of logo, left-aligned)
+        string addressText = "KOLEJ VITROX | VITROX COLLEGE";
+        header.Graphics.DrawString(addressText, companyaNameFont, PdfBrushes.Black, new RectangleF(textStartX, 0, headerWidth, 25), leftAlign);
+
+        addressText = "Registration No: DK350(P)";
+        header.Graphics.DrawString(addressText, companyRegistrationFont, PdfBrushes.Black, new RectangleF(textStartX, 22, headerWidth, 12), leftAlign);
+        
+        addressText = "Operated by ViTrox Academy Sdn Bhd [Company No. 202001005007 (1361327-U)]";
+        header.Graphics.DrawString(addressText, companyOperatedFont, PdfBrushes.Black, new RectangleF(textStartX, 34, headerWidth, 12), leftAlign);
+
+        addressText = "746, Persiaran Cassia Selatan 3, Batu Kawan Industrial Park,";
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(textStartX, 48, headerWidth, 12), leftAlign);
+
+        addressText = "14110 Bandar Cassia, Penang, Malaysia";
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(textStartX, 60, headerWidth, 12), leftAlign);
+
+        addressText = "Tel: +604 545 9988";
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(textStartX, 72, headerWidth, 12), leftAlign);
+
+        addressText = "www.college.vitrox.edu.my";
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(textStartX, 84, headerWidth, 12), leftAlign);
+
+        //Line
+        PdfPen pen = new(Color.Black, 1);
+        header.Graphics.DrawLine(pen, 0, 105, header.Width, 105);
+
+
+        stringFormat.Alignment = PdfTextAlignment.Left;
+        PdfStandardFont studentDetailsFont = new(PdfFontFamily.Helvetica, 11, PdfFontStyle.Regular);
+
+        string title = "LETTER OF ACKNOWLEDGEMENT";
+        header.Graphics.DrawString(title, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 120, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        title = "I, " + Student.FormalName + " with student ID (" + Enrollment.StudentNumber + "), hereby accept the offer." + Environment.NewLine;
+        header.Graphics.DrawString(title, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 154, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        title = "Accepted Date: " + Enrollment.AcceptanceDate.Value.ToString("dd/MM/yyyy") + Environment.NewLine;
+        header.Graphics.DrawString(title, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 198, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+
+
+        PdfStandardFont footerFont = new(PdfFontFamily.Helvetica, 10, PdfFontStyle.Italic);
+
+        string footer = "This is a computer-generated document. No signature is required.";
+        header.Graphics.DrawString(footer, footerFont, PdfBrushes.Black, new RectangleF(10, 644, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        footer = "ViTrox college reserves the right at its absolute discretion to add, delete or amend any terms and conditions       without prior notice." + Environment.NewLine;
+        header.Graphics.DrawString(footer, footerFont, PdfBrushes.Black, new RectangleF(10, 658, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        MemoryStream memoryStream = new MemoryStream();
+
+        // Save the PDF document.
+        pdfDocument.Save(memoryStream);
+
+        // Download the PDF document
+        var filename = JS.SaveAs("Acknowledgement of " + Student.FormalName + ".pdf", memoryStream.ToArray());
+
+        //await LoadFiles(filename);
+
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    //private Guid currentUserId;
+    //private string currentUserEmail = String.Empty;
+
+    ////class UserLookup
+    ////{
+    ////    public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+    ////    public string Email { get; set; }
+    ////    public string Name { get; set; }
+    ////}
+
+    //private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    //private async Task GetCurrentAndAllUsers()
+    //{
+    //    // Get current user
+    //    var user = (await AuthenticationState).User;
+    //    var currentUser = await UserManager.GetUserAsync(user);
+    //    currentUserId = new Guid(currentUser.Id);
+    //    currentUserEmail = currentUser.Email;
+
+
+
+    //    UserIdEmailLookup = _userRepository.GetAllUsers();
+    //}
+    #endregion USER MANAGEMENT
+}

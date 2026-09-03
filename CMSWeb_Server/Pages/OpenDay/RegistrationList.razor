@@ -1,0 +1,428 @@
+﻿@page "/odregistrationlist"
+
+@inject ICrmLeadRepository _crmLeadRepository
+@inject ICrmSchoolRepository _crmSchoolRepository
+@inject ICrmEventRepository _crmEventRepository
+@inject IGuestRepository _guestRepository
+@inject NavigationManager _navigationManager
+
+
+<h3>Registration List</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+
+    <div style="max-width:1100px">
+        <div class="row">
+            <div class="col-md-2">
+                <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+            </div>
+            <div class="col-md-4">
+                <SfDropDownList TValue="int" TItem="DataGridPageSizeOption" Placeholder="Number of rows to show"
+                            DataSource="@pagingSizeOptionData" @bind-value="@dataGridPagingRowCount">
+                    <DropDownListEvents TItem="DataGridPageSizeOption" TValue="int" ValueChange="@pagingValueChangeHandler"></DropDownListEvents>
+                    <DropDownListFieldSettings Value="RowCount" Text="Text"></DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-4">
+                <SfDropDownList Placeholder="Filter: school" FloatLabelType="@FloatLabelType.Auto" Width="200"
+                            @bind-value="@filterCrmSchoolId" ID="CrmSchoolId" style="margin-top:0px"
+                            DataSource="crmSchoolLookupData" TItem="CrmSchoolLookup"
+                            AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="CrmSchoolId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2" style="margin-top:24px">
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter-clear" @onclick="onFilterResetSchool"></SfButton>
+            </div>
+
+            <div class="col-md-4">
+                <SfDropDownList Placeholder="Filter: event" FloatLabelType="@FloatLabelType.Auto" Width="200"
+                            @bind-value="@filterCrmEventId" ID="CrmEventId" style="margin-top:0px"
+                            DataSource="crmEventLookupData" TItem="CrmEventLookup"
+                            AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="CrmEventId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2" style="margin-top:24px">
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter-clear" @onclick="onFilterResetEvent"></SfButton>
+            </div>
+        </div>
+        <br><br>
+
+        <SfTab LoadOn="ContentLoad.Dynamic">
+        <TabItems>
+            <TabItem>
+                <ChildContent>
+                    <TabHeader Text="Student"></TabHeader>
+                </ChildContent>
+
+                <ContentTemplate>
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true"
+            AllowSorting="true" AllowFiltering="false" AllowGrouping="false"
+            DataSource="tableData" Toolbar="@toolbar" AllowPaging="@dataGridPagingAllow">
+            <GridPageSettings PageSize="@dataGridPagingRowCount"></GridPageSettings>
+                            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="false" AllowDeleting="true">
+
+
+            </GridEditSettings>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                    TValue="CrmLeadDTO">
+            </GridEvents>
+
+
+            @*Detail template. See https://blazor.syncfusion.com/documentation/datagrid/detail-template*@
+            <GridTemplates>
+                <DetailTemplate>
+                    @{
+                        var record = (context as CrmLeadDTO);
+                        <table class="detailtable" width="100%">
+                            <colgroup>
+                                <col width="35%">
+                                <col width="35%">
+                                <col width="30%">
+                            </colgroup>
+                            <tbody>
+                                <tr>
+                                    <td>
+                                        <span style="font-weight: 500;">School: </span> @record.CrmSchoolName
+                                    </td>
+                                    <td>
+                                        <span style="font-weight: 500;">NRIC: </span> @record.NRIC
+                                    </td>
+                                    <td>
+                                        <span style="font-weight: 500;">Email: </span> @record.Email
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td>
+                                        <span style="font-weight: 500;">Date of birth: </span> @record.DOBString
+                                    </td>
+                                    <td>
+                                        <span style="font-weight: 500;">Mobile: </span> @record.Mobile
+                                    </td>
+                                    <td>
+                                        <span style="font-weight: 500;">Parent Name: </span> @record.ParentsName
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td>
+                                        <span style="font-weight: 500;">Status:</span>@record.Status
+                                    </td>
+                                    <td>
+                                        <span style="font-weight: 500;">Created on:</span> @record.CreatedDateString
+                                    </td>
+                                    <td>
+                                        <span style="font-weight: 500;">Parent Contact: </span> @record.ParentsContact
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td>
+                                        <span style="font-weight: 500;">Gender:</span>@record.Gender
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    }
+                </DetailTemplate>
+            </GridTemplates>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(CrmLeadDTO.Id) HeaderText="ID" Width="60"></GridColumn>
+
+                <GridColumn HeaderText="Name" Field="@nameof(CrmLeadDTO.FormalName)" Width="250"
+                        CustomAttributes="@(new Dictionary<string, object>(){ { "class", "formalNameColumn" }})"></GridColumn>
+
+                <GridColumn HeaderText="Contact Number" Field="@nameof(CrmLeadDTO.Mobile)" Width="350"></GridColumn>
+                <GridColumn HeaderText="School" Field="@nameof(CrmLeadDTO.CrmSchoolName)" Width="350"></GridColumn>
+                @*<GridColumn HeaderText="From Event" Field="@nameof(CrmLeadDTO.CrmEventName)" Width="350"></GridColumn>*@
+
+                @*<GridColumn HeaderText="Edit" Width="80">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>*@
+                @*<GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-delete",
+                                                    CssClass ="e-flat"
+                                                })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-update",
+                                                    CssClass ="e-flat"
+                                                })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-cancel-icon",
+                                                    CssClass ="e-flat"
+                                                })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>*@
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+        </ContentTemplate>
+        </TabItem>
+
+        <TabItem>
+                <ChildContent>
+                    <TabHeader Text="Parent/Working Adult"></TabHeader>
+                </ChildContent>
+
+                <ContentTemplate>
+                        <SfGrid @ref="SfTableGridGuest" AllowExcelExport="true" AllowPdfExport="true"
+            AllowSorting="true" AllowFiltering="false" AllowGrouping="false"
+            DataSource="tableDataGuest" Toolbar="@toolbar" AllowPaging="@dataGridPagingAllow">
+            <GridPageSettings PageSize="@dataGridPagingRowCount"></GridPageSettings>
+                            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="false" AllowDeleting="true">
+
+
+            </GridEditSettings>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandlerGuest"
+                    TValue="GuestDTO">
+            </GridEvents>
+
+
+            @*Detail template. See https://blazor.syncfusion.com/documentation/datagrid/detail-template*@
+            <GridTemplates>
+                <DetailTemplate>
+                    @{
+                                        var record = (context as GuestDTO);
+                        <table class="detailtable" width="100%">
+                            <colgroup>
+                                <col width="35%">
+                                <col width="35%">
+                                <col width="30%">
+                            </colgroup>
+                            <tbody>
+                                <tr>
+                                    
+                                    <td>
+                                        <span style="font-weight: 500;">NRIC: </span> @record.NRIC
+                                    </td>
+                                    <td>
+                                        <span style="font-weight: 500;">Email: </span> @record.Email
+                                    </td>
+                                </tr>
+                                <tr>
+                                    
+                                    <td>
+                                        <span style="font-weight: 500;">Mobile: </span> @record.Mobile
+                                    </td>
+                                    
+                                </tr>
+                                
+                            </tbody>
+                        </table>
+                    }
+                </DetailTemplate>
+            </GridTemplates>
+
+            <GridColumns>
+                                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(GuestDTO.Id) HeaderText="ID" Width="60"></GridColumn>
+
+                <GridColumn HeaderText="Name" Field="@nameof(GuestDTO.Name)" Width="250"></GridColumn>
+                <GridColumn HeaderText="Company Name" Field="@nameof(GuestDTO.CompanyName)" Width="250"></GridColumn>
+                <GridColumn HeaderText="NRIC" Field="@nameof(GuestDTO.NRIC)" Width="250"></GridColumn>
+                <GridColumn HeaderText="Mobile" Field="@nameof(GuestDTO.Mobile)" Width="250"></GridColumn>
+                <GridColumn HeaderText="Email" Field="@nameof(GuestDTO.Email)" Width="250"></GridColumn>
+
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+        </ContentTemplate>
+        </TabItem>
+
+        </TabItems>
+        </SfTab>
+    </div>
+}
+
+@code {
+    public bool IsLoading { get; set; } = true;
+
+    private SfGrid<CrmLeadDTO>? SfTableGrid { get; set; }
+    private SfGrid<GuestDTO>? SfTableGridGuest { get; set; }
+
+    public IEnumerable<CrmLeadDTO> tableData { get; set; }
+    public IEnumerable<GuestDTO> tableDataGuest { get; set; }
+
+    private bool VisibleProp { get; set; } = false;
+
+    private int? filterCrmSchoolId = null;
+    private int? filterCrmEventId = null;
+    private IEnumerable<CrmSchoolLookup> crmSchoolLookupData { get; set; } // used to dropdownlist filter
+    private IEnumerable<CrmEventLookup> crmEventLookupData { get; set; } // used to dropdownlist filter
+
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        crmSchoolLookupData = await _crmSchoolRepository.GetLookup();
+        var crmEventLookup = await _crmEventRepository.GetLookup();
+        crmEventLookupData = crmEventLookup.Where(e => e.Name.ToLower().Contains("open")).ToList();
+        await LoadMainGridData();
+        IsLoading = false;
+
+    }
+
+    public async Task LoadMainGridData()
+    {
+        if (filterCrmEventId != null)  // event is specified
+        {
+            if (filterCrmSchoolId == null)  // no school is specified
+            {
+                tableData = await _crmLeadRepository.GetAllWithIssueCountByEvent((int)filterCrmEventId);
+                tableDataGuest = await _guestRepository.GetAllWithEventId((int)filterCrmEventId);
+            }
+            else
+            {
+                tableData = await _crmLeadRepository.GetAllWithIssueCountByEventAndSchool((int)filterCrmEventId, (int)filterCrmSchoolId);
+                tableDataGuest = await _guestRepository.GetAll();
+            }
+        }
+
+        //else // no event is specified
+        //{
+        //    if (filterCrmSchoolId == null) // no school is specified
+        //        tableData = await _crmLeadRepository.GetAllWithIssueCount3(); //GetAll();
+        //    else
+        //        tableData = await _crmLeadRepository.GetAllWithIssueCountBySchool((int)filterCrmSchoolId); //GetAll();
+        //}
+    }
+    private async Task onFilter(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await LoadMainGridData();
+        // SfTableGrid.Refresh();  // no need to fresh
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task onFilterResetSchool(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        filterCrmSchoolId = null;
+
+        await LoadMainGridData();
+        // SfTableGrid.Refresh();  // no need to fresh
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task onFilterResetEvent(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        filterCrmEventId = null;
+
+        await LoadMainGridData();
+        // SfTableGrid.Refresh();  // no need to fresh
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("odregistration");
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+    
+    public async void ToolbarBtnClickHandlerGuest(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGridGuest.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGridGuest.ExportToPdfAsync();
+        }
+    }
+
+    #region PAGING ROW COUNT OPTIONS ===============================================================
+    // paging row count
+    private bool dataGridPagingAllow = true;
+    private int dataGridPagingRowCount = 20;
+
+    private class DataGridPageSizeOption
+    {
+        public int RowCount { get; set; }
+        public string Text { get; set; }
+    }
+    List<DataGridPageSizeOption> pagingSizeOptionData = new List<DataGridPageSizeOption> {
+        new DataGridPageSizeOption() { RowCount = 20, Text= "Show 20 records" },
+        new DataGridPageSizeOption() { RowCount = 50, Text= "Show 50 rows" },
+        new DataGridPageSizeOption() { RowCount = 100, Text= "Show 100 rows" },
+        new DataGridPageSizeOption() { RowCount = 0, Text= "Show all (slow)" },
+    };
+
+    private void pagingValueChangeHandler(ChangeEventArgs<int, DataGridPageSizeOption> args)
+    {
+        if (args.ItemData.RowCount == 0) // show all
+        {
+            dataGridPagingAllow = false;
+            StateHasChanged();
+        }
+        else
+        {
+            dataGridPagingAllow = true;
+            dataGridPagingRowCount = args.ItemData.RowCount;
+            StateHasChanged();
+        }
+    }
+    #endregion PAGING ROW COUNT OPTIONS
+}

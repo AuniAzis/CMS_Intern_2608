@@ -1,0 +1,215 @@
+@page "/attendance/no-attendance"
+
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Components.Authorization
+@inject IClassRepository _classRepository
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject ISemesterRepository _semesterRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject NavigationManager _navigationManager
+@inject IUserRepository _userRepository
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Registry, Faculty, TeachingAsistant, SystemAdmin")]
+
+<h3>Students With Unmarked Attendance (Any NULL Status) - @currentSemesterName</h3>
+<p class="text-muted">Up to week @currentWeek (cut-off @cutoffDate.ToString("dd MMM yyyy")) from @semesterStart.ToString("dd MMM yyyy") until study week start (@studyWeekStart.ToString("dd MMM yyyy")). Shows students/classes having at least one session with NULL (unmarked) status in earlier weeks even if later weeks are marked.</p>
+
+<div style="max-width:1500px">
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else if (!Rows.Any())
+    {
+        <div class="alert alert-success">No unmarked (NULL) attendance sessions up to week @currentWeek.</div>
+        <NavLink href="class" class="btn btn-secondary">Back to class list</NavLink>
+    }
+    else
+    {
+        <SfGrid TItem="NoAttendanceRow" DataSource="Rows" AllowSorting="true" AllowExcelExport="true" AllowPdfExport="true" AllowFiltering="true" @ref="SfTableGrid" Toolbar="@toolbar">
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu" />
+            <GridColumns>
+                <GridColumn HeaderText="#" Type="ColumnType.Number" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="55">
+                    <Template>
+                        @{ var idx = Rows.IndexOf(context as NoAttendanceRow) + 1; } @idx
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(NoAttendanceRow.StudentNumber) HeaderText="Student No" Width="140" />
+                <GridColumn Field=@nameof(NoAttendanceRow.StudentName) HeaderText="Student Name" Width="220" />
+                <GridColumn Field=@nameof(NoAttendanceRow.ClassName) HeaderText="Class" Width="230" />
+                <GridColumn Field=@nameof(NoAttendanceRow.TotalSessions) HeaderText="Sessions" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="100" />
+                <GridColumn Field=@nameof(NoAttendanceRow.NullSessionCount) HeaderText="Unmarked" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="110">
+                    <Template>
+                        @{ var row = context as NoAttendanceRow; }
+                        <span class="@(row!.NullSessionCount>0 ? "text-danger fw-bold" : "")">@row.NullSessionCount</span>
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(NoAttendanceRow.NullWeeks) HeaderText="Weeks Unmarked" Width="160" />
+                <GridColumn Field=@nameof(NoAttendanceRow.EarliestNullWeek) HeaderText="Earliest Null Week" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="150" />
+                <GridColumn Field=@nameof(NoAttendanceRow.WeeksElapsed) HeaderText="Current Week" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="130" />
+                <GridColumn HeaderText="Actions" Width="200" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{ var row = context as NoAttendanceRow; }
+                        <button class="btn btn-sm btn-primary me-1" @onclick="() => NavigateToClassReport(row!.ClassId)" title="Class attendance report">Report</button>
+                        <button class="btn btn-sm btn-secondary" @onclick="() => NavigateToStudentAttendance(row!.StudentId, row.ClassId)" title="Student details">Details</button>
+                    </Template>
+                </GridColumn>
+            </GridColumns>
+        </SfGrid>
+        <br />
+        <NavLink href="class" class="btn btn-secondary">Back to class list</NavLink>
+    }
+</div>
+
+@code {
+    private SfGrid<NoAttendanceRow>? SfTableGrid;
+    private string currentSemesterName = "Current Semester";
+    private DateTime cutoffDate = DateTime.UtcNow.AddHours(8).Date;
+    private DateTime semesterStart = DateTime.UtcNow.AddHours(8).Date;
+    private DateTime studyWeekStart = DateTime.UtcNow.AddHours(8).Date;
+    private int currentWeek = 0;
+    public bool IsLoading { get; set; }
+
+    private readonly List<object> toolbar = new() { "Search", "ExcelExport", "PdfExport" };
+
+    public List<NoAttendanceRow> Rows { get; set; } = new();
+    private readonly Dictionary<int, string> studentNumberCache = new();
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+    private AuthenticationState? _authState;
+    private Guid currentUserId;
+    private string currentUserEmail = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await InitializeUserContext();
+        try
+        {
+            var currentSemester = await _semesterRepository.GetCurrentSem();
+            if (currentSemester == null || currentSemester.Id == 0)
+                return;
+
+            currentSemesterName = currentSemester.Name;
+            semesterStart = currentSemester.StartDate.Date;
+            studyWeekStart = currentSemester.StudyWeekStartDate.Date;
+
+            var today = DateTime.UtcNow.AddHours(8).Date;
+            cutoffDate = today > studyWeekStart ? studyWeekStart : today;
+            if (cutoffDate < semesterStart) cutoffDate = semesterStart;
+            currentWeek = (int)Math.Floor((cutoffDate - semesterStart).TotalDays / 7) + 1;
+            if (currentWeek < 1) currentWeek = 1;
+
+            var allClasses = await GetAccessibleClasses();
+            var currentSemClasses = allClasses.Where(c => c.SemesterId == currentSemester.Id).ToList();
+
+            foreach (var cls in currentSemClasses)
+            {
+                var attendanceDetails = await _attendanceStudentRepository.GetReportAttendanceNoAutoAbsent(cls.Id);
+                if (attendanceDetails == null) continue;
+
+                // Only consider sessions up to cutoff
+                var upToCutoff = attendanceDetails.Where(a => a.AttendanceDate.Date <= cutoffDate).ToList();
+                if (!upToCutoff.Any()) continue;
+
+                var grouped = upToCutoff
+                    .GroupBy(a => new { a.StudentId, a.StdName })
+                    .Select(g => new
+                    {
+                        g.Key.StudentId,
+                        g.Key.StdName,
+                        TotalSessions = g.Count(),
+                        NullRecords = g.Where(x => string.IsNullOrWhiteSpace(x.Status)).ToList()
+                    })
+                    .Where(g => g.NullRecords.Any()); // at least one NULL status (partial or full)
+
+                foreach (var st in grouped)
+                {
+                    if (!studentNumberCache.TryGetValue(st.StudentId, out var studentNumber))
+                    {
+                        var enrollment = await _enrollmentRepository.GetByStudentIDActivePending(st.StudentId);
+                        studentNumber = (enrollment != null && !string.IsNullOrWhiteSpace(enrollment.StudentNumber)) ? enrollment.StudentNumber : "-";
+                        studentNumberCache[st.StudentId] = studentNumber;
+                    }
+
+                    var nullWeeksList = st.NullRecords
+                        .Select(r => WeekNumber(r.AttendanceDate))
+                        .Distinct()
+                        .OrderBy(w => w)
+                        .ToList();
+
+                    Rows.Add(new NoAttendanceRow
+                    {
+                        StudentId = st.StudentId,
+                        StudentName = st.StdName,
+                        StudentNumber = studentNumber,
+                        ClassId = cls.Id,
+                        ClassName = cls.Name ?? ("Class " + cls.Id),
+                        WeeksElapsed = currentWeek,
+                        TotalSessions = st.TotalSessions,
+                        NullSessionCount = st.NullRecords.Count,
+                        NullWeeks = string.Join(",", nullWeeksList),
+                        EarliestNullWeek = nullWeeksList.FirstOrDefault()
+                    });
+                }
+            }
+
+            Rows = Rows
+                .OrderByDescending(r => r.NullSessionCount)
+                .ThenBy(r => r.EarliestNullWeek)
+                .ThenBy(r => r.StudentName)
+                .ThenBy(r => r.ClassName)
+                .ToList();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private int WeekNumber(DateTime date) => (int)Math.Floor((date.Date - semesterStart).TotalDays / 7) + 1;
+
+    private async Task InitializeUserContext()
+    {
+        _authState = await AuthenticationState;
+        var principal = _authState.User;
+        var currentUser = await UserManager.GetUserAsync(principal);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email ?? string.Empty;
+    }
+
+    private async Task<List<ClassDTO>> GetAccessibleClasses()
+    {
+        if (_authState == null) return new List<ClassDTO>();
+        if (_authState.User.IsInRole("SystemAdmin") || _authState.User.IsInRole("Registry"))
+            return (await _classRepository.GetAll()).ToList();
+        if (IsEmails(currentUserEmail, "sheue-hui.lim@vitrox.edu.my", "chin-ho.goh@vitrox.edu.my"))
+            return (await _classRepository.GetAllClassSchool(1, currentUserId)).ToList();
+        if (IsEmails(currentUserEmail, "kok-ban.teoh@vitrox.edu.my", "boon-keong.teow@vitrox.edu.my", "aeisyah.ahmad-khairul@vitrox.edu.my"))
+            return (await _classRepository.GetAllClassSchool(4, currentUserId)).ToList();
+        if (IsEmails(currentUserEmail, "loke-kean.koay@vitrox.edu.my"))
+            return (await _classRepository.GetAllClassSchool(3, currentUserId)).ToList();
+        return (await _classRepository.GetAllClassLecturer(currentUserId)).ToList();
+    }
+
+    private static bool IsEmails(string target, params string[] emails) => emails.Any(e => string.Equals(target, e, StringComparison.OrdinalIgnoreCase));
+
+    private void NavigateToClassReport(int classId) => _navigationManager.NavigateTo($"attendancereport/{classId}");
+    private void NavigateToStudentAttendance(int studentId, int classId) => _navigationManager.NavigateTo($"attendstudent/{studentId}/{classId}");
+
+    public class NoAttendanceRow
+    {
+        public int StudentId { get; set; }
+        public string StudentName { get; set; } = string.Empty;
+        public string StudentNumber { get; set; } = string.Empty;
+        public int ClassId { get; set; }
+        public string ClassName { get; set; } = string.Empty;
+        public int WeeksElapsed { get; set; }
+        public int TotalSessions { get; set; }
+        public int NullSessionCount { get; set; }
+        public string NullWeeks { get; set; } = string.Empty;
+        public int EarliestNullWeek { get; set; }
+    }
+}

@@ -1,0 +1,307 @@
+﻿@page "/programme"
+@inject IJSRuntime _jsRuntime
+@inject IProgrammeRepository _programmeRepository
+@inject ISchoolRepository _schoolRepository
+@inject IEducationLevelRepository _educationLevelRepository
+@inject IUserRepository _userRepository
+
+@inject NavigationManager _navigationManager
+@using System.Linq
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, TeachingAsistant")]
+
+<h3>Programme List</h3>
+ @if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+        @if (ShowCreateEdit)
+        {
+            <div class="row">
+                <div class="col-md-2">
+                    <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+                </div>
+            </div>
+        }
+        
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                DataSource="tableData" Toolbar="@toolbar">
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+                <GridEvents 
+                            CommandClicked="OnCommandClicked"
+                            OnToolbarClick="ToolbarBtnClickHandler"
+                            OnActionBegin="ActionBeginHandler"
+                            OnActionComplete="ActionCompleteHandler"
+                            TValue="ProgrammeDTO">
+                </GridEvents>
+
+                <GridColumns>
+                    <GridColumn IsPrimaryKey="true" AllowAdding="false" AllowFiltering="false" Field=@nameof(ProgrammeDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                    <GridColumn HeaderText="Name" Field="@nameof(ProgrammeDTO.Name)" AllowFiltering="false"></GridColumn>
+                    <GridColumn HeaderText="Code" Field="@nameof(ProgrammeDTO.Code)" AllowFiltering="false" Width="150px"></GridColumn>
+                    <GridColumn HeaderText="Remark" Field="@nameof(ProgrammeDTO.Remark)" AllowFiltering="false"></GridColumn>
+
+                    <GridForeignColumn HeaderText="School" TValue="SchoolLookup"
+                                       Field="@nameof(ProgrammeDTO.SchoolId)"
+                                       ForeignDataSource="schoolData"
+                                       ForeignKeyValue="Code" Width="150px"
+                                        FilterSettings="FilterSettings">
+                    </GridForeignColumn>
+
+                    <GridForeignColumn HeaderText="Education Level" TValue="EducationLevelLookup"
+                                       Field="@nameof(ProgrammeDTO.EducationLevelId)"
+                                       ForeignDataSource="educationLevelData"
+                                       ForeignKeyValue="Name" Width="150px"
+                                        FilterSettings="FilterSettings">
+                    </GridForeignColumn>
+
+                    <GridForeignColumn HeaderText="Head Of Programme" TValue="UserLookup"
+                                       Field="@nameof(ProgrammeDTO.HOPId)"
+                                       ForeignDataSource="UserIdEmailLookup" ForeignKeyValue="DerivedName"
+                                        FilterSettings="FilterSettings">
+                    </GridForeignColumn>
+                    @if (ShowCreateEdit || ShowEdit)
+                    {
+                        <GridColumn HeaderText="Edit" Width="80">
+                            <GridCommandColumns>
+                                <GridCommandColumn ButtonOption="@(
+                            new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                                </GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn>
+                    }
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private SfGrid<ProgrammeDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<SchoolLookup> schoolData { get; set; }
+    public IEnumerable<EducationLevelLookup> educationLevelData { get; set; }
+
+    public IEnumerable<ProgrammeDTO> tableDataunsorted { get; set; }
+    public IEnumerable<ProgrammeDTO> tableData { get; set; }
+
+    private bool VisibleProp { get; set; } = false;
+    private bool ShowCreateEdit { get; set; } = false;
+    private bool ShowEdit { get; set; } = false;
+    
+    private string DialogButtonCaption { get; set; }
+
+    FilterSettings FilterSettings = new FilterSettings { Operator = Syncfusion.Blazor.Operator.Contains};
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "ExcelExport","PdfExport"
+        //, new ItemModel(){
+        //    Text = "XML Export", TooltipText ="Export Data to XML",
+        //    PrefixIcon = "e-click", Id = "XmlExport"
+        //}
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        VisibleProp = true;
+        schoolData = await _schoolRepository.GetLookup();
+        educationLevelData = await _educationLevelRepository.GetLookup();
+        await GetCurrentAndAllUsers();
+        await LoadMainData();
+        
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        var authState = await AuthenticationState; //Check if the user is System Admin
+        if (authState.User.IsInRole("SystemAdmin"))
+        {
+            tableData = await _programmeRepository.GetAll();
+            ShowCreateEdit = true;
+        }
+        else if (authState.User.IsInRole("Registry"))
+        {
+            tableData = await _programmeRepository.GetAllActive();
+            ShowCreateEdit = true;
+        }
+        else
+        {
+            tableDataunsorted = await _programmeRepository.GetAllActive();
+            if(tableDataunsorted.Any(x => x.HOPId == currentUserId))
+            {
+                tableData = await _programmeRepository.GetAllActiveHop(currentUserId);
+                ShowEdit = true;
+            }
+            else
+            {
+                tableData = await _programmeRepository.GetAllActive();
+            }
+
+        }
+
+
+    }
+    public async void ActionBeginHandler(ActionEventArgs<ProgrammeDTO> args)
+    {
+
+        //if (args.RequestType.ToString() == "Add") // set default values when user add a new record.
+        //{
+
+        //}
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                args.Data.CreatedByUserId = currentUserId; // default to current user
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                args.Data.CreatedDate = DateTime.UtcNow.AddHours(8);
+                await _programmeRepository.Create(args.Data);
+
+            }
+            else if (args.Action == "Edit")
+            {
+                await _programmeRepository.Update(args.Data);
+            }
+
+        }
+        //else if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        //{
+        //    await _programmeRepository.Delete(args.Data.Id);
+        //}
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<ProgrammeDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    tableData = await _programmeRepository.GetAll();
+                }
+                catch (Exception)
+                {
+                }
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+        //else if(args.Item.Id == "XmlExport")
+        //{
+        //    Console.Write("Export to Xml functionality");
+        //}
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<ProgrammeDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("programme/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private string GetDialogHeaderText(ProgrammeDTO programme)
+    {
+        if (programme.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Program";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {programme.Code} {programme.Name}";
+        }
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("programme/create");
+    }
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<ProgrammeDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach (ProgrammeDTO obj in addedRecords)
+        {
+            await _programmeRepository.Create(obj);
+        }
+        foreach (ProgrammeDTO obj in updatedRecords)
+        {
+            await _programmeRepository.Update(obj);
+        }
+        foreach (ProgrammeDTO obj in deletedRecords)
+        {
+            await _programmeRepository.Delete(obj.Id);
+        }
+
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail;
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+
+    }
+
+    #endregion USER MANAGEMENT
+}

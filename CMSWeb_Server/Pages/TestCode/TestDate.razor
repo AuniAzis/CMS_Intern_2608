@@ -1,0 +1,58 @@
+﻿@page "/redundancy"
+
+<h3>Redundancy Data Generator</h3>
+
+<div>
+    <label>Date Range:</label>
+    <input type="date" @bind="startDate" />
+    <label>to</label>
+    <input type="date" @bind="endDate" />
+</div>
+
+<div>
+    <label>Select Day:</label>
+    <select @bind="selectedDay">
+        <option value="0">Sunday</option>
+        <option value="1">Monday</option>
+        <option value="2">Tuesday</option>
+        <option value="3">Wednesday</option>
+        <option value="4">Thursday</option>
+        <option value="5">Friday</option>
+        <option value="6">Saturday</option>
+    </select>
+</div>
+
+<button @onclick="GenerateRedundancyData">Generate Redundancy Data</button>
+
+@if (redundancyDates != null && redundancyDates.Any())
+{
+    <div>
+        <h4>Generated Redundancy Dates:</h4>
+        <ul>
+            @foreach (var date in redundancyDates)
+            {
+                <li>@date.ToShortDateString()</li>
+            }
+        </ul>
+    </div>
+}
+
+@code {
+    private DateTime startDate = DateTime.Today;
+    private DateTime endDate = DateTime.Today;
+    private int selectedDay = 0; // 0 is Sunday, 1 is Monday, ..., 6 is Saturday
+    private List<DateTime> redundancyDates;
+
+    private void GenerateRedundancyData()
+    {
+        redundancyDates = new List<DateTime>();
+
+        for (DateTime date = startDate; date <= endDate; date = date.AddDays(1))
+        {
+            if ((int)date.DayOfWeek == selectedDay)
+            {
+                redundancyDates.Add(date);
+            }
+        }
+    }
+}

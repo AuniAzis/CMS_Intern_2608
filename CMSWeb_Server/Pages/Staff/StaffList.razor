@@ -1,0 +1,360 @@
+﻿@page "/systemadmin/staffs"
+
+@inject IJSRuntime _jsRuntime
+@inject IStaffRepository _staffRepository
+@inject IUserRepository _userRepository
+
+@inject NavigationManager _navigationManager
+@using System.Linq
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin")]
+
+<h3>Staff List</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+
+        <div class="row">
+            <div class="col-md-2">
+                <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+            </div>
+        </div>
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+            DataSource="tableData" Toolbar="@toolbar">
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true">
+                <HeaderTemplate>
+                    <span>@(GetDialogHeaderText(context as StaffDTO))</span>
+                </HeaderTemplate>
+                <FooterTemplate>
+                    <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                    <SfButton OnClick="@Cancel">Cancel</SfButton>
+                </FooterTemplate>
+            </GridEditSettings>
+
+            <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                    CommandClicked="OnCommandClicked"
+                    OnToolbarClick="ToolbarBtnClickHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    TValue="StaffDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" AllowFiltering="false" Field=@nameof(StaffDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+
+                <GridColumn HeaderText="Name" Field="@nameof(StaffDTO.Name)"></GridColumn>
+                <GridColumn HeaderText="Designation" Field="@nameof(StaffDTO.Designation)"></GridColumn>
+                <GridForeignColumn HeaderText="Manager" TValue="StaffLookup" AllowEditing="true"
+                               Field="@nameof(StaffDTO.ManagerId)"
+                               ForeignDataSource="staffLookupData" ForeignKeyValue="Name">
+                </GridForeignColumn>
+
+
+                <GridColumn HeaderText="Edit" Width="80">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                <GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        @* <GridCommandColumn Type="CommandButtonType.Edit"
+                    ButtonOption="@(new CommandButtonOptions(){
+                    IconCss = "e-icons e-edit",
+                    CssClass ="e-flat"
+                    })">
+
+                    </GridCommandColumn>*@
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-delete",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-update",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-cancel-icon",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private int DeleteStaffId { get; set; } = 0;
+
+    private SfGrid<StaffDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<ProgrammeLookup> programmeData { get; set; }
+    public IEnumerable<StaffLookup> staffLookupData { get; set; }
+
+    public IEnumerable<StaffDTO> tableData { get; set; }
+
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        //"Add", "Update", "Cancel",
+        "Search","ExcelExport","PdfExport"
+        //, new ItemModel(){
+        //    Text = "XML Export", TooltipText ="Export Data to XML",
+        //    PrefixIcon = "e-click", Id = "XmlExport"
+        //}
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        VisibleProp = true;
+        await GetCurrentAndAllUsers();
+
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        staffLookupData = await _staffRepository.GetLookup();
+
+        tableData = await _staffRepository.GetAll();
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("staff/create");
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<StaffDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        //if (args.RequestType.ToString() == "Add") // set default values when user add a new record.
+        //{
+
+        //}
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _staffRepository.Create(args.Data);
+
+            }
+            else if (args.Action == "Edit")
+            {
+                await _staffRepository.Update(args.Data);
+            }
+
+        }
+        //else if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        //{
+        //    await _staffRepository.Delete(args.Data.Id);
+        //}
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<StaffDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    tableData = await _staffRepository.GetAll();
+                }
+                catch (Exception)
+                {
+                }
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+        //else if(args.Item.Id == "XmlExport")
+        //{
+        //    Console.Write("Export to Xml functionality");
+        //}
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<StaffDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("staff/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private string GetDialogHeaderText(StaffDTO staff)
+    {
+        if (staff.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Staff";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {staff.Name}";
+        }
+    }
+
+
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<StaffDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach (StaffDTO obj in addedRecords)
+        {
+            await _staffRepository.Create(obj);
+        }
+        foreach (StaffDTO obj in updatedRecords)
+        {
+            await _staffRepository.Update(obj);
+        }
+        foreach (StaffDTO obj in deletedRecords)
+        {
+            await _staffRepository.Delete(obj.Id);
+        }
+
+    }
+
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<StaffDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _staffRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    //class UserLookup
+    //{
+    //    public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+    //    public string Email { get; set; }
+    //    public string Name { get; set; }
+    //}
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+    #endregion USER MANAGEMENT
+}
+

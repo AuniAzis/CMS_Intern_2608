@@ -1,0 +1,170 @@
+@page "/systemadmin/visitingfacultyassignments"
+
+@inject IUserRepository _userRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IVisitingFacultyAssignmentRepository _visitingFacultyAssignmentRepository
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> _userManager
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin")]
+
+<h3 class="mb-1">
+    <span class="e-icons e-people me-2"></span>Visiting Faculty Assignments
+</h3>
+<p class="text-muted">
+    Choose which Programme(s) each Visiting Faculty user is allowed to view classes for.
+    A Visiting Faculty user only sees classes under their assigned Programme(s) in the Class List.
+</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="card mb-3" style="max-width:950px">
+        <div class="card-body py-2">
+            <div class="row align-items-end g-2">
+                <div class="col-md-5">
+                    <label class="form-label mb-1 small text-muted">Visiting Faculty user</label>
+                    <SfDropDownList @bind-Value="newVisitingFacultyId" TValue="Guid" TItem="UserLookup"
+                                    DataSource="visitingFacultyData" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    Placeholder="Select Visiting Faculty user...">
+                        <DropDownListFieldSettings Text="DerivedName" Value="UserId"></DropDownListFieldSettings>
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label mb-1 small text-muted">Can view classes of (Programme)</label>
+                    <SfDropDownList @bind-Value="newProgrammeId" TValue="int" TItem="ProgrammeLookup"
+                                    DataSource="programmeData" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    PopupWidth="auto"
+                                    Placeholder="Select Programme...">
+                        <DropDownListFieldSettings Text="Name" Value="ProgrammeId"></DropDownListFieldSettings>
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-3">
+                    <SfButton CssClass="e-primary w-100" IconCss="e-icons e-plus" Content="Assign"
+                              OnClick="OnAssignClick"></SfButton>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card" style="max-width:950px">
+        <div class="card-body p-0">
+            <SfGrid DataSource="assignmentRows" AllowSorting="true" AllowPaging="true">
+                <GridPageSettings PageSize="15"></GridPageSettings>
+                <GridColumns>
+                    <GridColumn HeaderText="Visiting Faculty" Field=@nameof(AssignmentRow.VisitingFacultyName) MinWidth="200"></GridColumn>
+                    <GridColumn HeaderText="Can View Classes Of" Field=@nameof(AssignmentRow.ProgrammeName) MinWidth="200"></GridColumn>
+                    <GridColumn HeaderText="Remove" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                        <Template>
+                            @{
+                                var item = context as AssignmentRow;
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => OnRemoveClick(item.Id)">
+                                    <span class="oi oi-trash"></span>
+                                </button>
+                            }
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+            </SfGrid>
+        </div>
+    </div>
+}
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private List<UserLookup> visitingFacultyData = new();
+    private List<ProgrammeLookup> programmeData = new();
+    private List<VisitingFacultyAssignmentDTO> assignments = new();
+    private List<AssignmentRow> assignmentRows = new();
+
+    private Guid newVisitingFacultyId;
+    private int newProgrammeId;
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+    private Guid currentUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+        await LoadData();
+        IsLoading = false;
+    }
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await _userManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+    }
+
+    private async Task LoadData()
+    {
+        visitingFacultyData = await _userRepository.GetAllVisitingFacultyAsync();
+        programmeData = (await _programmeRepository.GetLookup_IsActive()).ToList();
+        assignments = (await _visitingFacultyAssignmentRepository.GetAll()).ToList();
+
+        var visitingFacultyNameLookup = visitingFacultyData.ToDictionary(u => u.UserId, u => u.DerivedName);
+        var programmeNameLookup = programmeData.ToDictionary(p => p.ProgrammeId, p => p.Name);
+
+        assignmentRows = assignments.Select(a => new AssignmentRow
+        {
+            Id = a.Id,
+            VisitingFacultyName = visitingFacultyNameLookup.TryGetValue(a.VisitingFacultyUserId, out var vfName) ? vfName : a.VisitingFacultyUserId.ToString(),
+            ProgrammeName = programmeNameLookup.TryGetValue(a.ProgrammeId, out var pName) ? pName : $"Programme #{a.ProgrammeId}"
+        }).OrderBy(r => r.VisitingFacultyName).ThenBy(r => r.ProgrammeName).ToList();
+    }
+
+    private async Task OnAssignClick()
+    {
+        if (newVisitingFacultyId == Guid.Empty || newProgrammeId == 0)
+        {
+            await _jsRuntime.ToastrError("Please select both a Visiting Faculty user and a Programme.");
+            return;
+        }
+
+        if (assignments.Any(a => a.VisitingFacultyUserId == newVisitingFacultyId && a.ProgrammeId == newProgrammeId))
+        {
+            await _jsRuntime.ToastrError("This assignment already exists.");
+            return;
+        }
+
+        await _visitingFacultyAssignmentRepository.Create(new VisitingFacultyAssignmentDTO
+        {
+            VisitingFacultyUserId = newVisitingFacultyId,
+            ProgrammeId = newProgrammeId,
+            CreatedByUserId = currentUserId
+        });
+
+        await _jsRuntime.ToastrSuccess("Assignment added.");
+        newVisitingFacultyId = Guid.Empty;
+        newProgrammeId = 0;
+        await LoadData();
+        StateHasChanged();
+    }
+
+    private async Task OnRemoveClick(int id)
+    {
+        await _visitingFacultyAssignmentRepository.Delete(id);
+        await _jsRuntime.ToastrSuccess("Assignment removed.");
+        await LoadData();
+        StateHasChanged();
+    }
+
+    private class AssignmentRow
+    {
+        public int Id { get; set; }
+        public string VisitingFacultyName { get; set; }
+        public string ProgrammeName { get; set; }
+    }
+}

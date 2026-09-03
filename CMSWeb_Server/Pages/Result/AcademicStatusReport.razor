@@ -1,0 +1,1595 @@
+@page "/result/academic-status-report"
+
+@using Microsoft.AspNetCore.Identity
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@using Syncfusion.Drawing
+@using System.IO
+@using CMS_Business.Services
+@inject UserManager<IdentityUser> UserManager
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+@inject IResultSlipDataRepository _resultSlipDataRepository
+@inject IFinalResultRepository _finalResultRepository
+@inject ISemesterRepository _semesterRepository
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IClassRepository _classRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IDeanPresidentCertificatePdfService _deanPresidentCertificatePdfService
+
+@attribute [Authorize(Roles = "SystemAdmin, Registry, HOP, Exam, TeachingAsistant")]
+
+<div class="academic-status-page">
+    <div class="page-header mb-4">
+        <h3 class="mb-1" style="font-weight:700; color:#1a1a2e;">
+            <span class="oi oi-clipboard" style="color:#2c3e50; margin-right:8px;"></span>
+            Academic Status Report
+        </h3>
+        <p class="text-muted mb-0">Consolidated view of academic probation, barred, termination, and resit/retake cases</p>
+        @if (_isHop && !string.IsNullOrEmpty(_hopProgrammeNames))
+        {
+            <p class="text-muted mt-1 mb-0"><small>Your programme(s): <strong>@_hopProgrammeNames</strong></small></p>
+        }
+    </div>
+
+    <!-- Report Type Selection -->
+    <div class="card shadow-sm border-0 mb-4" style="border-radius:12px;">
+        <div class="card-body py-3">
+            <div class="row align-items-end g-3">
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold text-muted small mb-1">Report Type</label>
+                    <SfDropDownList Placeholder="Select report type"
+                                    @bind-Value="@SelectedReportType"
+                                    DataSource="@ReportTypes" TItem="ReportTypeOption"
+                                    TValue="string"
+                                    CssClass="e-outline"
+                                    PopupWidth="450px">
+                        <DropDownListFieldSettings Text="Label" Value="Value"></DropDownListFieldSettings>
+                        <DropDownListEvents TItem="ReportTypeOption" TValue="string" ValueChange="OnReportTypeChanged"></DropDownListEvents>
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold text-muted small mb-1">Semester</label>
+                    <SfDropDownList Placeholder="All Semesters"
+                                    @bind-Value="@filterSemesterId"
+                                    DataSource="@semesterLookupData" TItem="SemesterLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int?"
+                                    CssClass="e-outline"
+                                    ShowClearButton="true">
+                        <DropDownListFieldSettings Text="Name" Value="SemesterId"></DropDownListFieldSettings>
+                    </SfDropDownList>
+                </div>
+                @if (_showProgrammeFilter)
+                {
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold text-muted small mb-1">Programme</label>
+                        <SfDropDownList Placeholder="All Programmes"
+                                        @bind-Value="@filterProgrammeId"
+                                        DataSource="@programmeLookupData" TItem="ProgrammeLookup"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        PopupWidth="auto"
+                                        TValue="int?"
+                                        CssClass="e-outline"
+                                        ShowClearButton="true">
+                            <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId"></DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                }
+                @if (SelectedReportType == "resitretake")
+                {
+                    <div class="col-md-2">
+                        <label class="form-label fw-semibold text-muted small mb-1">Type</label>
+                        <SfDropDownList Placeholder="All"
+                                        @bind-Value="@selectedResitRetakeType"
+                                        DataSource="@resitRetakeTypeOptions" TItem="ReportTypeOption"
+                                        TValue="string"
+                                        CssClass="e-outline">
+                            <DropDownListFieldSettings Text="Label" Value="Value"></DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                }
+                @if (SelectedReportType == "deanpresident")
+                {
+                    <div class="col-md-2">
+                        <label class="form-label fw-semibold text-muted small mb-1">Type</label>
+                        <SfDropDownList Placeholder="All"
+                                        @bind-Value="@selectedDeanPresidentType"
+                                        DataSource="@deanPresidentTypeOptions" TItem="ReportTypeOption"
+                                        TValue="string"
+                                        CssClass="e-outline">
+                            <DropDownListFieldSettings Text="Label" Value="Value"></DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                }
+                <div class="col-md-2 mt-2 mt-md-0" style="display:flex; gap:6px; align-items:flex-end;">
+                    <SfButton Content="Load Report" CssClass="e-primary e-round-corner" IconCss="e-icons e-filter" @onclick="LoadSelectedReport" style="height:40px; border-radius:8px;"></SfButton>
+                    <SfButton Content="Clear" CssClass="e-outline e-round-corner" IconCss="e-icons e-close" @onclick="ClearAll" style="height:40px; border-radius:8px;"></SfButton>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (!IsLoading && !string.IsNullOrEmpty(SelectedReportType) && GetCurrentListCount() > 0)
+    {
+        <div class="mb-3">
+            <SfButton Content="Export to PDF" CssClass="e-success e-round-corner" IconCss="e-icons e-export-pdf" @onclick="ExportToPdf" style="height:40px; border-radius:8px;"></SfButton>
+        </div>
+    }
+
+    @if (IsLoading)
+    {
+        <div class="text-center py-5">
+            <img src="/images/loading.gif" style="width:60px;">
+            <p class="text-muted mt-2">Loading data...</p>
+        </div>
+    }
+    else if (!string.IsNullOrEmpty(SelectedReportType))
+    {
+        <!-- Summary Cards -->
+        <div class="row mb-4 g-3">
+            <div class="col-md-3 col-6">
+                <div class="summary-card" style="border-left: 4px solid #e74c3c;">
+                    <div class="summary-value" style="color:#e74c3e;">@GetCurrentListCount()</div>
+                    <div class="summary-label">Total Students</div>
+                </div>
+            </div>
+            <div class="col-md-3 col-6">
+                <div class="summary-card" style="border-left: 4px solid #3498db;">
+                    <div class="summary-value" style="color:#3498db;">@GetDistinctProgrammeCount()</div>
+                    <div class="summary-label">Programmes Affected</div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="summary-card" style="border-left: 4px solid #2c3e50;">
+                    <div class="summary-value" style="color:#2c3e50; font-size:1.1em;">@GetReportDescription()</div>
+                    <div class="summary-label">Current Report</div>
+                </div>
+            </div>
+        </div>
+
+        <div style="max-width:1400px">
+            @* ===== 1) Academic Probation ===== *@
+            @if (SelectedReportType == "probation")
+            {
+                @if (ProbationList.Any())
+                {
+                    <div class="card shadow-sm border-0" style="border-radius:12px; overflow:hidden;">
+                        <SfGrid DataSource="@ProbationList" AllowPaging="true" AllowSorting="true" AllowFiltering="true"
+                                AllowExcelExport="true" @ref="GridProbation">
+                            <GridPageSettings PageSize="15"></GridPageSettings>
+                            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Excel"></GridFilterSettings>
+                            <GridColumns>
+                                <GridColumn HeaderText="#" Width="55" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" AllowFiltering="false" AllowSorting="false">
+                                    <Template>
+                                        @{ var i = ProbationList.IndexOf((AcademicStatusRow)context) + 1; <span class="row-number">@i</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn Field="StudentName" HeaderText="Student Name" Width="200"></GridColumn>
+                                <GridColumn Field="StudentNumber" HeaderText="Student No." Width="140"></GridColumn>
+                                <GridColumn Field="ProgrammeName" HeaderText="Programme" Width="220"></GridColumn>
+                                <GridColumn Field="SemesterName" HeaderText="Semester" Width="150"></GridColumn>
+                                <GridColumn Field="GPA" HeaderText="GPA" Width="90" Format="N2" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                    <Template>
+                                        @{ var item = (AcademicStatusRow)context;
+                                            <span class="@(item.GPA < 2.0 ? "text-danger fw-bold" : "")">@item.GPA.ToString("F2")</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn Field="CGPA" HeaderText="CGPA" Width="90" Format="N2" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                                <GridColumn Field="Status" HeaderText="Status" Width="110">
+                                    <Template>
+                                        @{ var item = (AcademicStatusRow)context;
+                                            var badgeCss = item.Status == "Fail" ? "bg-danger" : item.Status == "Warning" ? "bg-warning text-dark" : "bg-success";
+                                            <span class="badge @badgeCss">@item.Status</span> }
+                                    </Template>
+                                </GridColumn>
+                            </GridColumns>
+                        </SfGrid>
+                    </div>
+                }
+                else
+                {
+                    <div class="card shadow-sm border-0 text-center py-5" style="border-radius:12px;">
+                        <div style="font-size:3em; opacity:0.3;">&#10003;</div>
+                        <h5 class="text-muted mt-2">No students found</h5>
+                        <p class="text-muted">No students are currently on academic probation.</p>
+                    </div>
+                }
+            }
+
+            @* ===== 2) Barred Cases ===== *@
+            @if (SelectedReportType == "barred")
+            {
+                @if (BarredList.Any())
+                {
+                    <div class="card shadow-sm border-0" style="border-radius:12px; overflow:hidden;">
+                        <SfGrid DataSource="@BarredList" AllowPaging="true" AllowSorting="true" AllowFiltering="true"
+                                AllowExcelExport="true" @ref="GridBarred">
+                            <GridPageSettings PageSize="15"></GridPageSettings>
+                            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Excel"></GridFilterSettings>
+                            <GridColumns>
+                                <GridColumn HeaderText="#" Width="55" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" AllowFiltering="false" AllowSorting="false">
+                                    <Template>
+                                        @{ var i = BarredList.IndexOf((AcademicStatusRow)context) + 1; <span class="row-number">@i</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn Field="StudentName" HeaderText="Student Name" Width="200"></GridColumn>
+                                <GridColumn Field="StudentNumber" HeaderText="Student No." Width="140"></GridColumn>
+                                <GridColumn Field="ProgrammeName" HeaderText="Programme" Width="220"></GridColumn>
+                                <GridColumn Field="CourseName" HeaderText="Course" Width="250"></GridColumn>
+                                <GridColumn Field="Grade" HeaderText="Grade" Width="90" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                    <Template>
+                                        @{ var item = (AcademicStatusRow)context;
+                                            <span class="badge bg-danger">@item.Grade</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn Field="Details" HeaderText="Remarks" Width="200"></GridColumn>
+                            </GridColumns>
+                        </SfGrid>
+                    </div>
+                }
+                else
+                {
+                    <div class="card shadow-sm border-0 text-center py-5" style="border-radius:12px;">
+                        <div style="font-size:3em; opacity:0.3;">&#10003;</div>
+                        <h5 class="text-muted mt-2">No students found</h5>
+                        <p class="text-muted">No barred cases found.</p>
+                    </div>
+                }
+            }
+
+            @* ===== 3) Terminated (3 Attempts) ===== *@
+            @if (SelectedReportType == "terminated3attempts")
+            {
+                @if (Terminated3AttemptsList.Any())
+                {
+                    <div class="card shadow-sm border-0" style="border-radius:12px; overflow:hidden;">
+                        <SfGrid DataSource="@Terminated3AttemptsList" AllowPaging="true" AllowSorting="true" AllowFiltering="true"
+                                AllowExcelExport="true" @ref="GridTerminated3">
+                            <GridPageSettings PageSize="15"></GridPageSettings>
+                            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Excel"></GridFilterSettings>
+                            <GridColumns>
+                                <GridColumn HeaderText="#" Width="55" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" AllowFiltering="false" AllowSorting="false">
+                                    <Template>
+                                        @{ var i = Terminated3AttemptsList.IndexOf((AcademicStatusRow)context) + 1; <span class="row-number">@i</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn Field="StudentName" HeaderText="Student Name" Width="200"></GridColumn>
+                                <GridColumn Field="StudentNumber" HeaderText="Student No." Width="140"></GridColumn>
+                                <GridColumn Field="ProgrammeName" HeaderText="Programme" Width="220"></GridColumn>
+                                <GridColumn Field="CourseName" HeaderText="Course" Width="250"></GridColumn>
+                                <GridColumn Field="AttemptCount" HeaderText="Attempts" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                    <Template>
+                                        @{ var item = (AcademicStatusRow)context;
+                                            <span class="badge bg-danger">@item.AttemptCount attempts</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn Field="Details" HeaderText="Grade History" Width="350">
+                                    <Template>
+                                        @{
+                                            var item = (AcademicStatusRow)context;
+                                            if (!string.IsNullOrEmpty(item.Details))
+                                            {
+                                                var lines = item.Details.Split(" -> ");
+                                                var count = 0;
+                                                foreach (var line in lines)
+                                                {
+                                                    count++;
+                                                    <div>@($"{count}. {line}")</div>
+                                                }
+                                            }
+                                        }
+                                    </Template>
+                                </GridColumn>
+                            </GridColumns>
+                        </SfGrid>
+                    </div>
+                }
+                else
+                {
+                    <div class="card shadow-sm border-0 text-center py-5" style="border-radius:12px;">
+                        <div style="font-size:3em; opacity:0.3;">&#10003;</div>
+                        <h5 class="text-muted mt-2">No students found</h5>
+                        <p class="text-muted">No students have failed a course 3 or more times.</p>
+                    </div>
+                }
+            }
+
+            @* ===== 4) Terminated (3 Consecutive Low GPA) ===== *@
+            @if (SelectedReportType == "terminatedconsecutive")
+            {
+                @if (TerminatedConsecutiveList.Any())
+                {
+                    <div class="card shadow-sm border-0" style="border-radius:12px; overflow:hidden;">
+                        <SfGrid DataSource="@TerminatedConsecutiveList" AllowPaging="true" AllowSorting="true" AllowFiltering="true"
+                                AllowExcelExport="true" @ref="GridTerminatedConsecutive">
+                            <GridPageSettings PageSize="15"></GridPageSettings>
+                            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Excel"></GridFilterSettings>
+                            <GridColumns>
+                                <GridColumn HeaderText="#" Width="55" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" AllowFiltering="false" AllowSorting="false">
+                                    <Template>
+                                        @{ var i = TerminatedConsecutiveList.IndexOf((AcademicStatusRow)context) + 1; <span class="row-number">@i</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn Field="StudentName" HeaderText="Student Name" Width="200"></GridColumn>
+                                <GridColumn Field="StudentNumber" HeaderText="Student No." Width="140"></GridColumn>
+                                <GridColumn Field="ProgrammeName" HeaderText="Programme" Width="220"></GridColumn>
+                                <GridColumn Field="ConsecutiveCount" HeaderText="Consecutive Semesters" Width="160" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                    <Template>
+                                        @{ var item = (AcademicStatusRow)context;
+                                            var badgeClass = item.ConsecutiveCount >= 4 ? "bg-danger" : "bg-warning text-dark";
+                                            <span class="badge @badgeClass">@item.ConsecutiveCount semesters</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn Field="Details" HeaderText="GPA Progression" Width="350">
+                                    <Template>
+                                        @{
+                                            var item = (AcademicStatusRow)context;
+                                            if (!string.IsNullOrEmpty(item.Details))
+                                            {
+                                                var lines = item.Details.Split(", ");
+                                                var count = 0;
+                                                foreach (var line in lines)
+                                                {
+                                                    count++;
+                                                    <div>@($"{count}. {line}")</div>
+                                                }
+                                            }
+                                        }
+                                    </Template>
+                                </GridColumn>
+                            </GridColumns>
+                        </SfGrid>
+                    </div>
+                }
+                else
+                {
+                    <div class="card shadow-sm border-0 text-center py-5" style="border-radius:12px;">
+                        <div style="font-size:3em; opacity:0.3;">&#10003;</div>
+                        <h5 class="text-muted mt-2">No students found</h5>
+                        <p class="text-muted">No students have 3 or more consecutive semesters with GPA &le; 2.00.</p>
+                    </div>
+                }
+            }
+
+            @* ===== 5) Resit & Retake List ===== *@
+            @if (SelectedReportType == "resitretake")
+            {
+                @if (ResitRetakeList.Any())
+                {
+                    <div class="card shadow-sm border-0" style="border-radius:12px; overflow:hidden;">
+                        <SfGrid DataSource="@ResitRetakeList" AllowPaging="true" AllowSorting="true" AllowFiltering="true"
+                                AllowExcelExport="true" @ref="GridResitRetake">
+                            <GridPageSettings PageSize="15"></GridPageSettings>
+                            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Excel"></GridFilterSettings>
+                            <GridColumns>
+                                <GridColumn HeaderText="#" Width="55" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" AllowFiltering="false" AllowSorting="false">
+                                    <Template>
+                                        @{ var i = ResitRetakeList.IndexOf((FinalResultDTO)context) + 1; <span class="row-number">@i</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn Field="StudentNumber" HeaderText="Student No." Width="140" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                                <GridColumn Field="StudentName" HeaderText="Student Name" Width="200"></GridColumn>
+                                <GridColumn Field="CourseCode" HeaderText="Course Code" Width="120" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                                <GridColumn Field="CourseName" HeaderText="Course Name" Width="250"></GridColumn>
+                                <GridColumn Field="Grade" HeaderText="Grade" Width="90" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                    <Template>
+                                        @{ var item = (FinalResultDTO)context;
+                                            <span class="badge bg-secondary">@item.Grade</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn HeaderText="Status" Width="120" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                    <Template>
+                                        @{
+                                            var fr = (FinalResultDTO)context;
+                                            var status = fr.IsResit && fr.IsRetake ? "Resit & Retake"
+                                                       : fr.IsResit ? "Resit"
+                                                       : fr.IsRetake ? "Retake" : "";
+                                            var badgeCss = fr.IsResit && fr.IsRetake ? "bg-danger"
+                                                         : fr.IsResit ? "bg-warning text-dark"
+                                                         : fr.IsRetake ? "bg-info text-dark" : "bg-secondary";
+                                            <span class="badge @badgeCss">@status</span>
+                                        }
+                                    </Template>
+                                </GridColumn>
+                            </GridColumns>
+                        </SfGrid>
+                    </div>
+                }
+                else
+                {
+                    <div class="card shadow-sm border-0 text-center py-5" style="border-radius:12px;">
+                        <div style="font-size:3em; opacity:0.3;">&#10003;</div>
+                        <h5 class="text-muted mt-2">No students found</h5>
+                        <p class="text-muted">No resit or retake records found.</p>
+                    </div>
+                }
+            }
+
+            @* ===== 6) Dean & President List ===== *@
+            @if (SelectedReportType == "deanpresident")
+            {
+                @if (DeanPresidentList.Any())
+                {
+                    <div class="card shadow-sm border-0" style="border-radius:12px; overflow:hidden;">
+                        <SfGrid DataSource="@DeanPresidentList" AllowPaging="true" AllowSorting="true" AllowFiltering="true"
+                                AllowExcelExport="true" @ref="GridDeanPresident">
+                            <GridPageSettings PageSize="15"></GridPageSettings>
+                            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Excel"></GridFilterSettings>
+                            <GridColumns>
+                                <GridColumn HeaderText="#" Width="55" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" AllowFiltering="false" AllowSorting="false">
+                                    <Template>
+                                        @{ var i = DeanPresidentList.IndexOf((AcademicStatusRow)context) + 1; <span class="row-number">@i</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn Field="StudentName" HeaderText="Student Name" Width="200"></GridColumn>
+                                <GridColumn Field="StudentNumber" HeaderText="Student No." Width="140"></GridColumn>
+                                <GridColumn Field="ProgrammeName" HeaderText="Programme" Width="220"></GridColumn>
+                                <GridColumn Field="SemesterName" HeaderText="Semester" Width="150"></GridColumn>
+                                <GridColumn Field="GPA" HeaderText="GPA" Width="90" Format="N2" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                    <Template>
+                                        @{ var item = (AcademicStatusRow)context;
+                                            <span class="@(item.GPA < 2.0 ? "text-danger fw-bold" : "")">@item.GPA.ToString("F2")</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn Field="CGPA" HeaderText="CGPA" Width="90" Format="N2" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                                <GridColumn Field="CreditHoursTaken" HeaderText="Credit Hours" Width="120" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                                <GridColumn Field="Status" HeaderText="List Type" Width="120">
+                                    <Template>
+                                        @{ var item = (AcademicStatusRow)context;
+                                            var badgeCss = item.Status == "President List" ? "bg-success" : "bg-warning text-dark";
+                                            <span class="badge @badgeCss">@item.Status</span> }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn HeaderText="Certificate" Width="150" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" AllowFiltering="false" AllowSorting="false">
+                                    <Template>
+                                        @{ var item = (AcademicStatusRow)context; }
+                                        <button class="btn btn-sm btn-outline-primary" disabled="@(_generatingCertStudentId != null)" @onclick="() => GenerateCertificate(item)">
+                                            @if (_generatingCertStudentId == item.StudentId)
+                                            { <span class="spinner-border spinner-border-sm me-1"></span> }
+                                            Generate Certificate
+                                        </button>
+                                    </Template>
+                                </GridColumn>
+                            </GridColumns>
+                        </SfGrid>
+                    </div>
+                }
+                else
+                {
+                    <div class="card shadow-sm border-0 text-center py-5" style="border-radius:12px;">
+                        <div style="font-size:3em; opacity:0.3;">&#10003;</div>
+                        <h5 class="text-muted mt-2">No students found</h5>
+                        <p class="text-muted">No students qualify for Dean's or President's list.</p>
+                    </div>
+                }
+            }
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-sm border-0 text-center py-5" style="border-radius:12px;">
+            <div style="font-size:3em; opacity:0.3;">&#128203;</div>
+            <h5 class="text-muted mt-2">Select a Report Type</h5>
+            <p class="text-muted">Choose a report type from the dropdown above and click "Load Report" to view the data.</p>
+        </div>
+    }
+</div>
+
+<style>
+    .academic-status-page { padding: 10px; }
+    .summary-card { background: #fff; border-radius: 10px; padding: 16px 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    .summary-value { font-size: 1.8em; font-weight: 800; line-height: 1.2; }
+    .summary-label { font-size: 0.82em; color: #7f8c8d; font-weight: 500; margin-top: 2px; }
+    .row-number { display: inline-block; width: 26px; height: 26px; line-height: 26px; text-align: center; border-radius: 50%; background: #f0f4f8; color: #7f8c8d; font-size: 0.8em; font-weight: 600; }
+</style>
+
+@code {
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private bool IsLoading { get; set; } = false;
+    private string SelectedReportType { get; set; }
+    private int? filterProgrammeId = null;
+    private int? filterSemesterId = null;
+
+    // Resit/Retake type filter
+    private string selectedResitRetakeType = "Both";
+    private List<ReportTypeOption> resitRetakeTypeOptions = new()
+    {
+        new ReportTypeOption { Value = "Both", Label = "Both" },
+        new ReportTypeOption { Value = "Resit", Label = "Resit" },
+        new ReportTypeOption { Value = "Retake", Label = "Retake" },
+    };
+
+    // Dean/President type filter
+    private string selectedDeanPresidentType = "Both";
+    private List<ReportTypeOption> deanPresidentTypeOptions = new()
+    {
+        new ReportTypeOption { Value = "Both", Label = "Both" },
+        new ReportTypeOption { Value = "Dean", Label = "Dean List" },
+        new ReportTypeOption { Value = "President", Label = "President List" },
+    };
+
+    // Role-based state
+    private bool _isHop = false;
+    private bool _showProgrammeFilter = false;
+    private HashSet<int> _hopProgrammeIds = new();
+    private string _hopProgrammeNames = string.Empty;
+    private IEnumerable<ProgrammeLookup> programmeLookupData = new List<ProgrammeLookup>();
+    private IEnumerable<SemesterLookup> semesterLookupData = new List<SemesterLookup>();
+
+    // Data lists
+    private List<AcademicStatusRow> ProbationList = new();
+    private List<AcademicStatusRow> BarredList = new();
+    private List<AcademicStatusRow> Terminated3AttemptsList = new();
+    private List<AcademicStatusRow> TerminatedConsecutiveList = new();
+    private List<FinalResultDTO> ResitRetakeList = new();
+    private List<AcademicStatusRow> DeanPresidentList = new();
+
+    // Grids
+    private SfGrid<AcademicStatusRow> GridProbation;
+    private SfGrid<AcademicStatusRow> GridBarred;
+    private SfGrid<AcademicStatusRow> GridTerminated3;
+    private SfGrid<AcademicStatusRow> GridTerminatedConsecutive;
+    private SfGrid<FinalResultDTO> GridResitRetake;
+    private SfGrid<AcademicStatusRow> GridDeanPresident;
+
+    private List<ReportTypeOption> ReportTypes = new()
+    {
+        new ReportTypeOption { Value = "probation", Label = "1) Academic Probation (GPA < 2.0)" },
+        new ReportTypeOption { Value = "barred", Label = "2) Barred Cases" },
+        new ReportTypeOption { Value = "terminated3attempts", Label = "3) Terminated (3 Attempts on Same Course)" },
+        new ReportTypeOption { Value = "terminatedconsecutive", Label = "4) Terminated (3 Consecutive Semesters GPA < 2.0)" },
+        new ReportTypeOption { Value = "resitretake", Label = "5) Resit & Retake List" },
+        new ReportTypeOption { Value = "deanpresident", Label = "6) Dean & President List" },
+    };
+
+    // Cache for semester -> (studentId -> enrollmentId) mapping
+    private Dictionary<int, Dictionary<int, int>> _semesterEnrollmentCache = new();
+
+    // Dean/President List certificate generation state - keyed by StudentId so only the clicked row's button shows a spinner
+    private int? _generatingCertStudentId = null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationState;
+        var identityUser = await UserManager.GetUserAsync(authState.User);
+
+        var isSystemAdmin = authState.User.IsInRole("SystemAdmin");
+        var isRegistry = authState.User.IsInRole("Registry");
+        var isExam = authState.User.IsInRole("Exam");
+        _isHop = authState.User.IsInRole("HOP") && !isSystemAdmin && !isRegistry;
+
+        // Load semester lookup for all roles
+        semesterLookupData = await _semesterRepository.GetLookup();
+
+        if (isSystemAdmin || isRegistry || isExam)
+        {
+            _showProgrammeFilter = true;
+            programmeLookupData = await _programmeRepository.GetLookup_IsActive();
+        }
+        else if (_isHop && identityUser != null)
+        {
+            var currentUserId = new Guid(identityUser.Id);
+            var hopProgrammes = (await _programmeRepository.GetAllActiveHop(currentUserId)).ToList();
+            _hopProgrammeIds = hopProgrammes.Select(p => p.Id).ToHashSet();
+            _hopProgrammeNames = string.Join(", ", hopProgrammes.Select(p => p.Name));
+            _showProgrammeFilter = false;
+        }
+    }
+
+    private async Task OnReportTypeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, ReportTypeOption> args)
+    {
+        // Don't auto-load, user clicks "Load Report"
+    }
+
+    private async Task ClearAll()
+    {
+        SelectedReportType = null;
+        filterProgrammeId = null;
+        filterSemesterId = null;
+        selectedResitRetakeType = "Both";
+        selectedDeanPresidentType = "Both";
+        ProbationList.Clear();
+        BarredList.Clear();
+        Terminated3AttemptsList.Clear();
+        TerminatedConsecutiveList.Clear();
+        ResitRetakeList.Clear();
+        DeanPresidentList.Clear();
+        _semesterEnrollmentCache.Clear();
+        StateHasChanged();
+    }
+
+    private async Task LoadSelectedReport()
+    {
+        if (string.IsNullOrEmpty(SelectedReportType)) return;
+
+        IsLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            switch (SelectedReportType)
+            {
+                case "probation": await LoadProbationData(); break;
+                case "barred": await LoadBarredData(); break;
+                case "terminated3attempts": await LoadTerminated3AttemptsData(); break;
+                case "terminatedconsecutive": await LoadTerminatedConsecutiveData(); break;
+                case "resitretake": await LoadResitRetakeData(); break;
+                case "deanpresident": await LoadDeanPresidentData(); break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading report: {ex.Message}");
+        }
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private bool MatchesProgrammeFilter(int? programmeId)
+    {
+        if (_isHop && programmeId.HasValue && !_hopProgrammeIds.Contains(programmeId.Value)) return false;
+        if (_showProgrammeFilter && filterProgrammeId.HasValue && programmeId != filterProgrammeId) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Gets the enrollment that was active for a student during a specific semester
+    /// by looking up EnrollmentClasses registered in that semester.
+    /// Falls back to GetLatestEnrollmentByStudentID if no match found.
+    /// </summary>
+    private async Task<EnrollmentDTO> GetEnrollmentForStudentInSemester(int studentId, int semesterId)
+    {
+        try
+        {
+            if (!_semesterEnrollmentCache.ContainsKey(semesterId))
+            {
+                var enrolledInSemester = await _enrollmentClassRepository.GetStudentEnrolledSemester(semesterId);
+                _semesterEnrollmentCache[semesterId] = enrolledInSemester
+                    .Where(e => e.EnrollmentId > 0)
+                    .GroupBy(e => e.StudentId)
+                    .ToDictionary(g => g.Key, g => g.First().EnrollmentId);
+            }
+
+            if (_semesterEnrollmentCache[semesterId].TryGetValue(studentId, out var enrollmentId))
+            {
+                var enrollment = await _enrollmentRepository.Get(enrollmentId);
+                if (enrollment != null && enrollment.Id > 0)
+                    return enrollment;
+            }
+        }
+        catch { }
+
+        // Fallback to latest enrollment if no semester-specific enrollment found
+        return await _enrollmentRepository.GetLatestEnrollmentByStudentID(studentId);
+    }
+
+    // ===== 1) Academic Probation: students with GPA < 2.0 in latest semester =====
+    private async Task LoadProbationData()
+    {
+        ProbationList = new List<AcademicStatusRow>();
+
+        List<ResultSlipDataDTO> lowGpaStudents;
+
+        if (filterSemesterId.HasValue)
+        {
+            // User selected a specific semester - show ALL students enrolled in that semester with low GPA
+            // (no ProbationLetterSentDate filter, so we see all students including those already notified)
+            lowGpaStudents = (await _resultSlipDataRepository.GetAllBySemester(filterSemesterId.Value))
+                .Where(r => r.GPA <= 2.00 && r.GPA > 0)
+                .ToList();
+        }
+        else
+        {
+            // Default: current + previous semester (only those not yet sent probation letter)
+            var currentSem = await _semesterRepository.GetCurrentSem();
+            if (currentSem == null) return;
+
+            lowGpaStudents = (await _resultSlipDataRepository.GetStudentsWithLowGPAForProbation(currentSem.Id)).ToList();
+
+            var allSemesters = (await _semesterRepository.GetAll()).OrderByDescending(s => s.Id).ToList();
+            var previousSem = allSemesters.FirstOrDefault(s => s.Id < currentSem.Id);
+            if (previousSem != null)
+            {
+                var prevLowGpa = (await _resultSlipDataRepository.GetStudentsWithLowGPAForProbation(previousSem.Id)).ToList();
+                lowGpaStudents.AddRange(prevLowGpa);
+            }
+        }
+
+        // Deduplicate by StudentId (keep latest semester)
+        var uniqueStudents = lowGpaStudents
+            .GroupBy(s => s.StudentId)
+            .Select(g => g.OrderByDescending(x => x.SemesterId).First())
+            .ToList();
+
+        foreach (var slip in uniqueStudents)
+        {
+            try
+            {
+                // Skip students who are only enrolled in Industrial Training for this semester
+                // (Industrial Training-only semesters have a fixed GPA of 2.00 and should not be flagged as probation)
+                var enrollmentClassData = await _enrollmentClassRepository.GetStudentResultBySemv2(slip.StudentId, slip.SemesterId);
+                if (enrollmentClassData != null && enrollmentClassData.Any())
+                {
+                    var hasIndustrial = enrollmentClassData.Any(e => e.CourseName == "Industrial Training");
+                    var hasOtherCourses = enrollmentClassData.Any(e => e.CourseName != "Industrial Training");
+                    if (hasIndustrial && !hasOtherCourses)
+                        continue; // Industrial Training only - skip this student
+                }
+
+                // Use enrollment that was active during this semester (not the latest overall)
+                var enrollment = await GetEnrollmentForStudentInSemester(slip.StudentId, slip.SemesterId);
+                if (enrollment == null || enrollment.Id == 0) continue;
+                if (!MatchesProgrammeFilter(enrollment.ProgrammeId)) continue;
+
+                var student = await _studentRepository.Get(slip.StudentId);
+                var programmeName = "";
+                if (enrollment.ProgrammeId.HasValue)
+                {
+                    var prog = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+                    programmeName = prog?.Name ?? "";
+                }
+
+                var sem = await _semesterRepository.Get(slip.SemesterId);
+                string status = slip.GPA > 2.00 ? "Pass" : (slip.GPA <= 1.49 ? "Fail" : "Warning");
+
+                ProbationList.Add(new AcademicStatusRow
+                {
+                    StudentId = slip.StudentId,
+                    StudentName = student?.FormalName ?? "Unknown",
+                    StudentNumber = enrollment.StudentNumber ?? "",
+                    ProgrammeName = programmeName,
+                    SemesterName = sem?.Name ?? "",
+                    GPA = slip.GPA,
+                    CGPA = slip.CGPA ?? 0,
+                    Status = status
+                });
+            }
+            catch { continue; }
+        }
+
+        ProbationList = ProbationList.OrderBy(s => s.GPA).ThenBy(s => s.StudentName).ToList();
+    }
+
+    // ===== 2) Barred Cases: students with grade "F" due to attendance barred (grade = "BA" or similar) =====
+    private async Task LoadBarredData()
+    {
+        BarredList = new List<AcademicStatusRow>();
+
+        List<FinalResultDTO> barredResults;
+
+        if (filterSemesterId.HasValue)
+        {
+            // User selected a specific semester - search in that semester's results
+            var semResults = (await _finalResultRepository.GetAllResultFinalBySemester(filterSemesterId.Value)).ToList();
+            barredResults = semResults.Where(r =>
+                !string.IsNullOrEmpty(r.Grade) &&
+                (r.Grade.Equals("BR", StringComparison.OrdinalIgnoreCase) ||
+                 r.Grade.Equals("Barred", StringComparison.OrdinalIgnoreCase) ||
+                 r.Grade.Contains("barred", StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
+        else
+        {
+            // Default: search in resit/retake results, then fall back to current semester
+            var allResults = (await _finalResultRepository.GetResitAndRetakeResults()).ToList();
+            barredResults = allResults.Where(r =>
+                !string.IsNullOrEmpty(r.Grade) &&
+                (r.Grade.Equals("BR", StringComparison.OrdinalIgnoreCase) ||
+                 r.Grade.Equals("Barred", StringComparison.OrdinalIgnoreCase) ||
+                 r.Grade.Contains("barred", StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+
+            if (!barredResults.Any())
+            {
+                var currentSem = await _semesterRepository.GetCurrentSem();
+                if (currentSem != null)
+                {
+                    var semResults = (await _finalResultRepository.GetAllResultFinalBySemester(currentSem.Id)).ToList();
+                    barredResults = semResults.Where(r =>
+                        !string.IsNullOrEmpty(r.Grade) &&
+                        (r.Grade.Equals("BA", StringComparison.OrdinalIgnoreCase) ||
+                         r.Grade.Equals("Barred", StringComparison.OrdinalIgnoreCase) ||
+                         r.Grade.Contains("barred", StringComparison.OrdinalIgnoreCase)))
+                        .ToList();
+                }
+            }
+        }
+
+        // Build ClassId -> SemesterId lookup for resolving the correct enrollment
+        var allClassesForBarred = (await _classRepository.GetAllClass()).ToList();
+        var classToSemIdBarred = new Dictionary<int, int>();
+        foreach (var cls in allClassesForBarred)
+            classToSemIdBarred[cls.Id] = cls.SemesterId;
+
+        var processedStudentCourses = new HashSet<string>();
+
+        foreach (var result in barredResults)
+        {
+            var key = $"{result.StudentId}_{result.CourseId}";
+            if (processedStudentCourses.Contains(key)) continue;
+            processedStudentCourses.Add(key);
+
+            try
+            {
+                // Determine the semester of this barred result's class
+                int barredSemId = classToSemIdBarred.TryGetValue(result.ClassId, out var sid) ? sid : 0;
+
+                // Use enrollment that was active during the barred class's semester
+                var enrollment = barredSemId > 0
+                    ? await GetEnrollmentForStudentInSemester(result.StudentId, barredSemId)
+                    : await _enrollmentRepository.GetLatestEnrollmentByStudentID(result.StudentId);
+                if (enrollment == null || enrollment.Id == 0) continue;
+                if (!MatchesProgrammeFilter(enrollment.ProgrammeId)) continue;
+
+                var student = await _studentRepository.Get(result.StudentId);
+                var programmeName = "";
+                if (enrollment.ProgrammeId.HasValue)
+                {
+                    var prog = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+                    programmeName = prog?.Name ?? "";
+                }
+
+                BarredList.Add(new AcademicStatusRow
+                {
+                    StudentId = result.StudentId,
+                    StudentName = student?.FormalName ?? result.StudentName ?? "Unknown",
+                    StudentNumber = enrollment.StudentNumber ?? result.StudentNumber ?? "",
+                    ProgrammeName = programmeName,
+                    CourseName = $"{result.CourseCode} - {result.CourseName}",
+                    Grade = result.Grade,
+                    Details = "Barred from attendance"
+                });
+            }
+            catch { continue; }
+        }
+
+        BarredList = BarredList.OrderBy(s => s.StudentName).ToList();
+    }
+
+    // ===== 3) Terminated (3 Attempts): students who attempted the same course 3+ times and still failed =====
+    private async Task LoadTerminated3AttemptsData()
+    {
+        Terminated3AttemptsList = new List<AcademicStatusRow>();
+
+        // Always load all resit/retake results to get full attempt history
+        var allResults = (await _finalResultRepository.GetResitAndRetakeResults()).ToList();
+
+        // Build ClassId -> SemesterId and ClassId -> SemesterName lookups
+        var allClasses = (await _classRepository.GetAllClass()).ToList();
+        var allSemesters = (await _semesterRepository.GetAll()).ToDictionary(s => s.Id, s => s.Name ?? $"Sem {s.Id}");
+        var classToSemesterId = new Dictionary<int, int>();
+        var classToSemesterName = new Dictionary<int, string>();
+        foreach (var cls in allClasses)
+        {
+            classToSemesterId[cls.Id] = cls.SemesterId;
+            if (allSemesters.TryGetValue(cls.SemesterId, out var semName))
+                classToSemesterName[cls.Id] = semName;
+        }
+
+        // Group by StudentId + CourseId to count attempts
+        var studentCourseGroups = allResults
+            .GroupBy(r => new { r.StudentId, r.CourseId })
+            .Where(g => g.Count() >= 3) // 3 or more attempts
+            .ToList();
+
+        // If semester filter is selected, only include groups that have at least one attempt in the selected semester
+        if (filterSemesterId.HasValue)
+        {
+            studentCourseGroups = studentCourseGroups
+                .Where(g => g.Any(r => classToSemesterId.TryGetValue(r.ClassId, out var semId) && semId == filterSemesterId.Value))
+                .ToList();
+        }
+
+        foreach (var group in studentCourseGroups)
+        {
+            // Check if the student still hasn't passed (best grade point < pass threshold)
+            var bestAttempt = group.OrderByDescending(x => x.GradePoint).First();
+            if (bestAttempt.GradePoint >= 2.0) continue; // Student eventually passed, skip
+
+            try
+            {
+                // Determine the semester of the latest attempt to find the correct enrollment
+                var latestAttempt = group.OrderByDescending(x => x.ClassId).First();
+                int latestSemId = classToSemesterId.TryGetValue(latestAttempt.ClassId, out var lsid) ? lsid : 0;
+
+                var enrollment = latestSemId > 0
+                    ? await GetEnrollmentForStudentInSemester(group.Key.StudentId, latestSemId)
+                    : await _enrollmentRepository.GetLatestEnrollmentByStudentID(group.Key.StudentId);
+                if (enrollment == null || enrollment.Id == 0) continue;
+                if (!MatchesProgrammeFilter(enrollment.ProgrammeId)) continue;
+
+                var student = await _studentRepository.Get(group.Key.StudentId);
+                var programmeName = "";
+                if (enrollment.ProgrammeId.HasValue)
+                {
+                    var prog = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+                    programmeName = prog?.Name ?? "";
+                }
+
+                var firstResult = group.First();
+                var gradeHistory = string.Join(" -> ", group.OrderBy(x => x.ClassId).Select(x =>
+                {
+                    var semName = classToSemesterName.TryGetValue(x.ClassId, out var sn) ? sn : "N/A";
+                    return $"{x.Grade ?? "N/A"} ({semName})";
+                }));
+
+                Terminated3AttemptsList.Add(new AcademicStatusRow
+                {
+                    StudentId = group.Key.StudentId,
+                    StudentName = student?.FormalName ?? firstResult.StudentName ?? "Unknown",
+                    StudentNumber = enrollment.StudentNumber ?? firstResult.StudentNumber ?? "",
+                    ProgrammeName = programmeName,
+                    CourseName = $"{firstResult.CourseCode} - {firstResult.CourseName}",
+                    AttemptCount = group.Count(),
+                    Details = gradeHistory
+                });
+            }
+            catch { continue; }
+        }
+
+        Terminated3AttemptsList = Terminated3AttemptsList.OrderByDescending(s => s.AttemptCount).ThenBy(s => s.StudentName).ToList();
+    }
+
+    // ===== 4) Terminated (3 Consecutive Semesters with GPA < 2.0) =====
+    private async Task LoadTerminatedConsecutiveData()
+    {
+        TerminatedConsecutiveList = new List<AcademicStatusRow>();
+
+        // Use selected semester or fall back to current semester
+        int referenceSemId;
+        if (filterSemesterId.HasValue)
+        {
+            referenceSemId = filterSemesterId.Value;
+        }
+        else
+        {
+            var currentSem = await _semesterRepository.GetCurrentSem();
+            referenceSemId = currentSem?.Id ?? 0;
+        }
+
+        var allResultSlips = (await _resultSlipDataRepository.GetAll()).ToList();
+        var studentGroups = allResultSlips.Where(r => r.GPA > 0).GroupBy(r => r.StudentId);
+
+        // If semester filter is selected, only consider students who have a result in that semester
+        if (filterSemesterId.HasValue)
+        {
+            studentGroups = studentGroups.Where(g => g.Any(r => r.SemesterId == filterSemesterId.Value));
+        }
+
+        foreach (var group in studentGroups)
+        {
+            int studentId = group.Key;
+
+            EnrollmentDTO enrollment;
+            try
+            {
+                // Use enrollment that was active during the reference semester
+                enrollment = referenceSemId > 0
+                    ? await GetEnrollmentForStudentInSemester(studentId, referenceSemId)
+                    : await _enrollmentRepository.GetLatestEnrollmentByStudentID(studentId);
+                if (enrollment == null || enrollment.Id == 0) continue;
+            }
+            catch { continue; }
+
+            if (!MatchesProgrammeFilter(enrollment.ProgrammeId)) continue;
+
+            IEnumerable<SemesterDTO> semesterSeq;
+            try
+            {
+                semesterSeq = await _semesterRepository.GetSemesterWithSeqLatest(studentId, enrollment.Id);
+                if (semesterSeq == null || !semesterSeq.Any()) continue;
+            }
+            catch { continue; }
+
+            var orderedSemesters = semesterSeq.OrderBy(s => s.SequenceNumber).ToList();
+            var resultSlipDict = group.ToDictionary(r => r.SemesterId, r => r);
+
+            var referenceSemInSeq = orderedSemesters.FirstOrDefault(s => s.Id == referenceSemId);
+            int referenceSeqNum = referenceSemInSeq?.SequenceNumber ?? 0;
+
+            int consecutiveCount = 0;
+            var consecutiveSemesters = new List<string>();
+            int lastStreakSeqNum = 0;
+
+            foreach (var sem in orderedSemesters)
+            {
+                if (resultSlipDict.TryGetValue(sem.Id, out var slip) && slip.GPA <= 2.00 && slip.GPA > 0)
+                {
+                    // Check if this semester is Industrial Training only - if so, don't count
+                    bool isIndustrialOnly = false;
+                    try
+                    {
+                        var enrollmentClassData = await _enrollmentClassRepository.GetStudentResultBySemv2(studentId, sem.Id);
+                        if (enrollmentClassData != null && enrollmentClassData.Any())
+                        {
+                            var hasIndustrial = enrollmentClassData.Any(e => e.CourseName == "Industrial Training");
+                            var hasOtherCourses = enrollmentClassData.Any(e => e.CourseName != "Industrial Training");
+                            isIndustrialOnly = hasIndustrial && !hasOtherCourses;
+                        }
+                    }
+                    catch { /* If check fails, treat as normal semester */ }
+
+                    if (isIndustrialOnly)
+                    {
+                        // Industrial Training-only semester: don't count towards consecutive low GPA,
+                        // but don't break the streak either (skip it)
+                        continue;
+                    }
+
+                    consecutiveCount++;
+                    consecutiveSemesters.Add($"{sem.Name ?? $"Sem {sem.SequenceNumber}"} ({slip.GPA:F2})");
+                    lastStreakSeqNum = sem.SequenceNumber;
+                }
+                else
+                {
+                    consecutiveCount = 0;
+                    consecutiveSemesters.Clear();
+                    lastStreakSeqNum = 0;
+                }
+            }
+
+            if (consecutiveCount >= 3 && referenceSeqNum > 0 && lastStreakSeqNum >= referenceSeqNum - 1)
+            {
+                try
+                {
+                    var student = await _studentRepository.Get(studentId);
+                    var programmeName = "";
+                    if (enrollment.ProgrammeId.HasValue)
+                    {
+                        var prog = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+                        programmeName = prog?.Name ?? "";
+                    }
+
+                    TerminatedConsecutiveList.Add(new AcademicStatusRow
+                    {
+                        StudentId = studentId,
+                        StudentName = student?.FormalName ?? "Unknown",
+                        StudentNumber = enrollment.StudentNumber ?? "",
+                        ProgrammeName = programmeName,
+                        ConsecutiveCount = consecutiveCount,
+                        Details = string.Join(", ", consecutiveSemesters)
+                    });
+                }
+                catch { continue; }
+            }
+        }
+
+        TerminatedConsecutiveList = TerminatedConsecutiveList.OrderByDescending(s => s.ConsecutiveCount).ThenBy(s => s.StudentName).ToList();
+    }
+
+    // ===== 5) Resit & Retake List =====
+    private int _resitRetakeDistinctProgrammeCount = 0;
+
+    private async Task LoadResitRetakeData()
+    {
+        ResitRetakeList = new List<FinalResultDTO>();
+        _resitRetakeDistinctProgrammeCount = 0;
+
+        IEnumerable<FinalResultDTO> results;
+
+        if (filterSemesterId.HasValue && filterProgrammeId.HasValue)
+        {
+            results = await _finalResultRepository.GetResitAndRetakeResultsBySemesterAndProgramme(filterSemesterId.Value, filterProgrammeId.Value);
+        }
+        else if (filterSemesterId.HasValue)
+        {
+            results = await _finalResultRepository.GetResitAndRetakeResultsBySemester(filterSemesterId.Value);
+        }
+        else if (filterProgrammeId.HasValue)
+        {
+            results = await _finalResultRepository.GetResitAndRetakeResultsByProgramme(filterProgrammeId.Value);
+        }
+        else
+        {
+            results = await _finalResultRepository.GetResitAndRetakeResults();
+        }
+
+        // Apply HOP filter if applicable
+        if (_isHop && _hopProgrammeIds.Any())
+        {
+            results = results.Where(r => _hopProgrammeIds.Contains(r.ProgrammeId));
+        }
+
+        // Apply resit/retake type filter
+        results = selectedResitRetakeType switch
+        {
+            "Resit" => results.Where(x => x.IsResit),
+            "Retake" => results.Where(x => x.IsRetake),
+            _ => results
+        };
+
+        ResitRetakeList = results.ToList();
+
+        // Calculate distinct programme count by looking up enrollments for distinct students
+        var distinctStudentIds = ResitRetakeList.Select(r => r.StudentId).Distinct().ToList();
+        var programmeIds = new HashSet<int>();
+        foreach (var studentId in distinctStudentIds)
+        {
+            try
+            {
+                var enrollment = await _enrollmentRepository.GetLatestEnrollmentByStudentID(studentId);
+                if (enrollment?.ProgrammeId != null && enrollment.ProgrammeId.HasValue)
+                {
+                    programmeIds.Add(enrollment.ProgrammeId.Value);
+                }
+            }
+            catch { continue; }
+        }
+        _resitRetakeDistinctProgrammeCount = programmeIds.Count;
+    }
+
+    // ===== 6) Dean & President List =====
+    private async Task LoadDeanPresidentData()
+    {
+        DeanPresidentList = new List<AcademicStatusRow>();
+
+        // Determine GPA threshold based on type filter
+        double minGpa = selectedDeanPresidentType switch
+        {
+            "President" => 3.75,
+            _ => 3.5 // Both and Dean start from 3.5
+        };
+
+        // Determine which semester(s) to check
+        List<ResultSlipDataDTO> allSlips;
+
+        if (filterSemesterId.HasValue)
+        {
+            allSlips = (await _resultSlipDataRepository.GetAll())
+                .Where(r => r.SemesterId == filterSemesterId.Value && r.GPA >= minGpa)
+                .ToList();
+        }
+        else
+        {
+            // No semester selected: show all semesters
+            allSlips = (await _resultSlipDataRepository.GetAll())
+                .Where(r => r.GPA >= minGpa)
+                .ToList();
+        }
+
+        foreach (var slip in allSlips)
+        {
+            try
+            {
+                // Use enrollment that was active during this semester (not the latest overall)
+                var enrollment = await GetEnrollmentForStudentInSemester(slip.StudentId, slip.SemesterId);
+                if (enrollment == null || enrollment.Id == 0) continue;
+                if (!MatchesProgrammeFilter(enrollment.ProgrammeId)) continue;
+
+                // Get credit hours taken in this semester
+                var enrollmentClassData = await _enrollmentClassRepository.GetStudentResultBySemv2(slip.StudentId, slip.SemesterId);
+                int creditHoursTaken = enrollmentClassData?.Sum(x => x.CreditHour) ?? 0;
+
+                // Must have at least 12 credit hours
+                if (creditHoursTaken < 12) continue;
+
+                // Determine Dean or President list
+                string listType = slip.GPA >= 3.75 ? "President List" : "Dean List";
+
+                // Apply type filter for "Dean" only (exclude President List students)
+                if (selectedDeanPresidentType == "Dean" && listType != "Dean List") continue;
+
+                var student = await _studentRepository.Get(slip.StudentId);
+                var programmeName = "";
+                if (enrollment.ProgrammeId.HasValue)
+                {
+                    var prog = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+                    programmeName = prog?.Name ?? "";
+                }
+
+                var sem = await _semesterRepository.Get(slip.SemesterId);
+
+                DeanPresidentList.Add(new AcademicStatusRow
+                {
+                    StudentId = slip.StudentId,
+                    StudentName = student?.FormalName ?? "Unknown",
+                    StudentNumber = enrollment.StudentNumber ?? "",
+                    ProgrammeName = programmeName,
+                    SemesterName = sem?.Name ?? "",
+                    GPA = slip.GPA,
+                    CGPA = slip.CGPA ?? 0,
+                    CreditHoursTaken = creditHoursTaken,
+                    Status = listType,
+                    NRIC = student?.NRIC,
+                    Passport = student?.Passport
+                });
+            }
+            catch { continue; }
+        }
+
+        DeanPresidentList = DeanPresidentList.OrderByDescending(s => s.GPA).ThenBy(s => s.StudentName).ToList();
+    }
+
+    // ===== Dean & President List: per-student certificate generation =====
+    private async Task GenerateCertificate(AcademicStatusRow row)
+    {
+        if (row == null || _generatingCertStudentId != null) return;
+
+        try
+        {
+            _generatingCertStudentId = row.StudentId;
+            StateHasChanged();
+
+            var templateUrl = await _deanPresidentCertificatePdfService.ResolveTemplateUrlAsync();
+            if (string.IsNullOrWhiteSpace(templateUrl))
+            {
+                await JS.ToastrError("No Google Doc template configured for the Dean's/President's List certificate. Please set it in Admin > Document Templates (Template Key: DeanPresidentCertificate).");
+                return;
+            }
+
+            var placeholders = _deanPresidentCertificatePdfService.BuildPlaceholders(
+                row.StudentName,
+                row.StudentNumber,
+                row.NRIC,
+                row.Passport,
+                row.ProgrammeName,
+                row.SemesterName,
+                row.Status);
+
+            var pdfBytes = await _deanPresidentCertificatePdfService.BuildCertificatePdfAsync(templateUrl, placeholders);
+            var fileName = $"{row.StudentName}_{row.StudentNumber}_{row.Status}Certificate.pdf".Replace(' ', '_');
+            await JS.SaveAs(fileName, pdfBytes);
+            await JS.ToastrSuccess($"Certificate generated for {row.StudentName}.");
+        }
+        catch (Exception ex)
+        {
+            await JS.ToastrError($"Error generating certificate for {row?.StudentName}: {ex.Message}");
+        }
+        finally
+        {
+            _generatingCertStudentId = null;
+            StateHasChanged();
+        }
+    }
+
+    // ===== PDF Export =====
+    private async Task ExportToPdf()
+    {
+        if (string.IsNullOrEmpty(SelectedReportType) || GetCurrentListCount() == 0) return;
+
+        using PdfDocument pdfDocument = new PdfDocument();
+        pdfDocument.PageSettings.Orientation = PdfPageOrientation.Landscape;
+        pdfDocument.PageSettings.Margins.All = 20;
+        var page = pdfDocument.Pages.Add();
+
+        float pageWidth = page.GetClientSize().Width;
+        float leftPadding = 10f;
+
+        // Header
+        PdfStandardFont titleFont = new PdfStandardFont(PdfFontFamily.Helvetica, 14, PdfFontStyle.Bold);
+        PdfStandardFont subtitleFont = new PdfStandardFont(PdfFontFamily.Helvetica, 9, PdfFontStyle.Italic);
+        PdfStandardFont filterFont = new PdfStandardFont(PdfFontFamily.Helvetica, 9);
+        PdfStandardFont headerRowFont = new PdfStandardFont(PdfFontFamily.Helvetica, 8, PdfFontStyle.Bold);
+        PdfStandardFont rowFont = new PdfStandardFont(PdfFontFamily.Helvetica, 8);
+
+        // Build report title
+        string reportTitle = GetReportDescription();
+        page.Graphics.DrawString(reportTitle, titleFont, PdfBrushes.Black, new PointF(leftPadding, 10));
+
+        // Build filter subtitle
+        string exportInfo = $"Total: {GetCurrentListCount()} students | Programmes: {GetDistinctProgrammeCount()}";
+        page.Graphics.DrawString(exportInfo, subtitleFont, PdfBrushes.Gray, new PointF(leftPadding, 30));
+
+        // Build filter details line
+        var filterParts = new List<string>();
+
+        if (filterSemesterId.HasValue)
+        {
+            var semName = semesterLookupData?.FirstOrDefault(s => s.SemesterId == filterSemesterId.Value)?.Name;
+            if (!string.IsNullOrEmpty(semName)) filterParts.Add($"Semester: {semName}");
+        }
+        else
+        {
+            filterParts.Add("Semester: All");
+        }
+
+        if (_showProgrammeFilter)
+        {
+            if (filterProgrammeId.HasValue)
+            {
+                var progName = programmeLookupData?.FirstOrDefault(p => p.ProgrammeId == filterProgrammeId.Value)?.Name;
+                if (!string.IsNullOrEmpty(progName)) filterParts.Add($"Programme: {progName}");
+            }
+            else
+            {
+                filterParts.Add("Programme: All");
+            }
+        }
+
+        if (SelectedReportType == "resitretake" && selectedResitRetakeType != "Both")
+        {
+            filterParts.Add($"Type: {selectedResitRetakeType}");
+        }
+
+        if (SelectedReportType == "deanpresident" && selectedDeanPresidentType != "Both")
+        {
+            var typeName = selectedDeanPresidentType == "Dean" ? "Dean List" : "President List";
+            filterParts.Add($"Type: {typeName}");
+        }
+
+        float tableStartY = 45f;
+
+        if (filterParts.Any())
+        {
+            string filterLine = string.Join("  |  ", filterParts);
+            page.Graphics.DrawString(filterLine, filterFont, PdfBrushes.DarkGray, new PointF(leftPadding, 44));
+            tableStartY = 60f;
+        }
+
+        PdfGrid pdfGrid = new PdfGrid();
+
+        switch (SelectedReportType)
+        {
+            case "probation":
+                BuildProbationPdf(pdfGrid, headerRowFont, rowFont, pageWidth - leftPadding * 2);
+                break;
+            case "barred":
+                BuildBarredPdf(pdfGrid, headerRowFont, rowFont, pageWidth - leftPadding * 2);
+                break;
+            case "terminated3attempts":
+                BuildTerminated3Pdf(pdfGrid, headerRowFont, rowFont, pageWidth - leftPadding * 2);
+                break;
+            case "terminatedconsecutive":
+                BuildTerminatedConsecutivePdf(pdfGrid, headerRowFont, rowFont, pageWidth - leftPadding * 2);
+                break;
+            case "resitretake":
+                BuildResitRetakePdf(pdfGrid, headerRowFont, rowFont, pageWidth - leftPadding * 2);
+                break;
+            case "deanpresident":
+                BuildDeanPresidentPdf(pdfGrid, headerRowFont, rowFont, pageWidth - leftPadding * 2);
+                break;
+        }
+
+        PdfLayoutFormat layoutFormat = new PdfLayoutFormat { Layout = PdfLayoutType.Paginate };
+        pdfGrid.Draw(page, new PointF(leftPadding, tableStartY), layoutFormat);
+
+        using MemoryStream ms = new MemoryStream();
+        pdfDocument.Save(ms);
+
+        string fileName = $"AcademicStatusReport_{SelectedReportType}_{DateTime.UtcNow.AddHours(8):yyyyMMdd_HHmm}.pdf";
+        JS.SaveAs(fileName, ms.ToArray());
+    }
+
+    private void SetColumnWidths(PdfGrid grid, float availableWidth, float[] weights)
+    {
+        for (int c = 0; c < grid.Columns.Count; c++)
+            grid.Columns[c].Width = availableWidth * weights[c];
+    }
+
+    private void StyleHeaderRow(PdfGridRow header, PdfStandardFont font)
+    {
+        foreach (PdfGridCell cell in header.Cells)
+        {
+            cell.Style.Font = font;
+            cell.Style.BackgroundBrush = new PdfSolidBrush(new PdfColor(44, 62, 80));
+            cell.Style.TextBrush = PdfBrushes.White;
+            cell.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center, LineAlignment = PdfVerticalAlignment.Middle };
+        }
+    }
+
+    private void StyleDataRow(PdfGridRow row, PdfStandardFont font, params int[] centerCols)
+    {
+        for (int c = 0; c < row.Cells.Count; c++)
+        {
+            row.Cells[c].Style.Font = font;
+            row.Cells[c].StringFormat = new PdfStringFormat
+            {
+                Alignment = centerCols.Contains(c) ? PdfTextAlignment.Center : PdfTextAlignment.Left,
+                LineAlignment = PdfVerticalAlignment.Middle
+            };
+        }
+    }
+
+    private void BuildProbationPdf(PdfGrid grid, PdfStandardFont headerFont, PdfStandardFont rowFont, float width)
+    {
+        grid.Columns.Add(8);
+        float[] w = { 0.05f, 0.18f, 0.12f, 0.22f, 0.15f, 0.08f, 0.08f, 0.12f };
+        SetColumnWidths(grid, width, w);
+
+        var header = grid.Headers.Add(1)[0];
+        header.Cells[0].Value = "No."; header.Cells[1].Value = "Student Name"; header.Cells[2].Value = "Student No.";
+        header.Cells[3].Value = "Programme"; header.Cells[4].Value = "Semester"; header.Cells[5].Value = "GPA";
+        header.Cells[6].Value = "CGPA"; header.Cells[7].Value = "Status";
+        StyleHeaderRow(header, headerFont);
+
+        int i = 1;
+        foreach (var r in ProbationList)
+        {
+            var row = grid.Rows.Add();
+            row.Cells[0].Value = i.ToString(); row.Cells[1].Value = r.StudentName; row.Cells[2].Value = r.StudentNumber;
+            row.Cells[3].Value = r.ProgrammeName; row.Cells[4].Value = r.SemesterName; row.Cells[5].Value = r.GPA.ToString("F2");
+            row.Cells[6].Value = r.CGPA.ToString("F2"); row.Cells[7].Value = r.Status;
+            StyleDataRow(row, rowFont, 0, 5, 6, 7);
+            i++;
+        }
+    }
+
+    private void BuildBarredPdf(PdfGrid grid, PdfStandardFont headerFont, PdfStandardFont rowFont, float width)
+    {
+        grid.Columns.Add(7);
+        float[] w = { 0.05f, 0.18f, 0.12f, 0.20f, 0.22f, 0.08f, 0.15f };
+        SetColumnWidths(grid, width, w);
+
+        var header = grid.Headers.Add(1)[0];
+        header.Cells[0].Value = "No."; header.Cells[1].Value = "Student Name"; header.Cells[2].Value = "Student No.";
+        header.Cells[3].Value = "Programme"; header.Cells[4].Value = "Course"; header.Cells[5].Value = "Grade";
+        header.Cells[6].Value = "Remarks";
+        StyleHeaderRow(header, headerFont);
+
+        int i = 1;
+        foreach (var r in BarredList)
+        {
+            var row = grid.Rows.Add();
+            row.Cells[0].Value = i.ToString(); row.Cells[1].Value = r.StudentName; row.Cells[2].Value = r.StudentNumber;
+            row.Cells[3].Value = r.ProgrammeName; row.Cells[4].Value = r.CourseName; row.Cells[5].Value = r.Grade;
+            row.Cells[6].Value = r.Details;
+            StyleDataRow(row, rowFont, 0, 5);
+            i++;
+        }
+    }
+
+    private void BuildTerminated3Pdf(PdfGrid grid, PdfStandardFont headerFont, PdfStandardFont rowFont, float width)
+    {
+        grid.Columns.Add(7);
+        float[] w = { 0.05f, 0.16f, 0.11f, 0.18f, 0.18f, 0.08f, 0.24f };
+        SetColumnWidths(grid, width, w);
+
+        var header = grid.Headers.Add(1)[0];
+        header.Cells[0].Value = "No."; header.Cells[1].Value = "Student Name"; header.Cells[2].Value = "Student No.";
+        header.Cells[3].Value = "Programme"; header.Cells[4].Value = "Course"; header.Cells[5].Value = "Attempts";
+        header.Cells[6].Value = "Grade History";
+        StyleHeaderRow(header, headerFont);
+
+        int i = 1;
+        foreach (var r in Terminated3AttemptsList)
+        {
+            var row = grid.Rows.Add();
+            row.Cells[0].Value = i.ToString(); row.Cells[1].Value = r.StudentName; row.Cells[2].Value = r.StudentNumber;
+            row.Cells[3].Value = r.ProgrammeName; row.Cells[4].Value = r.CourseName; row.Cells[5].Value = r.AttemptCount.ToString();
+            row.Cells[6].Value = r.Details?.Replace(" -> ", "\n") ?? "";
+            StyleDataRow(row, rowFont, 0, 5);
+            i++;
+        }
+    }
+
+    private void BuildTerminatedConsecutivePdf(PdfGrid grid, PdfStandardFont headerFont, PdfStandardFont rowFont, float width)
+    {
+        grid.Columns.Add(6);
+        float[] w = { 0.05f, 0.20f, 0.13f, 0.22f, 0.12f, 0.28f };
+        SetColumnWidths(grid, width, w);
+
+        var header = grid.Headers.Add(1)[0];
+        header.Cells[0].Value = "No."; header.Cells[1].Value = "Student Name"; header.Cells[2].Value = "Student No.";
+        header.Cells[3].Value = "Programme"; header.Cells[4].Value = "Consecutive Sem."; header.Cells[5].Value = "GPA Progression";
+        StyleHeaderRow(header, headerFont);
+
+        int i = 1;
+        foreach (var r in TerminatedConsecutiveList)
+        {
+            var row = grid.Rows.Add();
+            row.Cells[0].Value = i.ToString(); row.Cells[1].Value = r.StudentName; row.Cells[2].Value = r.StudentNumber;
+            row.Cells[3].Value = r.ProgrammeName; row.Cells[4].Value = r.ConsecutiveCount.ToString();
+            row.Cells[5].Value = r.Details?.Replace(", ", "\n") ?? "";
+            StyleDataRow(row, rowFont, 0, 4);
+            i++;
+        }
+    }
+
+    private void BuildResitRetakePdf(PdfGrid grid, PdfStandardFont headerFont, PdfStandardFont rowFont, float width)
+    {
+        grid.Columns.Add(7);
+        float[] w = { 0.05f, 0.12f, 0.18f, 0.10f, 0.25f, 0.08f, 0.12f };
+        SetColumnWidths(grid, width, w);
+
+        var header = grid.Headers.Add(1)[0];
+        header.Cells[0].Value = "No."; header.Cells[1].Value = "Student No."; header.Cells[2].Value = "Student Name";
+        header.Cells[3].Value = "Course Code"; header.Cells[4].Value = "Course Name"; header.Cells[5].Value = "Grade";
+        header.Cells[6].Value = "Status";
+        StyleHeaderRow(header, headerFont);
+
+        int i = 1;
+        foreach (var r in ResitRetakeList)
+        {
+            var row = grid.Rows.Add();
+            row.Cells[0].Value = i.ToString(); row.Cells[1].Value = r.StudentNumber; row.Cells[2].Value = r.StudentName;
+            row.Cells[3].Value = r.CourseCode; row.Cells[4].Value = r.CourseName; row.Cells[5].Value = r.Grade;
+            var status = r.IsResit && r.IsRetake ? "Resit & Retake" : r.IsResit ? "Resit" : r.IsRetake ? "Retake" : "";
+            row.Cells[6].Value = status;
+            StyleDataRow(row, rowFont, 0, 1, 3, 5, 6);
+            i++;
+        }
+    }
+
+    private void BuildDeanPresidentPdf(PdfGrid grid, PdfStandardFont headerFont, PdfStandardFont rowFont, float width)
+    {
+        grid.Columns.Add(9);
+        float[] w = { 0.04f, 0.17f, 0.10f, 0.20f, 0.13f, 0.08f, 0.08f, 0.08f, 0.12f };
+        SetColumnWidths(grid, width, w);
+
+        var header = grid.Headers.Add(1)[0];
+        header.Cells[0].Value = "No."; header.Cells[1].Value = "Student Name"; header.Cells[2].Value = "Student No.";
+        header.Cells[3].Value = "Programme"; header.Cells[4].Value = "Semester"; header.Cells[5].Value = "GPA";
+        header.Cells[6].Value = "CGPA"; header.Cells[7].Value = "Credit Hrs"; header.Cells[8].Value = "List Type";
+        StyleHeaderRow(header, headerFont);
+
+        int i = 1;
+        foreach (var r in DeanPresidentList)
+        {
+            var row = grid.Rows.Add();
+            row.Cells[0].Value = i.ToString(); row.Cells[1].Value = r.StudentName; row.Cells[2].Value = r.StudentNumber;
+            row.Cells[3].Value = r.ProgrammeName; row.Cells[4].Value = r.SemesterName; row.Cells[5].Value = r.GPA.ToString("F2");
+            row.Cells[6].Value = r.CGPA.ToString("F2"); row.Cells[7].Value = r.CreditHoursTaken.ToString();
+            row.Cells[8].Value = r.Status;
+            StyleDataRow(row, rowFont, 0, 5, 6, 7, 8);
+            i++;
+        }
+    }
+
+    private int GetCurrentListCount() => SelectedReportType switch
+    {
+        "probation" => ProbationList.Count,
+        "barred" => BarredList.Count,
+        "terminated3attempts" => Terminated3AttemptsList.Count,
+        "terminatedconsecutive" => TerminatedConsecutiveList.Count,
+        "resitretake" => ResitRetakeList.Count,
+        "deanpresident" => DeanPresidentList.Count,
+        _ => 0
+    };
+
+    private int GetDistinctProgrammeCount() => SelectedReportType switch
+    {
+        "probation" => ProbationList.Select(s => s.ProgrammeName).Distinct().Count(),
+        "barred" => BarredList.Select(s => s.ProgrammeName).Distinct().Count(),
+        "terminated3attempts" => Terminated3AttemptsList.Select(s => s.ProgrammeName).Distinct().Count(),
+        "terminatedconsecutive" => TerminatedConsecutiveList.Select(s => s.ProgrammeName).Distinct().Count(),
+        "resitretake" => _resitRetakeDistinctProgrammeCount,
+        "deanpresident" => DeanPresidentList.Select(s => s.ProgrammeName).Distinct().Count(),
+        _ => 0
+    };
+
+    private string GetReportDescription() => SelectedReportType switch
+    {
+        "probation" => "Academic Probation - Students with GPA below 2.0",
+        "barred" => "Barred Cases - Students barred from course due to attendance",
+        "terminated3attempts" => "Terminated - Students who failed same course 3+ times",
+        "terminatedconsecutive" => "Terminated - 3+ consecutive semesters with GPA below 2.0",
+        "resitretake" => "Resit & Retake - Students with resit or retake courses",
+        "deanpresident" => "Dean & President List - GPA >= 3.5 with >= 12 credit hours",
+        _ => ""
+    };
+
+    public class AcademicStatusRow
+    {
+        public int StudentId { get; set; }
+        public string StudentName { get; set; }
+        public string StudentNumber { get; set; }
+        public string ProgrammeName { get; set; }
+        public string SemesterName { get; set; }
+        public double GPA { get; set; }
+        public double CGPA { get; set; }
+        public string Status { get; set; }
+        public string CourseName { get; set; }
+        public string Grade { get; set; }
+        public int AttemptCount { get; set; }
+        public int ConsecutiveCount { get; set; }
+        public string Details { get; set; }
+        public int CreditHoursTaken { get; set; }
+        public string? NRIC { get; set; }
+        public string? Passport { get; set; }
+    }
+
+    public class ReportTypeOption
+    {
+        public string Value { get; set; }
+        public string Label { get; set; }
+    }
+}

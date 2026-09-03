@@ -1,0 +1,653 @@
+@page "/myattendance"
+
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.ComponentModel.DataAnnotations
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IClassRepository _classRepository
+@inject ICourseRepository _courseRepository
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject IAttendanceScheduleRepository _attendanceScheduleRepository
+@inject ISemesterRepository _semesterRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IFileUploadRepository _fileUploadRepository
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@inject IJSRuntime _jsRuntime
+@inject CMSWeb_Server.Service.IService.IExtendedEmailSender _emailSender
+@inject CMS_Business.Repository.IRepository.IUserRepository _userRepository
+
+@attribute [Authorize(Roles = "Student")]
+
+<h3>My Absent List - @currentSemesterName</h3>
+
+<style>
+    .absent-card {
+        border: 1px solid #dee2e6;
+        border-radius: .5rem;
+        padding: .75rem;
+        margin-bottom: .75rem;
+        background: #fff;
+    }
+    .absent-card .absent-card-header {
+        display: flex;
+        align-items: flex-start;
+        gap: .5rem;
+        margin-bottom: .5rem;
+    }
+    .absent-card .absent-card-label {
+        font-size: .8rem;
+        color: #6c757d;
+        margin-bottom: .1rem;
+    }
+    .absent-card .absent-card-value {
+        font-size: .95rem;
+        font-weight: 500;
+    }
+    .absent-card .absent-card-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .5rem 1rem;
+        margin-bottom: .35rem;
+    }
+    .absent-card .absent-card-field {
+        min-width: 100px;
+    }
+    .absent-card .absent-card-actions {
+        margin-top: .5rem;
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+    }
+</style>
+
+<div style="max-width:1300px">
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else if (studentDto == null || studentDto.Id == 0)
+    {
+        <div class="alert alert-warning">Student profile not found.</div>
+    }
+    else if (!AbsentRows.Any())
+    {
+        <div class="alert alert-info">No absent records found for @currentSemesterName.</div>
+    }
+    else
+    {
+        @if (isExamPassed)
+        {
+            <div class="alert alert-secondary mb-3">
+                <i class="oi oi-lock-locked"></i> Absent form submission is closed. The exam period for <b>@currentSemesterName</b> has ended.
+            </div>
+        }
+
+        @if (SelectedCount > 0 && !ShowBulkForm && !isExamPassed)
+        {
+            <div class="mb-3">
+                <button class="btn btn-warning" @onclick="() => ShowBulkForm = true">
+                    <i class="oi oi-pencil"></i> Submit Absent Form for @SelectedCount Selected Session(s)
+                </button>
+            </div>
+        }
+
+        @if (ShowBulkForm && !isExamPassed)
+        {
+            <div class="card mb-3">
+                <div class="card-header bg-warning text-dark">
+                    <strong>Submit Absent Reason for @SelectedCount Session(s)</strong>
+                </div>
+                <div class="card-body">
+                    <div class="mb-2">
+                        <strong>Selected sessions:</strong>
+                        <ul class="mb-2" style="max-height:150px;overflow-y:auto;">
+                            @foreach (var row in AbsentRows.Where(r => r.IsSelected))
+                            {
+                                <li>@row.ClassName � @row.Date.ToString("dd/MM/yyyy") @(row.Start.HasValue ? row.Start.Value.ToString("hh:mm tt") : "") - @(row.End.HasValue ? row.End.Value.ToString("hh:mm tt") : "")</li>
+                            }
+                        </ul>
+                    </div>
+                    <EditForm Model="bulkFormModel" OnValidSubmit="HandleBulkSubmit">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary />
+                        <div class="mb-3">
+                            <label class="form-label">Reason (required)</label>
+                            <SfTextBox @bind-Value="bulkFormModel.Reason" Placeholder="Enter reason" FloatLabelType="Syncfusion.Blazor.Inputs.FloatLabelType.Auto"></SfTextBox>
+                            <ValidationMessage For="() => bulkFormModel.Reason" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Supporting Details</label>
+                            <InputTextArea @bind-Value="bulkFormModel.Details" class="form-control" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Upload Supporting Document (e.g. medical certificate)</label>
+                            <p class="text-muted small mb-1">Max file size: 5MB. Accepted formats: .pdf, .jpg, .jpeg, .png</p>
+                            @if (!bClearInputFile)
+                            {
+                                <InputFile OnChange="LoadBulkFile" accept=".pdf,.jpg,.jpeg,.png" />
+                            }
+                            @if (!string.IsNullOrEmpty(bulkUploadedFileName))
+                            {
+                                <div class="mt-1">
+                                    <span class="text-success"><i class="oi oi-check"></i> @bulkUploadedFileName</span>
+                                    <button type="button" class="btn btn-sm btn-outline-danger ms-2" @onclick="RemoveBulkFile">Remove</button>
+                                </div>
+                            }
+                        </div>
+
+                        <div class="mb-3">
+                            <SfButton CssClass="e-primary" IsPrimary="true" Type="Submit" Disabled="@Submitting">Submit for All Selected</SfButton>
+                            <SfButton CssClass="e-secondary ms-2" Type="Button" @onclick="() => ShowBulkForm = false">Cancel</SfButton>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        }
+
+        @* ===== Desktop table view (hidden on mobile) ===== *@
+        <div class="d-none d-md-block">
+            <table class="table table-bordered table-hover" style="min-width:900px;">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width:40px;text-align:center;">
+                            @if (!isExamPassed)
+                            {
+                                <input type="checkbox" checked="@IsAllSelected" @onchange="ToggleSelectAll" />
+                            }
+                        </th>
+                        <th style="width:40px">#</th>
+                        <th>Class</th>
+                        <th style="width:120px">Date</th>
+                        <th style="width:100px">Start</th>
+                        <th style="width:100px">End</th>
+                        <th style="width:130px">Type</th>
+                        <th style="width:160px">Status</th>
+                        <th style="width:160px;text-align:center;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var (row, i) in AbsentRows.Select((r, i) => (r, i)))
+                    {
+                        <tr>
+                            <td style="text-align:center;">
+                                @if (row.CanSubmit && !isExamPassed)
+                                {
+                                    <input type="checkbox" checked="@row.IsSelected" @onchange="(e) => ToggleRow(row, (bool)e.Value)" />
+                                }
+                            </td>
+                            <td>@(i + 1)</td>
+                            <td>@row.ClassName</td>
+                            <td>@row.Date.ToString("dd/MM/yyyy")</td>
+                            <td>@(row.Start.HasValue ? row.Start.Value.ToString("hh:mm tt") : "-")</td>
+                            <td>@(row.End.HasValue ? row.End.Value.ToString("hh:mm tt") : "-")</td>
+                            <td>@row.ClassType</td>
+                            <td><span class="text-danger">@row.Status</span></td>
+                            <td style="text-align:center;">
+                                @if (row.CanSubmit && !isExamPassed)
+                                {
+                                    <button class="btn btn-sm btn-outline-warning" @onclick="() => NavigateToAbsentForm(row.AttendanceId!.Value)">Submit Absent Form</button>
+                                }
+                                else if (row.CanSubmit && isExamPassed)
+                                {
+                                    <span class="text-muted">Closed</span>
+                                }
+                                else if (row.IsDeclined)
+                                {
+                                    <span class="text-danger">Declined</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">@row.Status</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @* ===== Mobile card view (hidden on desktop) ===== *@
+        <div class="d-block d-md-none">
+            @if (!isExamPassed)
+            {
+                <div class="mb-2">
+                    <label class="form-check-label">
+                        <input type="checkbox" class="form-check-input" checked="@IsAllSelected" @onchange="ToggleSelectAll" />
+                        Select All
+                    </label>
+                </div>
+            }
+
+            @foreach (var (row, i) in AbsentRows.Select((r, i) => (r, i)))
+            {
+                <div class="absent-card shadow-sm">
+                    <div class="absent-card-header">
+                        @if (row.CanSubmit && !isExamPassed)
+                        {
+                            <input type="checkbox" class="form-check-input mt-1" checked="@row.IsSelected" @onchange="(e) => ToggleRow(row, (bool)e.Value)" />
+                        }
+                        <div style="flex:1;">
+                            <div class="absent-card-value">@(i + 1). @row.ClassName</div>
+                        </div>
+                    </div>
+
+                    <div class="absent-card-row">
+                        <div class="absent-card-field">
+                            <div class="absent-card-label">Date</div>
+                            <div>@row.Date.ToString("dd/MM/yyyy")</div>
+                        </div>
+                        <div class="absent-card-field">
+                            <div class="absent-card-label">Start</div>
+                            <div>@(row.Start.HasValue ? row.Start.Value.ToString("hh:mm tt") : "-")</div>
+                        </div>
+                        <div class="absent-card-field">
+                            <div class="absent-card-label">End</div>
+                            <div>@(row.End.HasValue ? row.End.Value.ToString("hh:mm tt") : "-")</div>
+                        </div>
+                    </div>
+
+                    <div class="absent-card-row">
+                        <div class="absent-card-field">
+                            <div class="absent-card-label">Type</div>
+                            <div>@row.ClassType</div>
+                        </div>
+                        <div class="absent-card-field">
+                            <div class="absent-card-label">Status</div>
+                            <div><span class="text-danger">@row.Status</span></div>
+                        </div>
+                    </div>
+
+                    <div class="absent-card-actions">
+                        @if (row.CanSubmit && !isExamPassed)
+                        {
+                            <button class="btn btn-sm btn-outline-warning" @onclick="() => NavigateToAbsentForm(row.AttendanceId!.Value)">Submit Absent Form</button>
+                        }
+                        else if (row.CanSubmit && isExamPassed)
+                        {
+                            <span class="text-muted">Closed</span>
+                        }
+                        else if (row.IsDeclined)
+                        {
+                            <span class="text-danger">Declined</span>
+                        }
+                        else
+                        {
+                            <span class="text-muted">@row.Status</span>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        <br />
+    }
+</div>
+
+@code {
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+    private AuthenticationState? _authState;
+    private Guid currentUserGuid;
+
+    private StudentDTO? studentDto;
+    private string studentNumber = string.Empty;
+    private string currentSemesterName = "Current Semester";
+    private bool isExamPassed = false;
+    public bool IsLoading { get; set; }
+    public bool Submitting { get; set; }
+    public bool ShowBulkForm { get; set; }
+    private bool bClearInputFile = false;
+
+    public List<AbsentSessionRow> AbsentRows { get; set; } = new();
+
+    private BulkAbsentFormModel bulkFormModel = new();
+    private IBrowserFile? bulkSelectedFile;
+    private string bulkUploadedFileName = string.Empty;
+
+    private int SelectedCount => AbsentRows.Count(r => r.IsSelected);
+    private bool IsAllSelected => AbsentRows.Any(r => r.CanSubmit) && AbsentRows.Where(r => r.CanSubmit).All(r => r.IsSelected);
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        try
+        {
+            await InitializeStudentContext();
+            if (studentDto == null || studentDto.Id == 0) return;
+
+            var currentSemester = await _semesterRepository.GetCurrentSem();
+            if (currentSemester == null || currentSemester.Id == 0) return;
+            currentSemesterName = currentSemester.Name;
+
+            var today = DateTime.UtcNow.AddHours(8).Date;
+            isExamPassed = currentSemester.ExamEndDate.Date < today;
+
+            var enrolledClasses = await _enrollmentClassRepository.GetActiveEnrollmentByStudentId(studentDto.Id);
+            if (enrolledClasses == null) return;
+
+            foreach (var ec in enrolledClasses)
+            {
+                ClassDTO cls;
+                try { cls = await _classRepository.Get(ec.ClassId); } catch { continue; }
+                if (cls == null || cls.SemesterId != currentSemester.Id) continue;
+
+                IEnumerable<AttendanceStudentDTO>? studentAttendance = null;
+                try { studentAttendance = await _attendanceStudentRepository.GetAllByStudentClassId(studentDto.Id, ec.ClassId); } catch { }
+                if (studentAttendance == null) continue;
+
+                var className = cls.Name ?? ($"Class {ec.ClassId}");
+
+                var absentSessions = studentAttendance
+                    .Where(a => !string.IsNullOrWhiteSpace(a.Status) && a.Status.Contains("Absent", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(a => a.AttendanceDate)
+                    .ThenBy(a => a.TimeStart)
+                    .Select(se => new AbsentSessionRow
+                    {
+                        AttendanceId = se.Id,
+                        ClassId = ec.ClassId,
+                        ClassName = className,
+                        Date = se.AttendanceDate,
+                        Start = se.TimeStart,
+                        End = se.TimeEnd,
+                        Status = se.Status,
+                        ClassType = se.ClassType,
+                        LecturerId = cls.LecturerId,
+                        HasPreviousSubmission = !string.IsNullOrWhiteSpace(se.Comment)
+                    }).ToList();
+
+                AbsentRows.AddRange(absentSessions);
+            }
+
+            AbsentRows = AbsentRows.OrderBy(r => r.Date).ThenBy(r => r.ClassName).ToList();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task InitializeStudentContext()
+    {
+        _authState = await AuthenticationState;
+        var principal = _authState.User;
+        var currentUser = await UserManager.GetUserAsync(principal);
+        if (currentUser != null)
+        {
+            currentUserGuid = new Guid(currentUser.Id);
+        }
+        var email = currentUser?.Email;
+        if (string.IsNullOrWhiteSpace(email)) return;
+        try { studentDto = await _studentRepository.GetByStudentVitroxEmail(email); } catch { studentDto = null; }
+
+        // Resolve student number for file naming
+        if (studentDto != null && studentDto.Id != 0)
+        {
+            try
+            {
+                var enrollment = await _enrollmentRepository.GetByStudentIDActivePending(studentDto.Id);
+                if (enrollment != null && !string.IsNullOrWhiteSpace(enrollment.StudentNumber))
+                {
+                    studentNumber = enrollment.StudentNumber;
+                }
+            }
+            catch { }
+        }
+    }
+
+    private void ToggleRow(AbsentSessionRow row, bool selected)
+    {
+        row.IsSelected = selected;
+    }
+
+    private void ToggleSelectAll(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        var selectAll = (bool)(e.Value ?? false);
+        foreach (var row in AbsentRows.Where(r => r.CanSubmit))
+        {
+            row.IsSelected = selectAll;
+        }
+    }
+
+    private async Task LoadBulkFile(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file.Size > 5242880) // 5 MB
+        {
+            await _jsRuntime.ToastrError("File size exceeds 5 MB. Please upload a smaller file.");
+            return;
+        }
+
+        var fileInfo = new System.IO.FileInfo(file.Name);
+        var allowedExtensions = new[] { ".pdf", ".jpg", ".jpeg", ".png" };
+        if (!allowedExtensions.Contains(fileInfo.Extension.ToLower()))
+        {
+            await _jsRuntime.ToastrError("Only PDF, JPG, JPEG, and PNG files are allowed.");
+            return;
+        }
+
+        bulkSelectedFile = file;
+        bulkUploadedFileName = file.Name;
+    }
+
+    private void RemoveBulkFile()
+    {
+        bulkSelectedFile = null;
+        bulkUploadedFileName = string.Empty;
+        bClearInputFile = true;
+        StateHasChanged();
+        bClearInputFile = false;
+        StateHasChanged();
+    }
+
+    private async Task HandleBulkSubmit()
+    {
+        var selectedRows = AbsentRows.Where(r => r.IsSelected && r.CanSubmit).ToList();
+        if (!selectedRows.Any())
+        {
+            await _jsRuntime.ToastrError("No sessions selected.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(bulkFormModel.Reason))
+        {
+            await _jsRuntime.ToastrError("Reason is required.");
+            return;
+        }
+
+        Submitting = true;
+        try
+        {
+            var now = DateTime.UtcNow.AddHours(8);
+            var comment = bulkFormModel.Reason + (string.IsNullOrWhiteSpace(bulkFormModel.Details) ? "" : $" - {bulkFormModel.Details}");
+            int successCount = 0;
+
+            // Upload file if provided
+            string? docFileName = null;
+            if (bulkSelectedFile != null)
+            {
+                try
+                {
+                    // Build custom filename: StudentNumber_CourseCode_DateAbsent.ext
+                    var extension = System.IO.Path.GetExtension(bulkSelectedFile.Name).ToLower();
+                    var firstRow = selectedRows.OrderBy(r => r.Date).First();
+                    var stdNum = FileNameHelper.SanitizeForBlobName(!string.IsNullOrWhiteSpace(studentNumber) ? studentNumber : $"STD{studentDto?.Id}");
+
+                    // Resolve course code from the first selected session's class
+                    string crsCode = $"CLASS{firstRow.ClassId}";
+                    try
+                    {
+                        var cls = await _classRepository.Get(firstRow.ClassId);
+                        if (cls != null)
+                        {
+                            var course = await _courseRepository.Get(cls.CourseId);
+                            if (course != null && !string.IsNullOrWhiteSpace(course.Code))
+                            {
+                                crsCode = course.Code;
+                            }
+                        }
+                    }
+                    catch { }
+                    crsCode = FileNameHelper.SanitizeForBlobName(crsCode);
+
+                    var dateAbsent = firstRow.Date.ToString("yyyyMMdd");
+                    var customFileName = $"{stdNum}_{crsCode}_{dateAbsent}{extension}";
+
+                    await _fileUploadRepository.Upload(bulkSelectedFile, customFileName);
+                    docFileName = customFileName;
+                }
+                catch (Exception ex)
+                {
+                    await _jsRuntime.ToastrError($"File upload failed: {ex.Message}");
+                    return;
+                }
+            }
+            var hasDocument = bulkSelectedFile != null;
+
+            // Get student name for emails
+            var studentName = studentDto?.FormalName ?? $"Student #{studentDto?.Id}";
+
+            // Track successfully updated rows with their attendance IDs for email grouping
+            var updatedRows = new List<(AbsentSessionRow Row, int AttendanceId)>();
+
+            // Step 1: Update all attendance records
+            foreach (var row in selectedRows)
+            {
+                try
+                {
+                    var attendanceEntry = await _attendanceStudentRepository.Get(row.AttendanceId!.Value);
+                    if (attendanceEntry == null || attendanceEntry.Id == 0) continue;
+                    if (!string.IsNullOrWhiteSpace(attendanceEntry.Status) && attendanceEntry.Status != "Absent") continue;
+
+                    attendanceEntry.Status = "Absent with reason (Pending approval)";
+                    attendanceEntry.Comment = comment;
+                    attendanceEntry.WithDoc = hasDocument;
+                    attendanceEntry.DocFileName = docFileName;
+                    attendanceEntry.UpdatedByUserId = currentUserGuid;
+                    attendanceEntry.UpdatedDate = now;
+                    await _attendanceStudentRepository.Update(attendanceEntry);
+
+                    updatedRows.Add((row, attendanceEntry.Id));
+                    row.Status = "Absent with reason (Pending approval)";
+                    row.IsSelected = false;
+                    successCount++;
+                }
+                catch { }
+            }
+
+            // Step 2: Group by lecturer and send one consolidated email per lecturer
+            var groupedByLecturer = updatedRows.GroupBy(x => x.Row.LecturerId);
+            var baseUri = _navigationManager.BaseUri?.TrimEnd('/') ?? string.Empty;
+
+            foreach (var lecturerGroup in groupedByLecturer)
+            {
+                if (lecturerGroup.Key == Guid.Empty) continue;
+                try
+                {
+                    var lecturerEmail = await _userRepository.GetEmail(lecturerGroup.Key);
+                    if (string.IsNullOrWhiteSpace(lecturerEmail)) continue;
+
+                    var sessions = lecturerGroup.ToList();
+                    var classNames = sessions.Select(s => s.Row.ClassName).Distinct();
+                    var subject = $"[CMS] Absent Reason Approval Request - {studentName} - {string.Join(", ", classNames)}";
+
+                    var sb = new System.Text.StringBuilder();
+                    sb.Append("<html><body>");
+                    sb.Append("<p>Dear Lecturer,</p>");
+                    sb.Append($"<p>The student <b>{System.Net.WebUtility.HtmlEncode(studentName)}</b> has submitted an absent reason for the following session(s):</p>");
+
+                    // Session table
+                    sb.Append("<table border='1' cellpadding='6' cellspacing='0' style='border-collapse:collapse;min-width:500px;'>");
+                    sb.Append("<thead><tr style='background:#f2f2f2;'>");
+                    sb.Append("<th>#</th><th>Class</th><th>Date</th><th>Time</th><th>Action</th>");
+                    sb.Append("</tr></thead><tbody>");
+
+                    for (int i = 0; i < sessions.Count; i++)
+                    {
+                        var s = sessions[i];
+                        var approveUrl = $"{baseUri}/attendance/absent-approval/{s.AttendanceId}/approve";
+                        var declineUrl = $"{baseUri}/attendance/absent-approval/{s.AttendanceId}/decline";
+                        var timeRange = (s.Row.Start.HasValue ? s.Row.Start.Value.ToString("hh:mm tt") : "-") + " - " + (s.Row.End.HasValue ? s.Row.End.Value.ToString("hh:mm tt") : "-");
+
+                        sb.Append("<tr>");
+                        sb.Append($"<td>{i + 1}</td>");
+                        sb.Append($"<td>{System.Net.WebUtility.HtmlEncode(s.Row.ClassName)}</td>");
+                        sb.Append($"<td>{s.Row.Date:dd MMM yyyy}</td>");
+                        sb.Append($"<td>{timeRange}</td>");
+                        sb.Append($"<td><a href=\"{approveUrl}\" style=\"background:#28a745;color:#fff;padding:4px 8px;text-decoration:none;border-radius:4px;font-size:12px;\">Approve</a>");
+                        sb.Append($" &nbsp;<a href=\"{declineUrl}\" style=\"background:#dc3545;color:#fff;padding:4px 8px;text-decoration:none;border-radius:4px;font-size:12px;\">Decline</a></td>");
+                        sb.Append("</tr>");
+                    }
+
+                    sb.Append("</tbody></table>");
+
+                    sb.Append($"<p style='margin-top:12px;'><b>Reason:</b> {System.Net.WebUtility.HtmlEncode(bulkFormModel.Reason)}<br/>");
+                    sb.Append($"<b>Details:</b> {System.Net.WebUtility.HtmlEncode(bulkFormModel.Details ?? "-")}<br/>");
+                    sb.Append($"<b>With Document:</b> {(hasDocument ? "Yes" : "No")}<br/>");
+                    if (!string.IsNullOrWhiteSpace(docFileName))
+                    {
+                        sb.Append($"<b>Attached File:</b> {System.Net.WebUtility.HtmlEncode(docFileName)}<br/>");
+                    }
+                    sb.Append("</p>");
+                    sb.Append("<p><i>You will be prompted to sign in. This is an automated email.</i></p>");
+                    sb.Append("</body></html>");
+
+                    await _emailSender.SendEmailAsync(lecturerEmail, subject, sb.ToString());
+                }
+                catch { }
+            }
+
+            if (successCount > 0)
+            {
+                await _jsRuntime.ToastrSuccess($"Absent reason submitted for {successCount} session(s) and sent to lecturer(s) for approval.");
+            }
+            else
+            {
+                await _jsRuntime.ToastrError("No sessions were updated.");
+            }
+
+            ShowBulkForm = false;
+            bulkFormModel = new();
+            bulkSelectedFile = null;
+            bulkUploadedFileName = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Submission failed: {ex.Message}");
+        }
+        finally
+        {
+            Submitting = false;
+        }
+    }
+
+    private void NavigateToAbsentForm(int attendanceId)
+    {
+        _navigationManager.NavigateTo($"/absentform/{attendanceId}");
+    }
+
+    public class AbsentSessionRow
+    {
+        public int? AttendanceId { get; set; }
+        public int ClassId { get; set; }
+        public string ClassName { get; set; } = string.Empty;
+        public DateTime Date { get; set; }
+        public DateTime? Start { get; set; }
+        public DateTime? End { get; set; }
+        public string Status { get; set; } = string.Empty;
+        public string ClassType { get; set; } = string.Empty;
+        public Guid LecturerId { get; set; }
+        public bool IsSelected { get; set; }
+        public bool HasPreviousSubmission { get; set; }
+        public bool IsDeclined => Status == "Absent - Declined";
+        public bool CanSubmit => AttendanceId.HasValue && Status == "Absent" && !HasPreviousSubmission;
+    }
+
+    public class BulkAbsentFormModel
+    {
+        [Required]
+        [MinLength(3)]
+        public string Reason { get; set; } = string.Empty;
+        public string? Details { get; set; }
+    }
+}

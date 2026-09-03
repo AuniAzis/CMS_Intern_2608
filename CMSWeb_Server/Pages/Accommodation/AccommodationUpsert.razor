@@ -1,0 +1,207 @@
+﻿@page "/accommodation/create"
+@page "/accommodation/edit/{id:int}"
+
+@inject IAccommodationRepository _accommodationRepository
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject IUserRepository _userRepository
+
+@inject IJSRuntime _jsRuntime
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Update Accommodation: @Accommodation.Building - @Accommodation.Unit</h3>
+    }
+
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Create New Accommodation</h3>
+    }
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+
+            <EditForm Model="Accommodation" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+                <div class="row">
+                    <div class="col-md-3">
+                        <SfTextBox Placeholder="Building" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@Accommodation.Building"></SfTextBox>
+                        <ValidationMessage For="() => Accommodation.Building"></ValidationMessage>
+                    </div>
+                    <div class="col-md-3">
+                        <SfTextBox Placeholder="Unit" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Accommodation.Unit"></SfTextBox>
+                        <ValidationMessage For="() => Accommodation.Unit"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-3">
+                        <SfTextBox Placeholder="Room Type" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@Accommodation.RoomType"></SfTextBox>
+                        <ValidationMessage For="() => Accommodation.RoomType"></ValidationMessage>
+                    </div>
+                    <div class="col-md-3">
+                        <SfNumericTextBox Placeholder="Room Capacity" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-Value="@Accommodation.RoomCapacity"></SfNumericTextBox>
+                        <ValidationMessage For="() => Accommodation.RoomCapacity"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">                   
+                    <div class="col-md-3">
+                        <SfNumericTextBox Placeholder="Price" FloatLabelType="@FloatLabelType.Auto"
+                                      @bind-Value="@Accommodation.Price"></SfNumericTextBox>
+                        <ValidationMessage For="() => Accommodation.Price"></ValidationMessage>
+                    </div>
+                    <div class="col-md-3">
+                        <SfNumericTextBox Placeholder="Deposit" FloatLabelType="@FloatLabelType.Auto"
+                                      @bind-Value="@Accommodation.Deposit"></SfNumericTextBox>
+                        <ValidationMessage For="() => Accommodation.Deposit"></ValidationMessage>
+                    </div>                   
+                </div>
+                <br/>   
+                
+                <div class="row">
+                   
+                        <div class="col-md-6">
+                        <SfRichTextEditor Placeholder="Price included" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-value="@Accommodation.Facility"></SfRichTextEditor>
+
+                        </div>
+                    
+                </div>             
+                
+
+                <div class="form-group py-2">
+
+                    <button class="btn btn-primary">@SaveOrUpdateCaption Accommodation </button>
+
+                    <NavLink href="accommodation" class="btn btn-secondary">Back to Accommodation list</NavLink>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private AccommodationDTO Accommodation = new AccommodationDTO();
+    private UserDTO User = new UserDTO();
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+    private bool IsValidate { get; set; } = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await GetCurrentAndAllUsers();
+
+        await LoadRecord();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        if (Id != 0) // editing a StudentAccommodation record
+        {
+            SaveOrUpdateCaption = "Update";
+            Accommodation = await _accommodationRepository.Get(Id);
+        }
+
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+    private async Task UpsertRecord()
+    {
+        if (Accommodation.Id == 0)
+        {
+            //create new record
+            Accommodation.CreatedByUserId = currentUserId;
+            Accommodation.CurrentCapacity = Accommodation.RoomCapacity;
+            Accommodation = await _accommodationRepository.Create(Accommodation);
+
+            Id = Accommodation.Id;
+            IsLoading = true;
+            StateHasChanged();
+
+
+            IsLoading = false;
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+
+            StateHasChanged();
+
+
+        }
+        else // edit existing record
+        {
+            Accommodation.UpdatedByUserId = currentUserId;
+            await _accommodationRepository.Update(Accommodation);
+            await _jsRuntime.ToastrSuccess("Accommodation record updated successfully.");
+            IsValidate = false;
+            StateHasChanged();
+
+            //await LoadRecord();
+            StateHasChanged();
+        }
+    }
+
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    class UserDropdownLookup
+    {
+        public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+        public string Email { get; set; }
+        public string Name { get; set; }
+    }
+
+    private List<UserDropdownLookup> UserIdEmailLookup = new List<UserDropdownLookup>();
+    private List<string> ListUserRole = new List<string>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users
+        List<UserDropdownLookup> userListUnsorted = new List<UserDropdownLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserDropdownLookup ulk = new UserDropdownLookup();
+            ulk.AssignedToUserId = new Guid(u.Id);
+            ulk.Email = u.Email;
+            userListUnsorted.Add(ulk);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+    }
+
+
+    #endregion USER MANAGEMENT
+}

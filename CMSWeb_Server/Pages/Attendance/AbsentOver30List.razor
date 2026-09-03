@@ -1,0 +1,269 @@
+@page "/attendance/absent-over-30"
+
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Linq
+@inject IClassRepository _classRepository
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject ISemesterRepository _semesterRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject NavigationManager _navigationManager
+@inject IUserRepository _userRepository
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, Registry, Faculty, TeachingAsistant")]
+
+<h3>Students Absence Percentage - @currentSemesterName</h3>
+
+<div style="max-width:1300px">
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else
+    {
+        @if (activeSemesters.Count() > 1)
+        {
+            <div class="row g-3 align-items-end mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Semester</label>
+                    <SfDropDownList Placeholder="Select Semester" FloatLabelType="@FloatLabelType.Never"
+                                    ID="SemesterId"
+                                    DataSource="activeSemesters" TItem="SemesterLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int" Value="@selectedSemesterId">
+                        <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                        </DropDownListFieldSettings>
+                        <DropDownListEvents ValueChange="OnSemesterChanged" TItem="SemesterLookup" TValue="int"></DropDownListEvents>
+                    </SfDropDownList>
+                </div>
+            </div>
+        }
+
+        @if (!HighAbsenceStudents.Any())
+        {
+            <div class="alert alert-success">No students currently exceed the 10% absence rate in @currentSemesterName.</div>
+            <NavLink href="class" class="btn btn-secondary">Back to class list</NavLink>
+        }
+        else
+        {
+            <SfGrid TItem="HighAbsenceRow" DataSource="HighAbsenceStudents" AllowSorting="true" AllowExcelExport="true" AllowPdfExport="true" AllowFiltering="true" @ref="SfTableGrid" Toolbar="@toolbar">
+                <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                <GridColumns>
+                    <GridColumn HeaderText="#" Type="ColumnType.Number" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" AutoFit="true">
+                        <Template>
+                            @{ var idx = HighAbsenceStudents.IndexOf(context as HighAbsenceRow) + 1; } @idx
+                        </Template>
+                    </GridColumn>
+                    <GridColumn Field=@nameof(HighAbsenceRow.StudentNumber) HeaderText="Student No" Width="140"></GridColumn>
+                    <GridColumn Field=@nameof(HighAbsenceRow.StudentName) HeaderText="Student Name" Width="220"></GridColumn>
+                    <GridColumn Field=@nameof(HighAbsenceRow.ClassName) HeaderText="Class"></GridColumn>
+                    <GridColumn Field=@nameof(HighAbsenceRow.PercentageAbsent) HeaderText="% Absent" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="120">
+                        <Template>
+                            @{ var row = context as HighAbsenceRow; }
+                            <span class="@(row!.PercentageAbsent >= Threshold ? "text-danger fw-bold" : "")">@row.PercentageAbsent.ToString("0.##")%</span>
+                        </Template>
+                    </GridColumn>
+                    <GridColumn HeaderText="Actions" Width="200" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                        <Template>
+                            @{ var row = context as HighAbsenceRow; }
+                            <button class="btn btn-sm btn-primary me-1" title="Class attendance report" @onclick="() => NavigateToClassReport(row!.ClassId)">Report</button>
+                            <button class="btn btn-sm btn-secondary" title="Student detailed attendance" @onclick="() => NavigateToStudentAttendance(row!.StudentId, row.ClassId)">Details</button>
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+            </SfGrid>
+            <br />
+            <NavLink href="class" class="btn btn-secondary">Back to class list</NavLink>
+        }
+    }
+</div>
+
+@code {
+    private SfGrid<HighAbsenceRow>? SfTableGrid { get; set; }
+    private string currentSemesterName = "Current Semester";
+    private const double Threshold = 10.0; // percentage threshold
+    public bool IsLoading { get; set; }
+
+    private readonly List<object> toolbar = new() { "Search", "ExcelExport", "PdfExport" };
+
+    public List<HighAbsenceRow> HighAbsenceStudents { get; set; } = new();
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+    private AuthenticationState? _authState;
+
+    private Guid currentUserId;
+    private string currentUserEmail = string.Empty;
+    private List<UserLookup> UserIdEmailLookup = new();
+
+    // Semester selection
+    private IEnumerable<SemesterLookup> activeSemesters = new List<SemesterLookup>();
+    private int selectedSemesterId;
+
+    // Cache for classes
+    private List<ClassDTO> allAccessibleClasses = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        await InitializeUserContext();
+
+        try
+        {
+            // Load active semesters
+            activeSemesters = await _semesterRepository.GetLookupActive();
+
+            var currentSemester = await _semesterRepository.GetCurrentSem();
+            if (currentSemester == null || currentSemester.Id == 0)
+            {
+                IsLoading = false;
+                return; // nothing to show
+            }
+
+            selectedSemesterId = currentSemester.Id;
+            currentSemesterName = currentSemester.Name;
+
+            // Get accessible classes once
+            allAccessibleClasses = await GetAccessibleClasses();
+
+            await LoadHighAbsenceStudents(selectedSemesterId);
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task OnSemesterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int, SemesterLookup> args)
+    {
+        if (args.ItemData == null) return;
+
+        IsLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            selectedSemesterId = args.ItemData.SemesterId;
+            currentSemesterName = args.ItemData.Name;
+
+            await LoadHighAbsenceStudents(selectedSemesterId);
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadHighAbsenceStudents(int semesterId)
+    {
+        HighAbsenceStudents.Clear();
+
+        // Filter classes by semester
+        var semesterClasses = allAccessibleClasses.Where(c => c.SemesterId == semesterId).ToList();
+        if (!semesterClasses.Any()) return;
+
+        // Build class lookup for names
+        var classLookup = semesterClasses.ToDictionary(c => c.Id, c => c.Name);
+        var classIds = semesterClasses.Select(c => c.Id).ToList();
+
+        // Use bulk method to get attendance for all classes at once - prevents timeout
+        var allAttendanceDetails = await _attendanceStudentRepository.GetReportAttendanceByClassIds(classIds);
+        if (allAttendanceDetails == null || !allAttendanceDetails.Any()) return;
+
+        // Group by student and class, get max percentage absent
+        var grouped = allAttendanceDetails
+            .GroupBy(a => new { a.StudentId, a.ClassId, a.StdName })
+            .Select(g => new
+            {
+                g.Key.StudentId,
+                g.Key.ClassId,
+                g.Key.StdName,
+                PercentageAbsent = g.Max(x => x.PercentageAbsent)
+            })
+            .Where(g => g.PercentageAbsent >= Threshold)
+            .ToList();
+
+        if (!grouped.Any()) return;
+
+        // Get unique student IDs for bulk enrollment lookup
+        var studentIds = grouped.Select(g => g.StudentId).Distinct().ToList();
+        var studentNumberCache = new Dictionary<int, string>();
+
+        // Fetch enrollments for all students at once (if possible) or in batches
+        foreach (var studentId in studentIds)
+        {
+            var enrollment = await _enrollmentRepository.GetByStudentIDActivePending(studentId);
+            studentNumberCache[studentId] = (enrollment != null && !string.IsNullOrWhiteSpace(enrollment.StudentNumber)) 
+                ? enrollment.StudentNumber 
+                : "-";
+        }
+
+        // Build result list
+        foreach (var st in grouped)
+        {
+            HighAbsenceStudents.Add(new HighAbsenceRow
+            {
+                StudentId = st.StudentId,
+                StudentName = st.StdName ?? string.Empty,
+                StudentNumber = studentNumberCache.GetValueOrDefault(st.StudentId, "-"),
+                ClassId = st.ClassId,
+                ClassName = classLookup.GetValueOrDefault(st.ClassId, $"Class {st.ClassId}"),
+                PercentageAbsent = st.PercentageAbsent
+            });
+        }
+
+        HighAbsenceStudents = HighAbsenceStudents
+            .OrderByDescending(r => r.PercentageAbsent)
+            .ThenBy(r => r.StudentName)
+            .ThenBy(r => r.ClassName)
+            .ToList();
+    }
+
+    private async Task InitializeUserContext()
+    {
+        _authState = await AuthenticationState;
+        var principal = _authState.User;
+        var currentUser = await UserManager.GetUserAsync(principal);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email ?? string.Empty;
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+
+    private async Task<List<ClassDTO>> GetAccessibleClasses()
+    {
+        if (_authState == null) return new List<ClassDTO>();
+
+        if (_authState.User.IsInRole("SystemAdmin") || _authState.User.IsInRole("Registry"))
+        {
+            return (await _classRepository.GetAll()).ToList();
+        }
+
+        if (IsEmails(currentUserEmail, "sheue-hui.lim@vitrox.edu.my", "chin-ho.goh@vitrox.edu.my"))
+            return (await _classRepository.GetAllClassSchool(1, currentUserId)).ToList();
+        if (IsEmails(currentUserEmail, "kok-ban.teoh@vitrox.edu.my", "boon-keong.teow@vitrox.edu.my", "aeisyah.ahmad-khairul@vitrox.edu.my"))
+            return (await _classRepository.GetAllClassSchool(4, currentUserId)).ToList();
+        if (IsEmails(currentUserEmail, "loke-kean.koay@vitrox.edu.my"))
+            return (await _classRepository.GetAllClassSchool(3, currentUserId)).ToList();
+
+        return (await _classRepository.GetAllClassLecturer(currentUserId)).ToList();
+    }
+
+    private static bool IsEmails(string target, params string[] emails) => emails.Any(e => string.Equals(target, e, StringComparison.OrdinalIgnoreCase));
+
+    private void NavigateToClassReport(int classId) => _navigationManager.NavigateTo($"attendancereport/{classId}");
+    private void NavigateToStudentAttendance(int studentId, int classId) => _navigationManager.NavigateTo($"attendstudent/{studentId}/{classId}");
+
+    public class HighAbsenceRow
+    {
+        public int StudentId { get; set; }
+        public string StudentName { get; set; } = string.Empty;
+        public string StudentNumber { get; set; } = string.Empty;
+        public int ClassId { get; set; }
+        public string ClassName { get; set; } = string.Empty;
+        public double PercentageAbsent { get; set; }
+    }
+}

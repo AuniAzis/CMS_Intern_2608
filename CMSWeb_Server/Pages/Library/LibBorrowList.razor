@@ -1,0 +1,541 @@
+﻿@page "/libborrow"
+
+@using Syncfusion.Blazor
+@using Syncfusion.Blazor.Grids
+@using Syncfusion.Blazor.Navigations
+@using Syncfusion.Blazor.Spinner
+@using Syncfusion.Blazor.Popups
+@using Syncfusion.Blazor.Calendars
+
+@inject IJSRuntime _jsRuntime
+@inject ILibBorrowRepository _libBorrowRepository
+@inject ILibItemRepository _libItemRepository
+@inject IUserRepository _userRepository
+@inject IEmailSender _emailSender
+
+@inject NavigationManager _navigationManager
+
+@using System.Linq
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Identity.UI.Services;
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, Librarian ")]
+
+<h3>Borrow List</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1800px">
+        <div class="mb-2 d-flex align-items-end gap-2">
+            <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+        </div>
+
+        <div class="mb-2 d-flex align-items-end gap-2">
+            <div class="flex-grow-1" style="max-width: 500px;">
+                <input class="form-control" placeholder="Search by Title, ISBN, Borrower, Status" @oninput="OnSearchInput" value="@SearchText" />
+            </div>
+            <div>
+                <button class="btn btn-secondary" @onclick="ClearSearch">Clear</button>
+            </div>
+        </div>
+
+        <SfTab>
+            <TabItems>
+                <TabItem>
+                    <ChildContent>
+                        <TabHeader Text="Current Borrower List"></TabHeader>
+                    </ChildContent>
+                    <ContentTemplate>
+
+                        <SfGrid @ref="SfTableGridBorrow" AllowExcelExport="true" AllowPdfExport="true" AllowPaging="true"  AllowSorting="true" AllowFiltering="true"
+                                DataSource="filteredBorrowData">
+                            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="false" AllowEditing="false" AllowDeleting="false"></GridEditSettings>
+
+                            <GridEvents CommandClicked="OnCommandClicked"
+                                        TValue="LibBorrowDTO">
+                            </GridEvents>
+
+                            <GridColumns>
+                                <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                                            TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right" AutoFit="true">
+                                    <Template>
+                                        @{ var val = GetRowCounterBorrow(context as LibBorrowDTO); @val.Result }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(LibBorrowDTO.Id) HeaderText="ID" Width="80" Visible=false></GridColumn>
+
+                                <GridForeignColumn HeaderText="Book Title" TValue="LibItemLookup"
+                                                   Field="@nameof(LibBorrowDTO.LibItemId)"
+                                                   ForeignDataSource="libItemData"
+                                                   ForeignKeyValue="Title" Width="240px" AllowEditing="false">
+                                </GridForeignColumn>
+
+                                <GridForeignColumn HeaderText="ISBN" TValue="LibItemLookup"
+                                                   Field="@nameof(LibBorrowDTO.LibItemId)"
+                                                   ForeignDataSource="libItemData"
+                                                   ForeignKeyValue="ISBN" Width="130px" AllowEditing="false">
+                                </GridForeignColumn>
+
+                                <GridColumn HeaderText="Borrower" Width="220">
+                                    <Template>
+                                        @{ var row = context as LibBorrowDTO; }
+                                        @if (!string.Equals(row.BorrowerType, "Vitroxian", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            var name = UserIdEmailLookup.FirstOrDefault(u => u.UserId == (row.UserId ?? Guid.Empty))?.DerivedName ?? "";
+                                            @name
+                                        }
+                                        else
+                                        {
+                                            @row.BorrowerName
+                                        }
+                                    </Template>
+                                </GridColumn>
+
+                                <GridColumn HeaderText="Status" Field="@nameof(LibBorrowDTO.Status)"></GridColumn>
+                                <GridColumn HeaderText="Borrow Date" Field="@nameof(LibBorrowDTO.DateOfBorrow)" Format="dd/MM/yyyy"></GridColumn>
+                                <GridColumn HeaderText="Due Date" Field="@nameof(LibBorrowDTO.DueDate)" Format="dd/MM/yyyy"></GridColumn>
+
+                                <GridColumn HeaderText="More" Width="5%" TextAlign="TextAlign.Center">
+                                    <Template>
+                                        @{ var obj = (context as LibBorrowDTO); }
+                                        <a href="@($"/libborrow/details/{obj.Id}")" target="_self" class="follow-up-icon" title="Follow up">
+                                            ➚
+                                        </a>
+                                    </Template>
+                                </GridColumn>
+                            </GridColumns>
+                            
+                            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+                        </SfGrid>
+
+                    </ContentTemplate>
+                </TabItem>
+
+
+                <TabItem>
+                    <ChildContent>
+                        <TabHeader Text="Pre-Book / Pending Requests"></TabHeader>
+                    </ChildContent>
+                    <ContentTemplate>
+
+                        <SfGrid @ref="SfTableGridPreBook" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                                DataSource="filteredPreBookData">
+                            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="false" AllowEditing="false" AllowDeleting="true"></GridEditSettings>
+
+                            <GridEvents CommandClicked="OnCommandClicked"
+                                        TValue="LibBorrowDTO">
+                            </GridEvents>
+
+                            <GridColumns>
+                                <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                                            TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right" AutoFit="true">
+                                    <Template>
+                                        @{ var val = GetRowCounterPreBook(context as LibBorrowDTO); @val.Result }
+                                    </Template>
+                                </GridColumn>
+                                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(LibBorrowDTO.Id) HeaderText="ID" Width="80" Visible=false></GridColumn>
+
+                                <GridForeignColumn HeaderText="Book Title" TValue="LibItemLookup"
+                                                   Field="@nameof(LibBorrowDTO.LibItemId)"
+                                                   ForeignDataSource="libItemData"
+                                                   ForeignKeyValue="Title" Width="240px" AllowEditing="false">
+                                </GridForeignColumn>
+
+                                <GridForeignColumn HeaderText="ISBN" TValue="LibItemLookup"
+                                                   Field="@nameof(LibBorrowDTO.LibItemId)"
+                                                   ForeignDataSource="libItemData"
+                                                   ForeignKeyValue="ISBN" Width="130px" AllowEditing="false">
+                                </GridForeignColumn>
+
+                                <GridColumn HeaderText="Borrower" Width="220">
+                                    <Template>
+                                        @{ var row = context as LibBorrowDTO; }
+                                        @if (!string.Equals(row.BorrowerType, "Vitroxian", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            var name = UserIdEmailLookup.FirstOrDefault(u => u.UserId == (row.UserId ?? Guid.Empty))?.DerivedName ?? "";
+                                            @name
+                                        }
+                                        else
+                                        {
+                                            @row.BorrowerName
+                                        }
+                                    </Template>
+                                </GridColumn>
+
+                                <GridColumn HeaderText="Date Applied" Field="@nameof(LibBorrowDTO.DateApplied)" AllowEditing="false" Format="dd/MM/yyyy"></GridColumn>
+                                <GridColumn HeaderText="Status" Field="@nameof(LibBorrowDTO.Status)"></GridColumn>
+                                <GridColumn HeaderText="Remarks" Field="@nameof(LibBorrowDTO.Remarks)"></GridColumn>
+
+                                <GridColumn HeaderText="Approval" Width="130px">
+                                    <GridCommandColumns>
+                                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Approve Request", CssClass = "e-flat" })">
+                                        </GridCommandColumn>
+                                    </GridCommandColumns>
+                                </GridColumn>
+
+                                <GridColumn HeaderText="Decline" Width="130px">
+                                    <GridCommandColumns>
+                                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Decline Request", CssClass = "e-flat" })">
+                                        </GridCommandColumn>
+                                    </GridCommandColumns>
+                                </GridColumn>
+
+                                <GridColumn HeaderText="Edit" Width="80">
+                                    <GridCommandColumns>
+                                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                                        </GridCommandColumn>
+                                    </GridCommandColumns>
+                                </GridColumn>
+                                <GridColumn HeaderText="More" Width="5%" TextAlign="TextAlign.Center">
+                                    <Template>
+                                        @{ var obj = (context as LibBorrowDTO); }
+                                        <a href="@($"/libborrow/details/{obj.Id}")" target="_self" class="follow-up-icon" title="Follow up">
+                                            ➚
+                                        </a>
+                                    </Template>
+                                </GridColumn>
+                            </GridColumns>
+                        </SfGrid>
+
+                    </ContentTemplate>
+                </TabItem>
+            </TabItems>
+        </SfTab>
+
+        <!-- Approval Date Dialog -->
+        <SfDialog @bind-Visible="IsApproveDialogVisible" Width="500px" ShowCloseIcon="true" IsModal="true">
+            <DialogTemplates>
+                <Header>Set Collection Date</Header>
+                <Content>
+                    <div class="row g-2">
+                        <div class="col-12">Book Title: @ApproveDialogTitle</div>
+                        <div class="col-12">
+                            <SfDateTimePicker TValue="DateTime?"
+                                              Placeholder="Collection Date"
+                                              FloatLabelType="@FloatLabelType.Auto"
+                                              Format="dd/MM/yyyy hh:mm tt"
+                                              TimeFormat="hh:mm tt"
+                                              Step="30"
+                                              EnableMask="true"
+                                              @bind-Value="ApproveDate"></SfDateTimePicker>
+                        </div>
+                    </div>
+                </Content>
+                <FooterTemplate>
+                    <div class="d-flex gap-2 justify-content-end">
+                        <button class="btn btn-primary" @onclick="ConfirmApprove" disabled="@IsLoading">@((IsLoading ? "Processing..." : "Confirm"))</button>
+                        <button class="btn btn-secondary" @onclick="CloseApproveDialog" disabled="@IsLoading">Cancel</button>
+                    </div>
+                </FooterTemplate>
+            </DialogTemplates>
+        </SfDialog>
+
+    </div>
+}
+
+@code {
+    // State
+    public bool IsLoading { get; set; } = false;
+    private bool VisibleProp { get; set; } = false;
+    private bool IsApproving { get; set; } = false;
+
+    // Approval dialog state
+    private bool IsApproveDialogVisible { get; set; } = false;
+    private LibBorrowDTO? SelectedRow { get; set; }
+    private DateTime? ApproveDate { get; set; }
+    private string ApproveDialogTitle => SelectedRow is null
+        ? string.Empty
+        : libItemData.FirstOrDefault(li => li.LibItemId == SelectedRow.LibItemId)?.Title ?? string.Empty;
+
+    // Data sources
+    public List<LibBorrowDTO> tableDataBorrow { get; set; } = new();
+    public List<LibBorrowDTO> tableDataPreBook { get; set; } = new();
+    public List<LibItemLookup> libItemData { get; set; } = new();
+    public List<UserLookup> UserIdEmailLookup { get; set; } = new();
+
+    // Filtered views
+    private IEnumerable<LibBorrowDTO> filteredBorrowData { get; set; } = Enumerable.Empty<LibBorrowDTO>();
+    private IEnumerable<LibBorrowDTO> filteredPreBookData { get; set; } = Enumerable.Empty<LibBorrowDTO>();
+
+    // Grid refs
+    private SfGrid<LibBorrowDTO>? SfTableGridBorrow { get; set; }
+    private SfGrid<LibBorrowDTO>? SfTableGridPreBook { get; set; }
+
+    // Row counters
+    public int RowCounterBorrow = 0;
+    public int RowCounterPreBook = 0;
+
+    // Search state
+    private string SearchText { get; set; } = string.Empty;
+    private const string SearchStorageKey = "LibBorrowList_Search";
+    private CancellationTokenSource? _searchDebounceCts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        await LoadGridData();
+        try
+        {
+            var saved = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", SearchStorageKey);
+            if (!string.IsNullOrWhiteSpace(saved))
+            {
+                SearchText = saved;
+                ApplySearchFilter();
+            }
+            else
+            {
+                // initialize filtered views
+                filteredBorrowData = tableDataBorrow;
+                filteredPreBookData = tableDataPreBook;
+            }
+        }
+        catch
+        {
+            filteredBorrowData = tableDataBorrow;
+            filteredPreBookData = tableDataPreBook;
+        }
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    private async Task LoadGridData()
+    {
+        libItemData = (await _libItemRepository.GetLookup()).ToList();
+        tableDataBorrow = (await _libBorrowRepository.GetAllBorrow()).ToList();
+        tableDataPreBook = (await _libBorrowRepository.GetAllPreBook()).ToList();
+        UserIdEmailLookup = _userRepository.GetAllUsers().ToList();
+
+        // Ordering: Status Pending Collection, Status Borrowed, then DueDate
+        Func<string?, int> statusRank = s =>
+            string.Equals(s, "Pending Collection", StringComparison.OrdinalIgnoreCase) ? 0 :
+            string.Equals(s, "Borrowed", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
+
+        tableDataBorrow = tableDataBorrow
+            .OrderBy(b => statusRank(b.Status))
+            .ThenBy(b => b.DueDate ?? DateTime.MaxValue)
+            .ToList();
+
+        tableDataPreBook = tableDataPreBook
+            .OrderBy(b => statusRank(b.Status))
+            .ThenBy(b => b.DueDate ?? DateTime.MaxValue)
+            .ToList();
+
+        // Apply current filter if any
+        ApplySearchFilter();
+        StateHasChanged();
+    }
+
+    private void ApplySearchFilter()
+    {
+        if (string.IsNullOrWhiteSpace(SearchText))
+        {
+            filteredBorrowData = tableDataBorrow;
+            filteredPreBookData = tableDataPreBook;
+            StateHasChanged();
+            return;
+        }
+        var term = SearchText.Trim();
+
+        // Build lookups for Title and ISBN
+        var titleById = libItemData.ToDictionary(li => li.LibItemId, li => li.Title ?? string.Empty);
+        var isbnById = libItemData.ToDictionary(li => li.LibItemId, li => li.ISBN ?? string.Empty);
+        var borrowerByUserId = UserIdEmailLookup.ToDictionary(u => u.UserId, u => u.DerivedName ?? string.Empty);
+
+        bool MatchBorrow(LibBorrowDTO b)
+        {
+            var title = titleById.TryGetValue(b.LibItemId, out var t) ? t : string.Empty;
+            var isbn = isbnById.TryGetValue(b.LibItemId, out var i) ? i : string.Empty;
+            var borrower = string.Equals(b.BorrowerType, "Vitroxian", StringComparison.OrdinalIgnoreCase)
+                ? (b.BorrowerName ?? string.Empty)
+                : (b.UserId.HasValue && borrowerByUserId.TryGetValue(b.UserId.Value, out var name) ? name : string.Empty);
+            return Contains(title, term)
+                || Contains(isbn, term)
+                || Contains(borrower, term)
+                || Contains(b.Status, term)
+                || Contains(b.BorrowerEmail, term)
+                || Contains(b.BorrowerEmpId, term)
+                || (b.DueDate.HasValue && b.DueDate.Value.ToString("dd/MM/yyyy").Contains(term, StringComparison.OrdinalIgnoreCase))
+                || (b.DateOfBorrow.HasValue && b.DateOfBorrow.Value.ToString("dd/MM/yyyy").Contains(term, StringComparison.OrdinalIgnoreCase))
+                || (b.DateApplied.HasValue && b.DateApplied.Value.ToString("dd/MM/yyyy").Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        filteredBorrowData = tableDataBorrow.Where(MatchBorrow).ToList();
+        filteredPreBookData = tableDataPreBook.Where(MatchBorrow).ToList();
+        StateHasChanged();
+    }
+
+    private async void OnSearchInput(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SearchText = e?.Value?.ToString() ?? string.Empty;
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts = new CancellationTokenSource();
+        var token = _searchDebounceCts.Token;
+        try
+        {
+            await Task.Delay(250, token);
+            if (!token.IsCancellationRequested)
+            {
+                ApplySearchFilter();
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(SearchText))
+                        await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey);
+                    else
+                        await _jsRuntime.InvokeVoidAsync("localStorage.setItem", SearchStorageKey, SearchText);
+                }
+                catch { }
+            }
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private async void ClearSearch()
+    {
+        _searchDebounceCts?.Cancel();
+        SearchText = string.Empty;
+        ApplySearchFilter();
+        try { await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey); } catch { }
+    }
+
+    private static bool Contains(string? source, string term)
+    {
+        if (string.IsNullOrEmpty(source)) return false;
+        return source.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async Task<int> GetRowCounterBorrow(LibBorrowDTO val)
+    {
+        RowCounterBorrow = tableDataBorrow.IndexOf(val);
+        return RowCounterBorrow + 1;
+    }
+
+    public async Task<int> GetRowCounterPreBook(LibBorrowDTO val)
+    {
+        RowCounterPreBook = tableDataPreBook.IndexOf(val);
+        return RowCounterPreBook + 1;
+    }
+
+    private void onAddInFormClick()
+    {
+        _navigationManager.NavigateTo("/libborrow/create");
+    }
+
+    private async Task OnCommandClicked(CommandClickEventArgs<LibBorrowDTO> args)
+    {
+        var row = args.RowData;
+        var content = args.CommandColumn.ButtonOption.Content;
+        if (content == "Approve Request")
+        {
+            // Open dialog to pick date
+            SelectedRow = row;
+            ApproveDate = row.ApprovalDate ?? DateTime.UtcNow.AddHours(8);
+            IsApproveDialogVisible = true;
+            StateHasChanged();
+            return;
+        }
+        else if (content == "Decline Request")
+        {
+            row.Status = "Declined";
+            await _libBorrowRepository.Update(row);
+            await _jsRuntime.ToastrSuccess("Request declined.");
+        }
+        else if (content == "...")
+        {
+            _navigationManager.NavigateTo($"/libborrow/edit/{row.Id}");
+        }
+        await LoadGridData();
+    }
+
+    private void CloseApproveDialog()
+    {
+        IsApproveDialogVisible = false;
+        SelectedRow = null;
+        ApproveDate = null;
+    }
+
+    private async Task ConfirmApprove()
+    {
+        if (IsApproving)
+        {
+            return; // guard against double click
+        }
+        IsApproving = true;
+        IsLoading = true;
+        VisibleProp = true;
+        StateHasChanged();
+
+        try
+        {
+            if (SelectedRow is null)
+            {
+                CloseApproveDialog();
+                return;
+            }
+            SelectedRow.ApprovalDate = ApproveDate ?? DateTime.UtcNow.AddHours(8);
+            SelectedRow.Status = "Pending Collection";
+            if (string.IsNullOrEmpty(SelectedRow.Remarks)) SelectedRow.Remarks = "Pending collection";
+
+            await _libBorrowRepository.Update(SelectedRow);
+
+            // Notify borrower about collection date
+            string borrowerEmail = SelectedRow.BorrowerEmail;
+            if (string.IsNullOrWhiteSpace(borrowerEmail) && SelectedRow.UserId.HasValue)
+            {
+                borrowerEmail = UserIdEmailLookup.FirstOrDefault(u => u.UserId == SelectedRow.UserId.Value)?.Email ?? string.Empty;
+            }
+            if (!string.IsNullOrWhiteSpace(borrowerEmail))
+            {
+                var title = libItemData.FirstOrDefault(li => li.LibItemId == SelectedRow.LibItemId)?.Title ?? "book";
+                var dateStr = SelectedRow.ApprovalDate?.ToString("dd/MM/yyyy hh:mm tt") ?? "the scheduled time";
+                var subject = "[CMS] Book Collection Scheduled";
+                var body = $"Your borrow request for '{title}' has been approved. Please collect the book on {dateStr}.<br><br><i>This is an auto generated email. Please do not reply to this email.</i>";
+                await _emailSender.SendEmailAsync(borrowerEmail, subject, body);
+            }
+
+            await _jsRuntime.ToastrSuccess("Request approved. Collection date set.");
+            CloseApproveDialog();
+            await LoadGridData();
+        }
+        finally
+        {
+            IsApproving = false;
+            IsLoading = false;
+            VisibleProp = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ActionBeginHandler(ActionEventArgs<LibBorrowDTO> args)
+    {
+        if (args.RequestType == Syncfusion.Blazor.Grids.Action.BeginEdit || args.RequestType == Syncfusion.Blazor.Grids.Action.Add)
+        {
+        }
+        if (args.RequestType == Syncfusion.Blazor.Grids.Action.Delete)
+        {
+            var id = args.Data?.Id ?? 0;
+            if (id != 0)
+            {
+                await _libBorrowRepository.Delete(id);
+                await _jsRuntime.ToastrSuccess("Record deleted.");
+            }
+        }
+    }
+
+    private async Task ActionCompleteHandler(ActionEventArgs<LibBorrowDTO> args)
+    {
+        await LoadGridData();
+    }
+}

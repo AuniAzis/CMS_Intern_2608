@@ -1,0 +1,193 @@
+@page "/staff/blockedtimes"
+@using CMS_Models
+@using Syncfusion.Blazor
+@using Syncfusion.Blazor.Grids
+@using Syncfusion.Blazor.DropDowns
+@using Syncfusion.Blazor.Calendars
+@using Microsoft.AspNetCore.Components.Web
+@inject IStaffRepository _staffRepository
+@inject IStaffBlockedTimeRepository _staffBlockedTimeRepository
+@inject IUserRepository _userRepository
+@inject IJSRuntime _jsRuntime
+@attribute [Authorize(Roles = "SystemAdmin, Registry")]
+
+<h3>Manage Staff Blocked Times</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center"><img src="/images/loading.gif" /></div>
+}
+else
+{
+    <div style="max-width:1100px">
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <SfDropDownList TItem="UserLookup" TValue="Guid" DataSource="userLookup" Placeholder="Select Lecturer/User"
+                                @bind-Value="SelectedUserId" AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                    <DropDownListFieldSettings Text="DerivedName" Value="UserId"></DropDownListFieldSettings>
+                    <DropDownListEvents TValue="Guid" TItem="UserLookup" ValueChange="OnUserChanged"></DropDownListEvents>
+                </SfDropDownList>
+            </div>
+        </div>
+
+        <div class="card p-3 mb-3">
+            <h5>Add Block Time</h5>
+            <div class="row g-2 align-items-end">
+                <div class="col-md-3">
+                    <SfDropDownList TValue="string" TItem="string" DataSource="dayOptions" Placeholder="Day (leave empty=All)" @bind-Value="newDay">
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-3">
+                    <SfTimePicker TValue="DateTime" Placeholder="Start" @bind-Value="newStart" Format="hh:mm tt" Step="30"></SfTimePicker>
+                </div>
+                <div class="col-md-3">
+                    <SfTimePicker TValue="DateTime" Placeholder="End" @bind-Value="newEnd" Format="hh:mm tt" Step="30"></SfTimePicker>
+                </div>
+                <div class="col-md-3 text-end">
+                    <SfButton CssClass="e-primary" Disabled="@(SelectedStaffId==0)" OnClick="AddBlockedTime">Add Block</SfButton>
+                </div>
+            </div>
+            <div class="text-muted mt-2">Note: Day empty means apply to all days. Times are time-of-day.</div>
+        </div>
+
+        <h5>Existing Blocked Times</h5>
+        @if (blockedTimes == null || !blockedTimes.Any())
+        {
+            <div class="alert alert-info">No blocked times for selected staff.</div>
+        }
+        else
+        {
+            <SfGrid TItem="StaffBlockedTimeDTO" DataSource="blockedTimes" AllowPaging="true">
+                <GridColumns>
+                    <GridColumn Field="@nameof(StaffBlockedTimeDTO.Id)" HeaderText="ID" Width="80"></GridColumn>
+                    <GridColumn Field="@nameof(StaffBlockedTimeDTO.Day)" HeaderText="Day" Width="120"></GridColumn>
+                    <GridColumn HeaderText="Start" Width="150">
+                        <Template>
+                            @{ var it = (context as StaffBlockedTimeDTO); }
+                            @it.Start.ToString("hh\\:mm")
+                        </Template>
+                    </GridColumn>
+                    <GridColumn HeaderText="End" Width="150">
+                        <Template>
+                            @{ var it = (context as StaffBlockedTimeDTO); }
+                            @it.End.ToString("hh\\:mm")
+                        </Template>
+                    </GridColumn>
+                    <GridColumn HeaderText="Actions" Width="120">
+                        <Template>
+                            @{ var it = (context as StaffBlockedTimeDTO); }
+                            <SfButton CssClass="e-danger" OnClick="() => DeleteBlockedTime(it.Id)">Delete</SfButton>
+                        </Template>
+                    </GridColumn>
+                </GridColumns>
+            </SfGrid>
+        }
+    </div>
+}
+
+@code {
+    private bool IsLoading { get; set; } = true;
+    private List<UserLookup> userLookup = new();
+    private Guid SelectedUserId { get; set; }
+    private int SelectedStaffId { get; set; }
+    private List<StaffBlockedTimeDTO> blockedTimes = new();
+
+    private List<string> dayOptions = new List<string> { "", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+
+    private string? newDay = "";
+    private DateTime newStart = DateTime.Today.AddHours(8.5);
+    private DateTime newEnd = DateTime.Today.AddHours(9.5);
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        userLookup = (await _user_repository_GetAllLecturerAsync()).ToList();
+        IsLoading = false;
+    }
+
+    // Helper to call IUserRepository GetAllLecturerAsync safely (avoids direct method name in template)
+    private async Task<IEnumerable<UserLookup>> _user_repository_GetAllLecturerAsync()
+    {
+        try
+        {
+            return await _userRepository.GetAllLecturerAsync();
+        }
+        catch
+        {
+            return Enumerable.Empty<UserLookup>();
+        }
+    }
+
+    private async Task OnUserChanged(ChangeEventArgs<Guid, UserLookup> args)
+    {
+        SelectedUserId = args?.Value ?? Guid.Empty;
+        // Map user -> staff id
+        SelectedStaffId = 0;
+        if (SelectedUserId != Guid.Empty)
+        {
+            var staff = await _staffRepository.GetStaffByCurrentUserId(SelectedUserId);
+            if (staff != null && staff.Id != 0)
+            {
+                SelectedStaffId = staff.Id;
+            }
+        }
+        await LoadBlockedTimes();
+    }
+
+    private async Task LoadBlockedTimes()
+    {
+        if (SelectedStaffId == 0)
+        {
+            blockedTimes = new List<StaffBlockedTimeDTO>();
+            return;
+        }
+        blockedTimes = (await _staffBlockedTimeRepository.GetAllByLeccturerId(SelectedUserId)).ToList();
+        StateHasChanged();
+    }
+
+    private async Task AddBlockedTime(MouseEventArgs args)
+    {
+        if (SelectedStaffId == 0)
+        {
+            await _js_runtime_ToastrError("Please select staff.");
+            return;
+        }
+        if (newEnd.TimeOfDay <= newStart.TimeOfDay)
+        {
+            await _js_runtime_ToastrError("End time must be after start time.");
+            return;
+        }
+
+        var dto = new StaffBlockedTimeDTO
+        {
+            LeccturerId = SelectedUserId,
+            Day = string.IsNullOrWhiteSpace(newDay) ? null : newDay,
+            Start = newStart.TimeOfDay,
+            End = newEnd.TimeOfDay,
+            CreatedDate = DateTime.UtcNow.AddHours(8)
+        };
+
+        await _staffBlockedTimeRepository.Create(dto);
+        await _js_runtime_ToastrSuccess("Blocked time added.");
+        await LoadBlockedTimes();
+    }
+
+    private async Task DeleteBlockedTime(int id)
+    {
+        var ok = await _staffBlockedTime_repository_Delete(id);
+        if (ok > 0)
+        {
+            await _js_runtime_ToastrSuccess("Blocked time deleted.");
+            await LoadBlockedTimes();
+        }
+        else
+        {
+            await _js_runtime_ToastrError("Delete failed.");
+        }
+    }
+
+    // small wrappers to avoid in-template injection issues
+    private ValueTask _js_runtime_ToastrError(string msg) => _jsRuntime.ToastrError(msg);
+    private ValueTask _js_runtime_ToastrSuccess(string msg) => _jsRuntime.ToastrSuccess(msg);
+    private Task<int> _staffBlockedTime_repository_Delete(int id) => _staffBlockedTimeRepository.Delete(id);
+}

@@ -1,0 +1,633 @@
+@page "/training/sync"
+
+@using System.Text.Json
+@using System.Text.Json.Serialization
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Identity.UI.Services
+
+@inject IJSRuntime _jsRuntime
+@inject ITrainingCourseRepository _trainingCourseRepository
+@inject UserManager<IdentityUser> UserManager
+@inject IEmailSender _emailSender
+
+@attribute [Authorize(Roles = "SystemAdmin")]
+
+<div class="training-page">
+    <!-- Page Header -->
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="text-primary mb-1"><span class="oi oi-cloud-download me-2"></span>Training Sync</h4>
+            <p class="text-muted mb-0" style="font-size: 0.85rem;">Fetch training data from API and store locally</p>
+        </div>
+        <div class="d-flex gap-2">
+            <button class="btn btn-outline-primary btn-sm" @onclick="FetchFromApi" disabled="@IsFetching">
+                <span class="oi oi-cloud-download me-1"></span> Fetch from API
+            </button>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="LoadLocalData" disabled="@IsLoading">
+                <span class="oi oi-reload me-1"></span> Refresh Local
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(StatusMessage))
+    {
+        <div class="alert @StatusAlertClass mb-3 d-flex justify-content-between align-items-center" style="font-size: 0.85em;">
+            <span>@StatusMessage</span>
+            <button type="button" class="btn-close btn-close-sm" @onclick="@(() => StatusMessage = null)"></button>
+        </div>
+    }
+
+    @if (IsLoading || IsFetching)
+    {
+        <div class="text-center py-5">
+            <img src="/images/loading.gif" alt="Loading">
+            <p class="text-muted mt-2">@(IsFetching ? "Fetching from API..." : "Loading...")</p>
+        </div>
+    }
+    else
+    {
+        <!-- Tab: API Data & Local Data -->
+        <SfTab>
+            <TabItems>
+                <TabItem>
+                    <ChildContent>
+                        <TabHeader Text="@($"API Data ({ApiTrainingData.Count})")"></TabHeader>
+                    </ChildContent>
+                    <ContentTemplate>
+                        <div class="card border-0 shadow-sm mt-2">
+                            <div class="card-body">
+                                @if (!ApiTrainingData.Any())
+                                {
+                                    <div class="text-center py-4">
+                                        <span class="oi oi-cloud" style="font-size: 2rem; color: #ccc;"></span>
+                                        <p class="text-muted mt-2">No API data loaded. Click <b>Fetch from API</b> to load.</p>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="mb-3">
+                                        <button class="btn btn-success btn-sm" @onclick="SyncAllToLocal" disabled="@IsSyncing">
+                                            <span class="oi oi-data-transfer-download me-1"></span>
+                                            @(IsSyncing ? "Syncing..." : $"Sync All ({ApiTrainingData.Count}) to Local DB")
+                                        </button>
+                                    </div>
+
+                                    <SfGrid DataSource="ApiTrainingData" AllowSorting="true" AllowPaging="true"
+                                            AllowTextWrap="true" GridLines="Syncfusion.Blazor.Grids.GridLine.Horizontal" Width="100%">
+                                        <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Content"></GridTextWrapSettings>
+                                        <GridPageSettings PageSize="15"></GridPageSettings>
+                                        <GridColumns>
+                                            <GridColumn HeaderText="#" AllowSorting="false"
+                                                        TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="35">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingItemDTO;
+                                                        <span class="text-muted">@(ApiTrainingData.IndexOf(item) + 1)</span>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+
+                                            <GridColumn HeaderText="ID" Width="60">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingItemDTO;
+                                                        <code>@item.Id</code>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+
+                                            <GridColumn HeaderText="Programme">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingItemDTO;
+                                                        <div>
+                                                            <div class="fw-semibold" style="color: #1a73e8; font-size: 0.85em;">@item?.Program?.Name</div>
+                                                            <div class="mt-1">
+                                                                @if (item?.Program?.Categories != null)
+                                                                {
+                                                                    <span class="badge bg-info text-white me-1" style="font-size: 0.63em;">@item.Program.Categories.Name</span>
+                                                                }
+                                                                @if (item?.TrainingType != null)
+                                                                {
+                                                                    <span class="badge bg-light text-dark border" style="font-size: 0.63em;">@item.TrainingType.Name</span>
+                                                                }
+                                                            </div>
+                                                        </div>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+
+                                            <GridColumn HeaderText="Provider" Width="160">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingItemDTO;
+                                                        <span style="font-size: 0.83em;">@item?.Provider?.Name</span>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+
+                                            <GridColumn HeaderText="Schedule" Width="140">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingItemDTO;
+                                                        <div style="font-size: 0.78em;">
+                                                            <div><span class="text-success">&#9658;</span> @FormatDate(item?.StartDate)</div>
+                                                            <div><span class="text-danger">&#9658;</span> @FormatDate(item?.EndDate)</div>
+                                                            @if (item?.Sessions != null && item.Sessions.Any())
+                                                            {
+                                                                var s = item.Sessions.First();
+                                                                <div class="mt-1">
+                                                                    <span class="oi oi-clock me-1" style="color: #1a73e8;"></span>
+                                                                    @FormatTime(s.Start) - @FormatTime(s.End)
+                                                                </div>
+                                                            }
+                                                        </div>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+
+                                            <GridColumn HeaderText="Venue" Width="90">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingItemDTO;
+                                                        <span style="font-size: 0.83em;">@item?.Venue</span>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+
+                                            <GridColumn HeaderText="Status" Width="85" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingItemDTO;
+                                                        var synced = LocalExternalIds.Contains(item.Id);
+                                                        <div>
+                                                            <span class="badge rounded-pill @(synced ? "bg-success" : "bg-warning text-dark")" style="font-size: 0.7em;">
+                                                                @(synced ? "Synced" : "Not Synced")
+                                                            </span>
+                                                            <div class="mt-1">
+                                                                <span class="badge rounded-pill bg-secondary" style="font-size: 0.63em;">@(item?.Progress?.Name ?? item?.Status)</span>
+                                                            </div>
+                                                        </div>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+
+                                            <GridColumn HeaderText="Action" Width="70" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingItemDTO;
+                                                        var synced = LocalExternalIds.Contains(item.Id);
+                                                        <button class="btn @(synced ? "btn-outline-primary" : "btn-primary") btn-sm" style="font-size: 0.72em;"
+                                                                @onclick="() => SyncSingle(item)" disabled="@IsSyncing">
+                                                            @(synced ? "Update" : "Sync")
+                                                        </button>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+                                        </GridColumns>
+                                    </SfGrid>
+                                }
+                            </div>
+                        </div>
+                    </ContentTemplate>
+                </TabItem>
+
+                <TabItem>
+                    <ChildContent>
+                        <TabHeader Text="@($"Local DB ({LocalData.Count})")"></TabHeader>
+                    </ChildContent>
+                    <ContentTemplate>
+                        <div class="card border-0 shadow-sm mt-2">
+                            <div class="card-body p-0">
+                                @if (!LocalData.Any())
+                                {
+                                    <div class="text-center py-5">
+                                        <span class="oi oi-inbox" style="font-size: 2rem; color: #ccc;"></span>
+                                        <p class="text-muted mt-2">No local training data. Sync from API first.</p>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <SfGrid DataSource="LocalData" AllowSorting="true" AllowPaging="true"
+                                            AllowTextWrap="true" GridLines="Syncfusion.Blazor.Grids.GridLine.Horizontal" Width="100%">
+                                        <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Content"></GridTextWrapSettings>
+                                        <GridPageSettings PageSize="15"></GridPageSettings>
+                                        <GridColumns>
+                                            <GridColumn HeaderText="#" AllowSorting="false"
+                                                        TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="35">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingCourseDTO;
+                                                        <span class="text-muted">@(LocalData.IndexOf(item) + 1)</span>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+
+                                            <GridColumn HeaderText="Ext ID" Width="60">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingCourseDTO;
+                                                        <code>@item.ExternalId</code>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+
+                                            <GridColumn HeaderText="Programme">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingCourseDTO;
+                                                        <div>
+                                                            <div class="fw-semibold" style="color: #1a73e8; font-size: 0.85em;">@item.ProgrammeName</div>
+                                                            <div class="mt-1">
+                                                                @if (!string.IsNullOrEmpty(item.CategoryName))
+                                                                {
+                                                                    <span class="badge bg-info text-white me-1" style="font-size: 0.63em;">@item.CategoryName</span>
+                                                                }
+                                                                @if (!string.IsNullOrEmpty(item.TrainingType))
+                                                                {
+                                                                    <span class="badge bg-light text-dark border" style="font-size: 0.63em;">@item.TrainingType</span>
+                                                                }
+                                                            </div>
+                                                        </div>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+
+                                            <GridColumn Field="@nameof(TrainingCourseDTO.Provider)" HeaderText="Provider" Width="160"></GridColumn>
+
+                                            <GridColumn HeaderText="Schedule" Width="140">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingCourseDTO;
+                                                        <div style="font-size: 0.78em;">
+                                                            <div><span class="text-success">&#9658;</span> @FormatDate(item.StartDate)</div>
+                                                            <div><span class="text-danger">&#9658;</span> @FormatDate(item.EndDate)</div>
+                                                            @if (item.SessionStart.HasValue)
+                                                            {
+                                                                <div class="mt-1">
+                                                                    <span class="oi oi-clock me-1" style="color: #1a73e8;"></span>
+                                                                    @FormatTime(item.SessionStart) - @FormatTime(item.SessionEnd)
+                                                                </div>
+                                                            }
+                                                        </div>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+
+                                            <GridColumn Field="@nameof(TrainingCourseDTO.Venue)" HeaderText="Venue" Width="90"></GridColumn>
+
+                                            <GridColumn HeaderText="Status" Width="90" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingCourseDTO;
+                                                        <div>
+                                                            <span class="badge rounded-pill bg-secondary" style="font-size: 0.7em;">@(item.ProgressStatus ?? item.Status)</span>
+                                                        </div>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+
+                                            <GridColumn HeaderText="Synced" Width="95">
+                                                <Template>
+                                                    @{
+                                                        var item = context as TrainingCourseDTO;
+                                                        <small class="text-muted">@item.SyncedDate.ToString("dd MMM yyyy HH:mm")</small>
+                                                    }
+                                                </Template>
+                                            </GridColumn>
+                                        </GridColumns>
+                                    </SfGrid>
+                                }
+                            </div>
+                        </div>
+                    </ContentTemplate>
+                </TabItem>
+            </TabItems>
+        </SfTab>
+    }
+</div>
+
+<style>
+    .training-page {
+        padding: 5px;
+        max-width: 100%;
+        overflow-x: hidden;
+    }
+
+    .e-grid .e-headercell {
+        background-color: #f8f9fa !important;
+        font-weight: 600 !important;
+        font-size: 0.8rem !important;
+        color: #495057 !important;
+    }
+
+    .e-grid .e-rowcell {
+        font-size: 0.83rem !important;
+        padding: 8px 10px !important;
+        vertical-align: middle !important;
+    }
+
+    .e-grid .e-row:hover .e-rowcell {
+        background-color: #f0f6ff !important;
+    }
+
+    .e-grid {
+        border: none !important;
+        border-radius: 0 0 10px 10px;
+        overflow: hidden;
+    }
+
+    .card {
+        border-radius: 10px;
+    }
+</style>
+
+@code {
+    private bool IsLoading { get; set; }
+    private bool IsFetching { get; set; }
+    private bool IsSyncing { get; set; }
+    private string StatusMessage { get; set; }
+    private string StatusAlertClass { get; set; } = "alert-info";
+
+    private List<TrainingItemDTO> ApiTrainingData { get; set; } = new();
+    private List<TrainingCourseDTO> LocalData { get; set; } = new();
+    private HashSet<int> LocalExternalIds { get; set; } = new();
+
+    private static readonly TimeZoneInfo MalaysiaTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Singapore Standard Time");
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await GetCurrentUser();
+        await LoadLocalData();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    #region Fetch from API
+
+    private async Task FetchFromApi()
+    {
+        IsFetching = true;
+        StatusMessage = null;
+        StateHasChanged();
+
+        ApiTrainingData.Clear();
+
+        try
+        {
+            var httpClient = new HttpClient();
+            httpClient.DefaultRequestHeaders.Add("ApiKey", "8372193ab2978592449d60d80c31c479ead8de30");
+
+            int page = 1;
+            int limit = 50;
+            bool hasMore = true;
+
+            while (hasMore)
+            {
+                var response = await httpClient.GetAsync($"https://vitrox.v-one.my/api/training/training/students?page={page}&limit={limit}");
+
+                if (response.IsSuccessStatusCode)
+                {
+                    var json = await response.Content.ReadAsStringAsync();
+                    var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                    var result = JsonSerializer.Deserialize<TrainingApiResponse>(json, options);
+
+                    if (result?.Data != null && result.Data.Any())
+                    {
+                        ApiTrainingData.AddRange(result.Data);
+                        if (ApiTrainingData.Count >= result.Max || result.Data.Count < limit)
+                            hasMore = false;
+                        else
+                            page++;
+                    }
+                    else hasMore = false;
+                }
+                else
+                {
+                    StatusMessage = $"API returned {(int)response.StatusCode} {response.ReasonPhrase}";
+                    StatusAlertClass = "alert-danger";
+                    hasMore = false;
+                }
+            }
+
+            if (string.IsNullOrEmpty(StatusMessage))
+            {
+                StatusMessage = $"Fetched {ApiTrainingData.Count} training(s) from API.";
+                StatusAlertClass = "alert-success";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"API Error: {ex.GetType().Name}: {ex.Message}";
+            StatusAlertClass = "alert-danger";
+        }
+
+        IsFetching = false;
+        StateHasChanged();
+    }
+
+    #endregion
+
+    #region Sync to Local DB
+
+    private async Task SyncAllToLocal()
+    {
+        IsSyncing = true;
+        StateHasChanged();
+
+        int created = 0, updated = 0, emailsSent = 0;
+
+        foreach (var item in ApiTrainingData)
+        {
+            var result = await SyncTrainingItem(item);
+            if (result == "created")
+            {
+                created++;
+                if (item.Status == "Confirmed")
+                {
+                    try
+                    {
+                        await SendTrainingSyncNotificationEmail(item);
+                        emailsSent++;
+                    }
+                    catch { }
+                }
+            }
+            else if (result == "updated") updated++;
+        }
+
+        await LoadLocalData();
+
+        StatusMessage = $"Sync complete: {created} created, {updated} updated, {emailsSent} email(s) sent.";
+        StatusAlertClass = "alert-success";
+        IsSyncing = false;
+        StateHasChanged();
+    }
+
+    private async Task SyncSingle(TrainingItemDTO item)
+    {
+        IsSyncing = true;
+        StateHasChanged();
+
+        var result = await SyncTrainingItem(item);
+        await LoadLocalData();
+
+        if (result == "created" && item.Status == "Confirmed")
+        {
+            try
+            {
+                await SendTrainingSyncNotificationEmail(item);
+                StatusMessage = $"Training '{item.Program?.Name}' {result} and email notification sent.";
+            }
+            catch (Exception emailEx)
+            {
+                StatusMessage = $"Training '{item.Program?.Name}' {result} but email failed: {emailEx.Message}";
+            }
+        }
+        else
+        {
+            StatusMessage = $"Training '{item.Program?.Name}' {result}.";
+        }
+
+        StatusAlertClass = "alert-success";
+        IsSyncing = false;
+        StateHasChanged();
+    }
+
+    private async Task<string> SyncTrainingItem(TrainingItemDTO item)
+    {
+        var trainers = item.Trainers?.Select(t => t.Name).Distinct();
+        var firstSession = item.Sessions?.FirstOrDefault();
+
+        var dto = new TrainingCourseDTO
+        {
+            ExternalId = item.Id,
+            ProgrammeName = item.Program?.Name,
+            CategoryName = item.Program?.Categories?.Name,
+            TrainingType = item.TrainingType?.Name,
+            Provider = item.Provider?.Name,
+            Trainers = trainers != null ? string.Join(", ", trainers) : null,
+            Status = item.Status,
+            ProgressStatus = item.Progress?.Name,
+            StartDate = item.StartDate,
+            EndDate = item.EndDate,
+            RegDue = item.RegDue,
+            Duration = item.Duration,
+            Venue = item.Venue,
+            Location = item.Location,
+            MaxPax = item.MaxPax,
+            StudentMaxPax = item.StudentMaxPax,
+            Cost = item.Cost,
+            CostType = item.CostType,
+            SessionStart = firstSession?.Start,
+            SessionEnd = firstSession?.End,
+            SyncedByUserId = currentUserId
+        };
+
+        var existing = await _trainingCourseRepository.GetByExternalId(item.Id);
+        if (existing != null)
+        {
+            dto.Id = existing.Id;
+            await _trainingCourseRepository.Update(dto);
+            return "updated";
+        }
+        else
+        {
+            await _trainingCourseRepository.Create(dto);
+            return "created";
+        }
+    }
+
+    #endregion
+
+    #region Load Local Data
+
+    private async Task LoadLocalData()
+    {
+        LocalData = (await _trainingCourseRepository.GetAll()).ToList();
+        LocalExternalIds = LocalData.Select(d => d.ExternalId).ToHashSet();
+    }
+
+    #endregion
+
+    #region Helpers
+
+    private async Task SendTrainingSyncNotificationEmail(TrainingItemDTO item)
+    {
+        var firstSession = item.Sessions?.FirstOrDefault();
+        var sessionStart = firstSession?.Start.HasValue == true ? FormatDate(firstSession.Start) + ", " + FormatDateTime(firstSession.Start) : "TBA";
+        var sessionEnd = firstSession?.End.HasValue == true ? FormatDate(firstSession.End) + ", " + FormatDateTime(firstSession.End) : "TBA";
+        var trainers = item.Trainers != null ? string.Join(", ", item.Trainers.Select(t => t.Name).Distinct()) : "-";
+
+        var subject = "[CMS] New Training: " + (item.Program?.Name);
+        var htmlBody = "<html><body style='font-family: Arial, sans-serif;'>"
+            + "<h3 style='color: #1a73e8;'>New Training Available</h3>"
+            + "<p>Dear Students,</p>"
+            + "<p>A new training session has been created. Please find the details below:</p>"
+            + "<table style='border-collapse: collapse; width: 100%; max-width: 600px;'>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold; width: 40%;'>Programme</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (item.Program?.Name ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Category</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (item.Program?.Categories?.Name ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Training Type</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (item.TrainingType?.Name ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Provider</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (item.Provider?.Name ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Trainers</td><td style='padding: 8px; border: 1px solid #ddd;'>" + trainers + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Start Date</td><td style='padding: 8px; border: 1px solid #ddd;'>" + FormatDate(item.StartDate) + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>End Date</td><td style='padding: 8px; border: 1px solid #ddd;'>" + FormatDate(item.EndDate) + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Session Time</td><td style='padding: 8px; border: 1px solid #ddd;'>" + sessionStart + " - " + sessionEnd + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Venue</td><td style='padding: 8px; border: 1px solid #ddd;'>" + (item.Venue ?? "-") + "</td></tr>"
+            + "<tr><td style='padding: 8px; border: 1px solid #ddd; font-weight: bold;'>Max Participants</td><td style='padding: 8px; border: 1px solid #ddd;'>" + item.StudentMaxPax + "</td></tr>"
+            + "</table>"
+            + "<br/>"
+            + "<p>Please log in to <a href='https://vacms.azurewebsites.net/training/list'>CMS Portal</a> to register for this training.</p>"
+            + "<br/>"
+            + "<p>Best Regards,<br/>ViTrox Corporate Training</p>"
+            + "<hr/>"
+            + "<p style='font-size: 11px; color: gray;'><em>This is an auto-generated email. Please do not reply to this email.</em></p>"
+            + "</body></html>";
+
+        //await _emailSender.SendEmailAsync("vclg_student@vitrox.edu.my", subject, htmlBody);
+        await _emailSender.SendEmailAsync("nurul-auni.azis@vitrox.edu.my", subject, htmlBody);
+    }
+
+    private string FormatDate(DateTime? utcDate)
+    {
+        if (!utcDate.HasValue) return "-";
+        var dt = DateTime.SpecifyKind(utcDate.Value, DateTimeKind.Utc);
+        return TimeZoneInfo.ConvertTimeFromUtc(dt, MalaysiaTimeZone).ToString("dd MMM yyyy");
+    }
+
+    private string FormatTime(DateTime? utcDate)
+    {
+        if (!utcDate.HasValue) return "-";
+        var dt = DateTime.SpecifyKind(utcDate.Value, DateTimeKind.Utc);
+        return TimeZoneInfo.ConvertTimeFromUtc(dt, MalaysiaTimeZone).ToString("hh:mm tt");
+    }
+
+    private string FormatDateTime(DateTime? utcDate)
+    {
+        if (!utcDate.HasValue) return "-";
+        var dt = DateTime.SpecifyKind(utcDate.Value, DateTimeKind.Utc);
+        return TimeZoneInfo.ConvertTimeFromUtc(dt, MalaysiaTimeZone).ToString("hh:mm tt");
+    }
+
+    #endregion
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private async Task GetCurrentUser()
+    {
+        var authState = await AuthenticationState;
+        var user = authState.User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+    }
+    #endregion
+}

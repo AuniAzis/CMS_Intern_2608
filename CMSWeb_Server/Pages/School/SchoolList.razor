@@ -1,0 +1,328 @@
+﻿@page "/school"
+@inject IJSRuntime _jsRuntime
+@inject ISchoolRepository _schoolRepository
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@inject IUserRepository _userRepository
+
+@using System.Linq
+@using Microsoft.AspNetCore.Identity
+
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, TeachingAsistant")]
+
+<h3>School List</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+            DataSource="tableData" Toolbar="@toolbar">
+
+             <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="@ShowEdit" AllowEditing="@ShowEdit">
+                <HeaderTemplate>
+                    <span>@(GetDialogHeaderText(context as SchoolDTO))</span>
+                </HeaderTemplate>
+                <FooterTemplate>
+                    <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                    <SfButton OnClick="@Cancel">Cancel</SfButton>
+                </FooterTemplate>
+            </GridEditSettings>
+
+            <GridEvents 
+                    CommandClicked="OnCommandClicked"
+                    OnToolbarClick="ToolbarBtnClickHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    TValue="SchoolDTO">
+            </GridEvents>
+
+            @* <GridTemplates>
+                <DetailTemplate>
+                    @{
+                        var record = (context as SchoolDTO);
+                                <table class="detailtable" width="100%">
+                                    
+                                    <tbody>
+                                        <tr>
+                                            <td>
+                                        <span style="font-weight: 500;">Description: </span> @((MarkupString)record.Description)
+                                            </td>                                            
+                                        </tr>                                       
+                                    </tbody>
+                                </table>
+                    }
+                </DetailTemplate>
+            </GridTemplates> *@
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(SchoolDTO.Id) HeaderText="ID" Width="80"></GridColumn>            
+
+                <GridColumn HeaderText="Code*" Field="@nameof(SchoolDTO.Code)"></GridColumn>
+                <GridColumn HeaderText="Name*" Field="@nameof(SchoolDTO.Name)"></GridColumn>
+                <GridForeignColumn HeaderText="Head Of School" TValue="UserLookup"
+                                   Field="@nameof(SchoolDTO.HOSId)"
+                                   ForeignDataSource="UserIdEmailLookup" ForeignKeyValue="DerivedName">
+                </GridForeignColumn>
+                @if (ShowEdit)
+                    {
+                        @* <GridColumn HeaderText="Edit" Width="80">
+                            <GridCommandColumns>
+                                <GridCommandColumn ButtonOption="@(
+                                new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                                </GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn> *@
+
+                         <GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-update",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-cancel-icon",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+                    }
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private int DeleteSchoolId { get; set; } = 0;
+
+    private SfGrid<SchoolDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<SchoolDTO> tableData { get; set; }
+    private SchoolDTO School = new SchoolDTO();
+
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+    private bool ShowCreateEdit { get; set; } = false;
+    private bool ShowEdit { get; set; } = false;
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "Add", "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        VisibleProp = true;
+        await GetCurrentAndAllUsers();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        tableData = await _schoolRepository.GetAll();
+
+        var authState = await AuthenticationState; //Check if the user is System Admin
+        if (authState.User.IsInRole("SystemAdmin") || authState.User.IsInRole("Registry"))
+        {
+            ShowEdit = true;
+        }
+        
+    }
+    public async void ActionBeginHandler(ActionEventArgs<SchoolDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.ToString() == "Add") // set default values when user add a new record.
+        {
+            args.Data.CreatedByUserId = currentUserId; // default to current user
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                int IsAvailable = tableData.Where(e => e.Name.ToLower() == args.Data.Name.ToLower()).Count();
+                if (IsAvailable == 0)
+                {
+                    args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                    args.Data.CreatedDate = DateTime.UtcNow.AddHours(8);
+                    await _schoolRepository.Create(args.Data);
+                    await _jsRuntime.ToastrSuccess("Record created successfully.");
+                }
+                else
+                {
+                    await _jsRuntime.ToastrError("Failed, duplicate record.");
+                }
+                
+            }
+            else if (args.Action == "Edit")
+            {
+                args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                await _schoolRepository.Update(args.Data);
+            }
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<SchoolDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    tableData = await _schoolRepository.GetAll();
+                }
+                catch (Exception)
+                {
+                }
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+        //else if(args.Item.Id == "XmlExport")
+        //{
+        //    Console.Write("Export to Xml functionality");
+        //}
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<SchoolDTO> args)
+    {
+        
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+
+            _navigationManager.NavigateTo("school/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private string GetDialogHeaderText(SchoolDTO school)
+    {
+        if (school.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add School";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {school.Code} {school.Name}";
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users with HOS role
+        UserIdEmailLookup = await _userRepository.GetAllHOSAsync();
+    }
+
+    #endregion USER MANAGEMENT
+
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<SchoolDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _schoolRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+}

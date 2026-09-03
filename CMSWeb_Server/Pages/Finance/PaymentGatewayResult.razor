@@ -1,0 +1,87 @@
+@page "/finance/paymentgateway/result"
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.WebUtilities
+
+@attribute [Authorize(Roles = "Finance, Registry, SystemAdmin")]
+
+<div class="container" style="max-width: 600px; margin-top: 50px;">
+    @if (Status == "success")
+    {
+        <div class="card border-success shadow">
+            <div class="card-body text-center py-5">
+                <span class="oi oi-circle-check text-success" style="font-size: 4rem;"></span>
+                <h3 class="text-success mt-3">Payment Successful</h3>
+                <p class="text-muted">
+                    Transaction ID: <strong>@TranId</strong><br />
+                    Order ID: <strong>@OrderId</strong>
+                </p>
+                <p class="text-muted">The semester fee has been automatically marked as <strong>Paid</strong>.</p>
+                <NavLink href="finance/paymentgateway" class="btn btn-success mt-3">
+                    <span class="oi oi-arrow-left me-1"></span> Back to Payment Gateway
+                </NavLink>
+            </div>
+        </div>
+    }
+    else if (Status == "pending")
+    {
+        <div class="card border-warning shadow">
+            <div class="card-body text-center py-5">
+                <span class="oi oi-clock text-warning" style="font-size: 4rem;"></span>
+                <h3 class="text-warning mt-3">Payment Pending</h3>
+                <p class="text-muted">
+                    Order ID: <strong>@OrderId</strong><br />
+                    Your payment is being processed. The status will be updated once confirmed by the payment provider.
+                </p>
+                <NavLink href="finance/paymentgateway" class="btn btn-warning mt-3">
+                    <span class="oi oi-arrow-left me-1"></span> Back to Payment Gateway
+                </NavLink>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="card border-danger shadow">
+            <div class="card-body text-center py-5">
+                <span class="oi oi-circle-x text-danger" style="font-size: 4rem;"></span>
+                <h3 class="text-danger mt-3">Payment Failed</h3>
+                <p class="text-muted">
+                    Order ID: <strong>@OrderId</strong><br />
+                    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+                    {
+                        <span>Reason: @ErrorMessage</span>
+                    }
+                    else
+                    {
+                        <span>The payment was not completed. Please try again.</span>
+                    }
+                </p>
+                <NavLink href="finance/paymentgateway" class="btn btn-danger mt-3">
+                    <span class="oi oi-arrow-left me-1"></span> Back to Payment Gateway
+                </NavLink>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private string Status { get; set; } = "";
+    private string OrderId { get; set; } = "";
+    private string TranId { get; set; } = "";
+    private string ErrorMessage { get; set; } = "";
+
+    protected override void OnInitialized()
+    {
+        var uri = _navigationManager.ToAbsoluteUri(_navigationManager.Uri);
+        var queryParams = QueryHelpers.ParseQuery(uri.Query);
+
+        if (queryParams.TryGetValue("status", out var status))
+            Status = status.ToString();
+        if (queryParams.TryGetValue("orderid", out var orderid))
+            OrderId = orderid.ToString();
+        if (queryParams.TryGetValue("tranid", out var tranid))
+            TranId = tranid.ToString();
+        if (queryParams.TryGetValue("error", out var error))
+            ErrorMessage = error.ToString();
+    }
+}

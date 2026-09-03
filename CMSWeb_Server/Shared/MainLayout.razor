@@ -1,0 +1,33 @@
+﻿@inherits LayoutComponentBase
+@using Syncfusion.Blazor.Layouts
+@using Syncfusion.Blazor.Navigations
+
+<PageTitle>ViTrox Academy CMS</PageTitle>
+
+<ImpersonationBanner />
+
+<div class="page">
+    <AuthorizeView>
+        <Authorized>
+            <!-- Sidebar only displayed for logged-in users -->
+            <div class="sidebar">
+                <NavMenu />
+            </div>
+        </Authorized>
+    </AuthorizeView>
+
+    <main>
+        <AuthorizeView>
+            <Authorized>
+                <div class="top-row px-4"> 
+                    <LoginDisplay></LoginDisplay>
+                </div>
+            </Authorized>
+        </AuthorizeView>
+
+        <article class="content px-4">
+            @Body
+        </article>
+    </main>
+</div>
+

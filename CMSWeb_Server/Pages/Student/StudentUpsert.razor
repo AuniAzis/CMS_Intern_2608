@@ -1,0 +1,1905 @@
+
+@page "/studentprofile/view/"
+@inject IStudentRepository _studentRepository
+@inject ISchoolRepository _schoolRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject ISemesterRepository _semesterRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IIntakeRepository _intakeRepository
+@inject IFileStorageRepository _fileStorageRepository
+@inject ICreditTransferRepository _creditTransferRepository
+@inject ICourseRepository _courseRepository
+@inject IEmailSender _emailSender
+@inject IStudentAddressRepository _studentAddressRepository
+@inject IUserRepository _userRepository
+@inject IStaffRepository _staffRepository
+
+@using CMS_Common
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Identity.UI.Services
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+@inject UserManager<IdentityUser> UserManager
+
+@inject NavigationManager _navigationManager
+@inject IFileUpload _fileUpload
+@inject IJSRuntime _jsRuntime
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, Marketing, Finance, Bursary, Counseling, Student, TeachingAsistant")]
+<div class="row my-2 profile-page">
+    <div class="profile-header-banner">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+            <div class="d-flex align-items-center gap-3">
+                <div class="profile-avatar-wrapper">
+                    <div class="profile-avatar">
+                        @if (!string.IsNullOrEmpty(Student.ImageUrl))
+                        {
+                            <img src="@Student.ImageUrl" alt="Profile photo" class="profile-avatar-img" @onclick="OpenPhotoPreview" style="cursor:pointer" />
+                        }
+                        else
+                        {
+                            <span class="oi oi-person"></span>
+                        }
+                        @if (IsUploadingPhoto)
+                        {
+                            <div class="profile-avatar-loading">
+                                <span class="spinner-border spinner-border-sm text-light"></span>
+                            </div>
+                        }
+                    </div>
+                    @if (IsEditMode)
+                    {
+                        <label for="studentPhotoInput" class="profile-avatar-edit" title="Change photo">
+                            <span class="oi oi-camera-slr"></span>
+                        </label>
+                        <InputFile id="studentPhotoInput" OnChange="HandlePhotoUpload" accept=".jpg,.jpeg,.png" class="profile-avatar-input" />
+                    }
+                </div>
+                <div>
+                    @if (UserId != null)
+                    {
+                        <h3 class="profile-header-name">@(string.IsNullOrWhiteSpace(Student.FormalName) ? "Student Profile" : Student.FormalName)</h3>
+                        <div class="profile-header-subtitle">@(Title == "Update Profile" ? "Manage your personal and programme information" : "View Student")</div>
+                    }
+                    else
+                    {
+                        <h3 class="profile-header-name">New Student</h3>
+                        <div class="profile-header-subtitle">Fill in the details below to register a new student</div>
+                    }
+                </div>
+            </div>
+            @if (UserId != null)
+            {
+                @if (!IsEditMode)
+                {
+                    <button type="button" class="btn btn-outline-primary btn-sm profile-edit-toggle" @onclick="EnableEdit">
+                        <span class="oi oi-pencil me-1"></span>Edit
+                    </button>
+                }
+                else
+                {
+                    <span class="badge profile-editing-badge"><span class="oi oi-pencil me-1"></span>Editing</span>
+                }
+            }
+        </div>
+    </div>
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+             <div class="text-center">
+                <img src="/images/loading.gif">
+             </div>
+        }
+        else
+        {
+            <EditForm Model="Student" OnValidSubmit="UpsertStudent">
+                <DataAnnotationsValidator/>
+
+                <div class="profile-section-card">
+                    <h6 class="profile-section-title"><span class="profile-section-icon oi oi-person"></span>Personal Information</h6>
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Formal Name*" FloatLabelType="@FloatLabelType.Auto" Enabled="@IsEditMode"
+                                @bind-Value="@Student.FormalName"></SfTextBox>
+                    </div>
+                    
+                   
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="NRIC*" FloatLabelType="@FloatLabelType.Auto" Enabled="@IsEditMode"
+                                @bind-Value="@Student.NRIC"></SfTextBox>
+                    </div>
+                </div>
+                
+                <div class="row">
+                 
+                    
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Mobile" FloatLabelType="@FloatLabelType.Auto" Enabled="@IsEditMode"
+                                @bind-Value="@Student.Mobile"></SfTextBox>
+                    </div>
+
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Email*" FloatLabelType="@FloatLabelType.Auto" Enabled="@IsEditMode"
+                                @bind-Value="@Student.PersonalEmail"></SfTextBox>
+                    </div>
+                </div>
+                
+                <div class="row">
+                   
+
+                    <div class="col-md-3">
+                        <SfDatePicker TValue="DateTime?"
+                                  Placeholder="Date of birth" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  Enabled="@IsEditMode"
+                                  @bind-Value="@Student.DOB"></SfDatePicker>
+                        <ValidationMessage For="() => Student.DOB"></ValidationMessage>
+                    </div>
+                    <div class="col-md-3">
+                        <SfDropDownList Placeholder="Gender" DataSource="GenderList" TItem="string" TValue="string" FloatLabelType="@FloatLabelType.Auto"
+                            @bind-Value="@Student.Gender" Enabled="@IsEditMode">
+                        </SfDropDownList>
+                        <ValidationMessage For="() => Student.Gender"></ValidationMessage>
+                    </div>
+
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Passport" FloatLabelType="@FloatLabelType.Auto" Enabled="@IsEditMode"
+                                @bind-Value="@Student.Passport"></SfTextBox>
+                    </div>
+                </div>
+                </div>
+
+                <div class="profile-section-card">
+                    <h6 class="profile-section-title"><span class="profile-section-icon oi oi-map-marker"></span>Address</h6>
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Address*" FloatLabelType="@FloatLabelType.Auto" Enabled="@IsEditMode"
+                                @bind-Value="@StudentAddress.Line1"></SfTextBox>
+                    </div>
+                    
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Address Line 2*" FloatLabelType="@FloatLabelType.Auto" Enabled="@IsEditMode"
+                                @bind-Value="@StudentAddress.Line2"></SfTextBox>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="Postcode*" FloatLabelType="@FloatLabelType.Auto" Enabled="@IsEditMode"
+                                @bind-Value="@StudentAddress.PostCode"></SfTextBox>
+                    </div>
+                    
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="City*" FloatLabelType="@FloatLabelType.Auto" Enabled="@IsEditMode"
+                                @bind-Value="@StudentAddress.City"></SfTextBox>
+                    </div>
+
+                    <div class="form-group col-md-3">
+
+                        <SfDropDownList DataSource="StateList" TItem="string" TValue="string" AllowFiltering="true"
+                                                                Placeholder="State*"
+                                                                @bind-value="@StudentAddress.State"
+                                                                FloatLabelType="@FloatLabelType.Auto"
+                                                                bind-Value="((context as StudentAddressDTO).State)"
+                                                                Enabled="@IsEditMode"
+                                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                        </SfDropDownList>
+                    </div>
+                    
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="Country*" FloatLabelType="@FloatLabelType.Auto" Enabled="@IsEditMode"
+                                @bind-Value="@StudentAddress.Country"></SfTextBox>
+                    </div>
+                </div>
+                </div>
+
+                <div class="profile-section-card">
+                    <h6 class="profile-section-title"><span class="profile-section-icon oi oi-book"></span>Programme &amp; Enrollment</h6>
+                <div class="row">
+
+                    <div class="form-group col-md-6">
+                        <SfDropDownList Placeholder="School*" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@LatestEnrollment.SchoolId" ID="SchoolId"
+                                    DataSource="schoolLookupData" TItem="SchoolLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int?" Enabled="@(IsVisibleStudent && IsEditMode)">
+                            <DropDownListFieldSettings Text="Name" Value="SchoolId">
+                            </DropDownListFieldSettings>
+                            <DropDownListEvents ValueChange="OnSchoolChange" TItem="SchoolLookup" TValue="int?"></DropDownListEvents>
+                        </SfDropDownList>
+                    </div>
+
+                    <div class="form-group col-md-6">
+                        <SfDropDownList Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@LatestEnrollment.ProgrammeId"
+                                    ID="ProgrammeId" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    PopupWidth="auto"
+                                    DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                                    TValue="int?" Enabled="@(IsVisibleStudent && IsEditMode)">
+                            <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                </div>
+                
+                <div class="row">                    
+                    
+                    <div class="form-group col-md-6">
+                        <SfDropDownList Placeholder="Mode of study*" FloatLabelType="@FloatLabelType.Auto"
+                                    TItem="string" TValue="string"
+                                        @bind-value="@LatestEnrollment.ModeOfStudy"
+                                    DataSource="MOdeStudyList"
+                                    AllowFiltering="true" Enabled="@(IsVisibleStudent && IsEditMode)"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">                            
+                        </SfDropDownList>
+                    </div>
+
+                    <div class="form-group col-md-6">
+                        <SfNumericTextBox Placeholder="Duration(Year)*"
+                                          TValue="double?"
+                                          @bind-Value="@LatestEnrollment.Duration"
+                                          ValidateDecimalOnType="true"
+                                          Decimals="1"
+                                          Step="0.5"
+                                          FloatLabelType="@FloatLabelType.Auto"
+                                          Enabled="@(IsVisibleStudent && IsEditMode)">
+                        </SfNumericTextBox>
+                    </div>
+
+
+                </div>
+                
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfDropDownList Placeholder="Start Semester*" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@LatestEnrollment.SemesterId"
+                                    ID="SemesterId" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    DataSource="semesterLookupData" TItem="SemesterLookup"
+                                    TValue="int?" Enabled="@(IsVisibleStudent && IsEditMode)">
+                            <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Vitrox Email" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Student.VitroxEmail" Enabled="@(IsVisibleStudent && IsEditMode)"></SfTextBox>
+                    </div>
+                </div>
+                
+                <div class="row">                    
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="Student ID" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@LatestEnrollment.StudentNumber" Enabled="@(IsVisibleStudent && IsEditMode)"></SfTextBox>
+                    </div>
+                    
+                   
+                    <div class="form-group col-md-3">
+                       <SfDropDownList Placeholder="Intake" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@LatestEnrollment.IntakeId"
+                                    ID="IntakeId" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    DataSource="intakeLookupData" TItem="IntakeLookup"
+                                    TValue="int?" Enabled="@(IsVisibleStudent && IsEditMode)">
+                            <DropDownListFieldSettings Text="Code" Value="IntakeId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                    
+                </div>
+                </div>
+
+                @if (IsEditMode)
+                {
+                    <div class="profile-actions">
+                        <button type="button" class="btn btn-outline-secondary profile-cancel-btn" @onclick="CancelEdit">
+                            Cancel
+                        </button>
+                        <button class="btn btn-primary profile-submit-btn">
+                            <span class="oi oi-check me-2"></span>@Title
+                        </button>
+                    </div>
+                }
+
+            </EditForm>
+
+            @if (ShowCreditTransferGrid)
+            {
+            <br /><br />
+                <SfGrid @ref="CreditTranferGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="CreditTransferData" Toolbar="@toolbar">
+
+                    <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true">
+
+                    </GridEditSettings>
+
+                    <GridEvents OnActionBegin="ActionBeginHandlerCreditTranfer"
+                        OnActionComplete="ActionCompleteHandlerCreditTranfer"
+                        TValue="CreditTranferDTO">
+                    </GridEvents>
+
+                    <GridColumns>
+                        <GridColumn IsPrimaryKey="true" Visible="false" AllowAdding="false" Field=@nameof(CreditTranferDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+                        <GridColumn HeaderText="Old Course" Field="@nameof(CreditTranferDTO.OldCourse)"></GridColumn>
+                        <GridColumn HeaderText="Result" Field="@nameof(CreditTranferDTO.Result)"></GridColumn>
+                        <GridColumn HeaderText="Old Credit Hour" Field="@nameof(CreditTranferDTO.OldCreditHour)"></GridColumn>
+                        
+                        <GridForeignColumn HeaderText="New Course*" TValue="CourseLookup"
+                                   Field="@nameof(CreditTranferDTO.CourseId)"
+                                   ForeignDataSource="courseLookupData" ForeignKeyValue="Name" Width="250px">
+                            <EditTemplate>
+                                <SfDropDownList @bind-value="@((context as CreditTranferDTO).CourseId)"
+                                        ID="CourseId" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+
+                                        DataSource="courseLookupData" TItem="CourseLookup"
+                                        TValue="int">
+                                    <DropDownListFieldSettings Text="Name" Value="CourseId">
+                                    </DropDownListFieldSettings>
+                                </SfDropDownList>
+                            </EditTemplate>
+                        </GridForeignColumn>
+
+                        <GridColumn HeaderText="Is Approved by HOP" Field="@nameof(CreditTranferDTO.IsVerifyHOP)"></GridColumn>
+                        <GridColumn HeaderText="View Course">
+                            <Template>
+                                @{
+                                    <div>
+                                        <a href="@($"/course/edit/{(context as CreditTranferDTO).CourseId}")">View</a>
+                                    </div>
+                                }
+                            </Template>
+                        </GridColumn>
+
+                        @*<GridForeignColumn HeaderText="Credit Hour" TValue="CourseDTO"
+                                   Field="@nameof(CreditTranferDTO.CourseId)"
+                                   ForeignDataSource="courseData" ForeignKeyValue="CreditHour" Width="250px">
+                        </GridForeignColumn>*@                         
+
+                        <GridColumn HeaderText="Quick Actions" Width="110">
+                            <GridCommandColumns>
+                                <GridCommandColumn Type="CommandButtonType.Delete"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-delete",
+                                                            CssClass ="e-flat"
+                                                        })">
+
+                                </GridCommandColumn>
+                                <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-update",
+                                                            CssClass ="e-flat"
+                                                        })">
+
+                                </GridCommandColumn>
+                                <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-cancel-icon",
+                                                            CssClass ="e-flat"
+                                                        })">
+
+                                </GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn>
+                    </GridColumns>
+                </SfGrid>
+            }
+            
+            <br /><br />
+  
+            @if (ShowFileGrid)
+            {
+                @if (!bClearInputFile)
+                {
+                    <div class="row">
+                        <div class="col-md-12">
+                            <i>(suggested file name [studentID_filename_dateuploaded])</i>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-12">
+                            <label>Upload File </label>
+                            <InputFile OnChange="LoadFiles"></InputFile>
+                        </div>
+                    </div>
+                }
+
+                <SfGrid @ref="FileGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="FileData">
+
+                    <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="false" AllowEditing="false" AllowDeleting="true">
+
+                    </GridEditSettings>
+
+                    <GridEvents OnActionBegin="ActionBeginHandler"
+                        CommandClicked="OnCommandClicked"
+                        TValue="FileStorageDTO">
+                    </GridEvents>
+
+                    <GridColumns>
+                        <GridColumn IsPrimaryKey="true" Visible="false" AllowAdding="false" Field=@nameof(FileStorageDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+                        <GridColumn HeaderText="Title" Field="@nameof(FileStorageDTO.FileName)"></GridColumn>
+
+                        <GridColumn HeaderText="Send To Student" Width="160">
+                            <GridCommandColumns>
+                                <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Send", IconCss = "e-icons e-send", CssClass = "e-flat" })">
+                                </GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn>
+                        
+                        <GridColumn HeaderText="Acknowledgement" Width="160">
+                            <GridCommandColumns>
+                                <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "Acknowledgement", CssClass = "e-flat" })">
+                                </GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn>
+                        
+                        <GridColumn HeaderText="View" Width="160">
+                            <GridCommandColumns>
+                                <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = " ", IconCss = "e-icons e-eye", CssClass = "e-flat" })">
+                                </GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn>
+
+                        <GridColumn HeaderText="Quick Actions" Width="110">
+                            <GridCommandColumns>
+                                <GridCommandColumn Type="CommandButtonType.Delete"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-delete",
+                                                            CssClass ="e-flat"
+                                                        })">
+
+                                </GridCommandColumn>
+                                <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-update",
+                                                            CssClass ="e-flat"
+                                                        })">
+
+                                </GridCommandColumn>
+                                <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                            IconCss = "e-icons e-cancel-icon",
+                                                            CssClass ="e-flat"
+                                                        })">
+
+                                </GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn>
+                    </GridColumns>
+                </SfGrid>
+            }
+        }
+    </div>
+    <SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+        <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+        <DialogTemplates>
+            <Header> Delete Record</Header>
+            <Content> You are about to Delete a Record @selectedRowData ?</Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+            <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+
+    @if (IsPhotoPreviewOpen)
+    {
+        <div class="profile-photo-overlay" @onclick="ClosePhotoPreview">
+            <div class="profile-photo-overlay-content" @onclick:stopPropagation="true">
+                <button type="button" class="profile-photo-overlay-close" @onclick="ClosePhotoPreview">
+                    <span class="oi oi-x"></span>
+                </button>
+                <img src="@Student.ImageUrl" alt="Profile photo" class="profile-photo-overlay-img" />
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .profile-header-banner {
+        background: linear-gradient(135deg, #f8f9ff 0%, #f0f4ff 100%);
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 22px 26px;
+        margin: 0 0 20px;
+    }
+
+    .profile-avatar {
+        width: 56px;
+        height: 56px;
+        min-width: 56px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-size: 1.5rem;
+        box-shadow: 0 4px 10px rgba(102, 126, 234, 0.35);
+    }
+
+    .profile-avatar-wrapper {
+        position: relative;
+    }
+
+    .profile-avatar-img {
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        object-fit: cover;
+    }
+
+    .profile-avatar-edit {
+        position: absolute;
+        right: -2px;
+        bottom: -2px;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: #fff;
+        border: 2px solid #667eea;
+        color: #667eea;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.7rem;
+        cursor: pointer;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+    }
+
+    .profile-avatar-edit:hover {
+        background: #667eea;
+        color: #fff;
+    }
+
+    .profile-avatar-input {
+        display: none;
+    }
+
+    .profile-avatar-loading {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: rgba(0, 0, 0, 0.35);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .profile-photo-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.75);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 2000;
+        padding: 24px;
+    }
+
+    .profile-photo-overlay-content {
+        position: relative;
+        max-width: 90vw;
+        max-height: 90vh;
+    }
+
+    .profile-photo-overlay-img {
+        display: block;
+        max-width: 90vw;
+        max-height: 90vh;
+        border-radius: 12px;
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+    }
+
+    .profile-photo-overlay-close {
+        position: absolute;
+        top: -14px;
+        right: -14px;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: #fff;
+        border: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    }
+
+    .profile-header-name {
+        margin: 0 0 2px;
+        font-weight: 700;
+        color: #1f2430;
+    }
+
+    .profile-header-subtitle {
+        color: #6c757d;
+        font-size: 0.9rem;
+    }
+
+    .profile-section-card {
+        background: #fff;
+        border: 1px solid #e9ecef;
+        border-radius: 14px;
+        padding: 22px 24px 8px;
+        margin-bottom: 20px;
+        box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04);
+    }
+
+    .profile-section-title {
+        display: flex;
+        align-items: center;
+        font-weight: 700;
+        font-size: 0.85rem;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #4a5468;
+        margin-bottom: 18px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid #f0f1f5;
+    }
+
+    .profile-section-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: #eef1ff;
+        color: #4361ee;
+        font-size: 0.85rem;
+        margin-right: 10px;
+    }
+
+    .profile-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        margin: 4px 0 24px;
+    }
+
+    .profile-edit-toggle {
+        border-radius: 20px;
+        font-weight: 600;
+        padding: 6px 16px;
+    }
+
+    .profile-editing-badge {
+        background: #eef1ff;
+        color: #4361ee;
+        font-weight: 600;
+        font-size: 0.8rem;
+        padding: 6px 14px;
+        border-radius: 20px;
+    }
+
+    .profile-cancel-btn {
+        border-radius: 8px;
+        font-weight: 600;
+        padding: 10px 24px;
+    }
+
+    .profile-submit-btn {
+        display: inline-flex;
+        align-items: center;
+        padding: 10px 28px;
+        border-radius: 8px;
+        font-weight: 600;
+        box-shadow: 0 2px 6px rgba(67, 97, 238, 0.25);
+    }
+
+    @@media (max-width: 767px) {
+        .profile-header-banner {
+            padding: 18px;
+        }
+    }
+</style>
+
+@code {
+
+    [Parameter]
+    public int Id { get; set; }
+    [Parameter]
+    public string UserId { get; set; }
+    public IEnumerable<SchoolLookup> schoolLookupData { get; set; }
+    public IEnumerable<SemesterLookup> semesterLookupData { get; set; }
+    public IEnumerable<ProgrammeLookup> programmeLookupData { get; set; }
+    public IEnumerable<IntakeLookup> intakeLookupData { get; set; }
+    public IEnumerable<EnrollmentDTO> enrollmentData { get; set; }
+    public IEnumerable<CourseLookup> courseLookupData { get; set; }
+    public IEnumerable<FileStorageDTO> FileData { get; set; } = new List<FileStorageDTO>();
+    public IEnumerable<CreditTranferDTO> CreditTransferData { get; set; } = new List<CreditTranferDTO>();
+    public IEnumerable<StudentAddressDTO> StudentAddressData { get; set; } = new List<StudentAddressDTO>();
+
+    public SfGrid<FileStorageDTO> FileGrid;
+    public SfGrid<CreditTranferDTO> CreditTranferGrid;
+
+    private StudentDTO Student { get; set; } = new()
+    {
+        // ImageUrl="/images/default.png"
+    };
+
+    private EnrollmentDTO Enrollment = new EnrollmentDTO();
+    private SemesterDTO Semester = new SemesterDTO();
+    private FileStorageDTO File = new FileStorageDTO();
+    private StudentAddressDTO StudentAddress = new StudentAddressDTO();
+    private ProgrammeDTO Programme = new ProgrammeDTO();
+    private SchoolDTO School = new SchoolDTO();
+    private CourseDTO Course = new CourseDTO();
+    private StaffDTO Staff = new StaffDTO();
+    private EnrollmentDTO LatestEnrollment = new EnrollmentDTO();
+
+
+    //private IEnumerable<CategoryDTO> Categories { get; set; } = new List<CategoryDTO>();
+    private string Title { get; set; } = "Create";
+    private string FileName { get; set; } = "";
+    public bool IsLoading { get; set; }
+    public string OldImageUrl { get; set; }
+    private bool IsUploadingPhoto { get; set; } = false;
+    private bool IsPhotoPreviewOpen { get; set; } = false;
+
+    private bool IsVisible { get; set; } = false;
+    private bool IsVisibleStudent { get; set; } = true;
+    private bool IsEditMode { get; set; } = false;
+    private bool BtnFinVisible = false;
+    private bool BtnRegVisible = false;
+    private bool BtnEnrVisible = true;
+    private bool BtnVisibleStudent = true;
+    private bool BtnGenStuID = false;
+    private bool BtnGenOfferLetterDisable = true;
+    private bool bClearInputFile = false;
+    private bool ShowFileGrid = false;
+    private bool ShowCreditTransferGrid = false;
+    public string PdfURL { get; set; } = "";
+    private string stringChecked = "normal";
+    private string CreatedByUserDerivedName = "";
+    private string CMSLink = "https://vacms.azurewebsites.net/";
+
+    IEnumerable<String> StateList = new List<String>()
+    {
+        "Pulau Pinang",
+        "Kedah",
+        "Perlis",
+        "Perak",
+        "Selangor",
+        "Kelantan",
+        "Terengganu",
+        "Pahang",
+        "Negeri Sembilan",
+        "Johor",
+        "Sabah",
+        "Sarawak",
+        "Labuan",
+        "Kuala Lumpur WP",
+        "Melaka"
+    };
+
+    IEnumerable<String> MOdeStudyList = new List<String>()
+    {
+        "Full Time",    
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+
+            await GetCurrentAndAllUsers();
+            await LoadStudent();
+            await GetUserBasedOnRole();
+            await GetCurrentUserDetail();
+            CreatedByUserDerivedName = await _userRepository.GetDerivedName(currentUserId);
+        }
+    }
+
+    private async Task LoadStudent()
+    {
+        IsLoading=true;
+        StateHasChanged();
+        schoolLookupData = await _schoolRepository.GetLookup();
+        programmeLookupData = await _programmeRepository.GetLookup_IsActive();
+        intakeLookupData = await _intakeRepository.GetLookup();
+        semesterLookupData = await _semesterRepository.GetLookupActive();
+        enrollmentData = await _enrollmentRepository.GetAll();
+        courseLookupData = await _courseRepository.GetLookup();
+        var authState = await AuthenticationState;
+        if (Id != 0)
+        {
+            //update5
+            Title = "Update";
+            IsEditMode = false;
+            Student = await _studentRepository.Get(Id);
+            OldImageUrl = Student.ImageUrl;
+            //Enrollment = await _enrollmentRepository.GetByStudentID(Id);
+            FileData = await _fileStorageRepository.GetAllFileWithStudentId(Id);
+            if(Student.CreditTransfer)
+            {
+                CreditTransferData = await _creditTransferRepository.GetAllCreditTranferWithStudentId(Id);
+
+            }
+            StudentAddress = await _studentAddressRepository.GetByStudentID(Id);
+
+            if (Student.SchoolId != null)
+            {
+                School = await _schoolRepository.Get(Student.SchoolId.Value);
+            }
+            if (Student.ProgrammeId != null)
+            {
+                Programme = await _programmeRepository.Get(Student.ProgrammeId.Value);
+            }
+            if (Student.StartSemester != null)
+            {
+                Semester = await _semesterRepository.Get(Student.StartSemester.Value);
+
+            }
+            ShowFileGrid = true;
+            if (Student.CreditTransfer)
+            {
+                ShowCreditTransferGrid = true;
+            }
+            if (Student.StudentNumber == null || Student.StudentNumber == "")
+            {
+                BtnGenStuID = true;
+            }
+        }
+        else if(authState.User.IsInRole("Student"))
+        {
+            Title = "Update Profile";
+            IsEditMode = false;
+            Student = await _studentRepository.GetByStudentVitroxEmail(currentUserEmail);
+            OldImageUrl = Student.ImageUrl;
+            LatestEnrollment = await _enrollmentRepository.GetLatestEnrollmentByStudentID(Student.Id);
+
+            IsVisibleStudent = false;
+            BtnVisibleStudent = false;
+        }
+        else
+        {
+            IsEditMode = true;
+            ShowFileGrid = false;
+        }
+
+        //var authState = await AuthenticationState;
+        if (authState.User.IsInRole("Registry") && Student.IsVerifyRegistra == false)
+        {
+            BtnRegVisible = true;
+            BtnEnrVisible = false;
+        }
+
+        if (authState.User.IsInRole("Finance") && Student.IsVerifyFinance == false)
+        {
+            BtnFinVisible = true;
+            BtnEnrVisible = false;
+        }        
+
+        if (StudentAddress != null && Student.NRIC != null && Student.ProgrammeId != null && Student.SchoolId != null && Student.ModeOfStudy != null && Student.Duration != null && Semester.StartDate != null && Student.IsVerifyFinance == true && Student.IsVerifyRegistra == true)
+        {
+            BtnGenOfferLetterDisable = false;
+            if (FileData.Count() > 0)
+            {
+                int isAvailable = FileData.Where(e => e.FileName == "offer").Count();
+                if (isAvailable > 0)
+                {
+                    BtnEnrVisible = true;
+                }
+
+            }
+            else
+            {
+                BtnEnrVisible = false;
+            }
+
+        }
+        else
+        {
+            BtnEnrVisible = false;
+        }
+
+        //display generate student ID
+
+
+        IsLoading=false;
+        StateHasChanged();
+
+    }
+
+    private  async Task UpsertStudent()
+    {
+        var errorMessage = "";
+        if (Student.Id==0)
+        {
+            if (Student.FormalName == null)
+            {
+                errorMessage += "Please enter name. <br/>";
+            }
+            if (Student.NRIC == null)
+            {
+                errorMessage += "Please enter NRIC. <br/>";
+            }
+            if (Student.PersonalEmail == null)
+            {
+                errorMessage += "Please enter email. <br/>";
+            }
+            if (StudentAddress.Line1 == null || StudentAddress.Line2 == null)
+            {
+                errorMessage += "Please enter address. <br/>";
+            }
+            if (StudentAddress.PostCode == null)
+            {
+                errorMessage += "Please enter Postcode. <br/>";
+            }
+            if (StudentAddress.City == null)
+            {
+                errorMessage += "Please enter City. <br/>";
+            }
+            if (StudentAddress.State == null)
+            {
+                errorMessage += "Please enter State. <br/>";
+            }
+            if (StudentAddress.Country == null)
+            {
+                errorMessage += "Please enter Country. <br/>";
+            }
+            if (Student.SchoolId == null)
+            {
+                errorMessage += "Please choose school. <br/>";
+            }
+            if (Student.ModeOfStudy == null)
+            {
+                errorMessage += "Please choose mode of study. <br/>";
+            }
+            if (Student.ProgrammeId == null)
+            {
+                errorMessage += "Please choose Programme. <br/>";
+            }
+            if (Student.StartSemester == null)
+            {
+                errorMessage += "Please choose Semester. <br/>";
+            }
+            if (Student.Duration == null)
+            {
+                errorMessage += "Please enter duration. <br/>";
+            }
+            if (!string.IsNullOrEmpty(errorMessage))
+            {
+                await _jsRuntime.ToastrError(errorMessage);
+            }
+            else
+            {
+                //create
+                Student.CreatedByUserId = currentUserId;
+                Student = await _studentRepository.Create(Student);
+                StudentAddress.StudentId = Student.Id;
+                Console.WriteLine(StudentAddress.StudentId);
+                await _studentAddressRepository.Create(StudentAddress);
+                await _jsRuntime.ToastrSuccess("Student record created successfully.");
+                foreach (var roleemail in ListUserRole)
+                {
+                    await _emailSender.SendEmailAsync(roleemail, "[CMS] New Student Added", "New student added <br>Name: <b>" + Student.FormalName + "</b> <br> please head to  <a href=" + CMSLink + "> CMS</a> to verify.<br><br><i> This is an auto generated email. Please do not reply to this email.</i>");
+                }
+            }
+        }
+        else
+        {
+            //update
+            if (!string.IsNullOrEmpty(OldImageUrl) && OldImageUrl != Student.ImageUrl)
+            {
+                _fileUpload.DeleteFile(OldImageUrl);
+            }
+            Student = await _studentRepository.Update(Student);
+            OldImageUrl = Student.ImageUrl;
+
+            if(StudentAddress.Id == 0)
+            {
+                StudentAddress.StudentId = Student.Id;
+                await _studentAddressRepository.Create(StudentAddress);
+
+            }
+            else
+            {
+                await _studentAddressRepository.Update(StudentAddress);
+                var authState = await AuthenticationState;
+                if (authState.User.IsInRole("Registry") && Student.IsVerifyRegistra == false)
+                {
+                    BtnRegVisible = true;
+                    BtnEnrVisible = false;
+                }
+
+                if (authState.User.IsInRole("Finance") && Student.IsVerifyFinance == false)
+                {
+                    BtnFinVisible = true;
+                    BtnEnrVisible = false;
+                }
+                if (StudentAddress != null && Student.NRIC != null && Student.ProgrammeId != null && Student.SchoolId != null && Student.ModeOfStudy != null && Student.Duration != null && Semester.StartDate != null && Student.IsVerifyFinance == true && Student.IsVerifyRegistra == true)
+                {
+                    BtnGenOfferLetterDisable = false;
+                    int isAvailable = FileData.Where(e => e.FileName == "offer").Count();
+                    if (isAvailable > 0)
+                    {
+                        BtnEnrVisible = true;
+                    }
+                }
+                else
+                {
+                    BtnEnrVisible = false;
+                }
+            }
+            await _jsRuntime.ToastrSuccess("Student record updated successfully.");
+            IsEditMode = false;
+
+            //File = await _fileStorageRepository.GetFileByStudentId(Student.Id);
+            //if(File.StudentId == 0)
+            //{
+            //    File.StudentId = Student.Id; 
+            //    File.CreatedByUserId = currentUserId;
+            //    File.FileName = FileName;
+            //    await _fileStorageRepository.Create(File);
+
+            //}
+        }
+        //_navigationManager.NavigateTo("student");
+
+
+    }
+
+    private void EnableEdit()
+    {
+        IsEditMode = true;
+    }
+
+    private async Task CancelEdit()
+    {
+        await LoadStudent();
+    }
+
+    private void OpenPhotoPreview()
+    {
+        if (!string.IsNullOrEmpty(Student.ImageUrl))
+        {
+            IsPhotoPreviewOpen = true;
+        }
+    }
+
+    private void ClosePhotoPreview()
+    {
+        IsPhotoPreviewOpen = false;
+    }
+
+    private async Task HandlePhotoUpload(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null)
+        {
+            return;
+        }
+
+        var extension = new System.IO.FileInfo(file.Name).Extension.ToLower();
+        if (extension != ".jpg" && extension != ".jpeg" && extension != ".png")
+        {
+            await _jsRuntime.ToastrError("Please select a .jpg, .jpeg or .png file only.");
+            return;
+        }
+
+        const long maxSize = 5 * 1024 * 1024; // 5MB
+        if (file.Size > maxSize)
+        {
+            await _jsRuntime.ToastrError("Photo must be smaller than 5MB.");
+            return;
+        }
+
+        IsUploadingPhoto = true;
+        StateHasChanged();
+        try
+        {
+            Student.ImageUrl = await _fileUpload.UploadFile(file, "student", maxSize);
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        IsUploadingPhoto = false;
+    }
+
+    private async Task GenerateStudentID()
+    {
+        if (Student.SchoolId != null)
+        {
+            School = await _schoolRepository.Get(Student.SchoolId.Value);
+        }
+        if (Student.ProgrammeId != null)
+        {
+            Programme = await _programmeRepository.Get(Student.ProgrammeId.Value);
+        }
+        if (Student.StartSemester != null)
+        {
+            Semester = await _semesterRepository.Get(Student.StartSemester.Value);
+
+        }
+        var progprefix = Programme.Code;
+        var yearmonthprefix = Semester.MonthYear.ToString();
+        var studentlist = await _studentRepository.GetByProgrammeSem(Programme.Id, Semester.Id);
+        var studentcount = (studentlist.Count()+1).ToString("D3");
+        Console.WriteLine("-------------------------"+progprefix + " , " + yearmonthprefix+ "," + studentcount+1);
+        Student.StudentNumber = (progprefix + yearmonthprefix).ToString() +studentcount;
+    }
+
+
+    IEnumerable<String> GenderList = new List<String>()
+    {
+        "M",
+        "F"        
+    };
+
+    private async Task VerifyFinance()
+    {
+        Student.IsVerifyFinance = true;
+        Student.DateVerifyFinance = DateTime.UtcNow.AddHours(8);
+        await _studentRepository.Update(Student);
+    }
+
+    private async Task VerifyRegistry()
+    {
+        Student.IsVerifyRegistra = true;
+        Student.DateVerifyRegsitra = DateTime.UtcNow.AddHours(8);
+        await _studentRepository.Update(Student);
+
+    }
+
+    #region Offer Letter
+    void GetOfferLetter()
+    {
+        if (stringChecked == "normal")
+        {
+            GenerateOfferLetter();
+        }
+        else if(stringChecked == "conditional")
+        {
+            GenerateConditionalOfferLetter();
+        }
+    }
+
+    async void GenerateOfferLetter()
+    {
+        //Create a PDF document.
+        PdfDocument pdfDocument = new PdfDocument();
+        //Add a new page to the PDF.
+        PdfPage page = pdfDocument.Pages.Add();
+
+        //Add the header at the top.
+        RectangleF bounds = new RectangleF(0, 0, pdfDocument.Pages[0].GetClientSize().Width, 700);
+        PdfPageTemplateElement header = new PdfPageTemplateElement(bounds);
+        pdfDocument.Template.Top = header;
+
+        //Load image from disc
+        // string logofilename = @$"{Environment.CurrentDirectory}/wwwroot/images/NEW_logo.png";
+        // string logofilename = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "NEW_logo.png");
+        string logofilename = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "1vclg_logo.png");
+        FileStream logoStream = new(logofilename, FileMode.Open, FileAccess.Read);
+        PdfImage image = new PdfBitmap(logoStream);
+
+        //Draw the image in the header.
+        header.Graphics.DrawImage(image, new PointF(40, 0), new SizeF(100, 80));
+
+        //font format
+        PdfStandardFont companyaNameFont = new(PdfFontFamily.Helvetica, 18, PdfFontStyle.Bold);
+        PdfStandardFont companyAddressFont = new(PdfFontFamily.Helvetica, 10, PdfFontStyle.Regular);
+        PdfStringFormat stringFormat = new();
+
+        stringFormat.Alignment = PdfTextAlignment.Center;
+
+        PdfStandardFont companyRegistrationFont = new(PdfFontFamily.Helvetica, 8, PdfFontStyle.Regular);
+
+        //Header
+        string addressText = "VITROX COLLEGE";
+        header.Graphics.DrawString(addressText, companyaNameFont, PdfBrushes.Black, new RectangleF(80, 0, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        addressText = "No. Perakuan Pendaftaran: DK350 (P)";
+        header.Graphics.DrawString(addressText, companyRegistrationFont, PdfBrushes.Black, new RectangleF(80, 20, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+        
+        addressText = "Operated by ViTrox Academy Sdn. Bhd. [Company No. 202001005007 (1361327-U)]";
+        header.Graphics.DrawString(addressText, companyRegistrationFont, PdfBrushes.Black, new RectangleF(80, 30, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        addressText = "746, Persiaran Cassia Selatan 3, Taman Perindustrian Batu Kawan";
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 40, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        addressText = "14110 Bandar Cassia, Penang, Malaysia";
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 54, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        addressText = "Tel: (+604) 545 9988 Fax: (+604) 545 9987";
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 68, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        addressText = "www.college.vitrox.edu.com";
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 80, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        //Line
+        PdfPen pen = new(Color.Black, 1);
+        header.Graphics.DrawLine(pen, 0, 100, header.Width, 100);
+
+
+        stringFormat.Alignment = PdfTextAlignment.Left;
+        PdfStandardFont studentDetailsFont = new(PdfFontFamily.Helvetica, 11, PdfFontStyle.Regular);
+
+        string date = DateTime.Now.ToString("dd MMMM yyyy") + Environment.NewLine;
+        //string date = new DateTime(2023, 07, 12).ToString("dd MMMM yyyy") + Environment.NewLine;
+        header.Graphics.DrawString(date, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 120, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        string studentdetail = Student.FormalName + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 145, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = "(NRIC NO: " + Student.NRIC + ")" + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 159, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = StudentAddress.Line1 + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 184, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = StudentAddress.Line2 + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 198, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = StudentAddress.PostCode +", "+ StudentAddress.City + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 212, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = StudentAddress.State + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 226, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        string title = "LETTER OF OFFER";
+        header.Graphics.DrawString(title, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 251, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        title = "Congratulation. We are pleased to inform you that your application is successful, and you are offered a place at our college to study the following programme:-" + Environment.NewLine;
+        header.Graphics.DrawString(title, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 276, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        PdfStandardFont programmeDetailsFont = new(PdfFontFamily.Helvetica, 11, PdfFontStyle.Bold);
+
+        string programmedetail = "Programme of study";
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(10, 320, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = ": "+ Programme.Name + Environment.NewLine;
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(180, 320, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = "School";
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(10, 345, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = ": "+ School.Name + Environment.NewLine;
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(180, 345, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = "Mode of Study";
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(10, 370, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = ": "+ Student.ModeOfStudy + Environment.NewLine;
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(180, 370, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = "Duration";
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(10, 395, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = ": "+ Student.Duration + " years" + Environment.NewLine;
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(180, 395, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = "Commencement date";
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(10, 420, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = ": "+ Semester.StartDate.ToString("dd MMMM yyyy")+ Environment.NewLine;
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(180, 420, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = "You are hereby required to conform to the rules and regulations stipulated in the student handbook." + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 445, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = "Please be reminded that the College reserves the right to withdraw this offer should the submitted application contain any false or fraudulent information." + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 470, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = "We take this opportunity to wish you every success at ViTrox College." + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 520, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = "Yours sincerely," + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 570, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        // studentdetail = Staff.Name + Environment.NewLine;
+        //studentdetail = CreatedByUserDerivedName + Environment.NewLine;
+        studentdetail = "Lee, Shao Wan" + Environment.NewLine;
+        //studentdetail = "Saari, Siti Sarah" + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 595, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        //studentdetail = Staff.Designation + Environment.NewLine;
+        studentdetail = "Registrar" + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 609, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        PdfStandardFont footerFont = new(PdfFontFamily.Helvetica, 10, PdfFontStyle.Italic);
+
+        string footer = "This is a computer-generated document. No signature is required.";
+        header.Graphics.DrawString(footer, footerFont, PdfBrushes.Black, new RectangleF(10, 644, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        footer = "ViTrox college reserves the right at its absolute discretion to add, delete or amend any terms and conditions       without prior notice." + Environment.NewLine;
+        header.Graphics.DrawString(footer, footerFont, PdfBrushes.Black, new RectangleF(10, 658, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        MemoryStream memoryStream = new MemoryStream();
+
+        // Save the PDF document.
+        pdfDocument.Save(memoryStream);
+
+        // Download the PDF document
+        var filename = JS.SaveAs("Offer Letter "+Student.FormalName + ".pdf", memoryStream.ToArray());
+
+        //await LoadFiles(filename);
+    }
+
+
+    async void GenerateConditionalOfferLetter()
+    {
+        //Create a PDF document.
+        PdfDocument pdfDocument = new PdfDocument();
+        //Add a new page to the PDF.
+        PdfPage page = pdfDocument.Pages.Add();
+
+        //Add the header at the top.
+        RectangleF bounds = new RectangleF(0, 0, pdfDocument.Pages[0].GetClientSize().Width, 700);
+        PdfPageTemplateElement header = new PdfPageTemplateElement(bounds);
+        pdfDocument.Template.Top = header;
+
+        //Load image from disc
+        // string logofilename = @$"{Environment.CurrentDirectory}/wwwroot/images/NEW_logo.png";
+        string logofilename = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "NEW_logo.png");
+        FileStream logoStream = new(logofilename, FileMode.Open, FileAccess.Read);
+        PdfImage image = new PdfBitmap(logoStream);
+
+        //Draw the image in the header.
+        header.Graphics.DrawImage(image, new PointF(40, 0), new SizeF(100, 80));
+
+        //font format
+        PdfStandardFont companyaNameFont = new(PdfFontFamily.Helvetica, 18, PdfFontStyle.Bold);
+        PdfStandardFont companyAddressFont = new(PdfFontFamily.Helvetica, 10, PdfFontStyle.Regular);
+        PdfStringFormat stringFormat = new();
+
+        stringFormat.Alignment = PdfTextAlignment.Center;
+
+        PdfStandardFont companyRegistrationFont = new(PdfFontFamily.Helvetica, 8, PdfFontStyle.Regular);
+
+        //Header
+        string addressText = "VITROX COLLEGE";
+        header.Graphics.DrawString(addressText, companyaNameFont, PdfBrushes.Black, new RectangleF(80, 0, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        addressText = "No. Perakuan Pendaftaran: DK350 (P)";
+        header.Graphics.DrawString(addressText, companyRegistrationFont, PdfBrushes.Black, new RectangleF(80, 20, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+        
+        addressText = "Operated by ViTrox Academy Sdn. Bhd. [Company No. 202001005007 (1361327-U)]";
+        header.Graphics.DrawString(addressText, companyRegistrationFont, PdfBrushes.Black, new RectangleF(80, 30, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        addressText = "746, Persiaran Cassia Selatan 3, Taman Perindustrian Batu Kawan";
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 40, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        addressText = "14110 Bandar Cassia, Penang, Malaysia";
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 54, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        addressText = "Tel: (+604) 545 9988 Fax: (+604) 545 9987";
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 68, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        addressText = "www.college.vitrox.edu.com";
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 80, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        //Line
+        PdfPen pen = new(Color.Black, 1);
+        header.Graphics.DrawLine(pen, 0, 100, header.Width, 100);
+
+
+        stringFormat.Alignment = PdfTextAlignment.Left;
+        PdfStandardFont studentDetailsFont = new(PdfFontFamily.Helvetica, 11, PdfFontStyle.Regular);
+
+        string date = DateTime.Now.ToString("dd MMMM yyyy") + Environment.NewLine;
+        header.Graphics.DrawString(date, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 120, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        string studentdetail = Student.FormalName + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 145, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = "(NRIC NO: " + Student.NRIC + ")" + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 159, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = StudentAddress.Line1 + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 184, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = StudentAddress.Line2 + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 198, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = StudentAddress.PostCode +", "+ StudentAddress.City + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 212, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = StudentAddress.State + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 226, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        string title = "CONDITIONAL LETTER OF OFFER";
+        header.Graphics.DrawString(title, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 251, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        title = "We are pleased to inform you that your application is successful, and you are offered a place at our college to study the following programme:-" + Environment.NewLine;
+        header.Graphics.DrawString(title, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 276, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        PdfStandardFont programmeDetailsFont = new(PdfFontFamily.Helvetica, 11, PdfFontStyle.Bold);
+
+        string programmedetail = "Programme of study";
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(10, 320, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = ": "+ Programme.Name + Environment.NewLine;
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(180, 320, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = "School";
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(10, 345, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = ": "+ School.Name + Environment.NewLine;
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(180, 345, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = "Mode of Study";
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(10, 370, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = ": "+ Student.ModeOfStudy + Environment.NewLine;
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(180, 370, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = "Duration";
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(10, 395, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = ": "+ Student.Duration + " years" + Environment.NewLine;
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(180, 395, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = "Commencement date";
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(10, 420, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        programmedetail = ": "+ Semester.StartDate.ToString("dd MMMM yyyy")+ Environment.NewLine;
+        header.Graphics.DrawString(programmedetail, programmeDetailsFont, PdfBrushes.Black, new RectangleF(180, 420, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = "You are hereby required to conform to the rules and regulations stipulated in the student handbook." + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 445, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = "Please be informed that the unconditional letter of offer will be issued when you have satisfied all entry requirements. Should your examination result fail to meet said requirements, you must withdraw from" + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 470, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = "the aforementioned programme." + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 495, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = "We take this opportunity to wish you every success at ViTrox College." + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 520, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = "Yours sincerely," + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 570, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = Staff.Name + Environment.NewLine;
+        //studentdetail = CreatedByUserDerivedName + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 595, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        studentdetail = Staff.Designation + Environment.NewLine;
+        //studentdetail = "Registrar" + Environment.NewLine;
+        header.Graphics.DrawString(studentdetail, studentDetailsFont, PdfBrushes.Black, new RectangleF(10, 609, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        PdfStandardFont footerFont = new(PdfFontFamily.Helvetica, 10, PdfFontStyle.Italic);
+
+        string footer = "This is a computer-generated document. No signature is required.";
+        header.Graphics.DrawString(footer, footerFont, PdfBrushes.Black, new RectangleF(10, 644, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        footer = "ViTrox college reserves the right at its absolute discretion to add, delete or amend any terms and conditions       without prior notice." + Environment.NewLine;
+        header.Graphics.DrawString(footer, footerFont, PdfBrushes.Black, new RectangleF(10, 658, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        MemoryStream memoryStream = new MemoryStream();
+
+        // Save the PDF document.
+        pdfDocument.Save(memoryStream);
+
+        // Download the PDF document
+        JS.SaveAs("Conditional Offer Letter "+Student.FormalName + ".pdf", memoryStream.ToArray());
+
+    }
+
+    #endregion Offer Letter
+
+
+    private async Task AddEnrollment()
+    {
+        int isAvailable = enrollmentData.Where(e => e.StudentId == Student.Id && e.SemesterId == Student.StartSemester).Count();
+        if(isAvailable == 0)
+        {
+            Enrollment.StudentId = Student.Id;
+            Enrollment.CreatedByUserId = currentUserId;
+            Enrollment.SemesterId = Student.StartSemester;
+            Enrollment.ProgrammeId = Student.ProgrammeId;
+            Enrollment = await _enrollmentRepository.Create(Enrollment);
+            await _jsRuntime.ToastrSuccess("Enrollment created successfully.");
+            var acceptanceToken = await _enrollmentRepository.IssueAcceptanceToken(Enrollment.Id);
+            var acceptenrollmentlink = "https://vacms.azurewebsites.net/enrollment/accept/" + acceptanceToken;
+            Console.WriteLine("+++++++++++++++++++++++++" + acceptenrollmentlink);
+
+            foreach(var item in FileData){
+                if(item.FileName.ToLower().Contains("offer"))
+                {
+                    PdfURL = _fileStorageRepository.ShowUrlAzure1MthExpire(item.FileName);
+                }
+            }
+
+            await _jsRuntime.InvokeVoidAsync("open", PdfURL, "_blank");
+            var newUrl = PdfURL.Replace(" ", "%20");
+            Console.WriteLine(newUrl);
+            await _emailSender.SendEmailAsync(Student.PersonalEmail, "Join us in ViTrox College", "Hi " + Student.FormalName + " your application to join ViTrox College have been approved. <br> You may view for your offer letter here:<a href=" + newUrl + "> <b>[Click Here]: Offer Letter " + Student.FormalName + "</b></a> </b> <br><br> Please accept your offer by <a href=" + acceptenrollmentlink + " <b>[Click Here : Enrollment Acceptance]</b></a><br><br> See you on board! <br><br> <br><br><i> This is an auto generated email. Please do not reply to this email.</i>");
+
+
+            this.IsVisible = false;
+            //UpsertStudent();
+        }
+        else
+        {
+            await _jsRuntime.ToastrError("Duplicate enrollment.");
+            this.IsVisible = false;
+        }
+
+    }    
+
+    public async void OnSchoolChange(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, SchoolLookup> args)
+    {
+        programmeLookupData = await _programmeRepository.GetLookupWithSchoolID(args.ItemData.SchoolId);
+
+    }
+
+    private async void OpenDialog()
+    {
+        this.IsVisible = true;
+    }
+
+    private void CancelClick()
+    {
+        this.IsVisible = false;
+    }
+
+    #region File Upload
+    private async Task LoadFiles(InputFileChangeEventArgs e)
+    {
+        foreach (var file in e.GetMultipleFiles())
+        {
+            //string newName = file.Name.Replace(" ", "_");
+            //file.Name = newName;
+            System.IO.FileInfo fileInfo = new System.IO.FileInfo(file.Name);
+            FileName = file.Name;
+            //FileName = FileName.Replace(" ", "_");
+            var filename = fileInfo;
+
+            Console.WriteLine(filename);
+            if (fileInfo.Extension.ToLower() == ".pdf")
+            {
+                //if (file.Size > 5000000) //5mb
+                //{
+                //    await _jsRuntime.ToastrError("exceed size");
+                //}
+                //else
+                //{
+                File.StudentId = Student.Id;
+                File.CreatedByUserId = currentUserId;
+                File.FileName = FileName;
+                int isAvailable = FileData.Where(e => e.FileName == FileName).Count();
+                if (isAvailable == 0)
+                { 
+                    await _fileStorageRepository.Create(File);
+                    await _fileStorageRepository.UploadToAzure(file);
+                    bClearInputFile = true;
+                    StateHasChanged();
+                    bClearInputFile = false;
+                    StateHasChanged();
+                    await _jsRuntime.ToastrSuccess("File uploaded");
+                    await LoadFileGridData();
+                    FileGrid?.Refresh();
+                    if (FileName.ToLower().Contains("offer"))
+                    {
+                        BtnEnrVisible = true;
+                    }
+                    //}
+                    else
+                    {
+                        await _jsRuntime.ToastrError("Duplicate file name.");
+                        bClearInputFile = true;
+                        StateHasChanged();
+                        bClearInputFile = false;
+                        StateHasChanged();
+                    }
+                }
+            }            
+            else
+            {
+                await _jsRuntime.ToastrError("Please select .pdf file only");
+                bClearInputFile = true;
+                StateHasChanged();
+                bClearInputFile = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    public async Task LoadFileGridData()
+    {
+        if (Id != 0)
+        {
+            FileData = await _fileStorageRepository.GetAllFileWithStudentId(Id);
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<FileStorageDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+        await LoadStudent();
+
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<FileStorageDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == " ")
+        {
+            var name = args.RowData.FileName;
+            //callfile(name);
+            if(name.ToLower().Contains("offer"))
+            {
+                PdfURL = _fileStorageRepository.ShowUrlAzure1MthExpire(name);
+            }
+            else
+            {
+                PdfURL = _fileStorageRepository.ShowUrlAzure(name);
+            }
+            await _jsRuntime.InvokeVoidAsync("open", PdfURL, "_blank");
+            var newUrl = PdfURL.Replace(" ", "%20");
+            Console.WriteLine(newUrl);
+            //await _emailSender.SendEmailAsync(Student.Email, "Join us on ViTrox Academy", "Hi " + Student.FormalName + " your application to join ViTrox Academy have been approved. <br> You may view for your offer letter here:<a href=" + newUrl + "> <b>[Click Here]: Offer Letter "+Student.FormalName+"</b></a> </b> See you on board! <br><br> ");
+        }
+        else if(args.CommandColumn.ButtonOption.Content == "Acknowledgement")
+        {
+            _navigationManager.NavigateTo("fileacknowledgement/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "Send")
+        {
+            var acceptenrollmentlink = "https://vacms.azurewebsites.net/fileacknowledgement/" + args.RowData.Id;
+            var name = args.RowData.FileName;
+            //callfile(name);
+            if(Student.VitroxEmail != null)
+            {
+                if (name.ToLower().Contains("offer"))
+                {
+                    PdfURL = _fileStorageRepository.ShowUrlAzure1MthExpire(name);
+                }
+                else
+                {
+                    PdfURL = _fileStorageRepository.ShowUrlAzure(name);
+                }
+                var newUrl = PdfURL.Replace(" ", "%20");
+                if (name.ToLower().Contains("offer"))
+                {
+                    await _emailSender.SendEmailAsync(Student.VitroxEmail, "[CMS] Updated Document for Enrolment Process - Please Verify", "Dear " + Student.FormalName + " <br> <br> Congratulations! You have been accepted into ViTrox College. <br><br> Please find the attached offer letter here:<a href=" + newUrl + "> <b>[Click Here]: Offer Letter " + Student.FormalName + "</b></a> <br><br> Please acknowledge your document by <a href=" + acceptenrollmentlink + " <b>[Click Here]</b></a>  <br><br><i> This is an auto generated email. Please do not reply to this email.</i> ");
+                }
+                else
+                {
+                    await _emailSender.SendEmailAsync(Student.VitroxEmail, "[CMS] Updated Document for Enrolment Process - Please Verify", "Dear " + Student.FormalName + " <br> <br> New document related to you have been updated <br><br> Please find the attached offer letter here:<a href=" + newUrl + "> <b>[Click Here] </b></a> <br><br> Please acknowledge your document by <a href=" + acceptenrollmentlink + " <b>[Click Here]</b></a>  <br><br><i> This is an auto generated email. Please do not reply to this email.</i> ");
+                }
+
+                await _jsRuntime.ToastrSuccess("Email sent to student successfully");
+            }
+            else
+            {
+                await _jsRuntime.ToastrError("Student's ViTrox email not available. Email not sent to student.");
+            }
+
+
+        }
+    }
+    #endregion File Upload
+
+    #region Credit Transfer
+    private string HopEmail = "";
+    private List<object> toolbar = new List<object> {
+        "Add", "Update", "Cancel", "Search","ExcelExport","PdfExport"
+    };
+
+    public async Task LoadCreditTranferData()
+    {
+        if(Id != 0)
+        {
+            CreditTransferData = await _creditTransferRepository.GetAllCreditTranferWithStudentId(Id);
+        }
+    }
+
+    public async void ActionBeginHandlerCreditTranfer(ActionEventArgs<CreditTranferDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                if (args.Data.StudentId == 0 && Id != 0)
+                {
+                    args.Data.StudentId = Id;
+                }
+                var programmehop = await _programmeRepository.Get(Student.ProgrammeId.Value);
+                HopEmail = await _userRepository.GetEmail(programmehop.HOPId.Value);
+                //Console.WriteLine(HopEmail);
+                await _emailSender.SendEmailAsync(HopEmail, "[CMS] New Credit Transfer Application", "Hi, <br><br> " + Student.FormalName + " apply for credit transfer.<br><br> Please review this application in <a href=" + CMSLink + "> CMS</a> <br><br><i> This is an auto generated email. Please do not reply to this email.</i>");
+                args.Data.IsNotifyHOP = true;
+
+                await _creditTransferRepository.Create(args.Data);
+
+            }
+            else if (args.Action == "Edit")
+            {
+                args.Data.DateVerifyHOP = DateTime.UtcNow.AddHours(8);
+                await _creditTransferRepository.Update(args.Data);
+
+
+            }
+
+        }
+    }
+
+    public async void ActionCompleteHandlerCreditTranfer(ActionEventArgs<CreditTranferDTO> args)
+    {
+        //if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save)
+        //    || args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Refresh))
+        //{
+        //    if (args.Action == "Add")
+        //    {
+        //        await LoadCreditTranferData();
+        //        CreditTranferGrid?.Refresh();
+        //    }
+        //}
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    CreditTransferData = await _creditTransferRepository.GetAllCreditTranferWithStudentId(Id);
+                }
+                catch (Exception)
+                {
+                }
+                CreditTranferGrid?.Refresh();
+            }
+        }
+    }
+
+    private async void OnChangeCheckBox(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        Console.WriteLine(e.Value);
+        string test = e.Value.ToString();
+        if(test == "True")
+        {
+            ShowCreditTransferGrid = true;
+        }
+        else
+        {
+            ShowCreditTransferGrid = false;
+        }
+        await _studentRepository.Update(Student);
+
+    }
+    #endregion
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<FileStorageDTO> Args)
+    {
+        selectedRowData = Args.Data.FileName;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _fileStorageRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadFileGridData();
+        FileGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private Guid HOPUserId;
+    private string HOPUserEmail = String.Empty;
+
+    class UserDropdownLookup
+    {
+        public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+        public string Email { get; set; }
+        public string Name { get; set; }
+    }
+
+    private List<UserDropdownLookup> UserIdEmailLookup = new List<UserDropdownLookup>();
+    private List<string> ListUserRole = new List<string>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        // Get a list of all users
+        List<UserDropdownLookup> userListUnsorted = new List<UserDropdownLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserDropdownLookup ulk = new UserDropdownLookup();
+            ulk.AssignedToUserId = new Guid(u.Id);
+            ulk.Email = u.Email;
+            userListUnsorted.Add(ulk);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+        if(user.IsInRole("Student"))
+        {
+            UserId = "";
+        }
+    }
+
+    private async Task GetUserBasedOnRole()
+    {
+        var finance = await UserManager.GetUsersInRoleAsync("Finance");
+        foreach (var item in finance)
+        {
+            ListUserRole.Add(item.Email);
+        }
+
+        var registry = await UserManager.GetUsersInRoleAsync("Registry");
+        foreach (var item in registry)
+        {
+            if (!ListUserRole.Contains(item.Email.ToString()))
+            {
+                //Console.WriteLine("********************************");
+                ListUserRole.Add(item.Email);
+
+            }
+        }
+
+        var admin = await UserManager.GetUsersInRoleAsync("Admin");
+        foreach (var item in admin)
+        {
+            ListUserRole.Add(item.Email);
+        }
+    }
+
+    private async Task GetCurrentUserDetail()
+    {
+        Staff = await _staffRepository.GetStaffByCurrentUserId(currentUserId);
+    }
+    #endregion USER MANAGEMENT
+
+}
+

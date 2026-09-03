@@ -1,0 +1,282 @@
+﻿@page "/assessmentbyid/edit/{id:int}/{assessmentid:int}"
+
+@inject IClassRepository _classRepository
+@inject IAssessmentRepository _assessmentRepository
+@inject IAssessmentTypeRepository _assessmentTypeRepository
+@inject IAssessmentResultRepository _assessmentResultRepository
+
+<h3>Assessment Mark By Assessment</h3>
+<div style="max-width:1100px">
+    <div class="row">
+        <h5>Class :  @Class.Name</h5>
+    </div>
+    <div class="row">
+        <h5>Assessment :  @AssessmentType.Name</h5>
+    </div>
+    <br />
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else
+    {
+        <div>
+            <h5>Student List</h5>
+
+            <SfGrid @ref="AssessmentResultGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="AssessmentResultData" Toolbar="@toolbar">
+
+                <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Dialog" AllowAdding="true" AllowEditing="true" AllowDeleting="true" Dialog="DialogParams">
+                    <Template>
+                        @{
+                            var AssessmentResultDataEdit = (context as AssessmentResultDTO);
+                            <div>
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfNumericTextBox ID="OrderID" @bind-Value="@(AssessmentResultDataEdit.Id)" Enabled="@((AssessmentResultDataEdit.Id == null) ? true : false)"></SfNumericTextBox>
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfTextBox @bind-Value="@(AssessmentResultDataEdit.StudentName)" Enabled="@((AssessmentResultDataEdit.StudentName == null) ? true : false)" FloatLabelType="@FloatLabelType.Auto" Placeholder="Student Name"></SfTextBox>
+                                    </div>
+                                </div>
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfNumericTextBox @bind-Value="@(AssessmentResultDataEdit.Percentage)" Enabled="@((AssessmentResultDataEdit.Percentage == null) ? true : false)" FloatLabelType="@FloatLabelType.Auto" Placeholder="Percentage"></SfNumericTextBox>
+                                    </div>
+                                </div>
+
+                                <div class="form-row">
+                                    <div class="form-group col-md-6">
+                                        <SfNumericTextBox TValue="double" Decimals="2" FloatLabelType="@FloatLabelType.Auto" Format="N2"
+                                                  Placeholder="First Marker Mark" @bind-Value="@((context as AssessmentResultDTO).Mark1st)"
+                                                  ShowClearButton="true" ShowSpinButton="true"
+                                                  ValidateDecimalOnType="true">
+                                            <NumericTextBoxEvents TValue="double" ValueChange="stMarkerChange"></NumericTextBoxEvents>
+                                        </SfNumericTextBox>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                        
+                    </Template>
+                </GridEditSettings>
+
+                <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                        OnRecordClick="RecordClickHandler"
+                        OnActionBegin="ActionBeginHandler"
+                        OnActionComplete="ActionCompleteHandler"
+                        TValue="AssessmentResultDTO">
+                </GridEvents>
+
+                <GridColumns>
+                    <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(AssessmentResultDTO.Id) HeaderText="ID" Width="30"></GridColumn>
+                    <GridColumn AllowEditing="false" Field=@nameof(AssessmentResultDTO.StudentName) HeaderText="Student Name" Width="80" TextAlign="TextAlign.Left"></GridColumn>
+                    <GridColumn AllowEditing="false" Field=@nameof(AssessmentResultDTO.Percentage) HeaderText="Percentage" Width="90" TextAlign="TextAlign.Center"></GridColumn>
+                    <GridColumn Field=@nameof(AssessmentResultDTO.Mark1st) HeaderText="100" Width="80" TextAlign="TextAlign.Center" Format="N2"></GridColumn>
+                    <GridColumn Field=@nameof(AssessmentResultDTO.Result1st) HeaderText="Total %" Width="80" TextAlign="TextAlign.Center" Format="N2"></GridColumn>
+                    
+                    <GridColumn HeaderText="Actions" Width="60">
+                        <GridCommandColumns>
+                            <GridCommandColumn Type="CommandButtonType.Edit"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Delete"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-delete",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-update",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-cancel-icon",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                </GridColumns>
+            </SfGrid>
+
+        </div>
+    }
+    <br />
+    <NavLink onclick="history.back()" class="btn btn-secondary">Back</NavLink>
+
+</div>
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    [Parameter]
+    public int AssessmentId { get; set; }
+
+    public SfGrid<AssessmentResultDTO> AssessmentResultGrid;
+    private ClassDTO Class = new ClassDTO();
+    private AssessmentDTO Assessment = new AssessmentDTO();
+    private AssessmentTypeDTO AssessmentType = new AssessmentTypeDTO();
+    public IEnumerable<AssessmentResultDTO> AssessmentResultData { get; set; } = new List<AssessmentResultDTO>();
+
+    public bool IsLoading { get; set; }
+    public double Mark1st { get; set; }
+    public double Mark2nd { get; set; }
+    public double Mark3rd { get; set; }
+    private double RowIndex { get; set; }
+    private DialogSettings DialogParams = new DialogSettings { Width = "450px", Height = "550px", EnableResize = true };
+
+    private List<object> toolbar = new List<object>
+    {
+        "ExcelExport", "PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await LoadRecord();
+        IsLoading = false;
+    }
+
+    public async Task LoadRecord()
+    {
+        Class = await _classRepository.Get(Id);
+        Assessment = await _assessmentRepository.Get(AssessmentId);
+        AssessmentType = await _assessmentTypeRepository.Get(Assessment.AssessmentTypeId);
+        AssessmentResultData = await _assessmentResultRepository.GetAllByClassAssessmentId(Id, AssessmentId);
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await AssessmentResultGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await AssessmentResultGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<AssessmentResultDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _assessmentResultRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                args.Data.Result1st = Math.Round(args.Data.Mark1st / args.Data.Score * args.Data.Percentage, 1, MidpointRounding.AwayFromZero);
+                // args.Data.Result2st = Math.Round(Mark2st / args.Data.Score * args.Data.Percentage, 1, MidpointRounding.AwayFromZero);
+                // args.Data.Result3st = Math.Round(Mark3st / args.Data.Score * args.Data.Percentage, 1, MidpointRounding.AwayFromZero);
+
+                // args.Data.Result1st = Mark1st / 100 * args.Data.Percentage;
+                // args.Data.Result2nd = Mark2nd / 100 * args.Data.Percentage;
+                // args.Data.Result3rd = Mark3rd / 100 * args.Data.Percentage;
+                await _assessmentResultRepository.Update(args.Data);
+            }
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<AssessmentResultDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    AssessmentResultData = await _assessmentResultRepository.GetAllByClassAssessmentId(Id, AssessmentId);
+                }
+                catch (Exception)
+                {
+                }
+                AssessmentResultGrid?.Refresh();
+            }
+        }
+    }
+
+    public void RecordClickHandler(RecordClickEventArgs<AssessmentResultDTO> args)
+    {
+        RowIndex = args.RowIndex;
+    }
+
+    public void stMarkerChange(Syncfusion.Blazor.Inputs.ChangeEventArgs<double> args)
+    {
+        Mark1st = args.Value;
+        StateHasChanged();
+    }
+
+    public void ndMarkerChange(Syncfusion.Blazor.Inputs.ChangeEventArgs<double> args)
+    {
+        Mark2nd = args.Value;
+        StateHasChanged();
+    }
+
+    public void rdMarkerChange(Syncfusion.Blazor.Inputs.ChangeEventArgs<double> args)
+    {
+        Mark3rd = args.Value;
+        StateHasChanged();
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<SemesterDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _assessmentResultRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadRecord();
+        AssessmentResultGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+}

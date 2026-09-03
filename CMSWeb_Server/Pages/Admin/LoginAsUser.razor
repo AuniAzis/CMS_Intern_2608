@@ -1,0 +1,169 @@
+@page "/admin/loginasuser"
+
+@inject IUserRepository _userRepository
+@inject IStaffRepository _staffRepository
+@inject IStudentRepository _studentRepository
+@inject NavigationManager NavigationManager
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin")]
+
+<h3 class="mb-3">
+    <span class="oi oi-account-login me-2"></span>Login As User
+</h3>
+<p class="text-muted">Select a user to log in as them and view the system from their perspective. Use "Return to Admin" (top banner) to switch back.</p>
+
+<hr />
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="row g-2 align-items-end mb-3" style="max-width:900px">
+        <div class="col-md-3">
+            <label class="form-label small text-muted mb-1">Role</label>
+            <SfDropDownList TValue="string" TItem="string"
+                            Placeholder="All"
+                            DataSource="@roleFilterOptions"
+                            @bind-Value="@selectedRoleFilter">
+                <DropDownListEvents TValue="string" TItem="string" ValueChange="OnRoleFilterChanged"></DropDownListEvents>
+            </SfDropDownList>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label small text-muted mb-1">User (@filteredUserList.Count found)</label>
+            <SfDropDownList TValue="Guid?" TItem="UserSelectItem"
+                            Placeholder="Search user by name or email..."
+                            DataSource="@filteredUserList"
+                            AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            @bind-Value="@selectedUserId">
+                <DropDownListFieldSettings Value="UserId" Text="DisplayText"></DropDownListFieldSettings>
+            </SfDropDownList>
+        </div>
+        <div class="col-md-3">
+            <button class="btn btn-primary w-100" @onclick="StartLoginAs" disabled="@(!selectedUserId.HasValue)">
+                <span class="oi oi-account-login me-1"></span> Login As User
+            </button>
+        </div>
+    </div>
+
+    @if (selectedUserInfo != null && selectedUserInfo.Roles.Contains("SystemAdmin"))
+    {
+        <div class="alert alert-warning" style="max-width:800px">
+            <span class="oi oi-warning me-1"></span>
+            This user has the <strong>SystemAdmin</strong> role. Confirm you intend to log in as another administrator.
+        </div>
+    }
+}
+
+@code {
+    private bool IsLoading = true;
+    private Guid? selectedUserId;
+    private UserSelectItem selectedUserInfo;
+    private List<UserSelectItem> allUserList = new();
+    private List<UserSelectItem> filteredUserList = new();
+    private string selectedRoleFilter = "All";
+    private List<string> roleFilterOptions = new() { "All" };
+
+    public class UserSelectItem
+    {
+        public Guid UserId { get; set; }
+        public string Email { get; set; }
+        public string DisplayText { get; set; }
+        public List<string> Roles { get; set; } = new();
+    }
+
+    private static bool IsStudentEmail(string email) =>
+        !string.IsNullOrEmpty(email) && email.StartsWith("st_", StringComparison.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        try
+        {
+            var users = _userRepository.GetAllUsers();
+            var userRoles = (await _userRepository.GetAllUserRoleDTO())
+                .GroupBy(ur => ur.UserId)
+                .ToDictionary(g => g.Key, g => g.Select(ur => ur.RoleName).ToList());
+            var staffNames = (await _staffRepository.GetAll())
+                .Where(s => !string.IsNullOrWhiteSpace(s.Name) && !string.IsNullOrWhiteSpace(s.Email))
+                .GroupBy(s => s.Email.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().Name, StringComparer.OrdinalIgnoreCase);
+            var studentNames = (await _studentRepository.GetLookup())
+                .Where(s => !string.IsNullOrWhiteSpace(s.FormalName) && !string.IsNullOrWhiteSpace(s.VitroxEmail))
+                .GroupBy(s => s.VitroxEmail!.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().FormalName, StringComparer.OrdinalIgnoreCase);
+
+            allUserList = users
+                .Select(u => new UserSelectItem
+                {
+                    UserId = u.UserId,
+                    Email = u.Email,
+                    DisplayText = IsStudentEmail(u.Email)
+                        ? $"{(u.Email != null && studentNames.TryGetValue(u.Email, out var studentName) ? studentName : u.DerivedName)} (Student) ({u.Email ?? "No Email"})"
+                        : $"{(u.Email != null && staffNames.TryGetValue(u.Email, out var staffName) ? staffName : u.DerivedName)} ({u.Email ?? "No Email"})",
+                    Roles = userRoles.TryGetValue(u.UserId, out var roles) ? roles : new List<string>()
+                })
+                .OrderBy(u => u.DisplayText)
+                .ToList();
+
+            roleFilterOptions = new List<string> { "All" }
+                .Concat(userRoles.Values.SelectMany(r => r).Distinct().OrderBy(r => r))
+                .ToList();
+
+            ApplyRoleFilter();
+        }
+        catch { }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void OnRoleFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, string> args)
+    {
+        selectedRoleFilter = args.Value ?? "All";
+        selectedUserId = null;
+        selectedUserInfo = null;
+        ApplyRoleFilter();
+    }
+
+    private void ApplyRoleFilter()
+    {
+        if (string.IsNullOrEmpty(selectedRoleFilter) || selectedRoleFilter == "All")
+        {
+            filteredUserList = allUserList;
+        }
+        else
+        {
+            filteredUserList = allUserList
+                .Where(u => u.Roles.Contains(selectedRoleFilter))
+                .ToList();
+        }
+    }
+
+    private async Task StartLoginAs()
+    {
+        if (!selectedUserId.HasValue) return;
+
+        selectedUserInfo = filteredUserList.FirstOrDefault(u => u.UserId == selectedUserId.Value);
+        if (selectedUserInfo == null)
+        {
+            await _jsRuntime.InvokeVoidAsync("alert", "User not found.");
+            return;
+        }
+
+        if (selectedUserInfo.Roles.Contains("SystemAdmin"))
+        {
+            var confirmed = await _jsRuntime.InvokeAsync<bool>("confirm",
+                $"{selectedUserInfo.DisplayText} is a SystemAdmin. Continue logging in as this user?");
+            if (!confirmed) return;
+        }
+
+        NavigationManager.NavigateTo($"/Identity/Account/Impersonate?handler=Start&targetUserId={selectedUserId.Value}", forceLoad: true);
+    }
+}

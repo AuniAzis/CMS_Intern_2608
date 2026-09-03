@@ -1,0 +1,425 @@
+@page "/attendance/absent-approval/{attendanceId:int}/{decision}"
+
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+
+@attribute [Authorize(Roles = "Faculty, SystemAdmin")]
+
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject IAttendanceScheduleRepository _attendanceScheduleRepository
+@inject IClassRepository _classRepository
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IFileUploadRepository _fileUploadRepository
+@inject CMS_Business.Repository.IRepository.IProgrammeRepository _programmeRepository
+@inject CMS_Business.Repository.IRepository.IUserRepository _userRepository
+@inject UserManager<IdentityUser> UserManager
+@inject CMSWeb_Server.Service.IService.IExtendedEmailSender _emailSender
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _nav
+
+<h3>@PageTitle</h3>
+
+<div style="max-width:900px">
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else if (!CanAct)
+    {
+        <div class="alert alert-danger">@ErrorMessage</div>
+    }
+    else
+    {
+        <div class="card mb-3">
+            <div class="card-body">
+                <h5 class="card-title mb-3">Request Details</h5>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Student</label>
+                        <div class="form-control" disabled>@StudentDisplay</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Student No</label>
+                        <div class="form-control" disabled>@(_attendance?.StudentNumber ?? "-")</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Class</label>
+                        <div class="form-control" disabled>@(_class?.Name ?? "-")</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Session</label>
+                        <div class="form-control" disabled>@SessionDisplay</div>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label">Submitted Reason</label>
+                        <textarea class="form-control" rows="3" disabled>@(_attendance?.Comment ?? "-")</textarea>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">With Document</label>
+                        <div class="form-control" disabled>@((_attendance?.WithDoc ?? false) ? "Yes" : "No")</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Current Status</label>
+                        <div class="form-control" disabled>@(_attendance?.Status ?? "-")</div>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_attendance?.DocFileName))
+                    {
+                        <div class="col-12">
+                            <label class="form-label">Attached Document</label>
+                            <div>
+                                <span class="me-2"><i class="oi oi-paperclip"></i> @_attendance.DocFileName</span>
+                                <a href="@docFileUrl" target="_blank" class="btn btn-sm btn-outline-primary">
+                                    <i class="oi oi-eye"></i> View Document
+                                </a>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                @if (IsPending)
+                {
+                    <div class="alert alert-warning mt-3">
+                        Pending your action. Click the button below to confirm.
+                    </div>
+                    <div class="d-flex gap-2 mt-2">
+                        <button class="btn btn-success" disabled="@Processing" @onclick="Approve">Approve</button>
+                        <button class="btn btn-danger" disabled="@Processing" @onclick="Decline">Decline</button>
+                    </div>
+                }
+
+                @if (Done)
+                {
+                    <div class="alert alert-success mt-3">@ResultMessage</div>
+                }
+
+                <div class="mt-3">
+                    <button class="btn btn-secondary" @onclick="GoBack"><i class="oi oi-arrow-left"></i> Back</button>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int AttendanceId { get; set; }
+
+    // keep decision in route for backward compatibility, but this page now uses buttons
+    [Parameter] public string Decision { get; set; } = string.Empty;
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private bool IsLoading { get; set; } = true;
+    private bool CanAct { get; set; } = false;
+    private bool Done { get; set; } = false;
+    private bool Processing { get; set; } = false;
+    private string ErrorMessage { get; set; } = string.Empty;
+    private string ResultMessage { get; set; } = string.Empty;
+
+    private AttendanceStudentDTO? _attendance;
+    private AttendanceScheduleDTO? _schedule;
+    private ClassDTO? _class;
+    private Guid currentUserId;
+    private bool isSystemAdmin;
+    private string docFileUrl = string.Empty;
+
+    private const string AbsentPendingStatus = "Absent with reason (Pending approval)";
+    private const string LeavePendingStatus = "Leave application (Pending approval)";
+
+    private bool IsLeaveApplication => string.Equals(_attendance?.Status, LeavePendingStatus, StringComparison.OrdinalIgnoreCase);
+
+    private bool IsPending => string.Equals(_attendance?.Status, AbsentPendingStatus, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(_attendance?.Status, LeavePendingStatus, StringComparison.OrdinalIgnoreCase);
+
+    private string PageTitle => IsLeaveApplication ? "Leave Application Approval" : "Absent Reason Approval";
+
+    private string StudentDisplay => string.IsNullOrWhiteSpace(_attendance?.StdName)
+        ? (_attendance?.StudentId > 0 ? $"Student #{_attendance.StudentId}" : "-")
+        : _attendance!.StdName;
+
+    private string SessionDisplay
+        => _schedule == null ? "-" : $"{_schedule.AttendanceDate:dd MMM yyyy}  {_schedule.TimeStart:hh:mm tt} - {_schedule.TimeEnd:hh:mm tt}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        var authState = await AuthenticationState;
+        var identityUser = await UserManager.GetUserAsync(authState.User);
+        if (identityUser == null)
+        {
+            ErrorMessage = "Unable to resolve current user.";
+            IsLoading = false;
+            return;
+        }
+        currentUserId = new Guid(identityUser.Id);
+        isSystemAdmin = authState.User.IsInRole("SystemAdmin");
+
+        try
+        {
+            await LoadData();
+
+            // Authorization: the assigned lecturer OR SystemAdmin can view/approve/decline
+            if (_class == null || (!isSystemAdmin && (_class.LecturerId == Guid.Empty || _class.LecturerId != currentUserId)))
+            {
+                ErrorMessage = "You are not authorized to act on this request.";
+                CanAct = false;
+                return;
+            }
+
+            CanAct = true;
+
+            // If the requester hits old email links /approve or /decline, auto-process only when still pending.
+            var d = (Decision ?? string.Empty).Trim().ToLowerInvariant();
+            if (IsPending && (d == "approve" || d == "decline"))
+            {
+                await ProcessDecisionAsync(d);
+            }
+            else
+            {
+                // If already responded, show a consistent message.
+                if (!IsPending)
+                {
+                    Done = true;
+                    ResultMessage = "This request has already been responded.";
+                }
+            }
+        }
+        catch
+        {
+            ErrorMessage = "Failed to load request.";
+            CanAct = false;
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadData()
+    {
+        _attendance = await _attendanceStudentRepository.Get(AttendanceId);
+        if (_attendance == null || _attendance.Id == 0)
+        {
+            ErrorMessage = "Attendance record not found.";
+            return;
+        }
+
+        // Join: Student (name) + Enrollment (student number)
+        var student = await _studentRepository.Get(_attendance.StudentId);
+        if (student != null && student.Id != 0)
+        {
+            _attendance.StdName = student.FormalName;
+        }
+
+        var enrollment = await _enrollmentRepository.GetByStudentIDActivePending(_attendance.StudentId);
+        if (enrollment != null && enrollment.Id != 0 && !string.IsNullOrWhiteSpace(enrollment.StudentNumber))
+        {
+            _attendance.StudentNumber = enrollment.StudentNumber;
+        }
+
+        _schedule = await _attendanceScheduleRepository.Get(_attendance.AttendanceScheduleId);
+        if (_schedule == null)
+        {
+            ErrorMessage = "Schedule not found.";
+            return;
+        }
+
+        _class = await _classRepository.Get(_schedule.ClassId);
+        if (_class == null)
+        {
+            ErrorMessage = "Class not found.";
+            return;
+        }
+
+        // Resolve document URL if attached
+        if (!string.IsNullOrWhiteSpace(_attendance.DocFileName))
+        {
+            try
+            {
+                docFileUrl = _fileUploadRepository.ShowUrl(_attendance.DocFileName);
+            }
+            catch
+            {
+                docFileUrl = string.Empty;
+            }
+        }
+    }
+
+    private async Task Approve()
+    {
+        if (!IsPending || Processing) return;
+        await ProcessDecisionAsync("approve");
+    }
+
+    private async Task Decline()
+    {
+        if (!IsPending || Processing) return;
+        await ProcessDecisionAsync("decline");
+    }
+
+    private async Task ProcessDecisionAsync(string decision)
+    {
+        if (_attendance == null || _schedule == null || _class == null) return;
+        if (!IsPending) // hard block: prevents repeat email/status update
+        {
+            Done = true;
+            ResultMessage = "This request has already been responded.";
+            return;
+        }
+
+        Processing = true;
+
+        // Reload latest version to reduce race conditions
+        var latest = await _attendanceStudentRepository.Get(AttendanceId);
+        if (latest == null || latest.Id == 0)
+        {
+            Processing = false;
+            ErrorMessage = "Attendance record not found.";
+            return;
+        }
+        _attendance = latest;
+
+        // Keep joined fields for display/email even if repository doesn't populate them
+        var latestStudent = await _studentRepository.Get(_attendance.StudentId);
+        if (latestStudent != null && latestStudent.Id != 0)
+        {
+            _attendance.StdName = latestStudent.FormalName;
+        }
+        var latestEnrollment = await _enrollmentRepository.GetByStudentIDActivePending(_attendance.StudentId);
+        if (latestEnrollment != null && latestEnrollment.Id != 0 && !string.IsNullOrWhiteSpace(latestEnrollment.StudentNumber))
+        {
+            _attendance.StudentNumber = latestEnrollment.StudentNumber;
+        }
+
+        if (!IsPending)
+        {
+            Processing = false;
+            Done = true;
+            ResultMessage = "This request has already been responded.";
+            return;
+        }
+
+        // Capture type before status is changed
+        var wasLeaveApplication = string.Equals(_attendance.Status, LeavePendingStatus, StringComparison.OrdinalIgnoreCase);
+
+        _attendance.UpdatedByUserId = currentUserId;
+        _attendance.UpdatedDate = DateTime.UtcNow.AddHours(8);
+
+        if (decision == "approve")
+        {
+            _attendance.Status = "Absent with reason (Approved)";
+            ResultMessage = wasLeaveApplication ? "Leave application approved successfully." : "Absent reason approved successfully.";
+        }
+        else
+        {
+            _attendance.Status = "Absent - Declined";
+            ResultMessage = wasLeaveApplication ? "Leave application declined." : "Absent reason declined.";
+        }
+
+        await _attendanceStudentRepository.Update(_attendance);
+
+        // Send decision email to student (CC HOP)
+        await NotifyStudentAsync(decision, wasLeaveApplication);
+
+        Done = true;
+        Processing = false;
+
+        await _jsRuntime.ToastrSuccess(ResultMessage);
+
+        // Refresh data for display
+        await LoadData();
+        StateHasChanged();
+    }
+
+    private async Task NotifyStudentAsync(string decision, bool isLeave)
+    {
+        if (_attendance == null || _schedule == null || _class == null) return;
+
+        var studentEmail = await ResolveStudentEmailAsync(_attendance.StudentId);
+        if (string.IsNullOrWhiteSpace(studentEmail)) return;
+
+        // Resolve HOP email (CC) from Programme table based on class.ProgrammeId
+        string? hopEmail = null;
+        try
+        {
+            if (_class.ProgrammeId > 0)
+            {
+                var programme = await _programmeRepository.Get(_class.ProgrammeId);
+                if (programme?.HOPId != null)
+                {
+                    var hop = programme.HOPId.Value;
+                    hopEmail = await _userRepository.GetEmail(hop);
+                }
+            }
+        }
+        catch
+        {
+            // ignore CC resolution failures; still send to student
+        }
+
+        var studentName = StudentDisplay;
+        var typeLabel = isLeave ? "Leave Application" : "Absent Reason";
+        var decisionLabel = decision == "approve" ? "Approved" : "Declined";
+
+        var subject = $"[CMS] {typeLabel} {decisionLabel} - {_class.Name} - {_schedule.AttendanceDate:dd MMM yyyy}";
+
+        var sb = new System.Text.StringBuilder();
+        sb.Append("<html><body>");
+        sb.Append($"<p>Dear {System.Net.WebUtility.HtmlEncode(studentName)},</p>");
+        sb.Append($"<p>Your <b>{System.Net.WebUtility.HtmlEncode(typeLabel)}</b> has been <b>{(decision == "approve" ? "APPROVED" : "DECLINED")}</b> by the lecturer.</p>");
+        sb.Append("<ul>");
+        sb.Append($"<li><b>Student No:</b> {System.Net.WebUtility.HtmlEncode(_attendance.StudentNumber ?? "-")}</li>");
+        sb.Append($"<li><b>Class:</b> {System.Net.WebUtility.HtmlEncode(_class.Name)}</li>");
+        sb.Append($"<li><b>Session:</b> {_schedule.AttendanceDate:dd MMM yyyy} {_schedule.TimeStart:hh:mm tt} - {_schedule.TimeEnd:hh:mm tt}</li>");
+        sb.Append($"<li><b>Submitted Reason:</b> {System.Net.WebUtility.HtmlEncode(_attendance.Comment ?? "-")}</li>");
+        sb.Append($"<li><b>With Document:</b> {(_attendance.WithDoc ? "Yes" : "No")}</li>");
+        sb.Append($"<li><b>Decision Time:</b> {DateTime.UtcNow.AddHours(8):dd MMM yyyy, hh:mm tt}</li>");
+        sb.Append("</ul>");
+
+        if (isLeave && decision != "approve")
+        {
+            sb.Append("<p><i>Note: your leave application was declined. The session remains unmarked until attendance is taken.</i></p>");
+        }
+
+        sb.Append("<p><i>This is an automated email. Do not reply.</i></p>");
+        sb.Append("</body></html>");
+
+        await _emailSender.SendEmailAsync(studentEmail, subject, sb.ToString(), hopEmail);
+    }
+
+    private async Task<string?> ResolveStudentEmailAsync(int studentId)
+    {
+        // Prefer ViTrox email if available on Student profile
+        try
+        {
+            var student = await _studentRepository.Get(studentId);
+            if (student != null)
+            {
+                var vitroxEmailProp = student.GetType().GetProperty("VitroxEmail");
+
+                var vitroxEmail = vitroxEmailProp?.GetValue(student) as string;
+                if (!string.IsNullOrWhiteSpace(vitroxEmail)) return vitroxEmail;
+            }
+        }
+        catch { }
+
+        return null;
+    }
+
+    private void GoBack()
+    {
+        if (_schedule != null && _class != null)
+        {
+            _nav.NavigateTo($"/attendance/{_class.Id}");
+        }
+        else
+        {
+            _nav.NavigateTo("/class");
+        }
+    }
+}

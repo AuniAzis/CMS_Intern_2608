@@ -1,0 +1,382 @@
+@page "/training/registrations"
+
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity
+
+@inject IJSRuntime _jsRuntime
+@inject ITrainingApplicationRepository _trainingApplicationRepository
+@inject ITrainingCourseRepository _trainingCourseRepository
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, CollageAdmin, Registry")]
+
+<div class="training-page">
+    <!-- Page Header -->
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="text-primary mb-1"><span class="oi oi-people me-2"></span>Student Training Registrations</h4>
+            <p class="text-muted mb-0" style="font-size: 0.85rem;">View student training registrations</p>
+        </div>
+        <div>
+            <button class="btn btn-outline-primary btn-sm" @onclick="RefreshData" disabled="@IsLoading">
+                <span class="oi oi-reload me-1"></span> Refresh
+            </button>
+        </div>
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="text-center py-5">
+            <img src="/images/loading.gif" alt="Loading">
+            <p class="text-muted mt-2">Loading registrations...</p>
+        </div>
+    }
+    else
+    {
+        <!-- Summary Cards -->
+        <div class="row mb-3 gx-2">
+            <div class="col">
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #e8f0fe; color: #1a73e8;">
+                            <span class="oi oi-list"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@AllApplications.Count</h5>
+                        <small class="text-muted">Total</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #e6f4ea; color: #1e8e3e;">
+                            <span class="oi oi-circle-check"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@AllApplications.Count(a => a.Status == "Registered" || a.Status == "Applied" || a.Status == "Approved")</h5>
+                        <small class="text-muted">Registered</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card border-0 shadow-sm summary-card">
+                    <div class="card-body text-center py-2">
+                        <div class="summary-icon" style="background-color: #f5f5f5; color: #757575;">
+                            <span class="oi oi-ban"></span>
+                        </div>
+                        <h5 class="mb-0 mt-1 fw-bold">@AllApplications.Count(a => a.Status == "Cancelled")</h5>
+                        <small class="text-muted">Cancelled</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter -->
+        <div class="row mb-3">
+            <div class="col-md-3">
+                <SfDropDownList TValue="string" TItem="string" Placeholder="Filter by Status"
+                                DataSource="@StatusFilterList" @bind-Value="@SelectedStatusFilter"
+                                FloatLabelType="Syncfusion.Blazor.Inputs.FloatLabelType.Auto">
+                    <DropDownListEvents TValue="string" TItem="string" ValueChange="OnStatusFilterChanged"></DropDownListEvents>
+                </SfDropDownList>
+            </div>
+        </div>
+
+        <!-- Registrations Grid -->
+        <div class="card border-0 shadow-sm">
+            <div class="card-body p-0">
+                <SfGrid DataSource="FilteredApplications" AllowSorting="true" AllowPaging="true"
+                        AllowFiltering="true" AllowTextWrap="true"
+                        GridLines="Syncfusion.Blazor.Grids.GridLine.Horizontal" Width="100%">
+                    <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Content"></GridTextWrapSettings>
+                    <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                    <GridPageSettings PageSize="20"></GridPageSettings>
+                    <GridColumns>
+                        <GridColumn HeaderText="#" AllowSorting="false" AllowFiltering="false"
+                                    TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="35">
+                            <Template>
+                                @{
+                                    var item = context as TrainingApplicationDTO;
+                                    var index = FilteredApplications.IndexOf(item) + 1;
+                                    <span class="text-muted">@index</span>
+                                }
+                            </Template>
+                        </GridColumn>
+
+                        <GridColumn HeaderText="Student" MinWidth="180">
+                            <Template>
+                                @{
+                                    var item = context as TrainingApplicationDTO;
+                                    <div>
+                                        <div class="fw-semibold" style="font-size: 0.85em;">@(item?.StudentName ?? "-")</div>
+                                        @if (!string.IsNullOrEmpty(item?.StudentNumber))
+                                        {
+                                            <small class="text-muted"><code>@item.StudentNumber</code></small>
+                                        }
+                                    </div>
+                                }
+                            </Template>
+                        </GridColumn>
+
+                        <GridColumn HeaderText="Training Programme">
+                            <Template>
+                                @{
+                                    var item = context as TrainingApplicationDTO;
+                                    <div>
+                                        <div class="fw-semibold" style="color: #1a73e8; font-size: 0.85em;">@item?.ProgrammeName</div>
+                                        <div class="mt-1">
+                                            @if (!string.IsNullOrEmpty(item?.TrainingType))
+                                            {
+                                                <span class="badge bg-light text-dark border" style="font-size: 0.63em;">@item.TrainingType</span>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </Template>
+                        </GridColumn>
+
+                        <GridColumn HeaderText="Provider" MinWidth="130">
+                            <Template>
+                                @{
+                                    var item = context as TrainingApplicationDTO;
+                                    <span style="font-size: 0.83em;">@item?.Provider</span>
+                                }
+                            </Template>
+                        </GridColumn>
+
+                        <GridColumn HeaderText="Training Date" Width="145">
+                            <Template>
+                                @{
+                                    var item = context as TrainingApplicationDTO;
+                                    <div style="font-size: 0.78em;">
+                                        <div><span class="text-success">&#9658;</span> @ToMYT(item?.TrainingStartDate)</div>
+                                        <div><span class="text-danger">&#9658;</span> @ToMYT(item?.TrainingEndDate)</div>
+                                        @if (TrainingCourseMap.ContainsKey(item.TrainingId))
+                                        {
+                                            var course = TrainingCourseMap[item.TrainingId];
+                                            if (course.SessionStart.HasValue && course.SessionEnd.HasValue)
+                                            {
+                                                <div class="mt-1" style="font-size: 0.9em;">
+                                                    <span class="oi oi-clock me-1" style="color: #1a73e8;"></span>
+                                                    <span>@FormatSessionTime(course.SessionStart) - @FormatSessionTime(course.SessionEnd)</span>
+                                                </div>
+                                            }
+                                        }
+                                    </div>
+                                }
+                            </Template>
+                        </GridColumn>
+
+                        <GridColumn Field="@nameof(TrainingApplicationDTO.Venue)" HeaderText="Venue" Width="95"></GridColumn>
+
+                        <GridColumn HeaderText="Registered On" Width="105">
+                            <Template>
+                                @{
+                                    var item = context as TrainingApplicationDTO;
+                                    <small>@ToMYT((DateTime?)item?.CreatedDate)</small>
+                                }
+                            </Template>
+                        </GridColumn>
+
+                        <GridColumn HeaderText="Status" Width="90" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                            <Template>
+                                @{
+                                    var item = context as TrainingApplicationDTO;
+                                    var badgeClass = GetStatusBadge(item?.Status);
+                                    <span class="badge rounded-pill @badgeClass" style="font-size: 0.75em;">@item?.Status</span>
+                                }
+                            </Template>
+                        </GridColumn>
+                    </GridColumns>
+                </SfGrid>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .training-page {
+        padding: 5px;
+        max-width: 100%;
+        overflow-x: hidden;
+    }
+
+    .summary-card {
+        border-radius: 10px;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .summary-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1) !important;
+    }
+
+    .summary-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.9rem;
+        margin: 0 auto;
+    }
+
+    .e-grid .e-headercell {
+        background-color: #f8f9fa !important;
+        font-weight: 600 !important;
+        font-size: 0.8rem !important;
+        color: #495057 !important;
+    }
+
+    .e-grid .e-rowcell {
+        font-size: 0.83rem !important;
+        padding: 8px 10px !important;
+        vertical-align: middle !important;
+    }
+
+    .e-grid .e-row:hover .e-rowcell {
+        background-color: #f0f6ff !important;
+    }
+
+    .e-grid {
+        border: none !important;
+        border-radius: 0 0 10px 10px;
+        overflow: hidden;
+    }
+
+    .e-grid .e-content {
+        overflow-x: hidden !important;
+    }
+
+    .e-grid .e-gridheader {
+        overflow: hidden !important;
+    }
+
+    .card {
+        border-radius: 10px;
+    }
+</style>
+
+@code {
+    public bool IsLoading { get; set; }
+    public List<TrainingApplicationDTO> AllApplications { get; set; } = new List<TrainingApplicationDTO>();
+    public List<TrainingApplicationDTO> FilteredApplications { get; set; } = new List<TrainingApplicationDTO>();
+    private Dictionary<int, TrainingCourseDTO> TrainingCourseMap { get; set; } = new Dictionary<int, TrainingCourseDTO>();
+
+    // Filter
+    private string SelectedStatusFilter { get; set; } = "All";
+    private List<string> StatusFilterList = new List<string> { "All", "Registered", "Applied", "Approved", "Cancelled" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await GetCurrentUser();
+        await LoadData();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task RefreshData()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await LoadData();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadData()
+    {
+        AllApplications = (await _trainingApplicationRepository.GetAll()).ToList();
+        await LoadTrainingCourses();
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        if (SelectedStatusFilter == "All")
+        {
+            FilteredApplications = AllApplications.ToList();
+        }
+        else
+        {
+            FilteredApplications = AllApplications.Where(a => a.Status == SelectedStatusFilter).ToList();
+        }
+    }
+
+    private void OnStatusFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, string> args)
+    {
+        SelectedStatusFilter = args.Value ?? "All";
+        ApplyFilter();
+        StateHasChanged();
+    }
+
+    #region Helpers
+
+    private static readonly TimeZoneInfo MalaysiaTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Singapore Standard Time");
+
+    private string ToMYT(DateTime? date, string format = "dd MMM yyyy")
+    {
+        if (!date.HasValue) return "-";
+        return date.Value.ToString(format);
+    }
+
+    private string FormatSessionTime(DateTime? utcDate)
+    {
+        if (!utcDate.HasValue) return "-";
+        var dt = DateTime.SpecifyKind(utcDate.Value, DateTimeKind.Utc);
+        return TimeZoneInfo.ConvertTimeFromUtc(dt, MalaysiaTimeZone).ToString("hh:mm tt");
+    }
+
+    private async Task LoadTrainingCourses()
+    {
+        try
+        {
+            var trainingIds = AllApplications.Select(a => a.TrainingId).Distinct().ToList();
+            if (!trainingIds.Any()) return;
+
+            var allCourses = (await _trainingCourseRepository.GetAll()).ToList();
+            TrainingCourseMap = allCourses
+                .Where(c => trainingIds.Contains(c.Id))
+                .ToDictionary(c => c.Id, c => c);
+        }
+        catch
+        {
+            // Silently fail - session info is optional
+        }
+    }
+
+    private string GetStatusBadge(string status)
+    {
+        return status?.ToLower() switch
+        {
+            "registered" or "applied" or "approved" => "bg-success",
+            "cancelled" => "bg-secondary",
+            _ => "bg-light text-dark border"
+        };
+    }
+
+    #endregion
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentUser()
+    {
+        var authState = await AuthenticationState;
+        var user = authState.User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+    #endregion
+}

@@ -1,0 +1,315 @@
+@page "/club/award-leadership-points"
+
+@using Microsoft.AspNetCore.Identity
+@inject IELERubricRepository _rubricRepository
+@inject IELEClubRepository _clubRepository
+@inject IELEClubEventRepository _clubEventRepository
+@inject IELEClubPointTransactionRepository _pointTransactionRepository
+@inject IStudentRepository _studentRepository
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "StudentAffairs, SystemAdmin")]
+
+<h3 class="mb-1"><span class="oi oi-badge me-2"></span>Award Leadership Points</h3>
+<p class="text-muted mb-3">Award Category B (Leadership) points for an office-bearer post or an event organising-committee role.</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    @if (!string.IsNullOrEmpty(StatusMessage))
+    {
+        <div class="alert @(StatusIsError ? "alert-danger" : "alert-success")">@StatusMessage</div>
+    }
+
+    <div class="card shadow-sm" style="max-width:700px">
+        <div class="card-body">
+
+            <div class="mb-3">
+                <label class="form-label">Student</label>
+                <input class="form-control mb-1" placeholder="Search by name or student number..." @bind="StudentSearch" @bind:event="oninput" />
+                <select class="form-select" @onchange="OnStudentChanged">
+                    <option value="0">-- Select student --</option>
+                    @foreach (var s in FilteredStudents)
+                    {
+                        <option value="@s.StudentId" selected="@(s.StudentId == SelectedStudentId)">@s.SearchLabel</option>
+                    }
+                </select>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Leadership Group</label>
+                <select class="form-select" @onchange="OnGroupChanged">
+                    <option value="0">-- Select group --</option>
+                    @foreach (var g in LeadershipGroups)
+                    {
+                        <option value="@g.GroupId" selected="@(g.GroupId == SelectedGroupId)">@g.Name (@g.ValueMode)</option>
+                    }
+                </select>
+            </div>
+
+            @if (SelectedGroupDetail != null)
+            {
+                @if (SelectedGroupDetail.Group.ValueMode == "Multiplier")
+                {
+                    <div class="mb-3">
+                        <label class="form-label">Club</label>
+                        <select class="form-select" @onchange="OnClubChanged">
+                            <option value="0">-- Select club --</option>
+                            @foreach (var c in Clubs)
+                            {
+                                <option value="@c.ClubId" selected="@(c.ClubId == SelectedClubId)">@c.Name</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Event (base points come from here)</label>
+                        <select class="form-select" @onchange="OnEventChanged">
+                            <option value="0">-- Select event --</option>
+                            @foreach (var e in ClubEvents)
+                            {
+                                <option value="@e.Id" selected="@(e.Id == SelectedEventId)">@e.Title (@e.PointsValue pts)</option>
+                            }
+                        </select>
+                    </div>
+                }
+                else
+                {
+                    <div class="mb-3">
+                        <label class="form-label">Club (leave blank for Student Representative Council)</label>
+                        <select class="form-select" @onchange="OnClubChanged">
+                            <option value="0">Student Representative Council</option>
+                            @foreach (var c in Clubs)
+                            {
+                                <option value="@c.ClubId" selected="@(c.ClubId == SelectedClubId)">@c.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+
+                @if (RowAxisValues.Any())
+                {
+                    <div class="mb-3">
+                        <label class="form-label">@RowAxisName</label>
+                        <select class="form-select" @onchange="OnRowAxisChanged">
+                            <option value="0">-- Select --</option>
+                            @foreach (var v in RowAxisValues)
+                            {
+                                <option value="@v.Id" selected="@(v.Id == SelectedRowAxisValueId)">@v.Label</option>
+                            }
+                        </select>
+                    </div>
+                }
+
+                @if (ColumnAxisValues.Any())
+                {
+                    <div class="mb-3">
+                        <label class="form-label">@ColumnAxisName</label>
+                        <select class="form-select" @onchange="OnColumnAxisChanged">
+                            <option value="0">-- Select --</option>
+                            @foreach (var v in ColumnAxisValues)
+                            {
+                                <option value="@v.Id" selected="@(v.Id == SelectedColumnAxisValueId)">@v.Label</option>
+                            }
+                        </select>
+                    </div>
+                }
+
+                @if (ComputedPoints.HasValue)
+                {
+                    <div class="alert alert-info">
+                        Computed points: <strong>@ComputedPoints</strong>
+                        @if (SelectedGroupDetail.Group.ValueMode == "Multiplier")
+                        {
+                            <text> (event base points &times; multiplier)</text>
+                        }
+                    </div>
+                }
+
+                <div class="mb-3">
+                    <label class="form-label">Remarks</label>
+                    <textarea class="form-control" rows="2" @bind="Remarks"></textarea>
+                </div>
+
+                <button class="btn btn-primary" @onclick="Award" disabled="@(!ComputedPoints.HasValue || SelectedStudentId == 0)">Award Points</button>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool IsLoading = true;
+    private string StatusMessage;
+    private bool StatusIsError;
+
+    private List<StudentLookup> AllStudents = new();
+    private string StudentSearch = string.Empty;
+    private int SelectedStudentId;
+
+    private List<ELERubricGroupLookup> LeadershipGroups = new();
+    private int SelectedGroupId;
+    private ELERubricGroupDetailDTO SelectedGroupDetail;
+
+    private List<ELEClubLookup> Clubs = new();
+    private int SelectedClubId;
+    private List<ELEClubEventDTO> ClubEvents = new();
+    private int SelectedEventId;
+
+    private List<ELERubricAxisValueDTO> RowAxisValues = new();
+    private List<ELERubricAxisValueDTO> ColumnAxisValues = new();
+    private string RowAxisName;
+    private string ColumnAxisName;
+    private int SelectedRowAxisValueId;
+    private int SelectedColumnAxisValueId;
+
+    private string Remarks;
+    private decimal? ComputedPoints;
+
+    private IEnumerable<StudentLookup> FilteredStudents => string.IsNullOrWhiteSpace(StudentSearch)
+        ? AllStudents.Take(50)
+        : AllStudents.Where(s => s.SearchLabel.Contains(StudentSearch, StringComparison.OrdinalIgnoreCase)).Take(50);
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationState;
+        var currentUser = await UserManager.GetUserAsync(authState.User);
+        currentUserId = new Guid(currentUser.Id);
+
+        AllStudents = (await _studentRepository.GetLookup()).ToList();
+        LeadershipGroups = (await _rubricRepository.GetGroupLookupByCategoryName("Leadership")).ToList();
+        Clubs = (await _clubRepository.GetLookupApprovedActive()).ToList();
+
+        IsLoading = false;
+    }
+
+    private void OnStudentChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedStudentId = int.Parse(e.Value?.ToString() ?? "0");
+    }
+
+    private async Task OnGroupChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedGroupId = int.Parse(e.Value?.ToString() ?? "0");
+        SelectedGroupDetail = null;
+        RowAxisValues = new();
+        ColumnAxisValues = new();
+        SelectedRowAxisValueId = 0;
+        SelectedColumnAxisValueId = 0;
+        SelectedClubId = 0;
+        SelectedEventId = 0;
+        ClubEvents = new();
+
+        if (SelectedGroupId > 0)
+        {
+            SelectedGroupDetail = await _rubricRepository.GetGroupDetail(SelectedGroupId);
+            var rowAxis = SelectedGroupDetail.Axes.FirstOrDefault(a => a.Axis.AxisRole == "Row");
+            var columnAxis = SelectedGroupDetail.Axes.FirstOrDefault(a => a.Axis.AxisRole == "Column");
+            RowAxisName = rowAxis?.Axis.Name;
+            ColumnAxisName = columnAxis?.Axis.Name;
+            RowAxisValues = rowAxis?.AxisValues.OrderBy(v => v.DisplayOrder).ToList() ?? new();
+            ColumnAxisValues = columnAxis?.AxisValues.OrderBy(v => v.DisplayOrder).ToList() ?? new();
+        }
+
+        RecomputePoints();
+    }
+
+    private async Task OnClubChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedClubId = int.Parse(e.Value?.ToString() ?? "0");
+        SelectedEventId = 0;
+        ClubEvents = new();
+
+        if (SelectedGroupDetail?.Group.ValueMode == "Multiplier" && SelectedClubId > 0)
+        {
+            ClubEvents = (await _clubEventRepository.GetAllByClubId(SelectedClubId)).ToList();
+        }
+
+        RecomputePoints();
+    }
+
+    private void OnEventChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedEventId = int.Parse(e.Value?.ToString() ?? "0");
+        RecomputePoints();
+    }
+
+    private void OnRowAxisChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedRowAxisValueId = int.Parse(e.Value?.ToString() ?? "0");
+        RecomputePoints();
+    }
+
+    private void OnColumnAxisChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedColumnAxisValueId = int.Parse(e.Value?.ToString() ?? "0");
+        RecomputePoints();
+    }
+
+    private void RecomputePoints()
+    {
+        ComputedPoints = null;
+        if (SelectedGroupDetail == null) return;
+
+        if (RowAxisValues.Any() && SelectedRowAxisValueId == 0) return;
+        if (ColumnAxisValues.Any() && SelectedColumnAxisValueId == 0) return;
+
+        var cell = SelectedGroupDetail.Cells.FirstOrDefault(c =>
+            c.RowAxisValueId == (RowAxisValues.Any() ? SelectedRowAxisValueId : 0) &&
+            (c.ColumnAxisValueId ?? 0) == (ColumnAxisValues.Any() ? SelectedColumnAxisValueId : 0));
+
+        if (cell == null) return;
+
+        if (SelectedGroupDetail.Group.ValueMode == "Multiplier")
+        {
+            var selectedEvent = ClubEvents.FirstOrDefault(e => e.Id == SelectedEventId);
+            if (selectedEvent == null) return;
+            ComputedPoints = cell.Value * selectedEvent.PointsValue;
+        }
+        else
+        {
+            ComputedPoints = cell.Value;
+        }
+    }
+
+    private async Task Award()
+    {
+        StatusMessage = null;
+        var cell = SelectedGroupDetail.Cells.FirstOrDefault(c =>
+            c.RowAxisValueId == (RowAxisValues.Any() ? SelectedRowAxisValueId : 0) &&
+            (c.ColumnAxisValueId ?? 0) == (ColumnAxisValues.Any() ? SelectedColumnAxisValueId : 0));
+
+        if (cell == null || !ComputedPoints.HasValue || SelectedStudentId == 0)
+        {
+            return;
+        }
+
+        int? clubId = SelectedGroupDetail.Group.ValueMode == "Multiplier"
+            ? ClubEvents.FirstOrDefault(e => e.Id == SelectedEventId)?.ClubId
+            : (SelectedClubId > 0 ? SelectedClubId : (int?)null);
+        int? clubEventId = SelectedGroupDetail.Group.ValueMode == "Multiplier" ? SelectedEventId : null;
+
+        var result = await _pointTransactionRepository.AwardLeadershipPoints(
+            SelectedStudentId, clubId, clubEventId, cell.Id, ComputedPoints.Value, currentUserId, Remarks);
+
+        if (result == null)
+        {
+            StatusMessage = "This student's programme isn't currently eligible for club points.";
+            StatusIsError = true;
+        }
+        else
+        {
+            StatusMessage = $"Awarded {result.Points} point(s).";
+            StatusIsError = false;
+        }
+    }
+}

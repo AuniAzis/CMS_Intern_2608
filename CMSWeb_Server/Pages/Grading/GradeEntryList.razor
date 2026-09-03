@@ -1,0 +1,456 @@
+﻿@page "/gradeentry"
+
+@inject IJSRuntime _jsRuntime
+@inject IGradeEntryRepository _gradeEntryRepository
+@inject IGradeSchemeRepository _gradeSchemeRepository
+@inject ISemesterRepository _semesterRepository
+@inject NavigationManager _navigationManager
+@using System.Linq
+
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.WebUtilities
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Faculty, SystemAdmin")]
+
+<h3>Grade Entry List</h3>
+<h4>@gradeSchemeCode</h4>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+
+        @* <div class="row">
+    <div class="col-md-2">
+    <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+    </div>
+    </div>*@
+
+        @if (gradeSchemeId.HasValue)
+        {
+            <div class="row mb-2">
+                <div class="col-md-4">
+                    <SfButton Content="Duplicate to another Grade Scheme..." CssClass="e-outline" IconCss="e-icons e-copy" @onclick="onDuplicateClick"></SfButton>
+                </div>
+                <div class="col-md-4">
+                    <SfButton Content="Create New Version From Here..." CssClass="e-outline" IconCss="e-icons e-plus" @onclick="onCreateVersionClick"></SfButton>
+                </div>
+            </div>
+        }
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+            DataSource="tableData" Toolbar="@toolbar">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true">
+
+            </GridEditSettings>
+
+            <GridEvents CommandClicked="OnCommandClicked"
+                    OnToolbarClick="ToolbarBtnClickHandler"
+                    OnActionBegin="ActionBeginHandler"
+                    OnActionComplete="ActionCompleteHandler"
+                    TValue="GradeEntryDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(GradeEntryDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                <GridForeignColumn HeaderText="Grade Scheme" TValue="GradeSchemeLookup"
+                               Field="@nameof(GradeEntryDTO.GradeSchemeId)"
+                               ForeignDataSource="gradeSchemeData"
+                               ForeignKeyValue="Code" Width="130px">
+                </GridForeignColumn>
+                <GridColumn HeaderText="Sequance" Field="@nameof(GradeEntryDTO.Sequance)"></GridColumn>
+                <GridColumn HeaderText="Letter" Field="@nameof(GradeEntryDTO.Lettter)"></GridColumn>
+                <GridColumn HeaderText="Lower Boundry" Field="@nameof(GradeEntryDTO.LowerBoundry)"></GridColumn>
+                <GridColumn HeaderText="Grade Point" Field="@nameof(GradeEntryDTO.GradePoint)" Format="N2"></GridColumn>
+                <GridColumn HeaderText="Achievement" Field="@nameof(GradeEntryDTO.Achievement)"></GridColumn>
+                <GridColumn HeaderText="Remark" Field="@nameof(GradeEntryDTO.Remark)"></GridColumn>
+
+                <GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-delete",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-update",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                       ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-cancel-icon",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+        <div class="form-group py-2">
+            <NavLink href="gradescheme" class="btn btn-secondary">Back to grade scheme list</NavLink>
+        </div>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<SfDialog @ref="duplicateDialog" Width="420px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogTemplates>
+        <Header>Duplicate Grade Entries</Header>
+        <Content>
+            <p>Copy all Grade Entries from "@currentSchemeCode" into another Grade Scheme:</p>
+            <SfDropDownList Placeholder="To Grade Scheme*" FloatLabelType="@FloatLabelType.Auto"
+                        @bind-Value="@duplicateTargetId" TItem="GradeSchemeLookup" TValue="int"
+                        DataSource="duplicateTargetOptions" AllowFiltering="true"
+                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                        PopupWidth="auto">
+                <DropDownListFieldSettings Text="Code" Value="GradeSchemeId"></DropDownListFieldSettings>
+            </SfDropDownList>
+            <small class="text-muted">Grade entries whose letter already exists in the target scheme are skipped.</small>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@DuplicateConfirmClick" Content="Duplicate" IsPrimary="true" Disabled="@isDuplicating"></DialogButton>
+        <DialogButton OnClick="@DuplicateDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<SfDialog @ref="versionDialog" Width="420px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogTemplates>
+        <Header>Create New Version</Header>
+        <Content>
+            <p>Create a new version of "@currentSchemeCode" that takes over from a chosen semester onward. All programmes currently using "@currentSchemeCode" (or any version leading up to it) will automatically pick up the new version once that semester is reached &mdash; earlier semesters, including recalculations of them, keep using "@currentSchemeCode".</p>
+            <SfDropDownList Placeholder="Starting Semester*" FloatLabelType="@FloatLabelType.Auto"
+                        @bind-Value="@versionStartingSemesterId" TItem="SemesterLookup" TValue="int"
+                        DataSource="versionSemesterOptions" AllowFiltering="true"
+                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                        PopupWidth="auto">
+                <DropDownListFieldSettings Text="Name" Value="SemesterId"></DropDownListFieldSettings>
+            </SfDropDownList>
+            <small class="text-muted">All Grade Entries from "@currentSchemeCode" are copied into the new version, ready to edit.</small>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@CreateVersionConfirmClick" Content="Create" IsPrimary="true" Disabled="@isCreatingVersion"></DialogButton>
+        <DialogButton OnClick="@CreateVersionDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private int DeleteGradeEntryId { get; set; } = 0;
+    public int? gradeSchemeId;
+    private string gradeSchemeCode = "";
+
+    private SfGrid<GradeEntryDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<GradeSchemeLookup> gradeSchemeData { get; set; }
+
+    public IEnumerable<GradeEntryDTO> tableData { get; set; }
+
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "Add", "Update", "Cancel", "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        VisibleProp = true;
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+        VisibleProp = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        var uri = _navigationManager.ToAbsoluteUri(_navigationManager.Uri);
+        gradeSchemeData = await _gradeSchemeRepository.GetLookup();
+        if (QueryHelpers.ParseQuery(uri.Query).TryGetValue("gradescheme", out var _stringValue))
+        {
+            if (!string.IsNullOrEmpty(_stringValue))
+            {
+                gradeSchemeId = Convert.ToInt32(_stringValue);
+                tableData = await _gradeEntryRepository.GetAllByGradeSchemeId((int)gradeSchemeId);
+
+                GradeSchemeDTO cat = await _gradeSchemeRepository.Get((int)gradeSchemeId);
+                currentScheme = cat;
+                currentSchemeCode = cat.Code;
+                gradeSchemeCode = "Grade scheme code: " + cat.Code;
+            }
+            else
+            {
+                tableData = await _gradeEntryRepository.GetAll();
+
+            }
+        }
+        else
+        {
+            tableData = await _gradeEntryRepository.GetAll();
+
+        }
+
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("gradeentry/create");
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<GradeEntryDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _gradeEntryRepository.Create(args.Data);
+
+            }
+            else if (args.Action == "Edit")
+            {
+                await _gradeEntryRepository.Update(args.Data);
+            }
+
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<GradeEntryDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    tableData = await _gradeEntryRepository.GetAll();
+                }
+                catch (Exception)
+                {
+                }
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<GradeEntryDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("gradeentry/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<GradeEntryDTO> Args)
+    {
+        selectedRowData = Args.Data.Sequance;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _gradeEntryRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region DUPLICATE
+    SfDialog duplicateDialog;
+    private string currentSchemeCode = "";
+    private IEnumerable<GradeSchemeLookup> duplicateTargetOptions;
+    private int duplicateTargetId;
+    private bool isDuplicating = false;
+
+    private async Task onDuplicateClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        duplicateTargetId = 0;
+        duplicateTargetOptions = gradeSchemeData?.Where(g => g.GradeSchemeId != gradeSchemeId).ToList();
+        await duplicateDialog.ShowAsync();
+    }
+
+    private async Task DuplicateConfirmClick()
+    {
+        if (isDuplicating)
+        {
+            return;
+        }
+
+        if (duplicateTargetId == 0)
+        {
+            await _jsRuntime.ToastrError("Please select the target grade scheme.");
+            return;
+        }
+
+        isDuplicating = true;
+        try
+        {
+            var duplicated = await _gradeEntryRepository.DuplicateToGradeScheme((int)gradeSchemeId, duplicateTargetId);
+            var count = duplicated?.Count() ?? 0;
+
+            await duplicateDialog.HideAsync();
+
+            if (count == 0)
+            {
+                await _jsRuntime.ToastrError("No grade entries were duplicated. They may already exist in the target scheme.");
+                return;
+            }
+
+            await _jsRuntime.ToastrSuccess($"{count} grade entry(ies) duplicated successfully.");
+        }
+        finally
+        {
+            isDuplicating = false;
+        }
+    }
+
+    private async Task DuplicateDialogCancelClick()
+    {
+        await duplicateDialog.HideAsync();
+    }
+    #endregion DUPLICATE
+
+    #region CREATE_VERSION
+    SfDialog versionDialog;
+    private GradeSchemeDTO currentScheme;
+    private IEnumerable<SemesterLookup> versionSemesterOptions;
+    private int versionStartingSemesterId;
+    private bool isCreatingVersion = false;
+
+    private async Task onCreateVersionClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        versionStartingSemesterId = 0;
+        versionSemesterOptions = await _semesterRepository.GetLookupCurrentOnward();
+        await versionDialog.ShowAsync();
+    }
+
+    private async Task CreateVersionConfirmClick()
+    {
+        if (isCreatingVersion)
+        {
+            return;
+        }
+
+        if (versionStartingSemesterId == 0)
+        {
+            await _jsRuntime.ToastrError("Please select the starting semester.");
+            return;
+        }
+
+        isCreatingVersion = true;
+        try
+        {
+            var startingSemester = versionSemesterOptions.FirstOrDefault(s => s.SemesterId == versionStartingSemesterId);
+
+            var newScheme = new GradeSchemeDTO
+            {
+                Code = $"{currentScheme.Code}-{startingSemester?.Name}",
+                ReplaceGPWithLevel = currentScheme.ReplaceGPWithLevel,
+                AutoPassBoundry = currentScheme.AutoPassBoundry,
+                SupersedesGradeSchemeId = gradeSchemeId,
+                StartingSemesterId = versionStartingSemesterId
+            };
+            var created = await _gradeSchemeRepository.Create(newScheme);
+
+            var duplicated = await _gradeEntryRepository.DuplicateToGradeScheme((int)gradeSchemeId, created.Id);
+
+            await versionDialog.HideAsync();
+            await _jsRuntime.ToastrSuccess($"New version \"{created.Code}\" created with {duplicated?.Count() ?? 0} grade entry(ies). You can now edit its entries below.");
+            _navigationManager.NavigateTo("gradeentry?gradescheme=" + created.Id);
+        }
+        finally
+        {
+            isCreatingVersion = false;
+        }
+    }
+
+    private async Task CreateVersionDialogCancelClick()
+    {
+        await versionDialog.HideAsync();
+    }
+    #endregion CREATE_VERSION
+
+}

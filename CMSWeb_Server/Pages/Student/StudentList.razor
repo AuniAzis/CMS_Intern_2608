@@ -1,0 +1,366 @@
+﻿@page "/student"
+@inject IStudentRepository _studentRepository
+@inject IStudentAddressRepository _studentAddressRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IIntakeRepository _intakeRepository
+@inject IEducationLevelRepository _educationLevelRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin, Marketing, Finance, Bursary, Counseling, TeachingAsistant")]
+<h3 class="card-title text-primary mb-3 ml-3">Diploma Student Management</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="row g-2 align-items-end">
+        <div class="col-md-2">
+            <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+        </div>
+    </div>
+    
+    <br />
+    <div class="row g-2 align-items-end">
+        <div class="col-md-6">
+            <input class="form-control" placeholder="Search by Name, Student ID, Email, NRIC, Status, Programme" @oninput="OnSearchInput" value="@SearchText" />
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-secondary" @onclick="ClearSearch">Clear</button>
+        </div>
+    </div>
+
+    <br />
+    <div class="row g-2 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label fw-semibold text-muted small mb-1">Education Level</label>
+            <SfDropDownList Placeholder="Education Level" FloatLabelType="@FloatLabelType.Never"
+                             DataSource="educationLevelFilterData" TItem="EducationLevelLookup"
+                             TValue="int" Value="@selectedEducationLevelId">
+                <DropDownListFieldSettings Text="Name" Value="EducationLevelId">
+                </DropDownListFieldSettings>
+                <DropDownListEvents ValueChange="OnEducationLevelChanged" TItem="EducationLevelLookup" TValue="int"></DropDownListEvents>
+            </SfDropDownList>
+        </div>
+    </div>
+    <br />
+    <br />
+
+     <SfGrid @ref="studentGrid" TValue="StudentDTO" DataSource="@FilteredStudents" AllowPaging="true" AllowFiltering="true" AllowSorting="true"
+        AllowExcelExport="true" AllowPdfExport="true" Toolbar="@toolbar">
+@*      <SfDataManager AdaptorInstance="@typeof(StudentDataAdaptor)" Adaptor="Adaptors.CustomAdaptor"></SfDataManager>*@
+        <GridEditSettings AllowAdding="true" AllowEditing="false" ShowDeleteConfirmDialog="true" AllowDeleting="true"></GridEditSettings>
+
+        <GridEvents OnActionBegin="ActionBeginHandler"
+                OnActionComplete="ActionCompleteHandler"
+                CommandClicked="OnCommandClicked"
+                OnToolbarClick="ToolbarBtnClickHandler"
+                TValue="StudentDTO">
+        </GridEvents>
+
+@*         <GridEvents OnActionBegin="StudentActionHandler" TValue="StudentDTO"></GridEvents>*@
+           <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu" ></GridFilterSettings>
+           <GridSortSettings AllowUnsort="false">
+               <GridSortColumns>
+                   <GridSortColumn Field="FirstName" Direction="SortDirection.Ascending"></GridSortColumn>
+               </GridSortColumns>
+           </GridSortSettings>
+         @*<GridPageSettings PageSize="5" PageCount="5" PageSizes="true"></GridPageSettings>*@
+
+         @* DetailTemplate taken from https://blazor.syncfusion.com/documentation/datagrid/detail-template *@
+        <GridTemplates>
+            <DetailTemplate>
+                @{
+
+                    var student = (context as StudentDTO);
+                }
+                <table class="detailtable" width="100%">
+
+                    <colgroup>
+                        <col width="35%">
+                        <col width="35%">
+                        <col width="30%">
+                    </colgroup>
+                    <tbody>
+                        <tr>
+                            <td>
+                                <span style="font-weight: 500;">NRIC: </span> @student.NRIC
+                            </td>
+                            <td>
+                                <span style="font-weight: 500;">Mobile: </span> @student.Mobile
+                            </td>
+                            
+                        </tr>
+                        <tr>
+                            <td>
+                                <span style="font-weight: 500;">Personal Email: </span> @student.PersonalEmail
+                            </td>
+                            <td>
+                                <span style="font-weight: 500;">ViTrox Email: </span> @student.VitroxEmail
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </DetailTemplate>
+        </GridTemplates>
+        <GridColumns>
+            <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(StudentDTO.Id) HeaderText="ID" Width="80px"></GridColumn>
+            <GridColumn Field=@nameof(StudentDTO.FormalName) HeaderText="Name" Width="300px"></GridColumn>
+            <GridColumn Field=@nameof(StudentDTO.StudentNumber) HeaderText="Student ID" Width="130px"></GridColumn>
+            <GridForeignColumn HeaderText="Intake" TValue="IntakeLookup"
+                           Field="@nameof(StudentDTO.IntakeId)"
+                           ForeignDataSource="intakeData"
+                           ForeignKeyValue="Code" Width="130px">                
+            </GridForeignColumn>            
+            <GridForeignColumn HeaderText="Programme" TValue="ProgrammeLookup"
+                           Field="@nameof(StudentDTO.ProgrammeId)"
+                           ForeignDataSource="programmeData"
+                               ForeignKeyValue="Code" Width="130px">
+            </GridForeignColumn>
+            <GridColumn Field=@nameof(StudentDTO.EnrollmentStatus) HeaderText="Status" Width="130px"></GridColumn>
+
+            <GridColumn HeaderText="Edit" Width="80">
+                <GridCommandColumns>
+                    <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                    </GridCommandColumn>
+                </GridCommandColumns>
+            </GridColumn>
+
+            <GridColumn HeaderText="Manage Records" Width="150">
+                <GridCommandColumns>
+                    @*<GridCommandColumn Type="CommandButtonType.Edit" ButtonOption="@(new CommandButtonOptions() { IconCss = "e-icons e-edit", CssClass = "e-flat" })"></GridCommandColumn>*@
+                    <GridCommandColumn Type="CommandButtonType.Delete" ButtonOption="@(new CommandButtonOptions() { IconCss = "e-icons e-delete", CssClass = "e-flat" })"></GridCommandColumn>
+                    @*<GridCommandColumn Type="CommandButtonType.Save" ButtonOption="@(new CommandButtonOptions() { IconCss = "e-icons e-update", CssClass = "e-flat" })"></GridCommandColumn>
+                    <GridCommandColumn Type="CommandButtonType.Cancel" ButtonOption="@(new CommandButtonOptions() { IconCss = "e-icons e-cancel-icon", CssClass = "e-flat" })"></GridCommandColumn>*@
+                </GridCommandColumns>
+            </GridColumn>
+        </GridColumns>
+    </SfGrid>
+}
+
+@*Detail template taken from https://blazor.syncfusion.com/documentation/datagrid/detail-template*@
+<style type="text/css" class="cssStyles">
+    .detailtable td {
+        font-size: 13px;
+        padding: 4px;
+        max-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .photo {
+        width: 100px;
+        height: 100px;
+        border-radius: 50px;
+        box-shadow: inset 0 0 1px #e0e0e0, inset 0 0 14px rgba(0,0,0,0.2);
+    }
+</style>
+
+@code {
+    public IEnumerable<ProgrammeLookup> programmeData { get; set; }
+    public IEnumerable<IntakeLookup> intakeData { get; set; }
+    public List<EducationLevelLookup> educationLevelFilterData { get; set; } = new();
+
+    private IEnumerable<StudentDTO> Students { get; set; } = new List<StudentDTO>();
+    private List<StudentDTO> FilteredStudents { get; set; } = new();
+    private bool IsLoading { get; set; } = true;
+    private const int AllEducationLevelsId = 0; // sentinel: real EducationLevel ids start at 1
+    private int selectedEducationLevelId = AllEducationLevelsId;
+
+    public SfGrid<StudentDTO> studentGrid;
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState {  get;  set; }
+
+    IEnumerable<String> GenderList = new List<String>()
+    {
+        "M","F"
+    };
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"        
+    };
+
+    private string SearchText { get; set; } = string.Empty;
+    private const string SearchStorageKey = "StudentList_Search";
+    private bool isDataLoaded = false;
+    private bool applySavedSearchPending = false;
+    private CancellationTokenSource? _searchDebounceCts;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var savedSearch = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", SearchStorageKey);
+                if (!string.IsNullOrWhiteSpace(savedSearch))
+                {
+                    SearchText = savedSearch;
+                    applySavedSearchPending = true;
+                }
+            }
+            catch { }
+
+            await LoadStudents();
+            isDataLoaded = true;
+            if (applySavedSearchPending && !string.IsNullOrWhiteSpace(SearchText))
+            {
+                ApplyFilters();
+            }
+        }
+    }
+
+    private async Task LoadStudents()
+    {
+        programmeData = await _programmeRepository.GetLookup_IsActive();
+        intakeData = await _intakeRepository.GetLookup();
+
+        var educationLevels = await _educationLevelRepository.GetLookup();
+        educationLevelFilterData = new List<EducationLevelLookup> {
+            new EducationLevelLookup { EducationLevelId = AllEducationLevelsId, Name = "All Education Levels", Code = "" }
+        };
+        educationLevelFilterData.AddRange(educationLevels);
+
+        IsLoading=true;
+        StateHasChanged();
+        Students = await _studentRepository.GetAllWithLatestEnrollment();
+        ApplyFilters();
+        IsLoading=false;
+        StateHasChanged();
+    }
+
+    private async void OnSearchInput(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SearchText = e?.Value?.ToString() ?? string.Empty;
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts = new CancellationTokenSource();
+        var token = _searchDebounceCts.Token;
+        try
+        {
+            await Task.Delay(250, token);
+            if (!token.IsCancellationRequested)
+            {
+                ApplyFilters();
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(SearchText))
+                        await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey);
+                    else
+                        await _jsRuntime.InvokeVoidAsync("localStorage.setItem", SearchStorageKey, SearchText);
+                }
+                catch { }
+            }
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private void ApplyFilters()
+    {
+        IEnumerable<StudentDTO> filtered = Students;
+
+        if (selectedEducationLevelId != AllEducationLevelsId)
+        {
+            filtered = filtered.Where(x => x.EducationLevelId == selectedEducationLevelId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(SearchText))
+        {
+            var term = SearchText.Trim();
+            filtered = filtered.Where(x =>
+                Contains(x.FormalName, term) ||
+                Contains(x.StudentNumber, term) ||
+                Contains(x.VitroxEmail, term) ||
+                Contains(x.PersonalEmail, term) ||
+                Contains(x.NRIC, term) ||
+                Contains(x.EnrollmentStatus, term) ||
+                Contains(x.ProgrammeName, term)
+            );
+        }
+
+        FilteredStudents = filtered.ToList();
+        // Avoid grid refresh to prevent caret jumps while typing
+        StateHasChanged();
+    }
+
+    private void OnEducationLevelChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int, EducationLevelLookup> args)
+    {
+        selectedEducationLevelId = args.Value;
+        ApplyFilters();
+    }
+
+    private async void ClearSearch()
+    {
+        _searchDebounceCts?.Cancel();
+        SearchText = string.Empty;
+        ApplyFilters();
+        try { await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey); } catch { }
+    }
+
+    private static bool Contains(string? source, string term)
+    {
+        if (string.IsNullOrEmpty(source)) return false;
+        return source.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The following code taken from https://blazor.syncfusion.com/documentation/common/data-binding/bind-entity-framework
+
+    public async void ActionBeginHandler(ActionEventArgs<StudentDTO> args)
+    {
+        if (args.Action == "Add")
+        {
+            // Insert the changes into your database here.
+            await _studentRepository.Create(args.Data);
+        }
+        if (args.Action=="Edit")
+        {
+            await _studentRepository.Update(args.Data);
+        }
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        {
+            //Remove the record from your database
+            await _studentRepository.Delete(args.Data.Id);
+        }
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("student/create");
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<StudentDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("student/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await studentGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await studentGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<StudentDTO> args)
+    {
+    }
+
+}

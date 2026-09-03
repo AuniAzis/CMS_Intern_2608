@@ -1,0 +1,179 @@
+﻿@page "/assessment/create"
+@page "/assessment/edit/{id:int}"
+
+@inject ICourseRepository _courseRepository
+@inject IClassRepository _classRepository
+@inject ISemesterRepository _semesterRepository
+@inject IAssessmentRepository _assessmentRepository
+@inject IAssessmentTypeRepository _assessmentTypeRepository
+
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.WebUtilities
+
+@inject IJSRuntime _jsRuntime
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3>Edit Assessment: @Assessment.Name</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Assessment</h3>
+    }
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="Assessment" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Name" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@Assessment.Name"></SfTextBox>
+                        <ValidationMessage For="() => Assessment.Name"></ValidationMessage>
+                    </div>
+                </div>
+                @*<div class="row">
+                    <div class="form-group col-md-6">
+                        <SfCheckBox Label="Favorite" @bind-Checked="@Class.IsFavorites"></SfCheckBox>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <SfCheckBox Label="Active" @bind-Checked="@Class.IsActive"></SfCheckBox>
+                    </div>
+                </div>*@
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Assessment Type" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@Assessment.AssessmentTypeId" ID="AssessmentTypeId"
+                                    DataSource="assessmentTypeLookupData" TItem="AssessmentTypeLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int">
+                            <DropDownListFieldSettings Text="Name" Value="AssessmentTypeId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                </div>
+
+                @*<div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Class" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-Value="@Assessment.ClassId" ID="ClassId"
+                                    DataSource="classLookupData" TItem="ClassLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int">
+                            <DropDownListFieldSettings Text="Name" Value="ClassId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                </div>*@
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Label" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@Assessment.Label"></SfTextBox>
+                        <ValidationMessage For="() => Assessment.Label"></ValidationMessage>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfNumericTextBox TValue="double?" Decimals="00"
+                                      Placeholder="Score" FloatLabelType="@FloatLabelType.Always"
+                                      @bind-Value="@Assessment.Score"></SfNumericTextBox>
+                        <ValidationMessage For="() => Assessment.Score"></ValidationMessage>
+                    </div>
+                    
+                </div>
+                
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfNumericTextBox TValue="double?" Decimals="00"
+                                      Placeholder="Score of 100" FloatLabelType="@FloatLabelType.Always"
+                                      @bind-Value="@Assessment.ScoreOf100"></SfNumericTextBox>
+                        <ValidationMessage For="() => Assessment.ScoreOf100"></ValidationMessage>
+                    </div>
+                </div>
+                
+
+                <div class="form-group py-2">
+                    <button class="btn btn-primary">@SaveOrUpdateCaption assessment</button>
+                    <NavLink href="assessment" class="btn btn-secondary">Back to assessment list</NavLink>
+                </div>
+
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    public IEnumerable<AssessmentTypeLookup> assessmentTypeLookupData { get; set; }
+    public IEnumerable<ClassLookup> classLookupData { get; set; }
+
+    private AssessmentDTO Assessment = new AssessmentDTO();
+
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await LoadRecord();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        assessmentTypeLookupData = await _assessmentTypeRepository.GetLookup();
+        classLookupData = await _classRepository.GetLookup();
+
+        if (Id != 0) //editing a course record
+        {
+            SaveOrUpdateCaption = "Update";
+            Assessment = await _assessmentRepository.Get(Id);
+        }
+
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (Assessment.Id == 0)
+        {
+            //create new record
+            Assessment = await _assessmentRepository.Create(Assessment);
+            Id = Assessment.Id;
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+        }
+        else
+        {
+            //edit existing record
+            await _assessmentRepository.Update(Assessment);
+            await _jsRuntime.ToastrSuccess("Assessment record updated successfully");
+        }
+    }
+
+}

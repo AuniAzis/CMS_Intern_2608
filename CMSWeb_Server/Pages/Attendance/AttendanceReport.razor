@@ -1,0 +1,571 @@
+@page "/attendancereport/{id:int}"
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Components.Authorization
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin ,TeachingAsistant, VisitingFaculty, HOP, HOS")]
+
+@inject IClassRepository _classRepository
+@inject IAttendanceStudentRepository _attendanceStudentRepository
+@inject IUserRepository _userRepository
+@inject ICourseRepository _courseRepository
+@inject IFileUploadRepository _fileUploadRepository
+@inject UserManager<IdentityUser> UserManager
+
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+<h3>Attendance Report : @Course.Code - @Course.Name</h3>
+<h5 class="text-muted mb-0">@ClassDetail.SemName</h5>
+<h5 class="text-muted">@ClassDetail.ProgrameName</h5>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div>
+        @if (AttendanceListDetails != null)
+        {
+            var distinctDates = AttendanceListDetails.Select(itm => itm.AttendanceDate.Date).Distinct().OrderBy(d => d).ToList();
+            var groupedStudents = AttendanceListDetails
+                .GroupBy(itm => new { itm.StdName, itm.totalPresent, itm.totalAbsent, itm.PercentagePresent, itm.PercentageAbsent })
+                .OrderBy(g => g.Key.StdName)
+                .ToList();
+            int counter = 1;
+
+            <div class="att-legend mb-2">
+                <span class="badge bg-success">P</span> Present
+                <span class="badge bg-warning text-dark ms-2">E</span> Excused
+                <span class="badge bg-danger ms-2">U</span> Unexcused
+            </div>
+
+            <div class="att-table-wrapper">
+                <table class="att-table">
+                    <thead>
+                        <tr>
+                            <th class="att-col-num att-sticky-col" style="left:0;">#</th>
+                            <th class="att-col-name att-sticky-col" style="left:36px;">Student</th>
+                            @foreach (var date in distinctDates)
+                            {
+                                <th class="att-col-date">@date.ToString("dd/MM")</th>
+                            }
+                            <th class="att-col-pct">% P</th>
+                            <th class="att-col-pct">% A</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var student in groupedStudents)
+                        {
+                            bool isBarred = student.Key.PercentageAbsent >= 30;
+                            <tr class="@(isBarred ? "att-row-barred" : "")">
+                                <td class="att-col-num att-sticky-col" style="left:0;">@counter</td>
+                                <td class="att-col-name att-sticky-col" style="left:36px;" title="@student.Key.StdName">@student.Key.StdName</td>
+                                @foreach (var date in distinctDates)
+                                {
+                                    var attendanceForDate = student.Where(itm => itm.AttendanceDate.Date == date);
+                                    string mark;
+                                    string cssClass;
+                                    AttendanceStudentDTO? excusedRecord = null;
+                                    if (attendanceForDate.Any(x => x.Status == "Present"))
+                                    {
+                                        mark = "P"; cssClass = "att-present";
+                                    }
+                                    else if (attendanceForDate.Any(x => x.Status == "Absent with reason" || x.Status == "Absent with reason (Approved)"))
+                                    {
+                                        mark = "E"; cssClass = "att-excused";
+                                        excusedRecord = attendanceForDate.FirstOrDefault(x => x.Status == "Absent with reason" || x.Status == "Absent with reason (Approved)");
+                                    }
+                                    else if (attendanceForDate.Any(x => x.Status == "Absent"))
+                                    {
+                                        mark = "U"; cssClass = "att-absent";
+                                    }
+                                    else
+                                    {
+                                        mark = "-"; cssClass = "att-na";
+                                    }
+
+                                    bool hasReviewableDetail = excusedRecord != null && CanReviewAbsence &&
+                                        (!string.IsNullOrWhiteSpace(excusedRecord.Comment) || !string.IsNullOrWhiteSpace(excusedRecord.DocFileName));
+
+                                    if (hasReviewableDetail)
+                                    {
+                                        <td class="att-col-date @cssClass att-reviewable" title="Click to review reason/attachment" @onclick="() => ShowReviewDialog(excusedRecord, date)">@mark</td>
+                                    }
+                                    else
+                                    {
+                                        <td class="att-col-date @cssClass">@mark</td>
+                                    }
+                                }
+                                <td class="att-col-pct">@student.Key.PercentagePresent</td>
+                                <td class="att-col-pct @(isBarred ? "att-barred-pct" : "")">@student.Key.PercentageAbsent</td>
+                            </tr>
+                            counter++;
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="form-group py-2 d-flex gap-2">
+                <button class="btn btn-primary" type="button" @onclick="GenerateReport">
+                    <span class="oi oi-document me-1"></span> Generate PDF Report
+                </button>
+                <NavLink href="class" class="btn btn-secondary">Back to list</NavLink>
+            </div>
+        }
+    </div>
+}
+
+@if (ShowReviewModal && SelectedReviewRecord != null)
+{
+    <div class="modal fade show" style="display:block; background:rgba(0,0,0,0.5);" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Absence Reason Review</h5>
+                    <button type="button" class="btn-close" @onclick="CloseReviewDialog"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-2">
+                        <label class="form-label fw-bold">Student</label>
+                        <div>@SelectedReviewStudentName</div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-bold">Date</label>
+                        <div>@SelectedReviewDate.ToString("dd MMM yyyy")</div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-bold">Status</label>
+                        <div>@SelectedReviewRecord.Status</div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-bold">Reason / Remark</label>
+                        <div class="border rounded p-2 bg-light">@(string.IsNullOrWhiteSpace(SelectedReviewRecord.Comment) ? "-" : SelectedReviewRecord.Comment)</div>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(SelectedReviewRecord.DocFileName))
+                    {
+                        <div class="mb-2">
+                            <label class="form-label fw-bold">Attachment</label>
+                            <div class="mb-2">
+                                <span class="me-2"><i class="oi oi-paperclip"></i> @SelectedReviewRecord.DocFileName</span>
+                                <a href="@SelectedReviewDocUrl" target="_blank" class="btn btn-sm btn-outline-primary">
+                                    <i class="oi oi-eye"></i> Open in New Tab
+                                </a>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(SelectedReviewDocUrl))
+                            {
+                                @if (IsImageAttachment(SelectedReviewRecord.DocFileName))
+                                {
+                                    <div class="border rounded p-2 text-center att-attachment-preview">
+                                        <img src="@SelectedReviewDocUrl" alt="@SelectedReviewRecord.DocFileName" style="max-width:100%; max-height:60vh;" />
+                                    </div>
+                                }
+                                else if (IsPdfAttachment(SelectedReviewRecord.DocFileName))
+                                {
+                                    <div class="border rounded att-attachment-preview">
+                                        <iframe src="@SelectedReviewDocUrl" style="width:100%; height:60vh; border:0;" title="@SelectedReviewRecord.DocFileName"></iframe>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseReviewDialog">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .att-legend {
+        font-size: 0.8rem;
+    }
+
+    .att-table-wrapper {
+        overflow-x: auto;
+        max-width: 100%;
+        border: 1px solid #dee2e6;
+        border-radius: 4px;
+    }
+
+    .att-table {
+        border-collapse: collapse;
+        font-size: 0.78rem;
+        white-space: nowrap;
+        width: max-content;
+        min-width: 100%;
+    }
+
+    .att-table thead {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+    }
+
+    .att-table th {
+        background: #343a40;
+        color: #fff;
+        font-weight: 600;
+        text-align: center;
+        padding: 6px 8px;
+        border: 1px solid #495057;
+    }
+
+    .att-table td {
+        text-align: center;
+        padding: 4px 6px;
+        border: 1px solid #dee2e6;
+        background: #fff;
+    }
+
+    .att-table tbody tr:nth-child(even) td {
+        background: #f8f9fa;
+    }
+
+    .att-table tbody tr:hover td {
+        background: #e9ecef;
+    }
+
+    /* Sticky first two columns */
+    .att-sticky-col {
+        position: sticky;
+        z-index: 2;
+    }
+
+    .att-table thead .att-sticky-col {
+        z-index: 4;
+    }
+
+    /* Column sizing */
+    .att-col-num {
+        width: 36px;
+        min-width: 36px;
+        max-width: 36px;
+    }
+
+    .att-col-name {
+        width: 130px;
+        min-width: 130px;
+        max-width: 130px;
+        text-align: left !important;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .att-col-date {
+        width: 42px;
+        min-width: 42px;
+        font-weight: 500;
+    }
+
+    .att-col-pct {
+        width: 48px;
+        min-width: 48px;
+        font-weight: 600;
+    }
+
+    /* Colour-coded attendance marks */
+    .att-present { color: #198754; }
+    .att-excused { color: #cc8800; }
+    .att-absent  { color: #dc3545; font-weight: 700; }
+    .att-na      { color: #adb5bd; }
+
+    /* Barred row highlight */
+    .att-row-barred td {
+        background: #fff5f5 !important;
+    }
+    .att-barred-pct {
+        color: #dc3545;
+        font-weight: 700;
+    }
+
+    /* Clickable excused cells with a reason/attachment to review */
+    .att-reviewable {
+        cursor: pointer;
+        text-decoration: underline;
+        text-decoration-style: dotted;
+    }
+    .att-reviewable:hover {
+        background: #fff3cd !important;
+    }
+
+    .att-attachment-preview {
+        background: #f8f9fa;
+        overflow: auto;
+    }
+</style>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    public IEnumerable<AttendanceStudentDTO> AttendanceListDetails { get; set; }
+    private ClassDTO Class = new ClassDTO();
+    private ClassDTO ClassDetail = new ClassDTO();
+    private CourseDTO Course = new CourseDTO();
+
+    private string lecturerName = "";
+
+    public bool IsLoading { get; set; }
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    // Only HOS, HOP, and the lecturer (Faculty/TA/VisitingFaculty) or SystemAdmin may review the
+    // reason/attachment behind an "Absent with reason" mark.
+    private bool CanReviewAbsence { get; set; }
+
+    private bool ShowReviewModal { get; set; }
+    private AttendanceStudentDTO? SelectedReviewRecord { get; set; }
+    private string SelectedReviewStudentName { get; set; } = string.Empty;
+    private DateTime SelectedReviewDate { get; set; }
+    private string SelectedReviewDocUrl { get; set; } = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Class = await _classRepository.Get(Id);
+        ClassDetail = await _classRepository.GetClassDetails(Id);
+        Course = await _courseRepository.Get(Class.CourseId);
+
+        lecturerName = await _userRepository.GetDerivedName(Class.LecturerId);
+        await LoadMainData();
+
+        var authState = await AuthenticationState;
+        CanReviewAbsence = authState.User.IsInRole("HOS")
+            || authState.User.IsInRole("HOP")
+            || authState.User.IsInRole("Faculty")
+            || authState.User.IsInRole("TeachingAsistant")
+            || authState.User.IsInRole("VisitingFaculty")
+            || authState.User.IsInRole("SystemAdmin");
+    }
+
+    private void ShowReviewDialog(AttendanceStudentDTO? record, DateTime date)
+    {
+        if (record == null) return;
+
+        SelectedReviewRecord = record;
+        SelectedReviewStudentName = record.StdName;
+        SelectedReviewDate = date;
+        SelectedReviewDocUrl = string.Empty;
+
+        if (!string.IsNullOrWhiteSpace(record.DocFileName))
+        {
+            try
+            {
+                SelectedReviewDocUrl = _fileUploadRepository.ShowUrl(record.DocFileName);
+            }
+            catch
+            {
+                SelectedReviewDocUrl = string.Empty;
+            }
+        }
+
+        ShowReviewModal = true;
+    }
+
+    private void CloseReviewDialog()
+    {
+        ShowReviewModal = false;
+        SelectedReviewRecord = null;
+    }
+
+    private static bool IsImageAttachment(string fileName)
+    {
+        var ext = Path.GetExtension(fileName)?.ToLowerInvariant();
+        return ext is ".jpg" or ".jpeg" or ".png" or ".gif" or ".bmp" or ".webp";
+    }
+
+    private static bool IsPdfAttachment(string fileName)
+    {
+        var ext = Path.GetExtension(fileName)?.ToLowerInvariant();
+        return ext == ".pdf";
+    }
+
+    public async Task LoadMainData()
+    {
+
+        AttendanceListDetails = await _attendanceStudentRepository.GetReportAttendance(Id);
+    }
+
+    // ...existing commented out GenerateReport...
+
+    private async Task GenerateReport()
+    {
+        using PdfDocument pdfDocument = new();
+        pdfDocument.PageSettings.Orientation = PdfPageOrientation.Landscape;
+        pdfDocument.PageSettings.Margins.All = 20;
+
+        PdfPage page = pdfDocument.Pages.Add();
+
+        float headerHeight = 110f;
+        float headerGap = 6f;
+        float left = pdfDocument.PageSettings.Margins.Left;
+        float top = pdfDocument.PageSettings.Margins.Top;
+        float clientWidth = page.GetClientSize().Width;
+
+        // string logoPath = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "NEW_logo.png");
+        string logoPath = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "NEW_logo.png");
+        using FileStream logoStream = new(logoPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        PdfBitmap logo = new PdfBitmap(logoStream);
+
+        // Calculate draw size at 300 DPI for print quality
+        // Points = pixels / targetDPI * 72 (PDF points per inch)
+        float targetDpi = 300f;
+        float logoWidthPt = (logo.Width / targetDpi) * 72f;
+        float logoHeightPt = (logo.Height / targetDpi) * 72f;
+
+        // Constrain to max header area while maintaining aspect ratio
+        float maxLogoW = 100f;
+        float maxLogoH = 80f;
+        float logoScale = Math.Min(1f, Math.Min(maxLogoW / logoWidthPt, maxLogoH / logoHeightPt));
+        logoWidthPt *= logoScale;
+        logoHeightPt *= logoScale;
+
+        page.Graphics.DrawImage(logo, new PointF(left + 10, top + 5), new SizeF(logoWidthPt, logoHeightPt));
+
+        PdfStandardFont titleFont = new(PdfFontFamily.Helvetica, 18, PdfFontStyle.Bold);
+        PdfStandardFont subFont = new(PdfFontFamily.Helvetica, 12, PdfFontStyle.Regular);
+        PdfStandardFont legendFont = new(PdfFontFamily.Helvetica, 9, PdfFontStyle.Regular);
+        PdfStringFormat center = new() { Alignment = PdfTextAlignment.Center, LineAlignment = PdfVerticalAlignment.Middle };
+
+        page.Graphics.DrawString("ATTENDANCE REPORT", titleFont, PdfBrushes.Black,
+            new RectangleF(0, top + 5, clientWidth, 22), center);
+        string sub1 = $"{Course.Code} - {Course.Name}";
+        page.Graphics.DrawString(sub1, subFont, PdfBrushes.Black,
+            new RectangleF(0, top + 27, clientWidth, 18), center);
+        page.Graphics.DrawString(ClassDetail.SemName, subFont, PdfBrushes.Black,
+            new RectangleF(0, top + 45, clientWidth, 18), center);
+        page.Graphics.DrawString(ClassDetail.ProgrameName, subFont, PdfBrushes.Black,
+            new RectangleF(0, top + 63, clientWidth, 18), center);
+        page.Graphics.DrawString("P : Present, E : Excused absence, U : Unexcused absence",
+            legendFont, PdfBrushes.Gray, new RectangleF(0, top + 81, clientWidth, 14), center);
+        page.Graphics.DrawLine(new PdfPen(Color.Black, 1),
+            left, top + headerHeight - 1, left + clientWidth, top + headerHeight - 1);
+
+        if (AttendanceListDetails == null || !AttendanceListDetails.Any())
+            return;
+
+        var distinctDates = AttendanceListDetails
+            .Select(i => i.AttendanceDate.Date)
+            .Distinct()
+            .OrderBy(d => d)
+            .ToList();
+
+        PdfGrid grid = new();
+        grid.RepeatHeader = true;
+
+        int totalColumns = 2 + distinctDates.Count + 4;
+        grid.Columns.Add(totalColumns);
+
+        // Header row
+        PdfGridRow hdr = grid.Headers.Add(1)[0];
+        hdr.Cells[0].Value = "#";
+        hdr.Cells[1].Value = "Student Name";
+        int idx = 2;
+        foreach (var d in distinctDates) hdr.Cells[idx++].Value = d.ToString("dd/MM");
+        hdr.Cells[idx++].Value = "Present";
+        hdr.Cells[idx++].Value = "Absent";
+        hdr.Cells[idx++].Value = "% Present";
+        hdr.Cells[idx].Value = "% Absent";
+
+        foreach (PdfGridCell c in hdr.Cells)
+        {
+            c.Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            c.Style.BackgroundBrush = PdfBrushes.LightGray;
+            c.Style.TextBrush = PdfBrushes.Black;
+            c.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center, LineAlignment = PdfVerticalAlignment.Middle };
+        }
+        // Student Name header slightly smaller to suit narrower column
+        hdr.Cells[1].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 9, PdfFontStyle.Bold);
+
+        var grouped = AttendanceListDetails
+            .GroupBy(i => new { i.StdName, i.totalPresent, i.totalAbsent, i.PercentagePresent, i.PercentageAbsent })
+            .OrderBy(g => g.Key.StdName)
+            .ToList();
+
+        int rowNo = 1;
+        foreach (var s in grouped)  
+        {
+            PdfGridRow r = grid.Rows.Add();
+            r.Cells[0].Value = rowNo.ToString();
+            r.Cells[1].Value = s.Key.StdName;
+
+            // Smaller font and left align for Student Name to fit the narrower column
+            r.Cells[1].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 8, PdfFontStyle.Regular);
+            r.Cells[1].StringFormat = new PdfStringFormat
+            {
+                Alignment = PdfTextAlignment.Left,
+                LineAlignment = PdfVerticalAlignment.Middle
+            };
+
+            for (int i = 0; i < distinctDates.Count; i++)
+            {
+                var date = distinctDates[i];
+                var items = s.Where(x => x.AttendanceDate.Date == date).ToList();
+                string mark =
+                    items.Any(x => x.Status == "Present") ? "P" :
+                    items.Any(x => x.Status == "Absent with reason") ? "E" :
+                    items.Any(x => x.Status == "Absent with reason (Approved)") ? "E" :
+                    items.Any(x => x.Status == "Absent") ? "U" : "N/A";
+                r.Cells[2 + i].Value = mark;
+            }
+
+            r.Cells[2 + distinctDates.Count].Value = s.Key.totalPresent.ToString();
+            r.Cells[2 + distinctDates.Count + 1].Value = s.Key.totalAbsent.ToString();
+            r.Cells[2 + distinctDates.Count + 2].Value = $"{s.Key.PercentagePresent}%";
+            r.Cells[2 + distinctDates.Count + 3].Value = $"{s.Key.PercentageAbsent}%";
+
+            // Center other cells
+            for (int i = 0; i < totalColumns; i++)
+            {
+                if (i == 1) continue; // name column already set
+                r.Cells[i].StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center, LineAlignment = PdfVerticalAlignment.Middle };
+            }
+
+            rowNo++;
+        }
+
+        // Fit columns to page width with smaller Student Name column
+        SizeF client = page.GetClientSize();
+        float availableWidth = client.Width - 20;
+
+        float numW = 24f;
+        float nameW = 100f; // narrower Student Name column
+        float presentW = 45f;
+        float absentW = 45f;
+        float pctPresentW = 57f;
+        float pctAbsentW = 57f;
+
+        float fixedTotal = numW + nameW + presentW + absentW + pctPresentW + pctAbsentW;
+        float datesW = Math.Max(16f,
+            (availableWidth - fixedTotal) / Math.Max(1, distinctDates.Count));
+
+        grid.Columns[0].Width = numW;
+        grid.Columns[1].Width = nameW;
+        for (int i = 0; i < distinctDates.Count; i++)
+            grid.Columns[2 + i].Width = datesW;
+        grid.Columns[2 + distinctDates.Count].Width = presentW;
+        grid.Columns[2 + distinctDates.Count + 1].Width = absentW;
+        grid.Columns[2 + distinctDates.Count + 2].Width = pctPresentW;
+        grid.Columns[2 + distinctDates.Count + 3].Width = pctAbsentW;
+
+        PdfLayoutFormat layout = new() { Layout = PdfLayoutType.Paginate, Break = PdfLayoutBreakType.FitPage };
+        RectangleF firstPageRect = new(left, top + headerHeight + headerGap, availableWidth,
+            client.Height - headerHeight - headerGap);
+
+        grid.Draw(page, firstPageRect, layout);
+
+        using MemoryStream ms = new();
+        pdfDocument.Save(ms);
+        ms.Position = 0;
+
+        var filename = JS.SaveAs(
+            $"Attendance Report {ClassDetail.SemName} - {Class.Code} - {ClassDetail.ProgrameCode}.pdf",
+            ms.ToArray());
+    }
+}

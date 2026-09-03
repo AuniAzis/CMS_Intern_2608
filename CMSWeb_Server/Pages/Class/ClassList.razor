@@ -1,0 +1,532 @@
+﻿@page "/class"
+
+@inject IJSRuntime _jsRuntime
+@inject IClassRepository _classRepository
+@inject ICourseRepository _courseRepository
+@inject ISemesterRepository _semesterRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ISchoolRepository _schoolRepository
+@inject IVisitingFacultyAssignmentRepository _visitingFacultyAssignmentRepository
+@inject NavigationManager _navigationManager
+@using System.Linq
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject IUserRepository _userRepository
+@inject IStaffRepository _staffRepository
+@attribute [Authorize(Roles = "Registry, Faculty, SystemAdmin ,TeachingAsistant, VisitingFaculty")]
+
+<PageTitle>Class List</PageTitle>
+
+@if (IsLoading)
+{
+    <div class="text-center py-5">
+        <img src="/images/loading.gif" alt="Loading..." />
+    </div>
+}
+else
+{
+    <!-- Page Header -->
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h3 class="mb-0 text-primary fw-bold">
+                <span class="oi oi-list me-2"></span>Class List
+            </h3>
+            <small class="text-muted">Manage classes, assessments, attendance &amp; reports</small>
+        </div>
+        @if (!IsVisitingFaculty)
+        {
+            <div>
+                <SfButton Content="Create New Class" CssClass="e-primary e-round-corner" IconCss="e-icons e-plus" @onclick="onAddInFormClick" style="height:38px; border-radius:8px;"></SfButton>
+            </div>
+        }
+    </div>
+
+    <!-- Filters Card -->
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-body py-3">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold text-muted small mb-1">
+                        <span class="oi oi-calendar me-1"></span> Semester
+                    </label>
+                    <SfDropDownList Placeholder="Select Semester" FloatLabelType="@FloatLabelType.Never"
+                                     ID="SemesterId"
+                                     DataSource="semesterData" TItem="SemesterLookup"
+                                     AllowFiltering="true"
+                                     FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                     TValue="int" Value="@selectedSemesterId"
+                                     CssClass="e-outline">
+                        <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                        </DropDownListFieldSettings>
+                        <DropDownListEvents ValueChange="OnSemesterChanged" TItem="SemesterLookup" TValue="int"></DropDownListEvents>
+                    </SfDropDownList>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label fw-semibold text-muted small mb-1">
+                        <span class="oi oi-magnifying-glass me-1"></span> Search
+                    </label>
+                    <input class="form-control" placeholder="Search by Name, Programme, Lecturer, etc." @oninput="OnSearchInput" value="@SearchText" />
+                </div>
+                <div class="col-md-2 d-flex gap-2" style="align-items:flex-end;">
+                    <button class="btn btn-outline-secondary" @onclick="ClearSearch" style="height:38px; border-radius:8px;">
+                        <span class="oi oi-x me-1"></span> Clear
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Data Grid Card -->
+    <div class="card border-0 shadow-sm">
+        <div class="card-body p-0">
+            <SfGrid ID="ClassGrid" @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true"
+                    AllowSorting="true" AllowFiltering="true" AllowPaging="true"
+                    AllowTextWrap="true"
+                    DataSource="filteredTableData" Toolbar="@toolbar"
+                    GridLines="Syncfusion.Blazor.Grids.GridLine.Horizontal">
+                <GridPageSettings PageSize="15"></GridPageSettings>
+                <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Content"></GridTextWrapSettings>
+                <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="false" AllowEditing="false" AllowDeleting="true"></GridEditSettings>
+                <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                            CommandClicked="OnCommandClicked"
+                            OnToolbarClick="ToolbarBtnClickHandler"
+                            OnActionBegin="ActionBeginHandler"
+                            OnActionComplete="ActionCompleteHandler"
+                            RowDataBound="RowBoundHandler"
+                            TValue="ClassDTO">
+                </GridEvents>
+                <GridColumns>
+                    <GridColumn IsPrimaryKey="true" AllowAdding="false" AllowFiltering="false" Field=@nameof(ClassDTO.Id) HeaderText="ID" Width="60" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                    <GridColumn HeaderText="Programme" Field=@nameof(ClassDTO.ProgrameCode) Width="110">
+                        <Template>
+                            @{
+
+                                var item = context as ClassDTO;
+                                <span class="badge bg-light text-dark border" style="font-size:0.85em;">@item.ProgrameCode</span>
+                            }
+                        </Template>
+                    </GridColumn>
+                    <GridColumn HeaderText="Semester" Field=@nameof(ClassDTO.SemName) Width="110"></GridColumn>
+                    <GridColumn HeaderText="Class Name" Field=@nameof(ClassDTO.ClassName) MinWidth="200"></GridColumn>
+                    <GridColumn HeaderText="Name" Field=@nameof(ClassDTO.DerivedName) Visible="false" AllowSearching="true"></GridColumn>
+                    <GridForeignColumn HeaderText="Lecturer" TValue="UserLookup" Field=@nameof(ClassDTO.LecturerId) ForeignDataSource="UserIdEmailLookup" ForeignKeyValue="DerivedName" AllowSearching="false" MinWidth="150"></GridForeignColumn>
+                    @if (!IsVisitingFaculty)
+                    {
+                        <GridColumn HeaderText="Assessment" Width="110" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                            <GridCommandColumns>
+                                <GridCommandColumn ButtonOption="@( new CommandButtonOptions() { Content = "Assessment", IconCss = "e-icons e-calculated-member", CssClass = "e-flat e-small" })"></GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn>
+                    }
+                    <GridColumn HeaderText="Attendance" Width="110" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@( new CommandButtonOptions() { Content = "Attendance", IconCss = "e-icons e-month", CssClass = "e-flat e-small" })"></GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                    <GridColumn HeaderText="Report" Width="90" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@( new CommandButtonOptions() { Content = "Report", IconCss = "e-icons e-month", CssClass = "e-flat e-small" })"></GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                    @if (!IsVisitingFaculty)
+                    {
+                        <GridColumn HeaderText="Students" Width="80" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                            <GridCommandColumns>
+                                <GridCommandColumn ButtonOption="@( new CommandButtonOptions() { IconCss = "e-icons e-people", CssClass = "e-flat e-small" })"></GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn>
+                        <GridColumn HeaderText="Edit" Width="65" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                            <GridCommandColumns>
+                                <GridCommandColumn ButtonOption="@( new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat e-small" })"></GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn>
+                    }
+                    @if (ShowDelete)
+                    {
+                        <GridColumn HeaderText="Delete" Width="65" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                            <GridCommandColumns>
+                                <GridCommandColumn Type="CommandButtonType.Delete" ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-delete", CssClass ="e-flat e-small" })"></GridCommandColumn>
+                            </GridCommandColumns>
+                        </GridColumn>
+                    }
+                </GridColumns>
+                <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+            </SfGrid>
+        </div>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="300px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<style>
+    .e-removeDeletecommand .e-unboundcell .e-unboundcelldiv button.e-Deletebutton { display: none; }
+</style>
+
+@code {
+    public bool IsLoading { get; set; }
+    private int DeleteCourseId { get; set; } = 0;
+    private SfGrid<ClassDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<SemesterLookup> semesterData { get; set; }
+    public IEnumerable<CourseLookup> courseData { get; set; }
+    public IEnumerable<ClassDTO> tableData { get; set; }
+    // filtered view for grid
+    private IEnumerable<ClassDTO> filteredTableData { get; set; } = Enumerable.Empty<ClassDTO>();
+    private SemesterDTO semCurrent = new SemesterDTO();
+
+    private bool ShowDelete { get; set; } = false;
+    private bool IsVisitingFaculty { get; set; } = false;
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+    private const string SearchStorageKey = "ClassList_Search"; // localStorage key
+    private string SearchText { get; set; } = string.Empty;
+    private CancellationTokenSource? _searchDebounceCts;
+
+    private List<object> toolbar = new List<object> { "ExcelExport","PdfExport" };
+
+    // selected semester id for filtering
+    private int selectedSemesterId { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        VisibleProp = true;
+        await GetCurrentAndAllUsers();
+        await LoadMainData();
+        // default select current semester and filter
+        selectedSemesterId = semCurrent.Id;
+        ApplySemesterFilter();
+        VisibleProp = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Safe place for JS interop when prerendering enabled
+            var savedSearch = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", SearchStorageKey);
+            if (!string.IsNullOrWhiteSpace(savedSearch))
+            {
+                SearchText = savedSearch;
+                ApplySemesterFilter();
+            }
+        }
+    }
+
+    public async Task LoadMainData()
+    {
+        semCurrent = await _semesterRepository.GetCurrentSem();
+        semesterData = await _semesterRepository.GetLookup();
+        courseData = await _courseRepository.GetLookup();
+        var authState = await AuthenticationState;
+        var currentStaff = await _staffRepository.GetStaffByCurrentUserId(currentUserId);
+        bool isActiveAcademicHead = !currentStaff.IsResigned
+            && string.Equals(currentStaff.Designation?.Trim(), "Academic Head", StringComparison.OrdinalIgnoreCase);
+
+        if (authState.User.IsInRole("SystemAdmin") || authState.User.IsInRole("Registry") || authState.User.IsInRole("TeachingAsistant"))
+        {
+            ShowDelete = true;
+            tableData = await _classRepository.GetAllClass();
+        }
+        else if (isActiveAcademicHead)
+        {
+            // Academic Head (active, not resigned): view all classes across the institution
+            tableData = await _classRepository.GetAllClass();
+        }
+        else if (authState.User.IsInRole("HOS"))
+        {
+            // HOS: show classes under their school(s) + classes they teach
+            var allSchools = await _schoolRepository.GetAll();
+            var hosSchool = allSchools.FirstOrDefault(s => s.HOSId == currentUserId);
+            if (hosSchool != null)
+            {
+                tableData = await _classRepository.GetAllClassSchool(hosSchool.Id, currentUserId);
+            }
+            else
+            {
+                tableData = await _classRepository.GetAllClassLecturer(currentUserId);
+            }
+        }
+        else if (authState.User.IsInRole("HOP"))
+        {
+            // HOP: show classes under their programme(s) + classes they teach
+            var hopProgrammes = (await _programmeRepository.GetAllActiveHop(currentUserId)).ToList();
+            if (hopProgrammes.Any())
+            {
+                // Combine classes from all programmes the user is HOP of
+                var allClasses = new List<ClassDTO>();
+                foreach (var prg in hopProgrammes)
+                {
+                    var prgClasses = await _classRepository.GetAllClassProgramme(prg.Id, currentUserId);
+                    allClasses.AddRange(prgClasses);
+                }
+                tableData = allClasses.GroupBy(c => c.Id).Select(g => g.First()).ToList();
+            }
+            else
+            {
+                tableData = await _classRepository.GetAllClassLecturer(currentUserId);
+            }
+        }
+        else if (authState.User.IsInRole("VisitingFaculty"))
+        {
+            // VisitingFaculty: view-only access, limited to classes under their assigned Programme(s)
+            IsVisitingFaculty = true;
+            var assignedProgrammeIds = await _visitingFacultyAssignmentRepository.GetProgrammeIdsForVisitingFaculty(currentUserId);
+            if (assignedProgrammeIds.Any())
+            {
+                var allClasses = new List<ClassDTO>();
+                foreach (var programmeId in assignedProgrammeIds)
+                {
+                    var programmeClasses = await _classRepository.GetAllClassByProgrammeOnly(programmeId);
+                    allClasses.AddRange(programmeClasses);
+                }
+                tableData = allClasses.GroupBy(c => c.Id).Select(g => g.First()).ToList();
+            }
+            else
+            {
+                tableData = Enumerable.Empty<ClassDTO>();
+            }
+        }
+        else
+        {
+            tableData = (await _classRepository.GetAllClassLecturer(currentUserId)).OrderBy(c => c.ClassName);
+        }
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args) => _navigationManager.NavigateTo("class/create");
+
+    private void ApplySemesterFilter()
+    {
+        if (tableData == null || !tableData.Any())
+        {
+            filteredTableData = Enumerable.Empty<ClassDTO>();
+            StateHasChanged();
+            return;
+        }
+        var baseQuery = selectedSemesterId > 0
+            ? tableData.Where(c => c.SemesterId == selectedSemesterId)
+            : tableData;
+        if (!string.IsNullOrWhiteSpace(SearchText))
+        {
+            var term = SearchText.Trim();
+            baseQuery = baseQuery.Where(c =>
+                Contains(c.ClassName, term) ||
+                Contains(c.DerivedName, term) ||
+                Contains(c.ProgrameCode, term) ||
+                Contains(c.ProgrameName, term) ||
+                Contains(c.SemName, term) ||
+                Contains(c.Intake, term) ||
+                Contains(c.Code, term) ||
+                Contains(c.Name, term) ||
+                Contains(c.Description, term)
+            );
+        }
+        filteredTableData = baseQuery;
+        StateHasChanged();
+    }
+
+    // handle dropdown change
+    private void OnSemesterChanged(ChangeEventArgs<int, SemesterLookup> args)
+    {
+        selectedSemesterId = args.Value;
+        ApplySemesterFilter();
+    }
+
+    private async void OnSearchInput(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SearchText = e?.Value?.ToString() ?? string.Empty;
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts = new CancellationTokenSource();
+        var token = _searchDebounceCts.Token;
+        try
+        {
+            await Task.Delay(250, token);
+            if (!token.IsCancellationRequested)
+            {
+                ApplySemesterFilter();
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(SearchText))
+                        await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey);
+                    else
+                        await _jsRuntime.InvokeVoidAsync("localStorage.setItem", SearchStorageKey, SearchText);
+                }
+                catch { }
+            }
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private async void ClearSearch()
+    {
+        _searchDebounceCts?.Cancel();
+        SearchText = string.Empty;
+        selectedSemesterId = 0;
+        ApplySemesterFilter();
+        try { await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", SearchStorageKey); } catch { }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<ClassDTO> args)
+    {
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await _classRepository.Create(args.Data);
+            }
+            else if (args.Action == "Edit")
+            {
+                await _classRepository.Update(args.Data);
+            }
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<ClassDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) && args.Action == "Add")
+        {
+            try { tableData = await _classRepository.GetAll(); } catch { }
+            ApplySemesterFilter();
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<ClassDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo("class/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "Attendance")
+        {
+            _navigationManager.NavigateTo("attendance/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "Report")
+        {
+            _navigationManager.NavigateTo("attendancereport/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "Assessment")
+        {
+            _navigationManager.NavigateTo("assessmentresultlist/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "..")
+        {
+            _navigationManager.NavigateTo("class/view/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.IconCss == "e-icons e-people")
+        {
+            _navigationManager.NavigateTo("class/studentlist/" + args.RowData.Id);
+        }
+    }
+
+    private string GetDialogHeaderText(ClassDTO course)
+    {
+        if (course.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Course";
+        }
+        DialogButtonCaption = "Update";
+        return $"Edit Details: {course.Code} {course.Name}";
+    }
+
+    private async Task Cancel() => await SfTableGrid.CloseEditAsync();
+    private async Task Save() => await SfTableGrid.EndEditAsync();
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<ClassDTO> args)
+    {
+        foreach (var obj in args.BatchChanges.AddedRecords) await _classRepository.Create(obj);
+        foreach (var obj in args.BatchChanges.ChangedRecords) await _classRepository.Update(obj);
+        foreach (var obj in args.BatchChanges.DeletedRecords) await _classRepository.Delete(obj.Id);
+        ApplySemesterFilter();
+    }
+
+    private static bool Contains(string? source, string term)
+    {
+        if (string.IsNullOrEmpty(source)) return false;
+        return source.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed() => enableDeleteConfirmation = true;
+    public void RowSelectHandler(RowSelectEventArgs<ClassDTO> Args) => selectedRowData = Args.Data.Name;
+
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _classRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        ApplySemesterFilter();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick() => await confirmDeleteDialog.HideAsync();
+
+    public void RowBoundHandler(RowDataBoundEventArgs<ClassDTO> Args)
+    {
+        if (DateTime.Now > Args.Data.SemResult)
+        {
+            Args.Row.AddClass(new string[] { "e-removeDeletecommand" });
+        }
+    }
+
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; }
+    private Guid currentUserId; private string currentUserEmail; private List<UserLookup> UserIdEmailLookup = new();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+
+        var staffNamesByEmail = (await _staffRepository.GetAll())
+            .Where(s => !string.IsNullOrWhiteSpace(s.Name) && !string.IsNullOrWhiteSpace(s.Email))
+            .GroupBy(s => s.Email.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Name, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var lookup in UserIdEmailLookup)
+        {
+            if (!string.IsNullOrEmpty(lookup.Email) && staffNamesByEmail.TryGetValue(lookup.Email, out var staffName))
+            {
+                lookup.DerivedName = staffName;
+            }
+        }
+    }
+}
+
+

@@ -1,0 +1,1065 @@
+@page "/ploaverageprogramme-v2/{id:int}"
+
+@inject IPloResultRepository _ploResultRepository
+@inject IPloCourseRepository _ploCourseRepository
+@inject IClassRepository _class_repository
+@inject IStudentRepository _student_repository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject ICourseRepository _course_repository
+@inject IProgrammeRepository _programmeRepository
+@inject IGradeSchemeRepository _grade_scheme_repository
+@inject IAssessmentResultRepository _assessment_result_repository
+@inject IPloTypeRepository _plo_type_repository
+@inject ISemesterRepository _semester_repository
+@inject IIntakeRepository _intakeRepository
+@inject IEnrollmentRepository _enrollmentRepository
+
+@inject NavigationManager _navigation_manager
+@inject IJSRuntime _js_runtime
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+@using System.Linq
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+
+<h3>PO Result List @ProgrammeData.Name</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1400px">
+        <div class="row">
+            <div class="col-md-2">
+                <SfDropDownList Placeholder="Filter : Year" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@filterYear" ID="YearId"
+                                DataSource="availableYears" TItem="int"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                TValue="int?">
+                    <DropDownListEvents TItem="int" TValue="int?" ValueChange="OnYearChanged"></DropDownListEvents>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-3">
+                <SfDropDownList Placeholder="Filter : Semester" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@filterSemesterId" ID="SemesterId"
+                                DataSource="filteredSemesterLookupData" TItem="SemesterLookup"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                    </DropDownListFieldSettings>
+                    <DropDownListEvents TItem="SemesterLookup" TValue="int?" ValueChange="OnSemesterChanged"></DropDownListEvents>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-3">
+                <SfDropDownList Placeholder="Filter : Intake" FloatLabelType="@FloatLabelType.Auto"
+                                @bind-Value="@filterIntakeId" ID="IntakeId"
+                                DataSource="filteredIntakeLookupData" TItem="IntakeLookup"
+                                AllowFiltering="true"
+                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                Enabled="@(filterSemesterId != null)"
+                                TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="IntakeId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2" style="margin-top:24px">
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter-clear" @onclick="onFilterReset"></SfButton>
+            </div>
+        </div>
+        <br />
+        <div class="row">
+            <div class="col-md-4">
+                <SfCheckBox Label="Show PLO Marks by Course" @bind-Checked="showCourseBreakdown" TChecked="bool"></SfCheckBox>
+            </div>
+        </div>
+        <br />
+        
+        @if (!HasLoadedData)
+        {
+            <div class="alert alert-info">
+                <i class="e-icons e-info"></i> Please select filter criteria (Year, Semester, or Intake) and click the filter button to load data.
+            </div>
+        }
+        else if (!tableData.Any())
+        {
+            <div class="alert alert-warning">
+                <i class="e-icons e-warning"></i> No data found for the selected filters.
+            </div>
+        }
+        else
+        {
+            @if (showCourseBreakdown && coursePloData.Any())
+            {
+                <h4>PLO Marks by Course</h4>
+                <SfGrid DataSource="@coursePloData" AutoGenerateColumns="false" AllowPaging="true" AllowSorting="true" AllowFiltering="true">
+                    <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Excel"></GridFilterSettings>
+                    <GridPageSettings PageSize="20"></GridPageSettings>
+                    <GridColumns>
+                        <GridColumn Field="StudentNumber" HeaderText="Student No." Width="110" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                        <GridColumn Field="StudentName" HeaderText="Student Name" Width="150" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                        <GridColumn Field="SemesterName" HeaderText="Semester" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                        <GridColumn Field="CourseCode" HeaderText="Course Code" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                        <GridColumn Field="CourseName" HeaderText="Course Name" Width="180" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                        @foreach (var plo in ploTypes)
+                        {
+                            <GridColumn HeaderText="@plo" Width="70" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                <Template>
+                                    @{
+                                        var course = (context as StudentCoursePLO);
+                                        var score = GetCoursePloScore(course, plo);
+                                    }
+                                    @if (score > 0)
+                                    {
+                                        <span class="badge bg-success">@score.ToString("N1")</span>
+                                    }
+                                </Template>
+                            </GridColumn>
+                        }
+                    </GridColumns>
+                </SfGrid>
+                <br />
+            }
+            
+            <SfGrid DataSource="@tableData" AutoGenerateColumns="false">
+                <GridColumns>
+                    <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                                TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="50">
+                        <Template>
+                            @{
+                                var val = GetRowCounterStudent(context as StudentPOAssessment);
+                                @val.Result
+                            }
+                        </Template>
+                    </GridColumn>
+                    <GridColumn Field="StudentName" HeaderText="Student Name" Width="150" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                    <GridColumn Field="StudentNumber" HeaderText="Student Number" Width="150" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                    @foreach (var ploType in ploTypes)
+                    {
+                        <GridColumn HeaderText="@ploType" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left" Format="N1">
+                            <Template>
+                                @{
+                                    var student = (context as StudentPOAssessment);
+                                }
+                                <span>@GetPloScore(student, ploType).ToString("N1")</span>
+                            </Template>
+                        </GridColumn>
+                    }
+                </GridColumns>
+            </SfGrid>
+            <br />
+
+            @if (coursePloAverageByCoursesData.Any())
+            {
+                <h4>PLO Average by Course</h4>
+                <SfGrid DataSource="@coursePloAverageByCoursesData" AutoGenerateColumns="false" AllowPaging="true" AllowSorting="true" AllowFiltering="true">
+                    <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Excel"></GridFilterSettings>
+                    <GridPageSettings PageSize="20"></GridPageSettings>
+                    <GridColumns>
+                        <GridColumn HeaderText="No." Width="50" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                            <Template>
+                                @{
+                                    var index = coursePloAverageByCoursesData.ToList().IndexOf((CoursePLOAverage)context) + 1;
+                                    @index
+                                }
+                            </Template>
+                        </GridColumn>
+                        <GridColumn Field="CourseCode" HeaderText="Course Code" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                        <GridColumn Field="CourseName" HeaderText="Course Name" Width="180" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                        <GridColumn Field="StudentCount" HeaderText="Students" Width="80" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                        @foreach (var plo in ploTypes)
+                        {
+                            <GridColumn HeaderText="@plo" Width="80" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                <Template>
+                                    @{
+                                        var courseAvg = (context as CoursePLOAverage);
+                                        var avgScore = GetCoursePloAverageScore(courseAvg, plo);
+                                    }
+                                    @if (avgScore > 0)
+                                    {
+                                        @avgScore.ToString("N1")
+                                    }
+                                    else
+                                    {
+                                        <span>-</span>
+                                    }
+                                </Template>
+                            </GridColumn>
+                        }
+                    </GridColumns>
+                </SfGrid>
+                <br />
+            }
+
+            <SfGrid DataSource="@OverallPOData" AutoGenerateColumns="false">
+                <GridColumns>
+                    <GridColumn Field="PloCode" HeaderText="PO/PLO Code" Width="150" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                    <GridColumn Field="CountPass" HeaderText="Count of Pass (>=50)" Width="150" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                    <GridColumn Field="CountStudents" HeaderText="Count Students" Width="150" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                    <GridColumn Field="OverallPOAttainment" HeaderText="Overall PO Attainment" Format="N1" Width="150" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                    <GridColumn Field="OverallPOAverage" HeaderText="Overall PO Average" Format="N1" Width="150" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+
+                </GridColumns>
+            </SfGrid>
+        }
+    </div>
+    <br />
+    <NavLink href="poaverage" class="btn btn-secondary">Back</NavLink>
+    @if (HasLoadedData && tableData.Any())
+    {
+        <button class="btn btn-primary" @onclick="GeneratePDFReport">Export to PDF</button>
+    }
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; } //programmeId
+    private SfGrid<StudentPOAssessment>? SfTableGrid { get; set; }
+    public IEnumerable<StudentPOAssessment> tableData { get; set; } = Enumerable.Empty<StudentPOAssessment>();
+    public IEnumerable<StudentPOAssessment> OverallPOData { get; set; } = Enumerable.Empty<StudentPOAssessment>();
+    public IEnumerable<StudentCoursePLO> coursePloData { get; set; } = Enumerable.Empty<StudentCoursePLO>();
+    public IEnumerable<CoursePLOAverage> coursePloAverageByCoursesData { get; set; } = Enumerable.Empty<CoursePLOAverage>();
+    private IEnumerable<PloTypeDTO> PLOTypeData { get; set; } = Enumerable.Empty<PloTypeDTO>();
+    public IEnumerable<SemesterLookup> semesterLookupData { get; set; } = Enumerable.Empty<SemesterLookup>();
+    public IEnumerable<SemesterLookup> filteredSemesterLookupData { get; set; } = Enumerable.Empty<SemesterLookup>();
+    public IEnumerable<IntakeLookup> intakeLookupData { get; set; } = Enumerable.Empty<IntakeLookup>();
+    public IEnumerable<IntakeLookup> filteredIntakeLookupData { get; set; } = new List<IntakeLookup>();
+    private ProgrammeDTO ProgrammeData = new ProgrammeDTO();
+    private IEnumerable<SemesterDTO> allSemesterData { get; set; } = Enumerable.Empty<SemesterDTO>();
+
+    public bool IsLoading { get; set; }
+    public bool HasLoadedData { get; set; } = false;
+    private bool showCourseBreakdown { get; set; } = false;
+    private List<string> ploTypes = new List<string>();
+    private int? filterSemesterId = null;
+    private int? filterIntakeId = null;
+    private int? filterYear = null;
+    private List<int> availableYears = new List<int>();
+
+    public int RowCounter = 0;
+
+    // Minimum intake ID for Jan 2026 onward (for MPU exclusion)
+    private int _minJan2026IntakeId = int.MaxValue;
+
+    private bool IsMpuCourse(string courseCode)
+    {
+        return !string.IsNullOrEmpty(courseCode) && courseCode.StartsWith("MPU", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool ShouldExcludeMpuCourses()
+    {
+        return filterIntakeId.HasValue && filterIntakeId.Value >= _minJan2026IntakeId;
+    }
+
+    private void ResolveJan2026IntakeId()
+    {
+        _minJan2026IntakeId = int.MaxValue;
+        if (intakeLookupData == null || !intakeLookupData.Any()) return;
+
+        var match = intakeLookupData.FirstOrDefault(i =>
+        {
+            var name = (i.Name ?? "").ToUpperInvariant().Replace(" ", "");
+            var code = (i.Code ?? "").ToUpperInvariant().Replace(" ", "");
+            return name.Contains("JAN2026") || name.Contains("JANUARY2026")
+                || code.Contains("JAN2026") || code.Contains("JANUARY2026");
+        });
+
+        if (match != null)
+            _minJan2026IntakeId = match.IntakeId;
+    }
+
+    // DTO for course PLO data
+    public class StudentCoursePLO
+    {
+        public int ClassId { get; set; }
+        public int CourseId { get; set; }
+        public string CourseCode { get; set; } = string.Empty;
+        public string CourseName { get; set; } = string.Empty;
+        public int CreditHour { get; set; }
+        public string Grade { get; set; } = string.Empty;
+        public double GradePoint { get; set; }
+        public int SemesterId { get; set; }
+        public string SemesterName { get; set; } = string.Empty;
+        public int StudentId { get; set; }
+        public string StudentNumber { get; set; } = string.Empty;
+        public string StudentName { get; set; } = string.Empty;
+        public Dictionary<string, double> PLOScores { get; set; } = new Dictionary<string, double>();
+    }
+
+    // DTO for course PLO average (aggregated across all students)
+    public class CoursePLOAverage
+    {
+        public int CourseId { get; set; }
+        public string CourseCode { get; set; } = string.Empty;
+        public string CourseName { get; set; } = string.Empty;
+        public int StudentCount { get; set; }
+        public Dictionary<string, double> PLOAverages { get; set; } = new Dictionary<string, double>();
+        public Dictionary<string, int> PLOStudentCount { get; set; } = new Dictionary<string, int>();
+    }
+
+    public async Task<int> GetRowCounterStudent(StudentPOAssessment val)
+    {
+        RowCounter = tableData.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    private double GetCoursePloScore(StudentCoursePLO course, string ploCode)
+    {
+        if (course?.PLOScores == null) return 0;
+        return course.PLOScores.TryGetValue(ploCode, out var score) ? Math.Round(score, 1) : 0;
+    }
+
+    private double GetCoursePloAverageScore(CoursePLOAverage courseAvg, string ploCode)
+    {
+        if (courseAvg?.PLOAverages == null) return 0;
+        return courseAvg.PLOAverages.TryGetValue(ploCode, out var avg) ? Math.Round(avg, 1) : 0;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        // Load programme data
+        ProgrammeData = await _programmeRepository.Get(Id);
+        
+        // Load PLO types
+        PLOTypeData = await _plo_type_repository.GetAll();
+        
+        // Load intake data
+        intakeLookupData = await _intakeRepository.GetLookup();
+
+        // Resolve Jan 2026 intake ID for MPU exclusion
+        ResolveJan2026IntakeId();
+
+        // Load all semesters
+        allSemesterData = await _semester_repository.GetAll();
+        var allSemesters = await _semester_repository.GetLookup();
+        
+        // Restrict to intake >= 9
+        semesterLookupData = allSemesters.Where(s => s.IntakeId >= 9).ToList();
+        
+        // Extract available years from semester start dates
+        var currentYear = DateTime.UtcNow.AddHours(8).Year;
+        availableYears = allSemesterData
+            .Where(s => s.IntakeId >= 9)
+            .Select(s => s.StartDate.Year)
+            .Distinct()
+            .OrderByDescending(y => y)
+            .ToList();
+        
+        if (!availableYears.Any())
+        {
+            availableYears.Add(currentYear);
+        }
+        
+        // Initialize filtered semester lookup (empty until year is selected)
+        filteredSemesterLookupData = Enumerable.Empty<SemesterLookup>();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public async Task LoadMainData()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        var aggregatedRaw = new List<StudentPOAssessment>();
+        coursePloData = Enumerable.Empty<StudentCoursePLO>();
+        coursePloAverageByCoursesData = Enumerable.Empty<CoursePLOAverage>();
+
+        // If both semester and intake are selected
+        if (filterSemesterId != null && filterIntakeId != null)
+        {
+            var raw = await _assessment_result_repository.GetPLOAttainmentsByPrgrammeSemesterIntake(Id, (int)filterSemesterId, (int)filterIntakeId);
+            if (raw != null)
+            {
+                aggregatedRaw.AddRange(raw);
+            }
+        }
+        // If only semester is selected
+        else if (filterSemesterId != null)
+        {
+            var raw = await _assessment_result_repository.GetPLOAttainmentsByPrgrammeSemesterV2(Id, (int)filterSemesterId);
+            if (raw != null)
+            {
+                aggregatedRaw.AddRange(raw);
+            }
+        }
+        // If only year is selected (no specific semester)
+        else if (filterYear != null)
+        {
+            // Get all semesters for the selected year
+            var semestersInYear = filteredSemesterLookupData.Select(s => s.SemesterId).Distinct().ToList();
+            foreach (var semId in semestersInYear)
+            {
+                var raw = await _assessment_result_repository.GetPLOAttainmentsByPrgrammeSemesterV2(Id, semId);
+                if (raw != null)
+                {
+                    aggregatedRaw.AddRange(raw);
+                }
+            }
+        }
+
+        tableData = await TransformDataStudentPO(aggregatedRaw);
+        OverallPOData = ComputeOverallPO(aggregatedRaw);
+        
+        // Load course PLO data
+        await LoadCoursePloData();
+        
+        // Calculate PLO averages by course
+        CalculateCoursePloAveragesByCourse();
+        
+        HasLoadedData = true;
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadCoursePloData()
+    {
+        var courseList = new List<StudentCoursePLO>();
+        var studentIds = tableData.Select(t => t.StudentId).Distinct().ToList();
+
+        foreach (var studentId in studentIds)
+        {
+            var studentInfo = tableData.FirstOrDefault(t => t.StudentId == studentId);
+            if (studentInfo == null) continue;
+
+            var enrollment = await _enrollmentRepository.GetLatestEnrollmentByStudentID(studentId);
+            if (enrollment == null) continue;
+
+            var enrollmentClasses = await _enrollmentClassRepository.GetAllEnrollmentByStudentId(studentId);
+
+            foreach (var ec in enrollmentClasses)
+            {
+                var classInfo = await _class_repository.Get(ec.ClassId);
+                if (classInfo == null) continue;
+                // When both semester and intake are selected, show only courses from that exact semester
+                if (filterSemesterId != null && filterIntakeId != null && classInfo.SemesterId != filterSemesterId) continue;
+                // When only semester is selected (no intake), show courses up to and including that semester
+                if (filterSemesterId != null && filterIntakeId == null && classInfo.SemesterId > filterSemesterId) continue;
+
+                var course = await _course_repository.Get(ec.CourseId);
+
+                // Exclude MPU courses when selected intake is Jan 2026 onward
+                if (ShouldExcludeMpuCourses() && course != null && IsMpuCourse(course.Code))
+                    continue;
+
+                var ploResults = await _assessment_result_repository.GetOverallPOByClass(ec.ClassId);
+                var ploScores = new Dictionary<string, double>();
+
+                if (ploResults != null && ploResults.Any())
+                {
+                    var studentPloResults = ploResults.Where(r => r.StudentId == studentId);
+                    
+                    foreach (var result in studentPloResults)
+                    {
+                        if (string.IsNullOrEmpty(result.PloCode)) continue;
+                        
+                        var targetPloCode = NormalizePloCode(result.PloCode);
+                        
+                        // Only add if not already present (first value wins)
+                        if (!ploScores.ContainsKey(targetPloCode))
+                        {
+                            ploScores[targetPloCode] = Math.Round(result.POpercent, 1);
+                        }
+                    }
+                }
+
+                SemesterDTO semester = null;
+                if (classInfo.SemesterId > 0) semester = await _semester_repository.Get(classInfo.SemesterId);
+
+                courseList.Add(new StudentCoursePLO
+                {
+                    ClassId = ec.ClassId,
+                    CourseId = ec.CourseId,
+                    CourseCode = course?.Code ?? "",
+                    CourseName = course?.Name ?? "",
+                    CreditHour = course?.CreditHour ?? 0,
+                    Grade = ec.GradeObtain ?? "",
+                    GradePoint = ec.GradePointObtain,
+                    SemesterId = semester?.Id ?? 0,
+                    SemesterName = semester?.Name ?? "",
+                    StudentId = studentId,
+                    StudentNumber = studentInfo.StudentNumber ?? "",
+                    StudentName = studentInfo.StudentName ?? "",
+                    PLOScores = ploScores
+                });
+            }
+        }
+        coursePloData = courseList.OrderBy(c => c.StudentNumber).ThenBy(c => c.SemesterId).ThenBy(c => c.CourseCode).ToList();
+    }
+
+    /// <summary>
+    /// Calculates the average PLO score for each course across all students.
+    /// For each course and each PLO, averages the scores across all students who have that PLO for the course.
+    /// Combines data from the same course (by CourseCode) across different classes/semesters.
+    /// </summary>
+    private void CalculateCoursePloAveragesByCourse()
+    {
+        if (coursePloData == null || !coursePloData.Any())
+        {
+            coursePloAverageByCoursesData = Enumerable.Empty<CoursePLOAverage>();
+            return;
+        }
+
+        var courseAverageList = new List<CoursePLOAverage>();
+
+        // Group course data by CourseCode only to combine same courses across different classes/semesters
+        var courseGroups = coursePloData.GroupBy(c => c.CourseCode);
+
+        foreach (var courseGroup in courseGroups)
+        {
+            var allCourseRecords = courseGroup.ToList();
+            var ploAverages = new Dictionary<string, double>();
+            var ploStudentCount = new Dictionary<string, int>();
+
+            // Get the course name from the first record (should be the same for all records with same CourseCode)
+            var courseName = allCourseRecords.FirstOrDefault()?.CourseName ?? string.Empty;
+            var courseId = allCourseRecords.FirstOrDefault()?.CourseId ?? 0;
+
+            // For each PLO type, calculate the average across all student records (from all classes) that have a score for this PLO
+            foreach (var ploCode in ploTypes)
+            {
+                // Get all student records for this course (across all classes) that have a non-zero score for this PLO
+                var recordsWithPlo = allCourseRecords
+                    .Where(c => c.PLOScores.ContainsKey(ploCode) && c.PLOScores[ploCode] > 0)
+                    .ToList();
+
+                if (recordsWithPlo.Any())
+                {
+                    var avgScore = recordsWithPlo.Average(c => c.PLOScores[ploCode]);
+                    ploAverages[ploCode] = Math.Round(avgScore, 1);
+                    ploStudentCount[ploCode] = recordsWithPlo.Count;
+                }
+            }
+
+            courseAverageList.Add(new CoursePLOAverage
+            {
+                CourseId = courseId,
+                CourseCode = courseGroup.Key,
+                CourseName = courseName,
+                StudentCount = allCourseRecords.Select(c => c.StudentId).Distinct().Count(),
+                PLOAverages = ploAverages,
+                PLOStudentCount = ploStudentCount
+            });
+        }
+
+        coursePloAverageByCoursesData = courseAverageList.OrderBy(c => c.CourseCode).ToList();
+    }
+
+    private string NormalizePloCode(string code)
+    {
+        // Map any PLOTypeId 12 to PLOTypeId 11 by code substitution
+        var type = PLOTypeData.FirstOrDefault(t => t.Code == code);
+        if (type != null && type.Id == 12)
+        {
+            var codeFor11 = PLOTypeData.FirstOrDefault(t => t.Id == 11)?.Code;
+            if (!string.IsNullOrWhiteSpace(codeFor11))
+            {
+                return codeFor11;
+            }
+        }
+        return code;
+    }
+
+    private async Task<List<StudentPOAssessment>> TransformDataStudentPO(IEnumerable<StudentPOAssessment> rawData)
+    {
+        // Sort PLO types by PLO type Id using PLOTypeData and normalize PLOTypeId 12 -> 11
+        var codesInData = rawData.Select(r => NormalizePloCode(r.PloCode)).Distinct().ToHashSet();
+        ploTypes = PLOTypeData
+            .Where(t => t.Code != null && codesInData.Contains(t.Code))
+            .OrderBy(t => t.Id)
+            .Select(t => t.Code)
+            .ToList();
+
+        // Group data by Student and create StudentPOAssessment objects
+        return rawData
+            .GroupBy(ar => new { ar.StudentId, ar.StudentName, ar.StudentNumber })
+            .Select(grp =>
+            {
+                var ploDict = new Dictionary<string, double>();
+                foreach (var plog in grp.GroupBy(item => NormalizePloCode(item.PloCode)))
+                {
+                    var avg = plog.Select(x => x.AveragePO).DefaultIfEmpty(0).Average();
+                    ploDict[plog.Key] = avg;
+                }
+
+                return new StudentPOAssessment
+                {
+                    StudentId = grp.Key.StudentId,
+                    StudentName = grp.Key.StudentName,
+                    StudentNumber = grp.Key.StudentNumber,
+                    PLOs = ploDict
+                };
+            })
+            .ToList();
+    }
+
+    private IEnumerable<StudentPOAssessment> ComputeOverallPO(IEnumerable<StudentPOAssessment> rawData)
+    {
+        // Build ordering map by PLO type Id for codes present in data, normalize 12 -> 11
+        var codesInData = rawData.Select(r => NormalizePloCode(r.PloCode)).Distinct().ToHashSet();
+        var orderedCodes = PLOTypeData
+            .Where(t => t.Code != null && codesInData.Contains(t.Code))
+            .OrderBy(t => t.Id)
+            .Select(t => t.Code)
+            .ToList();
+        var orderIndex = orderedCodes
+            .Select((code, idx) => new { code, idx })
+            .ToDictionary(x => x.code, x => x.idx);
+
+        // For each normalized PLO code, compute count of students, count of pass (>=50), overall attainment percentage, and overall average.
+        var perStudentPLO = rawData
+            .GroupBy(r => new { r.StudentId, PloCode = NormalizePloCode(r.PloCode) })
+            .Select(g => new { g.Key.PloCode, Score = g.OrderByDescending(x => x.AveragePO).First().AveragePO });
+
+        var grouped = perStudentPLO
+            .GroupBy(x => x.PloCode)
+            .Select(g =>
+            {
+                var scores = g.Select(x => x.Score).ToList();
+                var countStudents = scores.Count;
+                var countPass = scores.Count(s => s >= 50.0);
+                var overall = countStudents == 0 ? 0.0 : Math.Round((double)countPass / countStudents * 100.0, 1);
+                var overallAverage = countStudents == 0 ? 0.0 : Math.Round(scores.Average(), 1);
+                return new StudentPOAssessment
+                {
+                    PloCode = g.Key,
+                    CountStudents = countStudents,
+                    CountPass = countPass,
+                    OverallPOAttainment = overall,
+                    OverallPOAverage = overallAverage
+                };
+            })
+            .OrderBy(x => orderIndex.TryGetValue(x.PloCode, out var idx) ? idx : int.MaxValue)
+            .ThenBy(x => x.PloCode)
+            .ToList();
+
+        return grouped;
+    }
+
+    private double GetPloScore(StudentPOAssessment student, string ploType)
+    {
+        return student.PLOs.TryGetValue(ploType, out var score) ? score : 0;
+    }
+
+    private async Task onFilter(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        await LoadMainData();
+    }
+
+    private async Task onFilterReset(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        filterYear = null;
+        filterSemesterId = null;
+        filterIntakeId = null;
+        filteredSemesterLookupData = Enumerable.Empty<SemesterLookup>();
+        filteredIntakeLookupData = new List<IntakeLookup>();
+        tableData = Enumerable.Empty<StudentPOAssessment>();
+        OverallPOData = Enumerable.Empty<StudentPOAssessment>();
+        coursePloData = Enumerable.Empty<StudentCoursePLO>();
+        coursePloAverageByCoursesData = Enumerable.Empty<CoursePLOAverage>();
+        ploTypes = new List<string>();
+        HasLoadedData = false;
+        showCourseBreakdown = false;
+        StateHasChanged();
+        await Task.CompletedTask;
+    }
+
+    private void OnYearChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, int> args)
+    {
+        filterYear = args.Value;
+        filterSemesterId = null; // Reset semester filter when year changes
+        filterIntakeId = null; // Reset intake filter when year changes
+        filteredIntakeLookupData = new List<IntakeLookup>();
+        FilterSemestersByYear();
+        StateHasChanged();
+    }
+
+    private void FilterSemestersByYear()
+    {
+        if (filterYear != null)
+        {
+            // Filter semesters where the start date year matches the selected year
+            var semesterIdsInYear = allSemesterData
+                .Where(s => s.StartDate.Year == filterYear && s.IntakeId >= 9)
+                .Select(s => s.Id)
+                .ToHashSet();
+            
+            filteredSemesterLookupData = semesterLookupData
+                .Where(s => semesterIdsInYear.Contains(s.SemesterId))
+                .ToList();
+        }
+        else
+        {
+            filteredSemesterLookupData = Enumerable.Empty<SemesterLookup>();
+        }
+        
+        // Clear selected semester if it's not in the filtered list
+        if (filterSemesterId != null)
+        {
+            var filteredIds = filteredSemesterLookupData.Select(s => s.SemesterId).ToHashSet();
+            if (!filteredIds.Contains(filterSemesterId.Value))
+            {
+                filterSemesterId = null;
+                filterIntakeId = null;
+                filteredIntakeLookupData = new List<IntakeLookup>();
+            }
+        }
+    }
+
+    private void OnSemesterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, SemesterLookup> args)
+    {
+        filterIntakeId = null; // Reset intake filter when semester changes
+        if (args.Value != null)
+        {
+            // Load all intakes - the repository query handles filtering by intake
+            filteredIntakeLookupData = intakeLookupData ?? new List<IntakeLookup>();
+        }
+        else
+        {
+            filteredIntakeLookupData = new List<IntakeLookup>(); // Clear intake data if no semester is selected
+        }
+        StateHasChanged();
+    }
+
+    #region Export PDF
+
+    private async Task OnExportButtonClick()
+    {
+        await GeneratePDFReport();
+    }
+
+    float yPoscurrent = 20;
+
+    private async Task GeneratePDFReport()
+    {
+        PdfDocument pdfDocument = new PdfDocument();
+
+        pdfDocument.PageSettings.Orientation = PdfPageOrientation.Landscape;
+        pdfDocument.PageSettings.Margins.All = 20;
+
+        var page = pdfDocument.Pages.Add();
+        AddHeader(pdfDocument, page);
+
+        float yPos = 20;
+
+        foreach (var section in new[] { "Course Details", "PLO Average by Course", "Assessments" })
+        {
+            if (yPos + yPoscurrent > page.GetClientSize().Height - 100)
+            {
+                page = pdfDocument.Pages.Add();
+                yPos = 20;
+            }
+
+            switch (section)
+            {
+                case "Course Details":
+                    yPos = AddOverallStudentTable(pdfDocument, page, yPos);
+                    break;
+                case "PLO Average by Course":
+                    yPos = AddPLOAverageByCourseTable(pdfDocument, page, yPos);
+                    break;
+                case "Assessments":
+                    yPos = AddOverallProgrammeTable(pdfDocument, page, yPos);
+                    break;
+            }
+        }
+
+        using (MemoryStream memoryStream = new MemoryStream())
+        {
+            pdfDocument.Save(memoryStream);
+            memoryStream.Position = 0;
+            var filename = JS.SaveAs("PLO Result List " + ProgrammeData.Name + ".pdf", memoryStream.ToArray());
+        }
+    }
+
+    private float DrawSectionTitle(PdfPage page, float currentY, string title)
+    {
+        var titleFont = new PdfStandardFont(PdfFontFamily.Helvetica, 13, PdfFontStyle.Bold);
+        page.Graphics.DrawString(title, titleFont, PdfBrushes.Black, new PointF(10, currentY));
+        return currentY + 25f;
+    }
+
+    private void AddHeader(PdfDocument pdfDocument, PdfPage page)
+    {
+        RectangleF bounds = new RectangleF(0, 0, page.GetClientSize().Width, 80);
+        PdfPageTemplateElement header = new PdfPageTemplateElement(bounds);
+        pdfDocument.Template.Top = header;
+
+        string logoPath = Path.Combine(Environment.CurrentDirectory, "wwwroot/images/NEW_logo.png");
+        float logoWidth = 50;
+        float logoHeight = 50;
+        float logoX = 10;
+        float logoY = 10;
+        if (File.Exists(logoPath))
+        {
+            using FileStream logoStream = new(logoPath, FileMode.Open, FileAccess.Read);
+            PdfImage image = new PdfBitmap(logoStream);
+            header.Graphics.DrawImage(image, new PointF(logoX, logoY), new SizeF(logoWidth, logoHeight));
+        }
+
+        PdfStandardFont fontTitle = new PdfStandardFont(PdfFontFamily.Helvetica, 16, PdfFontStyle.Bold);
+        var formatLeft = new PdfStringFormat() { Alignment = PdfTextAlignment.Left };
+        float titleX = logoX + logoWidth + 30;
+        float titleY = logoY + (logoHeight / 2) - 8;
+        header.Graphics.DrawString(
+            "PO Result List",
+            fontTitle,
+            PdfBrushes.Black,
+            new PointF(titleX, titleY),
+            formatLeft
+        );
+
+        PdfPen pen = new PdfPen(Color.Gray, 1);
+        header.Graphics.DrawLine(pen, 0, 80, header.Width, 80);
+    }
+
+    private float AddOverallStudentTable(PdfDocument pdfDocument, PdfPage page, float yPos)
+    {
+        PdfGrid pdfGrid = new PdfGrid();
+
+        // Sort PLO codes by PLO type Id using PLOTypeData and only include those present in data; normalize 12 -> 11
+        var codesInData = tableData.SelectMany(s => s.PLOs.Keys).Select(c => NormalizePloCode(c)).Distinct().ToHashSet();
+        var distinctPLOCode = PLOTypeData
+            .Where(t => t.Code != null && codesInData.Contains(t.Code))
+            .OrderBy(t => t.Id)
+            .Select(t => t.Code)
+            .ToList();
+
+        int columnCount = 3 + distinctPLOCode.Count;
+        pdfGrid.Columns.Add(columnCount);
+
+        pdfGrid.Columns[0].Width = 30;
+        pdfGrid.Columns[1].Width = 100;
+        pdfGrid.Columns[2].Width = 150;
+
+        float pageWidth = page.GetClientSize().Width - 40;
+        float remainingWidth = pageWidth - (30 + 150 + 100);
+        float ColumnWidth = distinctPLOCode.Count > 0 ? remainingWidth / distinctPLOCode.Count : remainingWidth;
+
+        for (int i = 3; i < columnCount; i++)
+        {
+            pdfGrid.Columns[i].Width = ColumnWidth;
+        }
+
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "No.";
+        headerRow.Cells[1].Value = "Student Number";
+        headerRow.Cells[2].Value = "Student Name";
+        for (int i = 0; i < distinctPLOCode.Count; i++)
+        {
+            headerRow.Cells[3 + i].Value = distinctPLOCode[i];
+        }
+
+        int rowNumber = 1;
+        foreach (var student in tableData)
+        {
+            PdfGridRow row = pdfGrid.Rows.Add();
+            row.Cells[0].Value = rowNumber++.ToString();
+            row.Cells[1].Value = student.StudentNumber;
+            row.Cells[2].Value = student.StudentName;
+
+            for (int i = 0; i < distinctPLOCode.Count; i++)
+            {
+                var ploCode = distinctPLOCode[i];
+
+                // lookup with normalized code mapping
+                var key = ploCode;
+                if (student.PLOs.TryGetValue(key, out double score))
+                {
+                    row.Cells[3 + i].Value = score.ToString("N1");
+                }
+                else
+                {
+                    // try by reverse normalization (in case original stored under 12)
+                    var altKey = PLOTypeData.FirstOrDefault(t => t.Id == 12)?.Code;
+                    if (!string.IsNullOrWhiteSpace(altKey) && student.PLOs.TryGetValue(altKey, out double altScore) && NormalizePloCode(altKey) == key)
+                    {
+                        row.Cells[3 + i].Value = altScore.ToString("N1");
+                    }
+                    else
+                    {
+                        row.Cells[3 + i].Value = "-";
+                    }
+                }
+            }
+        }
+
+        yPoscurrent = yPos + (tableData.Count() * 20);
+
+        return DrawTableWithBounds(pdfGrid, page, yPos);
+    }
+
+    private float AddPLOAverageByCourseTable(PdfDocument pdfDocument, PdfPage page, float yPos)
+    {
+        if (coursePloAverageByCoursesData == null || !coursePloAverageByCoursesData.Any())
+            return yPos;
+
+        // Draw section title
+        var titleFont = new PdfStandardFont(PdfFontFamily.Helvetica, 12, PdfFontStyle.Bold);
+        page.Graphics.DrawString("PLO Average by Course", titleFont, PdfBrushes.Black, new PointF(10, yPos));
+        yPos += 20;
+
+        PdfGrid pdfGrid = new PdfGrid();
+        var distinctPLOCode = ploTypes.Any() ? ploTypes : PLOTypeData.Select(itm => itm.Code).Distinct().ToList();
+        
+        int columnCount = 4 + distinctPLOCode.Count; // No., Course Code, Course Name, Students, PLO columns
+        pdfGrid.Columns.Add(columnCount);
+        
+        // Set column widths
+        pdfGrid.Columns[0].Width = 30;  // No.
+        pdfGrid.Columns[1].Width = 80;  // Course Code
+        pdfGrid.Columns[2].Width = 150; // Course Name
+        pdfGrid.Columns[3].Width = 50;  // Students
+        
+        float pageWidth = page.GetClientSize().Width - 40;
+        float remainingWidth = pageWidth - (30 + 80 + 150 + 50);
+        float colWidth = distinctPLOCode.Count > 0 ? remainingWidth / distinctPLOCode.Count : 50;
+        for (int i = 4; i < columnCount; i++) 
+            pdfGrid.Columns[i].Width = colWidth;
+
+        // Add header row
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "No.";
+        headerRow.Cells[1].Value = "Course Code";
+        headerRow.Cells[2].Value = "Course Name";
+        headerRow.Cells[3].Value = "Students";
+        for (int i = 0; i < distinctPLOCode.Count; i++)
+            headerRow.Cells[4 + i].Value = distinctPLOCode[i];
+
+        // Add data rows
+        int rowNumber = 1;
+        foreach (var course in coursePloAverageByCoursesData)
+        {
+            PdfGridRow row = pdfGrid.Rows.Add();
+            row.Cells[0].Value = rowNumber++.ToString();
+            row.Cells[1].Value = course.CourseCode;
+            row.Cells[2].Value = course.CourseName;
+            row.Cells[3].Value = course.StudentCount.ToString();
+            
+            for (int i = 0; i < distinctPLOCode.Count; i++)
+            {
+                var ploCode = distinctPLOCode[i];
+                if (course.PLOAverages.TryGetValue(ploCode, out double score) && score > 0)
+                    row.Cells[4 + i].Value = score.ToString("N1");
+                else
+                    row.Cells[4 + i].Value = "-";
+            }
+        }
+
+        yPoscurrent = yPos + (coursePloAverageByCoursesData.Count() * 20);
+        return DrawTableWithBounds(pdfGrid, page, yPos);
+    }
+
+    private float AddOverallProgrammeTable(PdfDocument pdfDocument, PdfPage page, float startY)
+    {
+        PdfGrid pdfGrid = new PdfGrid();
+        pdfGrid.Columns.Add(5);
+
+        var centerAlign = new PdfStringFormat
+        {
+            Alignment = PdfTextAlignment.Center,
+            LineAlignment = PdfVerticalAlignment.Middle
+        };
+
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        StyleHeader(headerRow);
+        headerRow.Cells[0].Value = "PO Code";
+        headerRow.Cells[1].Value = "Count of Pass (>=50)";
+        headerRow.Cells[2].Value = "Count of Students";
+        headerRow.Cells[3].Value = "Overall PO Attainment(%)";
+        headerRow.Cells[4].Value = "Overall PO Average";
+
+        foreach (PdfGridCell cell in headerRow.Cells)
+        {
+            cell.Style.StringFormat = centerAlign;
+            cell.Style.CellPadding = new PdfPaddings(5, 5, 3, 3);
+        }
+
+        if (OverallPOData != null)
+        {
+            foreach (var clo in OverallPOData)
+            {
+                PdfGridRow row = pdfGrid.Rows.Add();
+                row.Cells[0].Value = clo.PloCode;
+                row.Cells[1].Value = clo.CountPass.ToString();
+                row.Cells[2].Value = clo.CountStudents.ToString();
+                row.Cells[3].Value = clo.OverallPOAttainment.ToString("N1");
+                row.Cells[4].Value = clo.OverallPOAverage.ToString("N1");
+
+                foreach (PdfGridCell cell in row.Cells)
+                {
+                    cell.Style.StringFormat = centerAlign;
+                    cell.Style.CellPadding = new PdfPaddings(5, 5, 3, 3);
+                }
+            }
+        }
+
+        yPoscurrent = startY + (OverallPOData.Count() * 20);
+
+        return DrawTableWithBounds(pdfGrid, page, startY);
+    }
+
+    private void StyleHeader(PdfGridRow headerRow)
+    {
+        foreach (PdfGridCell cell in headerRow.Cells)
+        {
+            cell.Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            cell.Style.BackgroundBrush = PdfBrushes.LightGray;
+            cell.Style.CellPadding = new PdfPaddings(3, 3, 3, 3);
+        }
+    }
+
+    private void StyleGrid(PdfGrid grid)
+    {
+        foreach (PdfGridRow row in grid.Rows)
+        {
+            foreach (PdfGridCell cell in row.Cells)
+            {
+                cell.Style.CellPadding = new PdfPaddings(3, 3, 3, 3);
+            }
+        }
+    }
+
+    private float DrawTableWithBounds(PdfGrid pdfGrid, PdfPage page, float startY)
+    {
+        StyleGrid(pdfGrid);
+
+        var layoutFormat = new PdfLayoutFormat()
+        {
+            Layout = PdfLayoutType.Paginate,
+            Break = PdfLayoutBreakType.FitPage
+        };
+
+        var bounds = new RectangleF(
+            10,
+            startY,
+            page.GetClientSize().Width - 30,
+            float.MaxValue
+        );
+
+        PdfLayoutResult result = pdfGrid.Draw(
+            page,
+            bounds,
+            layoutFormat
+        );
+
+        return result.Bounds.Bottom + 20;
+    }
+
+    #endregion Export PDF
+}

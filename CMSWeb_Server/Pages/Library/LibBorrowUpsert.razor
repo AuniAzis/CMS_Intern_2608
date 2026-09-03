@@ -1,0 +1,364 @@
+﻿@page "/libborrow/create"
+@page "/libborrow/edit/{id:int}"
+
+@inject ILibBorrowRepository _libBorrowRepository
+@inject ILibItemRepository _libItemRepository
+@inject IUserRepository _userRepository
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+@using Microsoft.AspNetCore.Components.Forms
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@inject IJSRuntime _jsRuntime
+
+
+@attribute [Authorize(Roles = "Librarian, SystemAdmin")]
+
+<div class="row my-2">
+    <h3 class="card-title text-primary mb-3 ml-3">New Borrow</h3>
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <div class="row">
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="ISBN" FloatLabelType="@FloatLabelType.Always"
+                               Input="Keypress"></SfTextBox>
+                    </div>
+                </div>
+                <h1>@KeyPressed</h1>
+            <EditForm Model="LibBorrow" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />               
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Book Title" FloatLabelType="@FloatLabelType.Auto"
+                                    @bind-value="@LibBorrow.LibItemId" ID="LibItemId"
+                                    DataSource="libItemLookupData" TItem="LibItemLookup"
+                                    AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    TValue="int">
+                            <DropDownListEvents TItem="LibItemLookup" TValue="int" ValueChange="@ValueChangeHandler"></DropDownListEvents>
+
+                            <DropDownListFieldSettings Text="Title" Value="LibItemId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                </div>                
+                <div class="row">
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="Availability" FloatLabelType="@FloatLabelType.Always"
+                               Value="@LibItem.CurrentQuantity.ToString()" Enabled="false"></SfTextBox>
+                    </div>                    
+                </div>
+
+                <!-- Borrower Type radio buttons -->
+                <div class="row">
+                    <div class="col-md-6">
+                        <label class="form-label d-block">Borrower Type</label>
+                        <InputRadioGroup TValue="string" @bind-Value="LibBorrow.BorrowerType" Name="BorrowerType">
+                            <div class="form-check form-check-inline">
+                                <InputRadio TValue="string" class="form-check-input" Value='@("VA Staff")' />
+                                <label class="form-check-label">VA Staff</label>
+                            </div>
+                            <div class="form-check form-check-inline">
+                                <InputRadio TValue="string" class="form-check-input" Value='@("VA Student")' />
+                                <label class="form-check-label">VA Student</label>
+                            </div>
+                            <div class="form-check form-check-inline">
+                                <InputRadio TValue="string" class="form-check-input" Value='@("Vitroxian")' />
+                                <label class="form-check-label">Vitroxian</label>
+                            </div>
+                        </InputRadioGroup>
+                        <ValidationMessage For="() => LibBorrow.BorrowerType" />
+                    </div>
+                </div>
+
+                <!-- Borrower selection/details -->
+                <div class="row">
+                    <div class="col-md-6">
+                        @if (LibBorrow.BorrowerType == "Vitroxian")
+                        {
+                            <div class="mb-2">
+                                <SfTextBox Placeholder="Borrower Name" FloatLabelType="@FloatLabelType.Always"
+                                           @bind-Value="LibBorrow.BorrowerName" Enabled=@AvailableToBorrow></SfTextBox>
+                                <ValidationMessage For="() => LibBorrow.BorrowerName"></ValidationMessage>
+                            </div>
+                            <div class="mb-2">
+                                <SfTextBox Placeholder="Borrower Email" FloatLabelType="@FloatLabelType.Always"
+                                           @bind-Value="LibBorrow.BorrowerEmail" Enabled=@AvailableToBorrow></SfTextBox>
+                                <ValidationMessage For="() => LibBorrow.BorrowerEmail"></ValidationMessage>
+                            </div>
+                            <div class="mb-2">
+                                <SfTextBox Placeholder="Borrower Employee ID" FloatLabelType="@FloatLabelType.Always"
+                                           @bind-Value="LibBorrow.BorrowerEmpId" Enabled=@AvailableToBorrow></SfTextBox>
+                                <ValidationMessage For="() => LibBorrow.BorrowerEmpId"></ValidationMessage>
+                            </div>
+                        }
+                        else
+                        {
+                            <SfDropDownList Placeholder="Borrower" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-value="@BorrowerIdValue" ID="UserId" AllowFiltering="true"
+                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            DataSource="UserIdEmailLookup" TItem="UserLookup"
+                                            TValue="Guid" Enabled=@AvailableToBorrow>
+                                <DropDownListFieldSettings Text="DerivedName" Value="UserId">
+                                </DropDownListFieldSettings>
+                                <ValidationMessage For="() => LibBorrow.UserId"></ValidationMessage>
+                            </SfDropDownList>
+                        }
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="No of copy to borrow" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@LibBorrow.Copy" Enabled=@AvailableToBorrow></SfTextBox>
+                        <ValidationMessage For="() => LibBorrow.Copy"></ValidationMessage>
+                    </div>                    
+                </div>
+
+                <div class="row">                    
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime?"
+                                  Placeholder="Date Of Borrow" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@LibBorrow.DateOfBorrow" Enabled=@AvailableToBorrow></SfDatePicker>
+                        <ValidationMessage For="() => LibBorrow.DateOfBorrow"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDatePicker TValue="DateTime?"
+                                  Placeholder="Due Date" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy"
+                                  Start="@CalendarView.Decade"
+                                  @bind-Value="@LibBorrow.DueDate" Enabled=@AvailableToBorrow></SfDatePicker>
+                        <ValidationMessage For="() => LibBorrow.DueDate"></ValidationMessage>
+                    </div>
+                </div>
+                @if (IsVisible)
+                {
+                    <div class="row">
+                        <div class="col-md-6">
+                            <SfDatePicker TValue="DateTime?"
+                                          Placeholder="Date Applied" FloatLabelType="@FloatLabelType.Auto"
+                                          Format="d/M/yyyy"
+                                          Start="@CalendarView.Decade"
+                                          @bind-Value="@LibBorrow.DateApplied" Enabled=@IsVisible></SfDatePicker>
+                            <ValidationMessage For="() => LibBorrow.DateApplied"></ValidationMessage>
+                        </div>
+                    </div>
+                }
+                
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Remarks" FloatLabelType="@FloatLabelType.Always"
+                               @bind-Value="LibBorrow.Remarks"></SfTextBox>
+                    </div>
+                </div>
+                
+                <div class="form-group py-2">
+                    <button class="btn btn-primary">@SaveOrUpdateCaption Borrow</button>
+                    <NavLink href="libborrow" class="btn btn-secondary">Back to Borrow list</NavLink>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private LibBorrowDTO LibBorrow = new LibBorrowDTO();
+    public LibItemDTO LibItem = new LibItemDTO();
+
+    public IEnumerable<LibItemLookup> libItemLookupData { get; set; }
+    public IEnumerable<LibItemDTO> libItemList { get; set; }
+
+    string KeyPressed = "";
+    private bool VisibleProp { get; set; }
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+    public bool AvailableToBorrow { get; set; } = false;
+    public bool IsVisible = true;
+
+    // Bridge property to bind non-nullable Guid in dropdown to nullable Guid in DTO
+    private Guid BorrowerIdValue
+    {
+        get => LibBorrow.UserId ?? Guid.Empty;
+        set => LibBorrow.UserId = value == Guid.Empty ? null : value;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await GetCurrentUser();
+        await GetAllUsers();
+
+        await LoadRecord();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        libItemLookupData = await _libItemRepository.GetLookup();
+        libItemList = await _libItemRepository.GetAll();
+        if (Id != 0)
+        {
+            SaveOrUpdateCaption = "Update";
+            LibBorrow = await _libBorrowRepository.Get(Id);
+            LibItem = await _libItemRepository.Get(LibBorrow.LibItemId);
+
+            if (LibItem.CurrentQuantity > 0)
+            {
+                AvailableToBorrow = true;
+            }
+            else
+            {
+                AvailableToBorrow = false;
+            }
+            StateHasChanged();
+
+        }
+        else
+        {
+            LibBorrow.DateOfBorrow = DateTime.UtcNow.AddHours(8);
+            LibBorrow.ApprovalDate = null;
+            IsVisible = false;
+        }
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+    private async Task UpsertRecord()
+    {
+        if (LibItem.CurrentQuantity <= 0)
+        {
+
+            LibBorrow.DateOfBorrow = null;
+            LibBorrow.DueDate = null;
+            await _libBorrowRepository.Create(LibBorrow);
+            await _jsRuntime.ToastrSuccess("Borrow record created successfully.");
+
+        }
+        else
+        {
+            if (LibBorrow.Id != 0)
+            {
+                LibBorrow.DateOfBorrow = DateTime.UtcNow.AddHours(8);
+                LibBorrow.DueDate = LibBorrow.DateOfBorrow.Value.AddDays(14);
+                LibBorrow.ApprovalDate = DateTime.UtcNow.AddHours(8);
+                LibBorrow.Status = "Borrowed";
+                await _libBorrowRepository.Update(LibBorrow);
+                LibItem.CurrentQuantity--;
+                await _libItemRepository.Update(LibItem);
+                await _jsRuntime.ToastrSuccess("Borrow record updated successfully.");
+                _navigationManager.NavigateTo("/libborrow");
+
+            }
+            else
+            {
+
+                if (LibItem.Title == null)
+                {
+                    await _jsRuntime.ToastrError("Please select book title.");
+
+                }
+                else if (LibBorrow.BorrowerType != "Vitroxian" && (LibBorrow.UserId == null || LibBorrow.UserId == Guid.Empty))
+                {
+                    await _jsRuntime.ToastrError("Please select borrower.");
+
+                }
+                else
+                {
+                    LibBorrow.Status = "Borrowed";
+                    LibBorrow.ApprovalDate = DateTime.UtcNow.AddHours(8);
+                    LibBorrow.DateOfBorrow = DateTime.UtcNow.AddHours(8);
+                    LibBorrow.DueDate = LibBorrow.DateOfBorrow.Value.AddDays(14);
+                    LibBorrow.CreatedByUserId = currentUserId;
+                    await _libBorrowRepository.Create(LibBorrow);
+                    LibItem.CurrentQuantity--;
+                    await _libItemRepository.Update(LibItem);
+                    await _jsRuntime.ToastrSuccess("Borrow record updated successfully.");
+                    _navigationManager.NavigateTo("/libborrow");
+                }
+
+            }
+
+        }
+    }
+
+    private async void ValueChangeHandler(ChangeEventArgs<int, LibItemLookup> args)
+    {
+        LibItem = await _libItemRepository.Get(args.ItemData.LibItemId);
+        if(LibItem.CurrentQuantity > 0)
+        {
+            AvailableToBorrow = true;
+        }
+        else
+        {
+            AvailableToBorrow = false;
+        }
+        StateHasChanged();
+    }
+
+    private async void Keypress(InputEventArgs args)
+    {
+        LibItem = await _libItemRepository.GetByISBN(args.Value);
+        LibBorrow.LibItemId = LibItem.Id;
+        if (LibItem.CurrentQuantity > 0)
+        {
+            AvailableToBorrow = true;
+        }
+        else
+        {
+            AvailableToBorrow = false;
+        }
+        StateHasChanged();
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    public IEnumerable<UserLookup> UserIdEmailLookup { get; set; }
+
+    private async Task GetCurrentUser()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+
+    private async Task GetAllUsers()
+    {
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+
+    #endregion USER MANAGEMENT
+
+}
+

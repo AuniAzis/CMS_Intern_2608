@@ -1,0 +1,344 @@
+﻿@page "/reportstickets"
+
+@inject ITktReportRepository _TktreportRepository
+@inject NavigationManager _navigationManager
+
+@using CMS_Common
+@using System.Linq
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin, Marketing, Counseling")]
+
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="container-fluid" style="width:1250px;">
+        <h3 class="card-title mb-3 ml-3">Tickets Reports</h3> @*The page title*@
+        <hr />
+        <SfDashboardLayout Columns="3">
+            <DashboardLayoutPanels>
+                @*--- For Ticket/Year ---*@
+                <DashboardLayoutPanel Row="0" Column="0" SizeX="3">
+                    <HeaderTemplate>
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b> Select Year (YYYY): </b></span>
+                        <SfDatePicker TValue="DateTime?"
+                                  @bind-Value="@dateInDateTimeTicketCountYear"
+                                  Format="yyyy"
+                                  Start="@CalendarView.Decade"
+                                  Depth="@CalendarView.Decade"
+                                  Enabled=true
+                                  StrictMode="true"
+                                  Width="50%">
+                            <DatePickerEvents TValue="DateTime?"
+                                          ValueChange="@onTicketsByYearChange">
+                            </DatePickerEvents>
+                        </SfDatePicker>
+                        <SfButton CssClass="e-primary">Search</SfButton>
+                    </HeaderTemplate>
+                    <ContentTemplate>
+                        @if (TicketsCountYearChartData.Count() != 0)
+                        {
+                            <SfChart Title="@customTicketChartTitle" @ref="TicketsCountYearChart">
+                                <ChartPrimaryXAxis Title="@customTicketChartXAxisTitle"
+                                           ValueType="Syncfusion.Blazor.Charts.ValueType.Category"
+                                           EdgeLabelPlacement="EdgeLabelPlacement.Shift"
+                                           RangePadding="ChartRangePadding.None">
+                                </ChartPrimaryXAxis>
+
+                                <ChartPrimaryYAxis Title="Count"></ChartPrimaryYAxis>
+
+                                <ChartTooltipSettings Header="Tickets Count"
+                                              Enable="true">
+                                </ChartTooltipSettings>
+
+                                <ChartSeriesCollection>
+                                    <ChartSeries DataSource="@TicketsCountYearChartData"
+                                         Type="Syncfusion.Blazor.Charts.ChartSeriesType.Column"
+                                         XName="MMM"
+                                         YName="Count"
+                                         Name="Tickets">
+                                        <ChartMarker>
+                                            <ChartDataLabel Visible="true"
+                                                    Position="Syncfusion.Blazor.Charts.LabelPosition.Middle">
+                                            </ChartDataLabel>
+                                        </ChartMarker>
+                                    </ChartSeries>
+                                </ChartSeriesCollection>
+                                <ChartLegendSettings Visible="true"></ChartLegendSettings>
+                            </SfChart>
+                        }
+                        else
+                        {
+                            <div class="container" style="text-align: center;">
+                                <div style="color:#1f1d1d;">
+                                    <h6 style="margin:10px;">
+                                        Tickets By Year
+                                    </h6>
+                                </div>
+                                <h5 style="margin:50px; background-color: #44d4b4">
+                                    No Data Available For The Selected Date
+                                </h5>
+                            </div>
+                        }
+                    </ContentTemplate>
+                </DashboardLayoutPanel>
+            </DashboardLayoutPanels>
+        </SfDashboardLayout>
+        <br>
+        <SfDashboardLayout Columns="4">
+            <DashboardLayoutPanels>
+                @*--- For Ticket/Category ---*@
+                <DashboardLayoutPanel Row="1" Column="1" SizeX="2">
+                    <HeaderTemplate>
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b> Select Date (MMM YYYY): </b></span>
+                        <SfDatePicker TValue="DateTime?"
+                                  @bind-Value="@dateInDateTimeTicketCountCategory"
+                                  Format="MMM yyyy"
+                                  Start="@CalendarView.Decade"
+                                  Depth="@CalendarView.Year"
+                                  Enabled=true
+                                  StrictMode="true"
+                                  Width="50%">
+                            <DatePickerEvents TValue="DateTime?"
+                                          ValueChange="@onTicketsByCategoryChange">
+                            </DatePickerEvents>
+                        </SfDatePicker>
+                        <SfButton CssClass="e-primary">Search</SfButton>
+                    </HeaderTemplate>
+                    <ContentTemplate>
+                        @if (TicketsCountCategoryChartData.Count() != 0)
+                        {
+                            <SfAccumulationChart Title="Tickets By Category" @ref="TicketsCountCategoryChart">
+                                <AccumulationChartSeriesCollection>
+                                    <AccumulationChartSeries DataSource="@TicketsCountCategoryChartData"
+                                                     XName="Name"
+                                                     YName="Count"
+                                                     Name="Name"
+                                                     Type="AccumulationType.Pie"
+                                                     InnerRadius="40%">
+                                        <AccumulationDataLabelSettings Visible="true"
+                                                               Position="AccumulationLabelPosition.Outside">
+                                        </AccumulationDataLabelSettings>
+                                    </AccumulationChartSeries>
+                                </AccumulationChartSeriesCollection>
+                                <AccumulationChartTooltipSettings Enable="true"></AccumulationChartTooltipSettings>
+                                <AccumulationChartLegendSettings Visible="true"></AccumulationChartLegendSettings>
+                            </SfAccumulationChart>
+                        }
+                        else
+                        {
+                            <div class="container" style="text-align: center;">
+                                <div style="color:#1f1d1d;">
+                                    <h6 style="margin:10px;">
+                                        Tickets By Category
+                                    </h6>
+                                </div>
+                                <h5 style="margin:50px; background-color: #44d4b4">
+                                    No Data Available For The Selected Date
+                                </h5>
+                            </div>
+                        }
+                    </ContentTemplate>
+                </DashboardLayoutPanel>
+                @*--- For Ticket/Status ---*@
+                <DashboardLayoutPanel Row="1" Column="3" SizeX="2">
+                    <HeaderTemplate>
+                        <span class="label.e-float-text" style="color:Dimgrey;"><b> Select Date (MMM YYYY): </b></span>
+                        <SfDatePicker TValue="DateTime?"
+                                  @bind-Value="@dateInDateTimeTicketCountStatus"
+                                  Format="MMM yyyy"
+                                  Start="@CalendarView.Decade"
+                                  Depth="@CalendarView.Year"
+                                  Enabled=true
+                                  StrictMode="true"
+                                  Width="50%">
+                            <DatePickerEvents TValue="DateTime?"
+                                          ValueChange="@onTicketsByStatusChange">
+                            </DatePickerEvents>
+                        </SfDatePicker>
+                        <SfButton CssClass="e-primary">Search</SfButton>
+                    </HeaderTemplate>
+                    <ContentTemplate>
+                        @if (TicketsCountStatusChartData.Count() != 0)
+                        {
+                            <SfAccumulationChart Title="Tickets By Status" @ref="TicketsCountStatusChart">
+                                <AccumulationChartSeriesCollection>
+                                    <AccumulationChartSeries DataSource="@TicketsCountStatusChartData"
+                                                     XName="Status"
+                                                     YName="Count"
+                                                     Name="Status"
+                                                     Type="AccumulationType.Pie"
+                                                     InnerRadius="40%">
+                                        <AccumulationDataLabelSettings Visible="true"
+                                                               Position="AccumulationLabelPosition.Outside">
+                                        </AccumulationDataLabelSettings>
+                                    </AccumulationChartSeries>
+                                </AccumulationChartSeriesCollection>
+                                <AccumulationChartTooltipSettings Enable="true"></AccumulationChartTooltipSettings>
+                                <AccumulationChartLegendSettings Visible="true"></AccumulationChartLegendSettings>
+                            </SfAccumulationChart>
+                        }
+
+                        else
+                        {
+                            <div class="container" style="text-align: center;">
+                                <div style="color:#1f1d1d;">
+                                    <h6 style="margin:10px;">
+                                        Tickets By Status
+                                    </h6>
+                                </div>
+                                <h5 style="margin:50px; background-color: #44d4b4">
+                                    No Data Available For The Selected Date
+                                </h5>
+                            </div>
+                        }
+                    </ContentTemplate>
+                </DashboardLayoutPanel>
+            </DashboardLayoutPanels>
+        </SfDashboardLayout>
+
+        <br>
+
+    </div>
+
+
+
+}
+
+<style>
+    .e-dashboardlayout.e-control .e-panel .e-panel-container .e-panel-header {
+        height: 50px;
+        color: #754131;
+        background-color: #c9e2f7;
+        text-align: center;
+    }
+</style>
+
+@code {
+    // #####--- Sf Chart @ref ---######
+
+    // --- For Tickets ---
+    SfChart? TicketsCountYearChart;
+    SfAccumulationChart? TicketsCountCategoryChart;
+    SfAccumulationChart? TicketsCountStatusChart;
+
+    // #####--- Data Source ---######
+    // --- For Tickets ---
+    public IEnumerable<CountByDateModel> TicketsCountYearChartData { get; set; }
+    public IEnumerable<CountByCategory> TicketsCountCategoryChartData { get; set; }
+    public IEnumerable<CountByStatus> TicketsCountStatusChartData { get; set; }
+
+    public bool IsLoading { get; set; } = true;
+    private bool VisibleProp { get; set; } = false;
+
+    // #####--- Initital Dates in Int ---#####
+    // ----- For Tickets -----
+    //  --- By Year ---
+    private int initialYearTicketsCountYear = DateTime.Now.Year;
+    //  --- By Category ---
+    private int initialYearTicketsCountCategory = DateTime.Now.Year;
+    private int initialMonthTicketsCountCategory = DateTime.Now.Month;
+    //  --- By Status ---
+    private int initialYearTicketsCountStatus = DateTime.Now.Year;
+    private int initialMonthTicketsCountStatus = DateTime.Now.Month;
+
+    // #####--- Dates In DateTime---#####
+    //--- For Tickets ---
+    private DateTime? dateInDateTimeTicketCountYear = DateTime.Now;
+    private DateTime? dateInDateTimeTicketCountCategory = DateTime.Now;
+    private DateTime? dateInDateTimeTicketCountStatus = DateTime.Now;
+
+    // #####--- Chart Titles ---#####
+    //--- For Tickets ---
+    public string customTicketChartTitle; //Chart Title
+    public string customTicketChartXAxisTitle; //X-Axis Title
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        await LoadData();
+
+        IsLoading = false;
+        VisibleProp = false;
+
+    }
+
+    public async Task LoadData()
+    {
+        //----- Chart Title -----
+        //  --- For Tickets ---
+        customTicketChartTitle = "Tickets by Month ( " + initialYearTicketsCountYear.ToString() + " )";
+        customTicketChartXAxisTitle = "Month ( " + initialYearTicketsCountYear.ToString() + " )";
+
+        //----- LOAD DATA -----
+        //  --- For Tickets ---
+        TicketsCountYearChartData = await _TktreportRepository.GetTktTicketsCountFromYear((int)initialYearTicketsCountYear); //Tickets
+        TicketsCountCategoryChartData = await _TktreportRepository.GetTktTicketsCountByCategory((int)initialYearTicketsCountCategory, (int)initialMonthTicketsCountCategory);
+        TicketsCountStatusChartData = await _TktreportRepository.GetTktTicketsCountByStatus((int)initialYearTicketsCountStatus, (int)initialMonthTicketsCountStatus);
+
+    }
+
+    private async Task onTicketsByYearChange(ChangedEventArgs<DateTime?> args)
+    {
+        //IsLoading = true;
+        //StateHasChanged();
+
+        dateInDateTimeTicketCountYear = args.Value;
+        initialYearTicketsCountYear = dateInDateTimeTicketCountYear.Value.Year;
+
+
+        await LoadData();
+
+        await TicketsCountYearChart.RefreshAsync();
+        //IsLoading = false;
+
+        StateHasChanged();
+
+    }
+
+    private async Task onTicketsByCategoryChange(ChangedEventArgs<DateTime?> args)
+    {
+        //IsLoading = true;
+        //StateHasChanged();
+
+        dateInDateTimeTicketCountCategory = args.Value;
+        initialYearTicketsCountCategory = dateInDateTimeTicketCountCategory.Value.Year;
+        initialMonthTicketsCountCategory = dateInDateTimeTicketCountCategory.Value.Month;
+
+        await LoadData();
+
+        TicketsCountCategoryChart.Refresh();
+        //IsLoading = false;
+
+        StateHasChanged();
+
+    }
+
+    private async Task onTicketsByStatusChange(ChangedEventArgs<DateTime?> args)
+    {
+        //IsLoading = true;
+        //StateHasChanged();
+
+        dateInDateTimeTicketCountStatus = args.Value;
+        initialYearTicketsCountStatus = dateInDateTimeTicketCountStatus.Value.Year;
+        initialMonthTicketsCountStatus = dateInDateTimeTicketCountStatus.Value.Month;
+
+        await LoadData();
+
+        TicketsCountStatusChart.Refresh();
+        //IsLoading = false;
+
+        StateHasChanged();
+
+    }
+
+}

@@ -1,0 +1,717 @@
+@page "/admin/ssi-overall-average"
+@using System.Globalization
+@using CMS_Models
+@using CMS_Business.Repository.IRepository
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+
+@inject ISemesterRepository SemesterRepository
+@inject ISSISurveyRepository SSISurveyRepository
+@inject ISSISurveyQuestionRepository SSISurveyQuestionRepository
+@inject ISSICategoryRepository SSICategoryRepository
+@inject ISSISurveyAnswerRepository SSISurveyAnswerRepository
+@inject IEnrollmentClassRepository EnrollmentClassRepository
+@inject IClassRepository ClassRepository
+@inject IUserRepository UserRepository
+@inject IEnrollmentRepository EnrollmentRepository
+@inject ICourseRepository CourseRepository
+@inject IProgrammeRepository ProgrammeRepository
+@inject ISchoolRepository SchoolRepository
+@inject UserManager<IdentityUser> UserManager
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+@attribute [Authorize(Roles = "SystemAdmin, HOS, TeachingAsistant")]
+
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+@using CMSWeb_Server.Service
+
+<PageTitle>Overall SSI Average</PageTitle>
+
+<h3>Overall SSI Average</h3>
+
+@if (IsLoading)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <div class="row g-2 align-items-end mb-3">
+        <div class="col-md-3">
+            <label class="form-label">School</label>
+            <select class="form-select" value="@(SelectedSchoolId?.ToString() ?? string.Empty)" @onchange="async e => await OnSchoolChanged(e)">
+                <option value="">-- All Schools --</option>
+                @foreach (var s in Schools)
+                {
+                    <option value="@s.SchoolId">@s.Name</option>
+                }
+            </select>
+        </div>
+        
+        <div class="col-md-2">
+            <label class="form-label">Year</label>
+            <select class="form-select" value="@SelectedYear" @onchange="OnYearChanged">
+                @foreach (var year in AvailableYears)
+                {
+                    <option value="@year">@year</option>
+                }
+            </select>
+        </div>
+
+        <div class="col-md-4 d-flex gap-2 align-items-end">
+            <button class="btn btn-primary" type="button" @onclick="BuildReport" disabled="@(SelectedSemesters.Count == 0)">Calculate</button>
+            <button class="btn btn-outline-secondary" type="button" @onclick="ClearFilters">Clear</button>
+            <button class="btn btn-success" type="button" @onclick="ExportPdf" disabled="@(LecturerReports.Count == 0)">Export PDF</button>
+        </div>
+    </div>
+
+    <div class="row g-2 mb-3">
+        <div class="col-md-12">
+            <label class="form-label">Select Semesters (columns)</label>
+            <div class="d-flex flex-wrap gap-2">
+                @foreach (var sem in FilteredSemesters)
+                {
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="@($"sem_{sem.Id}")"
+                               checked="@SelectedSemesters.Contains(sem.Id)"
+                               @onchange="e => ToggleSemester(sem.Id, e.Value)" />
+                        <label class="form-check-label" for="@($"sem_{sem.Id}")">@sem.Name</label>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    @if (SelectedSemesters.Count == 0)
+    {
+        <p>Please select at least one semester.</p>
+    }
+    else if (LecturerReports.Count == 0 && !IsLoading)
+    {
+        <p class="text-muted">No data. Click Calculate to generate the report.</p>
+    }
+    else if (LecturerReports.Count > 0)
+    {
+        <div class="mb-3">
+            <div><b>School:</b> @(SelectedSchoolId == null ? "All Schools" : Schools.FirstOrDefault(s => s.SchoolId == SelectedSchoolId)?.Name ?? "-")</div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-bordered align-middle table-sm">
+                <thead class="table-light">
+                    <tr>
+                        <th style="min-width:220px; background-color:#f0f0f0;">Lecturer</th>
+                        <th style="min-width:280px; background-color:#f0f0f0;">Courses</th>
+                        @foreach (var semId in SelectedSemesters.OrderBy(s => s))
+                        {
+                            var semName = AllSemesters.FirstOrDefault(s => s.Id == semId)?.Name ?? semId.ToString();
+                            <th class="text-center" style="min-width:80px; background-color:#d4edda;">@semName</th>
+                        }
+                        <th class="text-center" style="min-width:100px; background-color:#fff3cd;">TOTAL AVERAGE</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var lecturerGroup in LecturerReports)
+                    {
+                        var courseRows = lecturerGroup.Courses;
+                        var rowCount = courseRows.Count + 1; // +1 for semester average row
+
+                        @for (var i = 0; i < courseRows.Count; i++)
+                        {
+                            var course = courseRows[i];
+                            <tr>
+                                @if (i == 0)
+                                {
+                                    <td rowspan="@rowCount" style="vertical-align: middle; font-weight:600; background:#fafafa;">@lecturerGroup.LecturerName</td>
+                                }
+                                <td>@course.CourseDisplay</td>
+                                @foreach (var semId in SelectedSemesters.OrderBy(s => s))
+                                {
+                                    var avg = course.SemesterAverages.TryGetValue(semId, out var v) ? v : (double?)null;
+                                    <td class="text-center">@(avg.HasValue ? avg.Value.ToString("0.00", CultureInfo.InvariantCulture) : "-")</td>
+                                }
+                                @if (i == 0)
+                                {
+                                    <td rowspan="@rowCount" class="text-center" style="vertical-align: middle; font-weight:bold; background:#fff3cd;">
+                                        @lecturerGroup.TotalAverage.ToString("0.00", CultureInfo.InvariantCulture)
+                                    </td>
+                                }
+                            </tr>
+                        }
+                        <tr style="background-color:#d4edda;">
+                            <td class="text-end"><em>Average of the each Semester</em></td>
+                            @foreach (var semId in SelectedSemesters.OrderBy(s => s))
+                            {
+                                var semAvg = lecturerGroup.SemesterTotals.TryGetValue(semId, out var v) ? v : (double?)null;
+                                <td class="text-center" style="font-weight:600;">@(semAvg.HasValue ? semAvg.Value.ToString("0.00", CultureInfo.InvariantCulture) : "-")</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr style="background-color:#cce5ff; font-weight:bold;">
+                        <td colspan="2" class="text-end" style="font-size:1.05em;">Overall Total Average</td>
+                        @foreach (var semId in SelectedSemesters.OrderBy(s => s))
+                        {
+                            var overallSemAvg = OverallSemesterAverages.TryGetValue(semId, out var v) ? v : (double?)null;
+                            <td class="text-center">@(overallSemAvg.HasValue ? overallSemAvg.Value.ToString("0.00", CultureInfo.InvariantCulture) : "-")</td>
+                        }
+                        <td class="text-center" style="background-color:#fff3cd; font-size:1.05em;">
+                            @GrandTotalAverage.ToString("0.00", CultureInfo.InvariantCulture)
+                        </td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private bool IsLoading = true;
+
+    private List<SemesterDTO> AllSemesters = new();
+    private List<SemesterDTO> FilteredSemesters = new();
+    private HashSet<int> SelectedSemesters = new();
+    
+    private List<int> AvailableYears = new();
+    private int SelectedYear;
+
+    private List<SchoolLookup> Schools = new();
+    private int? SelectedSchoolId;
+
+    private List<LecturerReportModel> LecturerReports = new();
+
+    // Overall totals across all lecturers
+    private Dictionary<int, double> OverallSemesterAverages = new();
+    private double GrandTotalAverage;
+
+    // Cache for lecturer names
+    private Dictionary<Guid, string> LecturerNameCache = new();
+    
+    // Cache for course to programme/school mapping
+    private Dictionary<int, int?> CourseProgrammeMap = new();
+    private Dictionary<int, int?> ProgrammeSchoolMap = new();
+    
+    // Cache for programme codes
+    private Dictionary<int, string> ProgrammeCodeMap = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        // Load all semesters with full details
+        AllSemesters = (await SemesterRepository.GetAll()).Where(x => x.Id >= 12).OrderByDescending(s => s.Id).ToList();
+        
+        // Extract available years from semester names or start dates
+        var currentYear = DateTime.UtcNow.AddHours(8).Year;
+        AvailableYears = AllSemesters
+            .Select(s => s.StartDate.Year)
+            .Distinct()
+            .OrderByDescending(y => y)
+            .ToList();
+        
+        if (!AvailableYears.Any())
+        {
+            AvailableYears.Add(currentYear);
+        }
+        
+        SelectedYear = AvailableYears.FirstOrDefault();
+        FilterSemestersByYear();
+        
+        Schools = (await SchoolRepository.GetLookup()).Where(x => x.Name.Contains("School")).OrderBy(s => s.Name).ToList();
+        
+        // Load course to programme mapping
+        var allCourses = (await CourseRepository.GetAll()).ToList();
+        foreach (var c in allCourses)
+        {
+            CourseProgrammeMap[c.Id] = c.ProgrammeId;
+        }
+        
+        // Load programme to school mapping and programme codes
+        var allProgrammes = (await ProgrammeRepository.GetAll()).ToList();
+        foreach (var p in allProgrammes)
+        {
+            ProgrammeSchoolMap[p.Id] = p.SchoolId;
+            ProgrammeCodeMap[p.Id] = p.Code ?? string.Empty;
+        }
+
+        IsLoading = false;
+    }
+    
+    private void FilterSemestersByYear()
+    {
+        // Filter semesters where the start date year matches the selected year
+        FilteredSemesters = AllSemesters
+            .Where(s => s.StartDate.Year == SelectedYear)
+            .OrderBy(s => s.StartDate)
+            .ToList();
+        
+        // Clear selected semesters that are not in the filtered list
+        var filteredIds = FilteredSemesters.Select(s => s.Id).ToHashSet();
+        SelectedSemesters.RemoveWhere(id => !filteredIds.Contains(id));
+    }
+    
+    private void OnYearChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var year))
+        {
+            SelectedYear = year;
+            FilterSemestersByYear();
+            LecturerReports.Clear();
+        }
+    }
+    
+    private int? GetSchoolIdFromCourseId(int courseId)
+    {
+        if (CourseProgrammeMap.TryGetValue(courseId, out var programmeId) && programmeId.HasValue)
+        {
+            if (ProgrammeSchoolMap.TryGetValue(programmeId.Value, out var schoolId))
+            {
+                return schoolId;
+            }
+        }
+        return null;
+    }
+
+    private void ToggleSemester(int semId, object? value)
+    {
+        var isChecked = value is bool b && b;
+        if (isChecked)
+        {
+            SelectedSemesters.Add(semId);
+        }
+        else
+        {
+            SelectedSemesters.Remove(semId);
+        }
+        LecturerReports.Clear();
+    }
+
+    private async Task OnSchoolChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedSchoolId = int.TryParse(e.Value?.ToString(), out var schoolId) ? schoolId : null;
+        LecturerReports.Clear();
+        await Task.CompletedTask;
+    }
+
+    private Task ClearFilters()
+    {
+        SelectedSchoolId = null;
+        SelectedSemesters.Clear();
+        LecturerReports.Clear();
+        OverallSemesterAverages.Clear();
+        GrandTotalAverage = 0;
+        return Task.CompletedTask;
+    }
+
+    private async Task BuildReport()
+    {
+        if (SelectedSemesters.Count == 0)
+        {
+            LecturerReports.Clear();
+            return;
+        }
+
+        IsLoading = true;
+        try
+        {
+            LecturerReports.Clear();
+            LecturerNameCache.Clear();
+            OverallSemesterAverages.Clear();
+            GrandTotalAverage = 0;
+
+            var categories = (await SSICategoryRepository.GetAll()).ToList();
+            var supportCategoryIds = categories.Where(c => c.Support).Select(c => c.Id).ToHashSet();
+
+            // Load all courses for display
+            var allCourses = (await CourseRepository.GetAll()).ToList();
+            var courseById = allCourses.ToDictionary(c => c.Id);
+
+            string GetCourseDisplay(int courseId)
+            {
+                if (courseById.TryGetValue(courseId, out var c))
+                {
+                    // Get programme code for this course
+                    var programmeCode = string.Empty;
+                    if (CourseProgrammeMap.TryGetValue(courseId, out var programmeId) && programmeId.HasValue)
+                    {
+                        if (ProgrammeCodeMap.TryGetValue(programmeId.Value, out var pCode))
+                        {
+                            programmeCode = pCode;
+                        }
+                    }
+                    
+                    if (!string.IsNullOrWhiteSpace(programmeCode))
+                    {
+                        return $"[{programmeCode}] {c.Code} {c.Name}";
+                    }
+                    return $"{c.Code} {c.Name}";
+                }
+                return $"Course {courseId}";
+            }
+
+            // Structure: LecturerId -> CourseId -> SemesterId -> List<double> (averages)
+            var lecturerData = new Dictionary<Guid, Dictionary<int, Dictionary<int, List<double>>>>();
+
+            // Get all classes once for efficiency
+            var allClasses = (await ClassRepository.GetAllClass()).ToList();
+
+            foreach (var semId in SelectedSemesters)
+            {
+                var survey = (await SSISurveyRepository.GetAll()).FirstOrDefault(s => s.SemId == semId);
+                if (survey == null) continue;
+
+                var questions = (await SSISurveyQuestionRepository.GetBySurveyId(survey.Id)).ToList();
+                var nonSupportQuestions = questions
+                    .Where(q => !supportCategoryIds.Contains(q.SSICategoryId))
+                    .Select(q => q.Id)
+                    .ToHashSet();
+
+                if (nonSupportQuestions.Count == 0) continue;
+
+                // Get classes for this semester
+                var semesterClasses = allClasses.Where(c => c.SemesterId == semId).ToList();
+
+                foreach (var cls in semesterClasses)
+                {
+                    // Filter by school if selected
+                    if (SelectedSchoolId.HasValue)
+                    {
+                        var classSchoolId = GetSchoolIdFromCourseId(cls.CourseId);
+                        if (classSchoolId != SelectedSchoolId.Value) continue;
+                    }
+
+                    // Process primary lecturer
+                    await ProcessLecturerClass(cls.LecturerId, cls.Id, cls.CourseId, semId, survey.Id, nonSupportQuestions, lecturerData);
+
+                    // Process second lecturer if exists
+                    if (cls.SecondLecturerId.HasValue && cls.SecondLecturerId.Value != Guid.Empty)
+                    {
+                        await ProcessLecturerClass(cls.SecondLecturerId.Value, cls.Id, cls.CourseId, semId, survey.Id, nonSupportQuestions, lecturerData);
+                    }
+                }
+            }
+
+            // Build report models
+            foreach (var lecturerKvp in lecturerData)
+            {
+                var lecturerId = lecturerKvp.Key;
+                var courseData = lecturerKvp.Value;
+
+                var lecturerName = await SafeDerivedName(lecturerId);
+
+                var courseReports = new List<CourseReportModel>();
+                var allAveragesForLecturer = new List<double>();
+                var semesterTotals = new Dictionary<int, List<double>>();
+
+                foreach (var courseKvp in courseData.OrderBy(c => GetCourseDisplay(c.Key)))
+                {
+                    var courseId = courseKvp.Key;
+                    var semesterData = courseKvp.Value;
+
+                    var semesterAverages = new Dictionary<int, double>();
+
+                    foreach (var semKvp in semesterData)
+                    {
+                        var semId = semKvp.Key;
+                        var answers = semKvp.Value;
+
+                        if (answers.Any())
+                        {
+                            var avg = answers.Average();
+                            semesterAverages[semId] = avg;
+                            allAveragesForLecturer.Add(avg);
+
+                            if (!semesterTotals.ContainsKey(semId))
+                                semesterTotals[semId] = new List<double>();
+                            semesterTotals[semId].Add(avg);
+                        }
+                    }
+
+                    if (semesterAverages.Any())
+                    {
+                        courseReports.Add(new CourseReportModel(
+                            GetCourseDisplay(courseId),
+                            semesterAverages
+                        ));
+                    }
+                }
+
+                if (courseReports.Any())
+                {
+                    var totalAverage = allAveragesForLecturer.Any() ? allAveragesForLecturer.Average() : 0.0;
+
+                    var semesterTotalAverages = semesterTotals.ToDictionary(
+                        kvp => kvp.Key,
+                        kvp => kvp.Value.Any() ? kvp.Value.Average() : 0.0
+                    );
+
+                    LecturerReports.Add(new LecturerReportModel(
+                        lecturerName,
+                        courseReports,
+                        semesterTotalAverages,
+                        totalAverage
+                    ));
+                }
+            }
+
+            // Sort by lecturer name
+            LecturerReports = LecturerReports.OrderBy(l => l.LecturerName).ToList();
+
+            // Calculate overall totals across all lecturers
+            if (LecturerReports.Any())
+            {
+                foreach (var semId in SelectedSemesters)
+                {
+                    var semValues = LecturerReports
+                        .Where(l => l.SemesterTotals.ContainsKey(semId))
+                        .Select(l => l.SemesterTotals[semId])
+                        .ToList();
+
+                    if (semValues.Any())
+                    {
+                        OverallSemesterAverages[semId] = semValues.Average();
+                    }
+                }
+
+                GrandTotalAverage = LecturerReports.Average(l => l.TotalAverage);
+            }
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task ProcessLecturerClass(
+        Guid lecturerId,
+        int classId,
+        int courseId,
+        int semId,
+        int surveyId,
+        HashSet<int> nonSupportQuestionIds,
+        Dictionary<Guid, Dictionary<int, Dictionary<int, List<double>>>> lecturerData)
+    {
+        // Get answers for this class and lecturer
+        var answers = (await SSISurveyAnswerRepository.GetBySurveyClassLecturer(surveyId, classId, lecturerId.ToString())).ToList();
+
+        // Filter to non-support questions and exclude NA (Rank=0)
+        var relevantAnswers = answers
+            .Where(a => nonSupportQuestionIds.Contains(a.SSIQuestionId) && a.Rank > 0)
+            .Select(a => (double)a.Rank)
+            .ToList();
+
+        if (!relevantAnswers.Any()) return;
+
+        if (!lecturerData.ContainsKey(lecturerId))
+            lecturerData[lecturerId] = new Dictionary<int, Dictionary<int, List<double>>>();
+
+        if (!lecturerData[lecturerId].ContainsKey(courseId))
+            lecturerData[lecturerId][courseId] = new Dictionary<int, List<double>>();
+
+        if (!lecturerData[lecturerId][courseId].ContainsKey(semId))
+            lecturerData[lecturerId][courseId][semId] = new List<double>();
+
+        // Calculate average for this class-lecturer-semester combination
+        var classAverage = relevantAnswers.Average();
+        lecturerData[lecturerId][courseId][semId].Add(classAverage);
+    }
+
+    private async Task<string> SafeDerivedName(Guid lecturerId)
+    {
+        if (LecturerNameCache.TryGetValue(lecturerId, out var cached))
+            return cached;
+
+        try
+        {
+            var n = await UserRepository.GetDerivedName(lecturerId);
+            var result = string.IsNullOrWhiteSpace(n) ? "Unknown" : n;
+            LecturerNameCache[lecturerId] = result;
+            return result;
+        }
+        catch
+        {
+            LecturerNameCache[lecturerId] = "Unknown";
+            return "Unknown";
+        }
+    }
+
+    private async Task ExportPdf()
+    {
+        if (LecturerReports.Count == 0) return;
+
+        using var pdfDocument = new PdfDocument();
+        pdfDocument.PageSettings.Margins.All = 20;
+        pdfDocument.PageSettings.Orientation = PdfPageOrientation.Portrait;
+
+        var page = pdfDocument.Pages.Add();
+        var g = page.Graphics;
+
+        var titleFont = new PdfStandardFont(PdfFontFamily.Helvetica, 14, PdfFontStyle.Bold);
+        var labelFont = new PdfStandardFont(PdfFontFamily.Helvetica, 9, PdfFontStyle.Bold);
+        var valueFont = new PdfStandardFont(PdfFontFamily.Helvetica, 9, PdfFontStyle.Regular);
+
+        float y = 0;
+        var schoolName = SelectedSchoolId == null ? "All Schools" : Schools.FirstOrDefault(s => s.SchoolId == SelectedSchoolId)?.Name ?? "-";
+        g.DrawString($"Overall SSI of {schoolName} - {SelectedYear}", titleFont, PdfBrushes.Black, new PointF(0, y));
+        y += 24;
+
+        // Create table
+        var grid = new PdfGrid();
+        var columnCount = 2 + SelectedSemesters.Count + 1; // Lecturer, Courses, Semesters, Total Average
+        grid.Columns.Add(columnCount);
+
+        var pageWidth = page.GetClientSize().Width;
+        grid.Columns[0].Width = 120; // Lecturer
+        grid.Columns[1].Width = 180; // Courses
+        var semColWidth = 55;
+        for (int i = 2; i < columnCount - 1; i++)
+        {
+            grid.Columns[i].Width = semColWidth;
+        }
+        grid.Columns[columnCount - 1].Width = 70; // Total Average
+
+        // Header
+        var header = grid.Headers.Add(1)[0];
+        header.Cells[0].Value = "Lecturer";
+        header.Cells[1].Value = "Courses";
+        var semIndex = 2;
+        foreach (var semId in SelectedSemesters.OrderBy(s => s))
+        {
+            var semName = AllSemesters.FirstOrDefault(s => s.Id == semId)?.Name ?? semId.ToString();
+            header.Cells[semIndex].Value = semName;
+            header.Cells[semIndex].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center };
+            semIndex++;
+        }
+        header.Cells[columnCount - 1].Value = "TOTAL AVG";
+        header.Cells[columnCount - 1].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center };
+
+        foreach (PdfGridCell cell in header.Cells)
+        {
+            cell.Style.Font = labelFont;
+            cell.Style.BackgroundBrush = PdfBrushes.LightGray;
+            cell.Style.CellPadding = new PdfPaddings(3, 3, 2, 2);
+        }
+
+        // Data rows with row spanning for Lecturer and Total Average
+        foreach (var lecturer in LecturerReports)
+        {
+            var courseCount = lecturer.Courses.Count;
+            var rowSpan = courseCount + 1; // +1 for semester average row
+
+            for (int courseIdx = 0; courseIdx < lecturer.Courses.Count; courseIdx++)
+            {
+                var course = lecturer.Courses[courseIdx];
+                var row = grid.Rows.Add();
+
+                // Lecturer name - only set value on first row, apply rowspan
+                if (courseIdx == 0)
+                {
+                    row.Cells[0].Value = lecturer.LecturerName;
+                    row.Cells[0].RowSpan = rowSpan;
+                    row.Cells[0].Style.Font = labelFont;
+                    row.Cells[0].Style.BackgroundBrush = new PdfSolidBrush(new PdfColor(250, 250, 250));
+                    row.Cells[0].Style.StringFormat = new PdfStringFormat 
+                    { 
+                        Alignment = PdfTextAlignment.Left,
+                        LineAlignment = PdfVerticalAlignment.Middle 
+                    };
+                }
+
+                row.Cells[1].Value = course.CourseDisplay;
+
+                var si = 2;
+                foreach (var semId in SelectedSemesters.OrderBy(s => s))
+                {
+                    var avg = course.SemesterAverages.TryGetValue(semId, out var v) ? v : (double?)null;
+                    row.Cells[si].Value = avg.HasValue ? avg.Value.ToString("0.00", CultureInfo.InvariantCulture) : "-";
+                    row.Cells[si].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center };
+                    si++;
+                }
+
+                // Total Average - only set value on first row, apply rowspan
+                if (courseIdx == 0)
+                {
+                    row.Cells[columnCount - 1].Value = lecturer.TotalAverage.ToString("0.00", CultureInfo.InvariantCulture);
+                    row.Cells[columnCount - 1].RowSpan = rowSpan;
+                    row.Cells[columnCount - 1].Style.StringFormat = new PdfStringFormat 
+                    { 
+                        Alignment = PdfTextAlignment.Center,
+                        LineAlignment = PdfVerticalAlignment.Middle 
+                    };
+                    row.Cells[columnCount - 1].Style.Font = labelFont;
+                    row.Cells[columnCount - 1].Style.BackgroundBrush = new PdfSolidBrush(new PdfColor(255, 243, 205));
+                }
+            }
+
+            // Semester average row
+            var avgRow = grid.Rows.Add();
+            // Cell 0 is already spanned from above, so we skip it
+            avgRow.Cells[1].Value = "Average of the each Semester";
+            avgRow.Cells[1].Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 8, PdfFontStyle.Italic);
+            avgRow.Cells[1].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+            avgRow.Cells[1].Style.BackgroundBrush = new PdfSolidBrush(new PdfColor(212, 237, 218));
+
+            var asi = 2;
+            foreach (var semId in SelectedSemesters.OrderBy(s => s))
+            {
+                var semAvg = lecturer.SemesterTotals.TryGetValue(semId, out var v) ? v : (double?)null;
+                avgRow.Cells[asi].Value = semAvg.HasValue ? semAvg.Value.ToString("0.00", CultureInfo.InvariantCulture) : "-";
+                avgRow.Cells[asi].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center };
+                avgRow.Cells[asi].Style.Font = labelFont;
+                avgRow.Cells[asi].Style.BackgroundBrush = new PdfSolidBrush(new PdfColor(212, 237, 218));
+                asi++;
+            }
+            // Cell columnCount-1 is already spanned from above
+        }
+
+        // Overall total row in PDF
+        var totalRow = grid.Rows.Add();
+        totalRow.Cells[0].ColumnSpan = 2;
+        totalRow.Cells[0].Value = "Overall Total Average";
+        totalRow.Cells[0].Style.Font = labelFont;
+        totalRow.Cells[0].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Right };
+        totalRow.Cells[0].Style.BackgroundBrush = new PdfSolidBrush(new PdfColor(204, 229, 255));
+
+        var oti = 2;
+        foreach (var semId in SelectedSemesters.OrderBy(s => s))
+        {
+            var overallSemAvg = OverallSemesterAverages.TryGetValue(semId, out var v) ? v : (double?)null;
+            totalRow.Cells[oti].Value = overallSemAvg.HasValue ? overallSemAvg.Value.ToString("0.00", CultureInfo.InvariantCulture) : "-";
+            totalRow.Cells[oti].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center };
+            totalRow.Cells[oti].Style.Font = labelFont;
+            totalRow.Cells[oti].Style.BackgroundBrush = new PdfSolidBrush(new PdfColor(204, 229, 255));
+            oti++;
+        }
+        totalRow.Cells[columnCount - 1].Value = GrandTotalAverage.ToString("0.00", CultureInfo.InvariantCulture);
+        totalRow.Cells[columnCount - 1].Style.StringFormat = new PdfStringFormat { Alignment = PdfTextAlignment.Center };
+        totalRow.Cells[columnCount - 1].Style.Font = labelFont;
+        totalRow.Cells[columnCount - 1].Style.BackgroundBrush = new PdfSolidBrush(new PdfColor(255, 243, 205));
+
+        var layoutFormat = new PdfLayoutFormat { Layout = PdfLayoutType.Paginate };
+        grid.Draw(page, new RectangleF(0, y, pageWidth - 40, float.MaxValue), layoutFormat);
+
+        using var ms = new MemoryStream();
+        pdfDocument.Save(ms);
+        ms.Position = 0;
+
+        var fileName = $"SSI_Overall_Average_{SelectedYear}_{DateTime.UtcNow.AddHours(8):yyyyMMddHHmm}.pdf";
+        await JS.SaveAs(fileName, ms.ToArray());
+    }
+
+    private sealed record CourseReportModel(
+        string CourseDisplay,
+        Dictionary<int, double> SemesterAverages
+    );
+
+    private sealed record LecturerReportModel(
+        string LecturerName,
+        List<CourseReportModel> Courses,
+        Dictionary<int, double> SemesterTotals,
+        double TotalAverage
+    );
+}

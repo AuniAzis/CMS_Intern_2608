@@ -1,0 +1,80 @@
+﻿@page
+@model ExternalLoginModel
+@{
+    ViewData["Title"] = "Complete Registration";
+}
+
+<div class="container mt-5">
+    <div class="card">
+        <div class="card-body">
+            <h2 class="card-title text-center">
+                <span style="color:red;"><b>@ViewData["Title"]</b></span>
+            </h2>
+            <hr />
+
+            <h3 id="external-login-title" class="text-center">Associate your @Model.ProviderDisplayName account</h3>
+
+            <p id="external-login-description" class="text-center" style="color: #555555;">
+                You have successfully authenticated with your <b>ViTrox EDU Gmail account.</b>
+            </p>
+            <p class="text-center" style="color: #777777;">
+                To complete the registration process, please enter the <b>same .vitrox.edu.my</b> email address you used for authentication.
+            </p>
+
+            <form asp-page-handler="Confirmation" asp-route-returnUrl="@Model.ReturnUrl" method="post" class="mt-4">
+                <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+                <div class="form-floating mb-3" style="align-items: center;">
+                    <input asp-for="Input.Email" class="form-control" placeholder="Email" aria-required="true"/>
+                    @*<label asp-for="Input.Email">Email</label>*@
+                    <span asp-validation-for="Input.Email" class="text-danger"></span>
+                </div>
+                <div class="text-center mt-3">
+                    <button type="submit" class="btn btn-register-primary d-inline-block" style="font-weight: bold; color: white;">Complete Registration</button>
+                </div>
+            </form>
+
+            <hr />
+
+            <div class="text-center mt-3">
+                <a href="/CookiesNotice">Cookies notice</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .container {
+        max-width: 500px;
+        margin-top: 5px;
+    }
+
+    .card {
+        box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+        padding: 20px;
+        border-radius: 8px;
+        margin-bottom: 10px;
+    }
+
+    .card-title {
+        margin-bottom: 20px;
+    }
+
+    .btn-register-primary {
+        width: 80%;
+        margin-top: 10px;
+        background-color: red;
+        border-color: red;
+    }
+
+    .text-center a {
+        display: block;
+        margin-top: 10px;
+    }
+
+</style>
+
+
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

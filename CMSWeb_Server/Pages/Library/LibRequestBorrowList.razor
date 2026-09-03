@@ -1,0 +1,180 @@
+﻿@page "/borrowrequestlist"
+@inject IJSRuntime _jsRuntime
+@inject ILibItemRepository _libItemRepository
+@inject ILibBorrowRepository _libBorrowRepository
+@inject IUserRepository _userRepository
+
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity.UI.Services;
+@using Syncfusion.Blazor.Buttons
+
+
+<h3>Your Borrow List</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+
+    <SfGrid @ref="SfTableGrid" AllowSorting="true"
+            DataSource="tableData">
+
+        <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+        <GridColumns>
+            <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                        TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right" AutoFit="true">
+                <Template>
+                    @{
+                        var val = GetRowCounter(context as LibBorrowDTO);
+                        @val.Result
+                    }
+                </Template>
+            </GridColumn>
+
+            <GridForeignColumn HeaderText="Book Title" TValue="LibItemLookup"
+                               Field="@nameof(LibBorrowDTO.LibItemId)"
+                               ForeignDataSource="libItemData"
+                               ForeignKeyValue="Title" Width="240px" AllowEditing="true">
+            </GridForeignColumn>
+
+            <GridColumn HeaderText="Date Applied" Field="@nameof(LibBorrowDTO.DateApplied)" AllowEditing="false" Format="dd/MM/yyyy"></GridColumn>
+
+            <GridColumn HeaderText="Status" Field="@nameof(LibBorrowDTO.Status)">
+                <Template>
+                    @{
+                        var library = (context as LibBorrowDTO);
+                        <SfTooltip Target="#txt" Position="Syncfusion.Blazor.Popups.Position.BottomLeft">
+                            <TooltipTemplates>
+                                <Content>
+                                    @library.Status
+                                </Content>
+                            </TooltipTemplates>
+                            <span id="txt" style="font-size:14px">@library.Status</span>
+                        </SfTooltip>
+                    }
+                </Template>
+            </GridColumn>
+
+
+            <GridColumn HeaderText="Collection Date" Field="@nameof(LibBorrowDTO.ApprovalDate)" AllowEditing="false" Format="dd/MM/yyyy"></GridColumn>
+
+            <GridColumn HeaderText="Date Borrowed" Field="@nameof(LibBorrowDTO.DateOfBorrow)" AllowEditing="false" Format="dd/MM/yyyy"></GridColumn>
+
+            <GridColumn HeaderText="Due Date" Field="@nameof(LibBorrowDTO.DueDate)" AllowEditing="false" Format="dd/MM/yyyy"></GridColumn>
+
+            <GridColumn HeaderText="Returned Date" Field="@nameof(LibBorrowDTO.DateOfReturn)" AllowEditing="false" Format="dd/MM/yyyy"></GridColumn>
+
+
+        </GridColumns>
+    </SfGrid>
+}
+
+@code {
+    public int Id { get; set; }
+
+    private int LibItemId { get; set; }
+    public string Title { get; set; }
+
+    private int UserId { get; set; }
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; }
+    private bool onlyShowMyTickets = true;
+    private SfGrid<LibBorrowDTO>? SfTableGrid { get; set; }
+
+    private LibBorrowDTO BorrowList = new LibBorrowDTO();
+    private LibItemDTO LibItem = new LibItemDTO();
+
+
+
+
+    public IEnumerable<LibBorrowDTO> tableData { get; set; } // data source
+    public IEnumerable<LibItemLookup> libItemData { get; set; }
+
+
+    public int RowCounter = 0;
+
+    protected override async Task OnInitializedAsync()
+
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        libItemData = await _libItemRepository.GetLookup();
+        LibItem = await _libItemRepository.Get(Id);
+        tableData = await _libBorrowRepository.GetAll();
+        await GetCurrentAndAllUsers();
+        await LoadGridData();
+        await LoadRecord();
+
+        VisibleProp = false;
+        IsLoading = false;
+
+    }
+
+
+    public async Task<int> GetRowCounter(LibBorrowDTO val)
+    {
+        RowCounter = tableData.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    @* private IEnumerable<String> statusList = new List<String>()
+    {
+        "Pending for Approval"
+        ,"Approved"
+        ,"Declined"
+    };*@
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+
+        StateHasChanged();
+        await LoadGridData();
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+
+    public async Task LoadGridData()
+    {
+        @*  BorrowList.UserId = currentUserId;
+        BorrowList.AssignedToUserId = currentUserId;
+        BorrowList.RaisedByUserId = currentUserId;*@
+
+
+        IsLoading = true;
+        StateHasChanged();
+
+        tableData = await _libBorrowRepository.GetAllCreatedByUserId(currentUserId);
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+
+        currentUserEmail = currentUser.Email;
+
+    }
+    #endregion USER MANAGEMENT
+
+}

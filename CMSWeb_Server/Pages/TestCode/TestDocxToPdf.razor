@@ -1,0 +1,327 @@
+﻿@page "/testDocxToPdf"
+
+@using Syncfusion.DocIO
+@using Syncfusion.DocIO.DLS
+@using Syncfusion.DocIORenderer
+@using Syncfusion.Pdf
+
+@inject IJSRuntime JS
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment Environment
+
+<h3>Test DOCX Template → PDF</h3>
+
+<div class="row mb-3">
+    <div class="col-md-6">
+        <h5>Template Source</h5>
+        <div class="mb-2">
+            <label class="form-label"><strong>Google Doc Link</strong></label>
+            <input class="form-control" @bind="googleDocUrl" placeholder="Paste Google Docs share link here" />
+            <small class="text-muted">
+                The doc must be shared as <strong>"Anyone with the link"</strong> can view.<br />
+                e.g. <code>https://docs.google.com/document/d/1KRnk1NZy7ZMvy09Ku2_wcI43nXBt6lo8/edit?usp=sharing&ouid=117392622062657992290&rtpof=true&sd=true</code>
+            </small>
+        </div>
+        <hr />
+        <h5>Fill in Template Fields</h5>
+        <div class="alert alert-info py-2">
+            Use these placeholders in your Google Doc:<br />
+            <code>{{StudentName}}</code> <code>{{StudentNumber}}</code> <code>{{NRIC}}</code>
+            <code>{{Programme}}</code> <code>{{Semester}}</code> <code>{{Date}}</code>
+        </div>
+
+        <div class="mb-2">
+            <label class="form-label">Student Name</label>
+            <input class="form-control" @bind="studentName" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Student Number</label>
+            <input class="form-control" @bind="studentNumber" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">NRIC</label>
+            <input class="form-control" @bind="nric" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Programme</label>
+            <input class="form-control" @bind="programme" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Semester</label>
+            <input class="form-control" @bind="semester" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Date</label>
+            <input type="date" class="form-control" @bind="letterDate" />
+        </div>
+    </div>
+</div>
+
+<div class="mb-3">
+    <h5>Or Upload a Local DOCX Template</h5>
+    <InputFile OnChange="OnFileUpload" accept=".docx" />
+</div>
+
+<div class="mb-3">
+    <button class="btn btn-primary me-2" @onclick="GenerateFromGoogleDoc" disabled="@isGenerating">
+        @if (isGenerating) { <span class="spinner-border spinner-border-sm me-1"></span> }
+        Generate PDF from Google Doc
+    </button>
+    @if (uploadedFileBytes != null)
+    {
+        <button class="btn btn-success me-2" @onclick="GenerateFromUploadedTemplate" disabled="@isGenerating">
+            Generate PDF (Uploaded File)
+        </button>
+    }
+    <button class="btn btn-outline-secondary" @onclick="GenerateFromBuiltInTemplate" disabled="@isGenerating">
+        Generate PDF (Built-in Sample)
+    </button>
+</div>
+
+@if (!string.IsNullOrEmpty(statusMessage))
+{
+    <div class="alert @statusCss mt-3">@statusMessage</div>
+}
+
+@code {
+    private string googleDocUrl = "https://docs.google.com/document/d/1KRnk1NZy7ZMvy09Ku2_wcI43nXBt6lo8/edit?usp=sharing&ouid=117392622062657992290&rtpof=true&sd=true";
+    private string studentName = "Simon Ong";
+    private string studentNumber = "STU-2025-001";
+    private string nric = "012345-67-8901";
+    private string programme = "Diploma in Electrical & Electronics Engineering";
+    private string semester = "January 2025";
+    private DateTime letterDate = DateTime.Today;
+
+    private byte[]? uploadedFileBytes;
+    private string statusMessage = string.Empty;
+    private string statusCss = "alert-info";
+    private bool isGenerating = false;
+
+    private Dictionary<string, string> BuildPlaceholders()
+    {
+        return new Dictionary<string, string>
+        {
+            { "StudentName", studentName },
+            { "StudentNumber", studentNumber },
+            { "NRIC", nric },
+            { "Programme", programme },
+            { "Semester", semester },
+            { "Date", letterDate.ToString("d MMMM yyyy") }
+        };
+    }
+
+    /// <summary>
+    /// Extracts the Google Doc file ID from various URL formats and builds the export-as-docx URL.
+    /// </summary>
+    private string? GetGoogleDocExportUrl(string url)
+    {
+        // Supported formats:
+        // https://docs.google.com/document/d/FILE_ID/edit
+        // https://docs.google.com/document/d/FILE_ID/edit?usp=sharing
+        // https://docs.google.com/document/d/FILE_ID/
+        if (string.IsNullOrWhiteSpace(url)) return null;
+
+        try
+        {
+            var uri = new Uri(url.Trim());
+            var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            // Expect: ["document", "d", "FILE_ID", ...]
+            int dIndex = Array.IndexOf(segments, "d");
+            if (dIndex >= 0 && dIndex + 1 < segments.Length)
+            {
+                var fileId = segments[dIndex + 1];
+                return $"https://docs.google.com/document/d/{fileId}/export?format=docx";
+            }
+        }
+        catch { }
+
+        return null;
+    }
+
+    private async Task GenerateFromGoogleDoc()
+    {
+        var exportUrl = GetGoogleDocExportUrl(googleDocUrl);
+        if (exportUrl == null)
+        {
+            statusMessage = "Invalid Google Doc link. Please paste a valid share URL.";
+            statusCss = "alert-warning";
+            return;
+        }
+
+        isGenerating = true;
+        statusMessage = "Downloading template from Google Docs...";
+        statusCss = "alert-info";
+        StateHasChanged();
+
+        try
+        {
+            using var httpClient = new HttpClient();
+            var docxBytes = await httpClient.GetByteArrayAsync(exportUrl);
+
+            using var ms = new MemoryStream(docxBytes);
+            await GeneratePdfFromDocx(ms, "GoogleDoc_Template_Output.pdf");
+        }
+        catch (HttpRequestException ex)
+        {
+            statusMessage = $"Failed to download from Google Docs. Make sure the document is shared as 'Anyone with the link'. Error: {ex.Message}";
+            statusCss = "alert-danger";
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Error: {ex.Message}";
+            statusCss = "alert-danger";
+        }
+        finally
+        {
+            isGenerating = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnFileUpload(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file != null)
+        {
+            using var ms = new MemoryStream();
+            await file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024).CopyToAsync(ms);
+            uploadedFileBytes = ms.ToArray();
+            statusMessage = $"Uploaded: {file.Name} ({file.Size / 1024} KB)";
+            statusCss = "alert-info";
+        }
+    }
+
+    private async Task GenerateFromBuiltInTemplate()
+    {
+        isGenerating = true;
+        StateHasChanged();
+        try
+        {
+            using var templateStream = CreateBuiltInTemplate();
+            await GeneratePdfFromDocx(templateStream, "BuiltIn_Template_Output.pdf");
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Error: {ex.Message}";
+            statusCss = "alert-danger";
+        }
+        finally
+        {
+            isGenerating = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task GenerateFromUploadedTemplate()
+    {
+        if (uploadedFileBytes == null) return;
+        isGenerating = true;
+        StateHasChanged();
+        try
+        {
+            using var ms = new MemoryStream(uploadedFileBytes);
+            await GeneratePdfFromDocx(ms, "Uploaded_Template_Output.pdf");
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"Error: {ex.Message}";
+            statusCss = "alert-danger";
+        }
+        finally
+        {
+            isGenerating = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>
+    /// Opens a DOCX stream, replaces all {{Placeholder}} text, converts to PDF, downloads.
+    /// </summary>
+    private async Task GeneratePdfFromDocx(Stream docxStream, string outputFileName)
+    {
+        using WordDocument document = new WordDocument(docxStream, Syncfusion.DocIO.FormatType.Docx);
+
+        var placeholders = BuildPlaceholders();
+
+        foreach (var kvp in placeholders)
+        {
+            document.Replace("{{" + kvp.Key + "}}", kvp.Value, false, true);
+        }
+
+        // Convert to PDF
+        using DocIORenderer renderer = new DocIORenderer();
+        using Syncfusion.Pdf.PdfDocument pdfDocument = renderer.ConvertToPDF(document);
+
+        using var pdfStream = new MemoryStream();
+        pdfDocument.Save(pdfStream);
+        pdfStream.Position = 0;
+
+        await JS.SaveAs(outputFileName, pdfStream.ToArray());
+
+        statusMessage = $"PDF generated successfully: {outputFileName}";
+        statusCss = "alert-success";
+    }
+
+    /// <summary>
+    /// Creates a sample DOCX template in memory using {{placeholder}} syntax.
+    /// </summary>
+    private MemoryStream CreateBuiltInTemplate()
+    {
+        using WordDocument document = new WordDocument();
+        var section = document.AddSection();
+        section.PageSetup.Margins.All = 72;
+
+        var titlePara = section.AddParagraph();
+        titlePara.ParagraphFormat.HorizontalAlignment = HorizontalAlignment.Center;
+        titlePara.ParagraphFormat.AfterSpacing = 8;
+        var titleRun = titlePara.AppendText("VITROX COLLEGE");
+        titleRun.CharacterFormat.Bold = true;
+        titleRun.CharacterFormat.FontSize = 16;
+        titleRun.CharacterFormat.FontName = "Arial";
+
+        var subPara = section.AddParagraph();
+        subPara.ParagraphFormat.HorizontalAlignment = HorizontalAlignment.Center;
+        subPara.ParagraphFormat.AfterSpacing = 18;
+        var subRun = subPara.AppendText("No. Perakuan Pendaftaran: DK350 (P)\n746, Persiaran Cassia Selatan 3, Batu Kawan Industrial Park,\n14110 Bandar Cassia, Penang, Malaysia\nTel: +604 545 9988 | www.college.vitrox.edu.my");
+        subRun.CharacterFormat.FontSize = 9;
+        subRun.CharacterFormat.FontName = "Arial";
+
+        section.AddParagraph();
+
+        var datePara = section.AddParagraph();
+        datePara.ParagraphFormat.AfterSpacing = 18;
+        datePara.AppendText("{{Date}}").CharacterFormat.FontSize = 12;
+
+        var namePara = section.AddParagraph();
+        namePara.ParagraphFormat.AfterSpacing = 2;
+        namePara.AppendText("{{StudentName}}").CharacterFormat.FontSize = 12;
+
+        var nricPara = section.AddParagraph();
+        nricPara.ParagraphFormat.AfterSpacing = 12;
+        nricPara.AppendText("(NRIC NO: {{NRIC}})").CharacterFormat.FontSize = 12;
+
+        var bodyPara = section.AddParagraph();
+        bodyPara.ParagraphFormat.AfterSpacing = 12;
+        bodyPara.AppendText("Student Number: {{StudentNumber}}").CharacterFormat.FontSize = 12;
+
+        var progPara = section.AddParagraph();
+        progPara.ParagraphFormat.AfterSpacing = 12;
+        progPara.AppendText("Programme: {{Programme}}").CharacterFormat.FontSize = 12;
+
+        var semPara = section.AddParagraph();
+        semPara.ParagraphFormat.AfterSpacing = 24;
+        semPara.AppendText("Semester: {{Semester}}").CharacterFormat.FontSize = 12;
+
+        var contentPara = section.AddParagraph();
+        contentPara.ParagraphFormat.AfterSpacing = 24;
+        contentPara.AppendText("This is a sample offer letter generated from a DOCX template with {{Placeholder}} fields converted to PDF.").CharacterFormat.FontSize = 12;
+
+        var sigPara = section.AddParagraph();
+        sigPara.ParagraphFormat.BeforeSpacing = 36;
+        sigPara.AppendText("Regards,\nCollege Administration").CharacterFormat.FontSize = 12;
+
+        var ms = new MemoryStream();
+        document.Save(ms, Syncfusion.DocIO.FormatType.Docx);
+        ms.Position = 0;
+        return ms;
+    }
+}

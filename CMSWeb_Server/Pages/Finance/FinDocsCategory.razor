@@ -1,0 +1,389 @@
+﻿@page "/findocscategorylist"
+@inject IFinDocsCategoryRepository _finDocsCategoryRepository
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@inject IUserRepository _userRepository
+@using System.Linq
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+
+@attribute [Authorize(Roles = "SystemAdmin, Admin")]
+
+<h3>Finance Documents Category</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1000px">
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                    DataSource="tableData" Toolbar="@toolbar">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" 
+                                    AllowAdding="true" 
+                                    AllowEditing="true" 
+                                    AllowDeleting="true">
+                <HeaderTemplate>
+                    <span>@(GetDialogHeaderText(context as FinDocsCategoryDTO))</span>
+                </HeaderTemplate>
+                <FooterTemplate>
+                    <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                    <SfButton OnClick="@Cancel">Cancel</SfButton>
+                </FooterTemplate>
+            </GridEditSettings>
+
+            <GridEvents OnBatchSave="OnBatchUpdateHandler"
+                        CommandClicked="OnCommandClicked"
+                        OnToolbarClick="ToolbarBtnClickHandler"
+                        OnActionBegin="ActionBeginHandler"
+                        OnActionComplete="ActionCompleteHandler"
+                        TValue="FinDocsCategoryDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn HeaderText="No." Type="ColumnType.Number" AllowFiltering="false" AllowEditing="false" AllowSorting="false"
+                            TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" Width="10%">
+                    <Template>
+                        <!--numbering system-->
+                        @{
+                            var val = GetRowCounter(context as FinDocsCategoryDTO);
+                            @val.Result
+                        }
+                    </Template>
+                </GridColumn>
+
+                <GridColumn IsPrimaryKey="true" Visible="false" AllowAdding="false" Field=@nameof(FinDocsCategoryDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                <GridColumn HeaderText="Document Type" Field="@nameof(FinDocsCategoryDTO.DocTypeName)" Width="20%"></GridColumn>
+                @*<GridColumn HeaderText="PIC Email" Field="@nameof(TktCategoryDTO.PersonInChargeEmail)"></GridColumn>*@
+
+               @* <GridForeignColumn HeaderText="PIC Email"
+                                   TValue="UserLookup"
+                                   Field="@nameof(FinDocsCategoryDTO.PersonInChargeEmail)"
+                                   ForeignDataSource="UserIdEmailLookup"
+                                   ForeignKeyValue="Email"
+                                   Width="55%">
+                    <EditTemplate>
+                        <SfDropDownList @bind-value="@((context as FinDocsCategoryDTO).PersonInChargeEmail)"
+                                        ID="PersonInChargeEmail" AllowFiltering="true"
+                                        DataSource="UserIdEmailLookup" TItem="UserLookup"
+                                        TValue="Guid?" Placeholder="Email">
+                            <DropDownListFieldSettings Text="DerivedName" Value="PersonInChargeEmail">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </EditTemplate>
+                </GridForeignColumn>*@
+
+
+                @*<GridColumn HeaderText="More...">
+            <Template>
+            @{
+            var ticketCategory = (context as TktCategoryDTO);
+            <div>
+            <a href="@($"/tktticketadminlist?type={ticketCategory.Id}")">@($"{ticketCategory.Name}")</a>
+            </div>
+            }
+            </Template>
+            </GridColumn>*@
+
+
+                <GridColumn HeaderText="Quick Actions" Width="15%">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-edit",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-delete",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-update",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-cancel-icon",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+
+        <SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+            <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+            <DialogTemplates>
+                <Header> Delete Record</Header>
+                <Content> You are about to Delete a Record @selectedRowData ?</Content>
+            </DialogTemplates>
+            <DialogButtons>
+                <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+                <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+            </DialogButtons>
+        </SfDialog>
+    </div>
+}
+
+
+@code {
+
+    public bool IsLoading { get; set; } = true;
+
+    private SfGrid<FinDocsCategoryDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<FinDocsCategoryDTO> tableData { get; set; } //data source
+
+    public int RowCounter = 0; //numbering system
+
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+
+    //numbering system
+    public async Task<int> GetRowCounter(FinDocsCategoryDTO val)
+    {
+        RowCounter = tableData.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "Add", "Update", "Cancel", "Search","ExcelExport","PdfExport",
+        new ItemModel(){
+            Text = "XML Export", TooltipText ="Export Data to XML",
+            PrefixIcon = "e-click", Id = "XmlExport"
+        }
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+
+        StateHasChanged();
+        await GetCurrentAndAllUsers();
+        await LoadRecord();
+
+
+        VisibleProp = false;
+        IsLoading = false;
+        StateHasChanged();
+
+    }
+
+    private async Task LoadRecord()
+    {
+        tableData = await _finDocsCategoryRepository.GetAll();
+
+        StateHasChanged();
+
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<FinDocsCategoryDTO> args)
+    {
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+
+            if (args.Action == "Add")
+            {
+                args.Data.CreatedDate = DateTime.UtcNow.AddHours(8);
+                await _finDocsCategoryRepository.Create(args.Data);
+
+            }
+            else if (args.Action == "Edit")
+            {
+                await _finDocsCategoryRepository.Update(args.Data);
+            }
+
+        }
+        //else if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete) && enableDeleteConfirmation)
+        //{
+        //    await _tktCategoryRepository.Delete(args.Data.Id);
+        //}
+
+        else if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<FinDocsCategoryDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                try
+                {
+                    tableData = await _finDocsCategoryRepository.GetAll();
+                }
+                catch (Exception)
+                {
+                }
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+        else if (args.Item.Id == "XmlExport")
+        {
+            Console.Write("Export to Xml functionality");
+        }
+    }
+    public async void OnCommandClicked(CommandClickEventArgs<FinDocsCategoryDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "O1")
+        {
+            Console.Write("Custom Operation 1");
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private string GetDialogHeaderText(FinDocsCategoryDTO obj)
+    {
+        if (obj.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Finance Documents Category";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {obj.DocTypeName}";
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<FinDocsCategoryDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach (FinDocsCategoryDTO obj in addedRecords)
+        {
+            await _finDocsCategoryRepository.Create(obj);
+        }
+        foreach (FinDocsCategoryDTO obj in updatedRecords)
+        {
+            await _finDocsCategoryRepository.Update(obj);
+        }
+        foreach (FinDocsCategoryDTO obj in deletedRecords)
+        {
+            await _finDocsCategoryRepository.Delete(obj.Id);
+        }
+
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<FinDocsCategoryDTO> Args)
+    {
+        selectedRowData = Args.Data.DocTypeName;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _finDocsCategoryRepository.Delete((int)selectedRowId);   // delete from appropriate repository
+        await confirmDeleteDialog.HideAsync();
+        await LoadRecord();                              // reload data for the SfGrid
+        SfTableGrid?.Refresh();
+        enableDeleteConfirmation = true;
+
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    //class UserLookup
+    //{
+    //    public Guid AssignedToUserId { get; set; } // must be same as foreign field name, somehow
+    //    public string Email { get; set; }
+    //    public string Name { get; set; }
+    //}
+
+    //private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        //// Get a list of all users
+        //List<UserLookup> userListUnsorted = new List<UserLookup>();
+        //foreach (IdentityUser u in UserManager.Users)
+        //{
+        //    UserLookup ulk = new UserLookup();
+        //    ulk.AssignedToUserId = new Guid(u.Id);
+        //    ulk.Email = u.Email;
+        //    userListUnsorted.Add(ulk);
+        //}
+        //UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList(); // sort by email
+
+        //UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+    #endregion USER MANAGEMENT
+
+}

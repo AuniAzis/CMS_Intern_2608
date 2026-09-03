@@ -1,0 +1,124 @@
+﻿@page "/gradeentry/create"
+
+@inject IGradeEntryRepository _gradeEntryRepository
+
+@inject NavigationManager _navigationManager
+@using Microsoft.AspNetCore.WebUtilities
+
+@inject IJSRuntime _jsRuntime
+@attribute [Authorize(Roles = "Faculty, SystemAdmin")]
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3>Edit Grade Entry: @GradeEntry.Lettter</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Grade Entry</h3>
+    }
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="GradeEntry" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfNumericTextBox TValue="int"
+                                      Placeholder="Sequence" FloatLabelType="@FloatLabelType.Always"
+                                      @bind-Value="@GradeEntry.Sequance"></SfNumericTextBox>
+                        <ValidationMessage For="() => GradeEntry.Sequance"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Code" FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@GradeEntry.Lettter"></SfTextBox>
+                        <ValidationMessage For="() => GradeEntry.Lettter"></ValidationMessage>
+                    </div>
+                </div>
+
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfNumericTextBox TValue="double" Decimals="00"
+                                      Placeholder="Lower Boundry" FloatLabelType="@FloatLabelType.Always"
+                                      @bind-Value="@GradeEntry.LowerBoundry"></SfNumericTextBox>
+                        <ValidationMessage For="() => GradeEntry.LowerBoundry"></ValidationMessage>
+                    </div>
+                </div>
+
+
+                <div class="form-group py-2">
+                    <button class="btn btn-primary">@SaveOrUpdateCaption Grade Enrty</button>
+                    <NavLink href="gradescheme" class="btn btn-secondary">Back to Grade Entry list</NavLink>
+                </div>
+
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private GradeEntryDTO GradeEntry = new GradeEntryDTO();
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        await LoadRecord();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        if (Id != 0) //editing a course record
+        {
+            SaveOrUpdateCaption = "Update";
+            GradeEntry = await _gradeEntryRepository.Get(Id);
+        }
+
+        IsLoading = false;
+
+        StateHasChanged();
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (GradeEntry.Id == 0)
+        {
+            //create new record
+            GradeEntry = await _gradeEntryRepository.Create(GradeEntry);
+            Id = GradeEntry.Id;
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+        }
+        else
+        {
+            //edit existing record
+            await _gradeEntryRepository.Update(GradeEntry);
+            await _jsRuntime.ToastrSuccess("GradeEntry record updated successfully");
+        }
+    }
+
+}

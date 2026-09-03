@@ -1,0 +1,546 @@
+@page "/finance/paymentgateway"
+@page "/finance/paymentgateway/{StudentId:int}"
+
+@inject IJSRuntime _jsRuntime
+@inject IStudentSemesterFeeRepository _studentSemesterFeeRepository
+@inject IStudentFinanceRecordRepository _studentFinanceRecordRepository
+@inject IStudentRepository _studentRepository
+@inject ISemesterRepository _semesterRepository
+@inject IStudentScholarshipRepository _studentScholarshipRepository
+@inject IUserRepository _userRepository
+@inject NavigationManager _navigationManager
+
+@using System.Linq
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "Finance, Registry, SystemAdmin")]
+
+<h3 class="mb-1"><span class="oi oi-credit-card me-2"></span>Payment Gateway</h3>
+<p class="text-muted mb-3">Process and manage student semester fee payments</p>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    @if (StudentId == 0 && selectedStudent == null)
+    {
+        <div class="card mb-4 shadow-sm">
+            <div class="card-header bg-primary text-white">
+                <strong><span class="oi oi-magnifying-glass me-1"></span> Search Student</strong>
+            </div>
+            <div class="card-body">
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-5">
+                        <SfTextBox Placeholder="Enter Student ID or Name" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@searchQuery">
+                        </SfTextBox>
+                    </div>
+                    <div class="col-md-2">
+                        <button class="btn btn-primary" @onclick="SearchStudents">
+                            <span class="oi oi-magnifying-glass me-1"></span> Search
+                        </button>
+                    </div>
+                </div>
+
+                @if (searchResults.Any())
+                {
+                    <table class="table table-bordered table-hover table-sm mt-3">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Student No.</th>
+                                <th>Name</th>
+                                <th>Programme</th>
+                                <th>Status</th>
+                                <th style="width:100px;">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var s in searchResults)
+                            {
+                                <tr>
+                                    <td>@s.StudentNumber</td>
+                                    <td>@s.FormalName</td>
+                                    <td>@s.ProgrammeName</td>
+                                    <td>@s.EnrollmentStatus</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-outline-primary" @onclick="() => SelectStudent(s.Id)">
+                                            <span class="oi oi-arrow-right"></span> Select
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                else if (hasSearched)
+                {
+                    <p class="text-muted mt-3">No students found matching your search.</p>
+                }
+            </div>
+        </div>
+    }
+
+    @if (selectedStudent != null)
+    {
+        <div class="card mb-3 shadow-sm">
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-3"><strong>Student ID:</strong> @selectedStudent.StudentNumber</div>
+                    <div class="col-md-3"><strong>Name:</strong> @selectedStudent.FormalName</div>
+                    <div class="col-md-3"><strong>Programme:</strong> @selectedStudent.ProgrammeName</div>
+                    <div class="col-md-3"><strong>Status:</strong> @selectedStudent.EnrollmentStatus</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row mb-3">
+            <div class="col-md-3">
+                <div class="card border-primary shadow-sm">
+                    <div class="card-body text-center">
+                        <h6 class="text-muted mb-1">Total Fees</h6>
+                        <h4 class="text-primary mb-0">RM @totalFees.ToString("N2")</h4>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-success shadow-sm">
+                    <div class="card-body text-center">
+                        <h6 class="text-muted mb-1">Total Paid</h6>
+                        <h4 class="text-success mb-0">RM @totalPaid.ToString("N2")</h4>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-warning shadow-sm">
+                    <div class="card-body text-center">
+                        <h6 class="text-muted mb-1">Outstanding</h6>
+                        <h4 class="text-warning mb-0">RM @totalOutstanding.ToString("N2")</h4>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-info shadow-sm">
+                    <div class="card-body text-center">
+                        <h6 class="text-muted mb-1">Pending Semesters</h6>
+                        <h4 class="text-info mb-0">@pendingSemesterCount</h4>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-3 shadow-sm">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong><span class="oi oi-spreadsheet me-1"></span> Semester Fees &amp; Payments</strong>
+            </div>
+            <div class="card-body p-2">
+                @if (semesterFees.Any())
+                {
+                    <table class="table table-bordered table-sm mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Semester</th>
+                                <th class="text-end">Tuition Fee (RM)</th>
+                                <th class="text-end">MISC Fee (RM)</th>
+                                <th class="text-end">Total (RM)</th>
+                                <th>Payment Status</th>
+                                <th>Remarks</th>
+                                <th style="width:180px;">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var fee in semesterFees)
+                            {
+                                var semTotal = fee.TuitionFee + fee.MiscFee - fee.MedicalCheckupReimbursement;
+                                <tr>
+                                    <td>@fee.SemesterName</td>
+                                    <td class="text-end">@fee.TuitionFee.ToString("N2")</td>
+                                    <td class="text-end">@fee.MiscFee.ToString("N2")</td>
+                                    <td class="text-end fw-bold">@semTotal.ToString("N2")</td>
+                                    <td>
+                                        @if (fee.PaymentStatus == "Paid")
+                                        {
+                                            <span class="badge bg-success">Paid</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-warning text-dark">Pending</span>
+                                        }
+                                    </td>
+                                    <td>@(fee.Remarks ?? "-")</td>
+                                    <td>
+                                        @if (fee.PaymentStatus != "Paid")
+                                        {
+                                            <button class="btn btn-sm btn-success me-1" @onclick="() => OpenPaymentDialog(fee)">
+                                                <span class="oi oi-credit-card me-1"></span> Pay
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <button class="btn btn-sm btn-outline-secondary" disabled>
+                                                <span class="oi oi-check me-1"></span> Completed
+                                            </button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot class="table-light">
+                            <tr>
+                                <td class="fw-bold">Total</td>
+                                <td class="text-end fw-bold">@semesterFees.Sum(f => f.TuitionFee).ToString("N2")</td>
+                                <td class="text-end fw-bold">@semesterFees.Sum(f => f.MiscFee).ToString("N2")</td>
+                                <td class="text-end fw-bold">@totalFees.ToString("N2")</td>
+                                <td colspan="3"></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                }
+                else
+                {
+                    <p class="text-muted fst-italic p-2 mb-0">No semester fee records found for this student.</p>
+                }
+            </div>
+        </div>
+
+        @if (paymentHistory.Any())
+        {
+            <div class="card mb-3 shadow-sm">
+                <div class="card-header">
+                    <strong><span class="oi oi-list me-1"></span> Payment History</strong>
+                </div>
+                <div class="card-body p-2">
+                    <table class="table table-bordered table-sm mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Date</th>
+                                <th>Semester</th>
+                                <th>Payment Method</th>
+                                <th class="text-end">Amount (RM)</th>
+                                <th>Reference No.</th>
+                                <th>Processed By</th>
+                                <th>Remarks</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var payment in paymentHistory)
+                            {
+                                <tr>
+                                    <td>@payment.PaymentDate.ToString("dd/MM/yyyy HH:mm")</td>
+                                    <td>@payment.SemesterName</td>
+                                    <td><span class="badge bg-info text-dark">@payment.PaymentMethod</span></td>
+                                    <td class="text-end fw-bold">@payment.Amount.ToString("N2")</td>
+                                    <td>@(payment.ReferenceNo ?? "-")</td>
+                                    <td>@(payment.ProcessedBy ?? "-")</td>
+                                    <td>@(payment.Remarks ?? "-")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+
+        <div class="mt-3">
+            @if (StudentId > 0)
+            {
+                <NavLink href="finance/studentfinance" class="btn btn-secondary">
+                    <span class="oi oi-arrow-left me-1"></span> Back to Finance Summary
+                </NavLink>
+            }
+            else
+            {
+                <button class="btn btn-secondary" @onclick="ClearSelection">
+                    <span class="oi oi-arrow-left me-1"></span> Back to Search
+                </button>
+            }
+        </div>
+    }
+}
+
+<SfDialog @ref="PaymentDialog" Width="600px" IsModal="true" ShowCloseIcon="true" Visible="false">
+    <DialogTemplates>
+        <Header>
+            <span class="oi oi-credit-card me-2 text-success"></span> Process Payment
+        </Header>
+        <Content>
+            @if (selectedFee != null)
+            {
+                <div class="alert alert-info py-2 mb-3">
+                    <strong>Semester:</strong> @selectedFee.SemesterName<br />
+                    <strong>Amount Due:</strong> RM @((selectedFee.TuitionFee + selectedFee.MiscFee - selectedFee.MedicalCheckupReimbursement).ToString("N2"))
+                </div>
+
+                <EditForm Model="paymentModel" OnValidSubmit="ProcessPayment">
+                    <DataAnnotationsValidator />
+
+                    <div class="row mb-3">
+                        <div class="col-md-12">
+                            <SfDropDownList Placeholder="Payment Method" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-Value="@paymentModel.PaymentMethod"
+                                            DataSource="PaymentMethodList" TItem="string"
+                                            TValue="string">
+                            </SfDropDownList>
+                        </div>
+                    </div>
+
+                    <div class="row mb-3">
+                        <div class="col-md-12">
+                            <SfNumericTextBox TValue="decimal" Placeholder="Payment Amount (RM)" FloatLabelType="@FloatLabelType.Auto"
+                                              @bind-Value="@paymentModel.Amount" Format="N2" Min="0" ShowSpinButton="false">
+                            </SfNumericTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row mb-3">
+                        <div class="col-md-12">
+                            <SfTextBox Placeholder="Reference / Receipt No." FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@paymentModel.ReferenceNo">
+                            </SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="row mb-3">
+                        <div class="col-md-12">
+                            <SfTextBox Placeholder="Remarks (optional)" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@paymentModel.Remarks" Multiline="true">
+                            </SfTextBox>
+                        </div>
+                    </div>
+
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" @bind="paymentModel.MarkAsPaid" id="markAsPaid" />
+                        <label class="form-check-label" for="markAsPaid">
+                            Mark semester fee status as <strong class="text-success">Paid</strong>
+                        </label>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-success" disabled="@isProcessing">
+                            @if (isProcessing)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            <span class="oi oi-check me-1"></span> Confirm Payment
+                        </button>
+                        <button type="button" class="btn btn-secondary" @onclick="ClosePaymentDialog">Cancel</button>
+                    </div>
+                </EditForm>
+            }
+        </Content>
+    </DialogTemplates>
+</SfDialog>
+
+@code {
+    [Parameter]
+    public int StudentId { get; set; }
+
+    public bool IsLoading { get; set; }
+    private SfDialog? PaymentDialog { get; set; }
+
+    private string searchQuery { get; set; } = "";
+    private bool hasSearched { get; set; }
+    private List<StudentDTO> searchResults { get; set; } = new();
+
+    private StudentDTO? selectedStudent { get; set; }
+    private List<StudentSemesterFeeDTO> semesterFees { get; set; } = new();
+    private List<PaymentHistoryItem> paymentHistory { get; set; } = new();
+
+    private decimal totalFees => semesterFees.Sum(f => f.TuitionFee + f.MiscFee - f.MedicalCheckupReimbursement);
+    private decimal totalPaid => semesterFees.Where(f => f.PaymentStatus == "Paid").Sum(f => f.TuitionFee + f.MiscFee - f.MedicalCheckupReimbursement);
+    private decimal totalOutstanding => totalFees - totalPaid;
+    private int pendingSemesterCount => semesterFees.Count(f => f.PaymentStatus != "Paid");
+
+    private StudentSemesterFeeDTO? selectedFee { get; set; }
+    private PaymentModel paymentModel { get; set; } = new();
+    private bool isProcessing { get; set; }
+
+    private List<string> PaymentMethodList = new() { "Bank Transfer", "Cash", "Cheque", "Online Banking (FPX)", "Credit/Debit Card", "Others" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+
+        if (StudentId > 0)
+        {
+            await LoadStudentData(StudentId);
+        }
+
+        IsLoading = false;
+    }
+
+    private async Task SearchStudents()
+    {
+        hasSearched = true;
+        if (string.IsNullOrWhiteSpace(searchQuery))
+        {
+            searchResults = new();
+            return;
+        }
+
+        var allStudents = await _studentRepository.GetAll();
+        searchResults = allStudents
+            .Where(s => (s.StudentNumber != null && s.StudentNumber.Contains(searchQuery, StringComparison.OrdinalIgnoreCase))
+                     || (s.FormalName != null && s.FormalName.Contains(searchQuery, StringComparison.OrdinalIgnoreCase)))
+            .Take(20)
+            .ToList();
+    }
+
+    private async Task SelectStudent(int studentId)
+    {
+        IsLoading = true;
+        StateHasChanged();
+        await LoadStudentData(studentId);
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadStudentData(int studentId)
+    {
+        selectedStudent = await _studentRepository.Get(studentId);
+        var fees = await _studentSemesterFeeRepository.GetByStudentId(studentId);
+        semesterFees = fees.ToList();
+
+        paymentHistory = semesterFees
+            .Where(f => f.PaymentStatus == "Paid")
+            .Select(f => new PaymentHistoryItem
+            {
+                PaymentDate = f.UpdatedDate ?? f.CreatedDate,
+                SemesterName = f.SemesterName ?? "-",
+                PaymentMethod = "Recorded",
+                Amount = f.TuitionFee + f.MiscFee - f.MedicalCheckupReimbursement,
+                ReferenceNo = null,
+                ProcessedBy = null,
+                Remarks = f.Remarks
+            })
+            .OrderByDescending(p => p.PaymentDate)
+            .ToList();
+    }
+
+    private void ClearSelection()
+    {
+        selectedStudent = null;
+        semesterFees = new();
+        paymentHistory = new();
+        searchResults = new();
+        hasSearched = false;
+        searchQuery = "";
+    }
+
+    private async Task OpenPaymentDialog(StudentSemesterFeeDTO fee)
+    {
+        selectedFee = fee;
+        paymentModel = new PaymentModel
+        {
+            Amount = fee.TuitionFee + fee.MiscFee - fee.MedicalCheckupReimbursement,
+            MarkAsPaid = true
+        };
+        await PaymentDialog.ShowAsync();
+    }
+
+    private async Task ClosePaymentDialog()
+    {
+        await PaymentDialog.HideAsync();
+    }
+
+    private async Task ProcessPayment()
+    {
+        if (selectedFee == null) return;
+        if (string.IsNullOrWhiteSpace(paymentModel.PaymentMethod))
+        {
+            await _jsRuntime.ToastrError("Please select a payment method.");
+            return;
+        }
+
+        isProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            if (paymentModel.MarkAsPaid)
+            {
+                selectedFee.PaymentStatus = "Paid";
+                selectedFee.Remarks = string.IsNullOrWhiteSpace(selectedFee.Remarks)
+                    ? $"Payment via {paymentModel.PaymentMethod}. Ref: {paymentModel.ReferenceNo ?? "N/A"}"
+                    : $"{selectedFee.Remarks} | Payment via {paymentModel.PaymentMethod}. Ref: {paymentModel.ReferenceNo ?? "N/A"}";
+
+                if (!string.IsNullOrWhiteSpace(paymentModel.Remarks))
+                {
+                    selectedFee.Remarks += $" | {paymentModel.Remarks}";
+                }
+
+                selectedFee.UpdatedByUserId = currentUserId;
+                await _studentSemesterFeeRepository.Update(selectedFee);
+            }
+
+            paymentHistory.Insert(0, new PaymentHistoryItem
+            {
+                PaymentDate = DateTime.UtcNow.AddHours(8),
+                SemesterName = selectedFee.SemesterName ?? "-",
+                PaymentMethod = paymentModel.PaymentMethod,
+                Amount = paymentModel.Amount,
+                ReferenceNo = paymentModel.ReferenceNo,
+                ProcessedBy = currentUserEmail,
+                Remarks = paymentModel.Remarks
+            });
+
+            var fees = await _studentSemesterFeeRepository.GetByStudentId(selectedFee.StudentId);
+            semesterFees = fees.ToList();
+
+            await PaymentDialog.HideAsync();
+            await _jsRuntime.ToastrSuccess("Payment processed successfully.");
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error processing payment: {ex.Message}");
+        }
+        finally
+        {
+            isProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private class PaymentModel
+    {
+        public string PaymentMethod { get; set; } = "";
+        public decimal Amount { get; set; }
+        public string? ReferenceNo { get; set; }
+        public string? Remarks { get; set; }
+        public bool MarkAsPaid { get; set; } = true;
+    }
+
+    private class PaymentHistoryItem
+    {
+        public DateTime PaymentDate { get; set; }
+        public string SemesterName { get; set; } = "";
+        public string PaymentMethod { get; set; } = "";
+        public decimal Amount { get; set; }
+        public string? ReferenceNo { get; set; }
+        public string? ProcessedBy { get; set; }
+        public string? Remarks { get; set; }
+    }
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = string.Empty;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        if (currentUser != null)
+        {
+            currentUserId = new Guid(currentUser.Id);
+            currentUserEmail = currentUser.Email;
+        }
+    }
+}

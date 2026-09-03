@@ -1,0 +1,395 @@
+﻿@page "/crmleadspreadsheet"
+@using Syncfusion.Blazor.Grids
+@using CMS_Models
+@using Microsoft.AspNetCore.Identity;
+@inject ICrmLeadRepository _crmLeadRepository
+@inject ICrmSchoolRepository _crmSchoolRepository
+@inject ICrmEventRepository _crmEventRepository
+@inject UserManager<IdentityUser> UserManager
+@using Syncfusion.Blazor.Grids
+
+
+@inject IJSRuntime _jsRuntime
+<h3>Lead Import File</h3>
+
+<div style="max-width:1100px">
+    <!-- Buttons section -->
+    <div class="mb-3">
+        <a href="https://docs.google.com/spreadsheets/d/1T8sA2ipSEeTJaz61ISWBhLLrCT0QoFuTjLHx6osyVO0/edit?usp=sharing" target="_blank">
+            <button class="btn btn-outline-secondary">Google Spreadsheet</button>
+        </a>
+        <button class="btn btn-outline-primary" @onclick="LoadFromGoogle">Load from Google Sheets</button>
+    </div>
+
+</div>
+
+<!-- Table/Grid -->
+<SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+        DataSource="importedDataList">
+
+    <GridColumns>
+        <GridColumn HeaderText="No." Type="ColumnType.Number" AllowFiltering="false" AllowEditing="false"
+                    AllowSorting="true" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right" AutoFit="true">
+            <Template>
+                @{
+                    var val = GetRowCounter(context as CrmLeadDTO);
+                    @val.Result
+                }
+            </Template>
+        </GridColumn>
+
+        <GridColumn HeaderText="Formal Name" Field="@nameof(CrmLeadDTO.FormalName)"></GridColumn>
+        <GridColumn HeaderText="Gender" Field="@nameof(CrmLeadDTO.Gender)"></GridColumn>
+        <GridColumn HeaderText="NRIC/Passport" Field="@nameof(CrmLeadDTO.NRIC)"></GridColumn>
+        <GridColumn HeaderText="DOB" Field="@nameof(CrmLeadDTO.DOB)" Format="dd/MM/yyyy"></GridColumn>
+        <GridColumn HeaderText="Mobile" Field="@nameof(CrmLeadDTO.Mobile)"></GridColumn>
+        <GridColumn HeaderText="Email" Field="@nameof(CrmLeadDTO.Email)"></GridColumn>
+        <GridColumn HeaderText="School" Field="@nameof(CrmLeadDTO.CrmSchoolName)"></GridColumn>
+        <GridColumn HeaderText="Event" Field="@nameof(CrmLeadDTO.CrmEventName)"></GridColumn>
+        <GridColumn HeaderText="Status" Field="@nameof(CrmLeadDTO.Status)"></GridColumn>
+        <GridColumn HeaderText="Category" Field="@nameof(CrmLeadDTO.Category)"></GridColumn>
+        <GridColumn HeaderText="Remarks" Field="@nameof(CrmLeadDTO.Remarks)"></GridColumn>
+        <GridColumn HeaderText="Parent Name" Field="@nameof(CrmLeadDTO.ParentsName)"></GridColumn>
+        <GridColumn HeaderText="Parent Contact Number" Field="@nameof(CrmLeadDTO.ParentsContact)"></GridColumn>
+        <GridColumn HeaderText="Area Of Interest" Field="@nameof(CrmLeadDTO.AreaOfInterest)"></GridColumn>
+        <GridColumn HeaderText="Market" Field="@nameof(CrmLeadDTO.Market)"></GridColumn>
+
+    </GridColumns>
+
+    <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+</SfGrid>
+<!-- Buttons only visible when data exists -->
+<div class="mt-3 d-flex justify-content-between">
+
+    <button class="btn btn-primary" @onclick="SaveToDatabase" disabled="@hasValidationErrors">Save to Database</button>
+    <button class="btn btn-danger" @onclick="ClearList">Clear List</button>
+</div>
+
+@code {
+    private SfGrid<CrmLeadDTO> SfTableGrid;
+    private List<CrmLeadDTO> importedDataList = new();
+    public CrmSchoolDTO School = new CrmSchoolDTO();
+    public CrmEventDTO Events = new CrmEventDTO();
+    public CrmLeadDTO importedData = new CrmLeadDTO();
+
+    private bool VisibleProp = false;
+    private List<string> errorMessages = new();
+    private bool hasValidationErrors = false; // track if validation failed
+    private bool CheckNRIC { get; set; } = true;
+    private bool CheckSchoolData { get; set; } = true;
+    private bool CheckData { get; set; } = true;
+
+    private async Task LoadFromGoogle()
+    {
+        // Show spinner & reset state
+        VisibleProp = true;
+        errorMessages.Clear();
+        hasValidationErrors = false;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            var spreadsheetId = "1T8sA2ipSEeTJaz61ISWBhLLrCT0QoFuTjLHx6osyVO0";
+            var range = "Sheet1";
+
+            // Use the API key from appsettings.json
+            var apiKey = "AIzaSyDHLRtv8HOAcqS_tHnX9OncsX3zqJPiwec"; // TODO: Get from configuration
+            var url = $"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheetId}/values/{range}?key={apiKey}";
+
+            using var client = new HttpClient();
+            GoogleSheetResponse? response = null;
+            try
+            {
+                response = await client.GetFromJsonAsync<GoogleSheetResponse>(url);
+            }
+            catch (HttpRequestException httpEx)
+            {
+                await _jsRuntime.ToastrError($"Network/API error while loading sheet: {httpEx.Message}");
+                return; // abort further processing
+            }
+            catch (NotSupportedException jsonEx)
+            {
+                await _jsRuntime.ToastrError($"Unsupported content: {jsonEx.Message}");
+                return;
+            }
+            catch (Exception ex)
+            {
+                await _jsRuntime.ToastrError($"Unexpected error: {ex.Message}");
+                return;
+            }
+
+            if (response?.Values != null && response.Values.Count > 1)
+            {
+                int rowNumber = 1; // header row already accounted
+                importedDataList = response.Values.Skip(1).Select(row =>
+                {
+                    rowNumber++;
+                    string formalName = row.ElementAtOrDefault(0) ?? string.Empty;
+                    string nric = row.ElementAtOrDefault(2) ?? string.Empty;
+
+                    string validatedNRIC = ValidateAndFormatNRIC(nric, formalName, rowNumber);
+
+                    return new CrmLeadDTO
+                    {
+                        FormalName = formalName,
+                        Gender = row.ElementAtOrDefault(1),
+                        NRIC = validatedNRIC,
+                        DOB = DateTime.TryParse(row.ElementAtOrDefault(3), out var dob) ? dob : (DateTime?)null,
+                        Mobile = row.ElementAtOrDefault(4),
+                        Email = row.ElementAtOrDefault(5),
+                        CrmSchoolName = row.ElementAtOrDefault(6),
+                        CrmEventName = row.ElementAtOrDefault(7),
+                        Status = row.ElementAtOrDefault(8),
+                        Category = row.ElementAtOrDefault(9),
+                        Remarks = row.ElementAtOrDefault(10),
+                        ParentsName = row.ElementAtOrDefault(11),
+                        ParentsContact = row.ElementAtOrDefault(12),
+                        AreaOfInterest = row.ElementAtOrDefault(13),
+                        Market = row.ElementAtOrDefault(14)
+                    };
+                }).ToList(); 
+            }
+            else
+            {
+                await _jsRuntime.ToastrError("No data rows returned from Google Sheet.");
+            }
+        }
+        finally
+        {
+            // Hide spinner
+            VisibleProp = false;
+            // Refresh grid if available
+            if (SfTableGrid is not null)
+            {
+                await SfTableGrid.Refresh();
+            }
+        }
+
+        // If any errors, mark validation flag & show
+        if (errorMessages.Any())
+        {
+            hasValidationErrors = true;
+            foreach (var err in errorMessages)
+            {
+                await _jsRuntime.ToastrError(err);
+            }
+        }
+    }
+
+    private string ValidateAndFormatNRIC(string nric, string formalName, int rowNumber)
+    {
+        if (string.IsNullOrWhiteSpace(nric))
+        {
+            errorMessages.Add($" Formal Name '{formalName}' has empty NRIC.");
+            return nric;
+        }
+
+        string cleanedNRIC = nric.Trim().Replace("-", ""); // remove dashes
+
+        if (cleanedNRIC.Any(char.IsLetter))
+        {
+            // Passport Number
+            return cleanedNRIC;
+        }
+        if (cleanedNRIC.Length < 9)
+        {
+            errorMessages.Add($"Formal Name '{formalName}' — NRIC '{nric}' is too short. Minimum 9 digits required.");
+            return nric;
+        }
+
+        // Between 9 and 12 → pad with zeros (max 3)
+        if (cleanedNRIC.Length >= 9 && cleanedNRIC.Length < 12)
+        {
+            int zerosToAdd = 12 - cleanedNRIC.Length;
+            if (zerosToAdd > 3)
+            {
+                errorMessages.Add($"Formal Name '{formalName}' — NRIC '{nric}' cannot have more than 3 leading zeros.");
+                return nric;
+            }
+            cleanedNRIC = cleanedNRIC.PadLeft(12, '0');
+        }
+
+        // Validate DOB from first 6 digits (YYMMDD)
+        if (cleanedNRIC.Length >= 6)
+        {
+            string yy = cleanedNRIC.Substring(0, 2);
+            string mm = cleanedNRIC.Substring(2, 2);
+            string dd = cleanedNRIC.Substring(4, 2);
+
+            if (!int.TryParse(yy, out var yyVal) || !int.TryParse(mm, out int month) || !int.TryParse(dd, out int day))
+            {
+                errorMessages.Add($"Formal Name '{formalName}' — NRIC '{nric}' contains non-numeric date segment ({yy}-{mm}-{dd}).");
+                return cleanedNRIC;
+            }
+
+            int year = yyVal + 1900;
+            if (year < 1950) year += 100; // assume 2000s for <= 49
+
+            if (month < 1 || month > 12 || day < 1 || day > DateTime.DaysInMonth(year, month))
+            {
+                errorMessages.Add($"Formal Name '{formalName}' — NRIC '{nric}' contains invalid date ({yy}-{mm}-{dd}).");
+            }
+        }
+
+        return cleanedNRIC;
+    }
+
+    private async Task<int> GetRowCounter(CrmLeadDTO lead)
+    {
+        return importedDataList.IndexOf(lead) + 1;
+    }
+
+    public class GoogleSheetResponse
+    {
+        public List<List<string>> Values { get; set; }
+    }
+
+    private async Task ClearList()
+    {
+        importedDataList.Clear();
+        hasValidationErrors = false;
+        if (SfTableGrid is not null)
+        {
+            await SfTableGrid.Refresh();
+        }
+    }
+
+    private async Task SaveToDatabase()
+    {
+        if (hasValidationErrors)
+        {
+            await _jsRuntime.ToastrError("Fix validation errors before saving.");
+            return;
+        }
+
+        foreach (var lead in importedDataList)
+        {
+            if (lead.NRIC != null)
+            {
+                if (!char.IsLetter(lead.NRIC[0]))
+                {
+                    if (lead.NRIC != null && lead.NRIC.Count() < 12)
+                    {
+                        _jsRuntime.ToastrError("Something wrong with " + lead.FormalName + "'s NRIC. Please check your excel file");
+                        CheckNRIC = false;
+
+                    }
+                }
+            }
+        }
+        var groupedSchoolData = importedDataList.GroupBy(item => item.CrmSchoolName);
+
+        foreach (var item in groupedSchoolData)
+        {
+            if (item.Key != null)
+            {
+                School = await _crmSchoolRepository.GetIdByName(item.Key);
+                if (School.Id == 0)
+                {
+                    _jsRuntime.ToastrError(item.Key + " not in list, please add in School Partner list");
+                    CheckSchoolData = false;
+                }
+            }
+        }
+
+        var groupedEventData = importedDataList.GroupBy(item => item.CrmEventName);
+
+        foreach (var item in groupedEventData)
+        {
+            if (item.Key != null)
+            {
+                Events = await _crmEventRepository.GetIdByName(item.Key);
+                if (Events.Id == 0)
+                {
+                    _jsRuntime.ToastrError(item.Key + " not in list, please add in event list");
+                    CheckData = false;
+                }
+            }
+        }
+
+        if (CheckNRIC == true && CheckData == true && CheckSchoolData == true)
+        {
+            foreach (var item in importedDataList)
+            {
+                if (item.CrmSchoolName != null)
+                {
+                    School = await _crmSchoolRepository.GetIdByName(item.CrmSchoolName);
+                }
+
+                if (item.CrmEventName != null)
+                {
+                    Events = await _crmEventRepository.GetIdByName(item.CrmEventName);
+                }
+
+                if (item.Gender != null)
+                {
+                    if (item.Gender.ToLower() == "female" || item.Gender == "p" || item.Gender == "perempuan")
+                    {
+                        item.Gender = "F";
+                    }
+                    if (item.Gender.ToLower() == "male" || item.Gender == "l" || item.Gender == "lelaki")
+                    {
+                        item.Gender = "M";
+                    }
+                }
+                if (item.Mobile != null)
+                {
+                    if (!item.Mobile.StartsWith("0"))
+                    {
+                        item.Mobile = 0 + item.Mobile;
+                    }
+                }
+                if (item.NRIC != null)
+                {
+                    if (char.IsLetter(item.NRIC[0]))
+                    {
+                        item.Passport = item.NRIC;
+                        item.NRIC = null;
+                    }
+                }
+                if (School.Id == 0)
+                {
+                    item.CrmSchoolId = null;
+                }
+                else
+                {
+                    item.CrmSchoolId = School.Id;
+                }
+
+                if (Events.Id == 0)
+                {
+                    item.CrmEventId = null;
+                }
+                else
+                {
+                    item.CrmEventId = Events.Id;
+                }
+
+                item.Attendance = true;
+                item.CreatedByUserId = currentUserId;
+                importedData = item;
+                await _crmLeadRepository.Create(item);
+            }
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private List<string> ListUserRole = new List<string>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+    #endregion USER MANAGEMENT
+}

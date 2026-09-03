@@ -1,0 +1,253 @@
+﻿@page "/T4GRegistration/create"
+@inject IVisitorDetailRepository _visitorDetailRepository
+
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager Navigation
+
+@* <div style="background-color: darkblue;">
+    <!-- Your content goes here -->
+</div> *@
+
+<div class="row my-2 text-center">
+    @if (Id != 0)
+    {
+        <h3 class="card-title mb-3">Edit Tech4Good Registration: </h3>
+    }
+    else
+    {
+        <h3 class="card-title mb-3">Tech4Good Registration</h3>
+    }
+    <div class="col-md-12 text-center" style="padding: 0 80px">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <div style="background-color: #F57A7F; margin: 0 auto;">
+
+                <EditForm Model="Visitor" OnValidSubmit="UpsertRecord">
+                    <DataAnnotationsValidator />
+
+                    <div class="row justify-content-center" style="background-color: #F57A7F;">
+                        <div class="col-md-6">
+                            <SfTextBox Placeholder="Name" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@Visitor.Name"></SfTextBox>
+                            <ValidationMessage For="() => Visitor.Name"></ValidationMessage>
+                        </div>                        
+                    </div>
+
+                    <div class="row justify-content-center" style="background-color: #F57A7F;">
+                        <div class="col-md-3">
+                            <SfTextBox Placeholder="Email" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@Visitor.Email"></SfTextBox>
+                            <ValidationMessage For="() => Visitor.Email"></ValidationMessage>
+                        </div>
+                        <div class="col-md-3">
+                            <SfTextBox Placeholder="Identity (NRIC / Passport)" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@Visitor.Identity"></SfTextBox>
+                            <ValidationMessage For="() => Visitor.Identity"></ValidationMessage>
+                        </div>
+                    </div>
+
+
+                    <div class="row justify-content-center" style="background-color: #F57A7F;">
+                       
+                        <div class="col-md-3">
+                            <SfTextBox Placeholder="Mobile" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@Visitor.Remark"></SfTextBox>
+                            <ValidationMessage For="() => Visitor.Remark"></ValidationMessage>
+                        </div>
+
+                        <div class="col-md-3">
+                            <SfTextBox Placeholder="Car Plate" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@Visitor.CarPlate"></SfTextBox>
+                            <ValidationMessage For="() => Visitor.CarPlate"></ValidationMessage>
+                        </div>
+                    
+                    </div>
+
+                    <div class="row justify-content-center" style="background-color: #F57A7F;">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label class="form-label mb-2 fw-bold text-white">You come as a...</label>
+
+                                <div class="custom-radio-list">
+                                    @foreach (var category in CategoryList)
+                                    {
+                                        <div class="radio-item">
+                                            <SfRadioButton Name="category"
+                                                           Label="@category"
+                                                           Value="@category"
+                                                           @bind-Checked="Visitor.Company" />
+                                        </div>
+                                    }
+                                </div>
+
+                                <ValidationMessage For="() => Visitor.Company" />
+                            </div>
+                        </div>
+                    </div>
+
+                   
+                    @if (!IsRegistrationSuccessful)
+                    {
+                                 <div class="row" style="background-color: #F57A7F;">
+                                <div class="form-group py-2">
+                                    <button class="btn btn-primary">@SaveOrUpdateCaption</button>
+                                    <button class="btn btn-secondary" type="button" @onclick="SaveAddMore">Save & Add More</button>
+                                @if (vDetailsList.Count() > 0)
+                                {
+                                            <button class="btn btn-danger" type="button" @onclick="ClearList">Clear All</button>
+                                }
+                                </div>
+                            </div>
+                    }
+                   
+
+                    <div class="row" style="background-color: #F57A7F;">
+                        @if (vDetailsList.Count() > 0)
+                        {
+                            <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                                    DataSource="vDetailsList">
+
+                                <GridColumns>
+                                    <GridColumn IsPrimaryKey="true" AllowEditing="true" AllowAdding="false" Field=@nameof(VisitorDetailDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                                    <GridColumn HeaderText="Visitor Name" Field="@nameof(VisitorDetailDTO.Name)"></GridColumn>
+                                    <GridColumn HeaderText="Email" Field="@nameof(VisitorDetailDTO.Email)"></GridColumn>
+                                    <GridColumn HeaderText="Identity" Field="@nameof(VisitorDetailDTO.Identity)"></GridColumn>
+                                    <GridColumn HeaderText="Mobile" Field="@nameof(VisitorDetailDTO.Remark)"></GridColumn>
+                                    <GridColumn HeaderText="Category" Field="@nameof(VisitorDetailDTO.Company)"></GridColumn>
+                                    <GridColumn HeaderText="Car Plate" Field="@nameof(VisitorDetailDTO.CarPlate)"></GridColumn>
+                                </GridColumns>
+                            </SfGrid>
+                        }
+                    </div>
+
+                    @if (IsRegistrationSuccessful)
+                    {
+                        <div class="alert alert-success text-center fw-bold">
+                            Registration successful! Enjoy the event.
+                        </div>
+                    }
+
+                </EditForm>
+            </div>
+        }
+    </div>
+</div>
+
+
+<style>
+    body {
+        background-color: #203064;
+        color: white;
+    }
+    .custom-placeholder::placeholder {
+        color: white;
+    }
+
+    .custom-radio-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .radio-item {
+        display: flex;
+        align-items: center;
+    }
+
+</style>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private SfGrid<VisitorDetailDTO>? SfTableGrid { get; set; }
+
+    private VisitorDetailDTO Visitor = new VisitorDetailDTO();
+    private VisitorDetailDTO GroupVisitor = new VisitorDetailDTO();
+    List<VisitorDetailDTO> vDetailsList = new List<VisitorDetailDTO>();
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+    int EventId = 62; //test data
+
+    private bool IsRegistrationSuccessful { get; set; } = false;
+
+    private string stringChecked = "Danger";
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        IsLoading = false;
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (vDetailsList.Count() > 0)
+        {
+            await SaveAddMore();
+        }
+        else
+        {
+            if (Visitor.Name == null || Visitor.Identity == null || Visitor.Email == null || Visitor.Company == null || Visitor.Remark == null || Visitor.CarPlate == null)
+            {
+                await _jsRuntime.ToastrError("Please fill in all the info");
+            }
+            else
+            {
+                Visitor.VisitorEventId = EventId;
+                Visitor.CreatedTime = DateTime.Now.AddHours(8);
+                await _visitorDetailRepository.Create(Visitor);
+                IsRegistrationSuccessful = true;
+                await _jsRuntime.ToastrSuccess("Visitor created successfully. Enjoy the event!");
+                // Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+            }
+
+        }
+
+    }
+
+    private async Task SaveAddMore()
+    {
+        if (Visitor.Id == 0)
+        {
+            if (Visitor.Name == null || Visitor.Identity == null || Visitor.Email == null || Visitor.Company == null || Visitor.Remark == null || Visitor.CarPlate == null)
+            {
+                await _jsRuntime.ToastrError("Please fill in all the info");
+            }
+            else
+            {
+                Visitor.VisitorEventId = EventId;
+                Visitor.CreatedTime = DateTime.Now.AddHours(8);
+                GroupVisitor = await _visitorDetailRepository.Create(Visitor);
+                vDetailsList.Add(GroupVisitor);
+                Visitor.Name = null;
+                Visitor.Identity = null;
+                Visitor.Remark = null;
+                StateHasChanged();
+                SfTableGrid.Refresh();
+            }
+        }
+    }
+
+    private async Task ClearList()
+    {
+        vDetailsList.Clear();
+        Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+    }
+
+    IEnumerable<String> CategoryList = new List<String>()
+    {
+        "Secondary school student / graduate",
+        "College / university student",
+        "Parent",
+        "Working Adult",
+        "Teacher",
+        "Vitroxian",
+        "Other"
+    };
+}

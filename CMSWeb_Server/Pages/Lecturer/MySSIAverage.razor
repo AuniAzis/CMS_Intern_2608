@@ -1,0 +1,587 @@
+@page "/lecturer/my-ssi-average"
+@using System.Globalization
+@using CMS_Models
+@using CMS_Business.Repository.IRepository
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+
+@inject ISemesterRepository SemesterRepository
+@inject ISSISurveyRepository SSISurveyRepository
+@inject ISSISurveyQuestionRepository SSISurveyQuestionRepository
+@inject ISSICategoryRepository SSICategoryRepository
+@inject ISSISurveyAnswerRepository SSISurveyAnswerRepository
+@inject IClassRepository ClassRepository
+@inject ICourseRepository CourseRepository
+@inject IProgrammeRepository ProgrammeRepository
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, Faculty, HOP, Registry")]
+
+<PageTitle>My SSI Average</PageTitle>
+
+<h3>My SSI Average</h3>
+
+<p class="text-muted">
+    View your SSI (Student Satisfaction Index) average scores for each class you teach.
+    Results are only available after the survey end date.
+</p>
+
+@if (IsLoading)
+{
+    <div class="d-flex align-items-center">
+        <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+        <span>Loading...</span>
+    </div>
+}
+else
+{
+    <div class="row g-2 align-items-end mb-3">
+        <div class="col-md-3">
+            <label class="form-label">Year</label>
+            <select class="form-select" value="@SelectedYear" @onchange="OnYearChanged">
+                @foreach (var year in AvailableYears)
+                {
+                    <option value="@year">@year</option>
+                }
+            </select>
+        </div>
+
+        <div class="col-md-3">
+            <label class="form-label">Semester</label>
+            <select class="form-select" value="@(SelectedSemesterId?.ToString() ?? string.Empty)" @onchange="async e => await OnSemesterChanged(e)">
+                <option value="">-- Select Semester --</option>
+                @foreach (var s in FilteredSemesters)
+                {
+                    <option value="@s.Id">@s.Name</option>
+                }
+            </select>
+        </div>
+
+        <div class="col-md-3">
+            <label class="form-label">Programme</label>
+            <select class="form-select" value="@(SelectedProgrammeId?.ToString() ?? string.Empty)" @onchange="OnProgrammeChanged">
+                <option value="">-- All Programmes --</option>
+                @foreach (var p in ProgrammeLookups)
+                {
+                    <option value="@p.ProgrammeId">@p.Name</option>
+                }
+            </select>
+        </div>
+
+        <div class="col-md-3 d-flex gap-2 align-items-end">
+            <button class="btn btn-primary" type="button" @onclick="BuildReport" disabled="@(SelectedSemesterId == null)">View Results</button>
+            <button class="btn btn-outline-secondary" type="button" @onclick="Clear">Clear</button>
+        </div>
+    </div>
+
+    @if (SelectedSemesterId == null)
+    {
+        <div class="alert alert-info">
+            <span class="oi oi-info me-2"></span>
+            Please select a semester to view your SSI results.
+        </div>
+    }
+    else if (SurveyNotEnded)
+    {
+        <div class="alert alert-warning">
+            <span class="oi oi-warning me-2"></span>
+            <strong>Survey Still Active</strong><br />
+            The SSI survey for this semester is still ongoing. Results will be available after 
+            <strong>@SurveyEndDate?.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</strong>.
+        </div>
+    }
+    else if (NoSurvey)
+    {
+        <div class="alert alert-secondary">
+            <span class="oi oi-info me-2"></span>
+            No survey has been configured for this semester.
+        </div>
+    }
+    else if (NoClasses)
+    {
+        <div class="alert alert-info">
+            <span class="oi oi-info me-2"></span>
+            You have no classes assigned for this semester.
+        </div>
+    }
+    else if (ClassDetailReports.Count == 0 && !IsLoading)
+    {
+        <div class="alert alert-secondary">
+            <span class="oi oi-info me-2"></span>
+            No SSI data available for your classes in this semester.
+        </div>
+    }
+    else if (ClassDetailReports.Count > 0)
+    {
+        <div class="mb-3">
+            <div><b>Semester:</b> @SelectedSemesterName</div>
+            <div><b>Survey Period:</b> @SurveyStartDate?.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) - @SurveyEndDate?.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</div>
+        </div>
+
+        <!-- Summary Card -->
+        <div class="row mb-4">
+            <div class="col-md-6">
+                <div class="card border-primary">
+                    <div class="card-body text-center">
+                        <h5 class="card-title text-primary">Overall Average</h5>
+                        <h2 class="display-4 fw-bold text-primary">@OverallAverage.ToString("0.00", CultureInfo.InvariantCulture)</h2>
+                        <p class="text-muted mb-0">Across all classes</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-body text-center">
+                        <h5 class="card-title">Total Classes</h5>
+                        <h2 class="display-4 fw-bold">@ClassDetailReports.Count</h2>
+                        <p class="text-muted mb-0">With responses</p>
+                    </div>
+                </div>
+            </div>
+            @* <div class="col-md-4">
+                <div class="card">
+                    <div class="card-body text-center">
+                        <h5 class="card-title">Total Responses</h5>
+                        <h2 class="display-4 fw-bold">@TotalResponses</h2>
+                        <p class="text-muted mb-0">Student evaluations</p>
+                    </div>
+                </div>
+            </div> *@
+        </div>
+
+        <!-- Class Summary Table -->
+        <h5 class="mb-3">Class Summary</h5>
+        <div class="table-responsive mb-4">
+            <table class="table table-bordered table-hover align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width:5%">#</th>
+                        <th style="width:25%">Class</th>
+                        <th style="width:40%">Course</th>
+                        <th style="width:15%" class="text-center">Responses</th>
+                        <th style="width:15%" class="text-center">Average Score</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{ var rowNum = 1; }
+                    @foreach (var report in ClassDetailReports.OrderByDescending(r => r.ClassAverage))
+                    {
+                        <tr>
+                            <td>@rowNum</td>
+                            <td>@report.ClassName</td>
+                            <td>@report.CourseDisplay</td>
+                            <td class="text-center">@report.ResponseCount</td>
+                            <td class="text-center fw-bold">
+                                @report.ClassAverage.ToString("0.00", CultureInfo.InvariantCulture)
+                            </td>
+                        </tr>
+                        rowNum++;
+                    }
+                </tbody>
+                <tfoot class="table-light">
+                    <tr>
+                        <td colspan="3" class="text-end"><strong>Overall Average</strong></td>
+                        <td class="text-center"><strong>@TotalResponses</strong></td>
+                        <td class="text-center fw-bold">
+                            @OverallAverage.ToString("0.00", CultureInfo.InvariantCulture)
+                        </td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+
+        <!-- Detailed Question-by-Question for Each Class -->
+        <h5 class="mt-4 mb-3">Detailed Results by Class</h5>
+        
+        @foreach (var classReport in ClassDetailReports.OrderByDescending(r => r.ClassAverage))
+        {
+            <div class="card mb-4">
+                <div class="card-header bg-primary text-white">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <strong>@classReport.ClassName</strong> - @classReport.CourseDisplay
+                        </div>
+                        <div>
+                            <span class="badge bg-light text-dark me-2">@classReport.ResponseCount responses</span>
+                            <span class="badge bg-light text-dark">
+                                Average: @classReport.ClassAverage.ToString("0.00", CultureInfo.InvariantCulture)
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    @foreach (var categoryBlock in classReport.CategoryBlocks)
+                    {
+                        <div class="border-bottom">
+                            <div class="bg-light px-3 py-2 d-flex justify-content-between align-items-center">
+                                <strong>@categoryBlock.CategoryName</strong>
+                                <span class="text-muted">
+                                    Category Average: <strong>@categoryBlock.CategoryAverage.ToString("0.00", CultureInfo.InvariantCulture)</strong>
+                                </span>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-hover align-middle mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="width:5%">#</th>
+                                            <th>Question</th>
+                                            <th style="width:15%" class="text-center">Responses</th>
+                                            <th style="width:15%" class="text-center">Average</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @{ var qNum = 1; }
+                                        @foreach (var q in categoryBlock.Questions)
+                                        {
+                                            <tr>
+                                                <td>@qNum</td>
+                                                <td>@q.QuestionText</td>
+                                                <td class="text-center">@q.ResponseCount</td>
+                                                <td class="text-center fw-bold">
+                                                    @q.Average.ToString("0.00", CultureInfo.InvariantCulture)
+                                                </td>
+                                            </tr>
+                                            qNum++;
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="card-footer bg-light">
+                    <div class="row align-items-center">
+                        <div class="col-md-8">
+                            <strong>Class Total Average</strong>
+                            <small class="text-muted ms-2">(@classReport.CategoryBlocks.Sum(b => b.Questions.Count) questions)</small>
+                        </div>
+                        <div class="col-md-4 text-end">
+                            <span class="h4 mb-0 fw-bold">
+                                @classReport.ClassAverage.ToString("0.00", CultureInfo.InvariantCulture)
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <!-- Grand Total Summary -->
+        <div class="card border-primary mb-4">
+            <div class="card-body">
+                <div class="row align-items-center">
+                    <div class="col-md-8">
+                        <h5 class="mb-0">Grand Total Average (All Classes)</h5>
+                        <small class="text-muted">Based on @ClassDetailReports.Count classes with @TotalResponses total student responses</small>
+                    </div>
+                    <div class="col-md-4 text-end">
+                        <h2 class="mb-0 fw-bold text-primary">
+                            @OverallAverage.ToString("0.00", CultureInfo.InvariantCulture)
+                        </h2>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [CascadingParameter] public Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private bool IsLoading = true;
+    private bool SurveyNotEnded = false;
+    private bool NoSurvey = false;
+    private bool NoClasses = false;
+
+    private Guid _currentUserId;
+
+    private List<SemesterDTO> AllSemesters = new();
+    private List<SemesterDTO> FilteredSemesters = new();
+    private List<int> AvailableYears = new();
+    private int SelectedYear;
+
+    private int? SelectedSemesterId;
+    private string SelectedSemesterName = string.Empty;
+    private DateTime? SurveyStartDate;
+    private DateTime? SurveyEndDate;
+
+    private int? SelectedProgrammeId;
+    private List<ProgrammeLookup> ProgrammeLookups = new();
+
+    private List<ClassDetailReportModel> ClassDetailReports = new();
+    private double OverallAverage;
+    private int TotalResponses;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        await InitializeUserContext();
+
+        // Load all semesters
+        AllSemesters = (await SemesterRepository.GetAll()).Where(x => x.Id >= 12).OrderByDescending(s => s.Id).ToList();
+
+        // Extract available years
+        var currentYear = DateTime.UtcNow.AddHours(8).Year;
+        AvailableYears = AllSemesters
+            .Select(s => s.StartDate.Year)
+            .Distinct()
+            .OrderByDescending(y => y)
+            .ToList();
+
+        if (!AvailableYears.Any())
+        {
+            AvailableYears.Add(currentYear);
+        }
+
+        SelectedYear = AvailableYears.FirstOrDefault();
+        FilterSemestersByYear();
+
+        // Load programme lookups
+        ProgrammeLookups = (await ProgrammeRepository.GetLookup_IsActive()).Where(x => x.Name.Contains("Diploma")).ToList();
+
+        IsLoading = false;
+    }
+
+    private async Task InitializeUserContext()
+    {
+        var principal = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(principal);
+        _currentUserId = new Guid(currentUser!.Id);
+    }
+
+    private void FilterSemestersByYear()
+    {
+        FilteredSemesters = AllSemesters
+            .Where(s => s.StartDate.Year == SelectedYear)
+            .OrderByDescending(s => s.StartDate)
+            .ToList();
+    }
+
+    private void OnYearChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var year))
+        {
+            SelectedYear = year;
+            FilterSemestersByYear();
+            SelectedSemesterId = null;
+            ClearResults();
+        }
+    }
+
+    private async Task OnSemesterChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedSemesterId = int.TryParse(e.Value?.ToString(), out var semId) ? semId : null;
+        ClearResults();
+        await Task.CompletedTask;
+    }
+
+    private void OnProgrammeChanged(Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        SelectedProgrammeId = int.TryParse(e.Value?.ToString(), out var progId) ? progId : null;
+        ClearResults();
+    }
+
+    private void ClearResults()
+    {
+        ClassDetailReports.Clear();
+        OverallAverage = 0;
+        TotalResponses = 0;
+        SurveyNotEnded = false;
+        NoSurvey = false;
+        NoClasses = false;
+    }
+
+    private Task Clear()
+    {
+        SelectedSemesterId = null;
+        SelectedProgrammeId = null;
+        ClearResults();
+        return Task.CompletedTask;
+    }
+
+    private async Task BuildReport()
+    {
+        if (SelectedSemesterId == null) return;
+
+        IsLoading = true;
+        ClearResults();
+
+        try
+        {
+            var semesterId = SelectedSemesterId.Value;
+            var semester = await SemesterRepository.Get(semesterId);
+            SelectedSemesterName = semester?.Name ?? semesterId.ToString(CultureInfo.InvariantCulture);
+
+            // Get survey for this semester
+            var survey = (await SSISurveyRepository.GetAll()).FirstOrDefault(s => s.SemId == semesterId);
+            if (survey == null)
+            {
+                NoSurvey = true;
+                return;
+            }
+
+            SurveyStartDate = survey.DateStart;
+            SurveyEndDate = survey.DateEnd;
+
+            // Check if survey has ended
+            var now = DateTime.UtcNow.AddHours(8);
+            if (now <= survey.DateEnd)
+            {
+                SurveyNotEnded = true;
+                return;
+            }
+
+            // Get categories to identify non-support (academic) questions
+            var categories = (await SSICategoryRepository.GetAll()).ToList();
+            var supportCategoryIds = categories.Where(c => c.Support).Select(c => c.Id).ToHashSet();
+
+            // Get questions for this survey
+            var questions = (await SSISurveyQuestionRepository.GetBySurveyId(survey.Id)).ToList();
+            var nonSupportQuestions = questions
+                .Where(q => !supportCategoryIds.Contains(q.SSICategoryId))
+                .OrderBy(q => q.SSICategoryId)
+                .ThenBy(q => q.Id)
+                .ToList();
+
+            if (!nonSupportQuestions.Any())
+            {
+                return;
+            }
+
+            var nonSupportQuestionIds = nonSupportQuestions.Select(q => q.Id).ToHashSet();
+
+            // Get all classes for this semester where current user is a lecturer
+            var allClasses = (await ClassRepository.GetAllClass()).ToList();
+            var myClasses = allClasses
+                .Where(c => c.SemesterId == semesterId && 
+                            (c.LecturerId == _currentUserId || 
+                             (c.SecondLecturerId.HasValue && c.SecondLecturerId.Value == _currentUserId)))
+                .ToList();
+
+            // Apply programme filter if selected
+            if (SelectedProgrammeId.HasValue)
+            {
+                myClasses = myClasses.Where(c => c.ProgrammeId == SelectedProgrammeId.Value).ToList();
+            }
+
+            if (!myClasses.Any())
+            {
+                NoClasses = true;
+                return;
+            }
+
+            // Get all courses for display
+            var allCourses = (await CourseRepository.GetAll()).ToList();
+            var courseById = allCourses.ToDictionary(c => c.Id);
+
+            string GetCourseDisplay(int courseId)
+                => courseById.TryGetValue(courseId, out var c) ? $"{c.Code} - {c.Name}" : $"Course {courseId}";
+
+            // Process each class separately
+            foreach (var cls in myClasses)
+            {
+                // Get answers for this class and the current lecturer
+                var answers = (await SSISurveyAnswerRepository.GetBySurveyClassLecturer(
+                    survey.Id, cls.Id, _currentUserId.ToString())).ToList();
+
+                // Filter to non-support questions and exclude NA (Rank=0)
+                var relevantAnswers = answers
+                    .Where(a => nonSupportQuestionIds.Contains(a.SSIQuestionId) && a.Rank > 0)
+                    .ToList();
+
+                if (!relevantAnswers.Any()) continue;
+
+                var responseCount = relevantAnswers.Select(a => a.StudentId).Distinct().Count();
+
+                // Build category blocks for this class
+                var categoryBlocks = new List<ClassCategoryBlock>();
+                var allClassQuestionAverages = new List<double>();
+
+                foreach (var categoryGroup in nonSupportQuestions.GroupBy(q => q.SSICategoryId))
+                {
+                    var categoryId = categoryGroup.Key;
+                    var categoryName = categories.FirstOrDefault(c => c.Id == categoryId)?.CategoryName ?? "Unknown Category";
+
+                    var questionReports = new List<QuestionReportModel>();
+
+                    foreach (var question in categoryGroup)
+                    {
+                        var questionAnswers = relevantAnswers
+                            .Where(a => a.SSIQuestionId == question.Id)
+                            .Select(a => a.Rank)
+                            .ToList();
+
+                        if (questionAnswers.Any())
+                        {
+                            var avg = questionAnswers.Average();
+                            questionReports.Add(new QuestionReportModel(
+                                question.Id,
+                                question.Question ?? $"Question {question.Id}",
+                                questionAnswers.Count,
+                                avg
+                            ));
+                            allClassQuestionAverages.Add(avg);
+                        }
+                    }
+
+                    if (questionReports.Any())
+                    {
+                        var categoryAverage = questionReports.Average(q => q.Average);
+                        categoryBlocks.Add(new ClassCategoryBlock(
+                            categoryName,
+                            questionReports,
+                            categoryAverage
+                        ));
+                    }
+                }
+
+                if (categoryBlocks.Any())
+                {
+                    var classAverage = allClassQuestionAverages.Any() ? allClassQuestionAverages.Average() : 0;
+
+                    ClassDetailReports.Add(new ClassDetailReportModel(
+                        cls.Id,
+                        cls.Name ?? $"Class {cls.Id}",
+                        GetCourseDisplay(cls.CourseId),
+                        responseCount,
+                        classAverage,
+                        categoryBlocks
+                    ));
+                }
+            }
+
+            // Calculate overall average
+            if (ClassDetailReports.Any())
+            {
+                OverallAverage = ClassDetailReports.Average(r => r.ClassAverage);
+                TotalResponses = ClassDetailReports.Sum(r => r.ResponseCount);
+            }
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private sealed record ClassDetailReportModel(
+        int ClassId,
+        string ClassName,
+        string CourseDisplay,
+        int ResponseCount,
+        double ClassAverage,
+        List<ClassCategoryBlock> CategoryBlocks
+    );
+
+    private sealed record ClassCategoryBlock(
+        string CategoryName,
+        List<QuestionReportModel> Questions,
+        double CategoryAverage
+    );
+
+    private sealed record QuestionReportModel(
+        int QuestionId,
+        string QuestionText,
+        int ResponseCount,
+        double Average
+    );
+}

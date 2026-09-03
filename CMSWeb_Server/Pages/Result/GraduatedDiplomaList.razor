@@ -1,0 +1,464 @@
+@page "/graduateddiplomalist"
+@using Microsoft.AspNetCore.Authorization
+@using Syncfusion.Blazor
+@using Syncfusion.Blazor.Grids
+@using Syncfusion.Blazor.Navigations
+@using CMS_Business.Repository.IRepository
+@using CMS_Business.Services
+@attribute [Authorize(Roles = "SystemAdmin, Registry, Faculty, HOP")]
+
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IStudentRepository _student_repository
+@inject IProgrammeRepository _programmeRepository
+@inject ISchoolRepository _schoolRepository
+@inject ISemesterRepository _semesterRepository
+@inject IFinalResultRepository _finalResultRepository
+@inject IResultSlipDataRepository _resultSlipDataRepository
+@inject IIntakeRepository _intakeRepository
+@inject IStaffRepository _staffRepository
+@inject IFinalCertificatePdfService _finalCertificatePdfService
+@inject ICompletionLetterPdfService _completionLetterPdfService
+@inject IJSRuntime _jsRuntime
+
+<h3>Graduated Diploma Students - Final CGPA</h3>
+
+@* <table class="table table-bordered mb-4" style="max-width:480px; border-color:#000;">
+    <thead>
+        <tr>
+            <th>Classification of Honours</th>
+            <th>Proposed class of honours</th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td>Distinction</td>
+            <td>3.67 - 4.00</td>
+        </tr>
+        <tr>
+            <td>Merit</td>
+            <td>3.00 - 3.66</td>
+        </tr>
+        <tr>
+            <td>Pass</td>
+            <td>2.00 - 2.99</td>
+        </tr>
+    </tbody>
+</table> *@
+
+@if (isLoading)
+{
+    <div class="text-center"><img src="/images/loading.gif" /></div>
+}
+else if (rows.Count == 0)
+{
+    <div class="alert alert-info">No graduated diploma students found.</div>
+}
+else
+{
+    <SfGrid DataSource="rows" AllowSorting="true" AllowFiltering="true" AllowPaging="true" AllowExcelExport="true" AllowPdfExport="true" @ref="Grid">
+        <GridPageSettings PageSize="25"></GridPageSettings>
+        <GridEvents TValue="GraduatedDiplomaRow" OnToolbarClick="OnToolbarClick" />
+        <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+        <GridColumns>
+            <GridColumn Field=@nameof(GraduatedDiplomaRow.StudentNumber) HeaderText="Student No" Width="110" />
+            <GridColumn Field=@nameof(GraduatedDiplomaRow.FormalName) HeaderText="Name" Width="250" />
+            <GridColumn Field=@nameof(GraduatedDiplomaRow.ProgrammeCode) HeaderText="Programme Code" Width="180" />
+            <GridColumn Field=@nameof(GraduatedDiplomaRow.IntakeCode) HeaderText="Intake" Width="110" />
+            <GridColumn HeaderText="Semester GPA" Width="110" TextAlign="TextAlign.Center">
+                <Template>
+                    @{ var row = (context as GraduatedDiplomaRow); }
+                    <div style="display:flex; flex-direction:column; align-items:flex-start; justify-content:center; text-align:left;">
+                        @if (row?.SemesterGpas?.Count > 0)
+                        {
+                            foreach (var sg in row.SemesterGpas)
+                            {
+                                <span class="badge bg-secondary mb-1" style="width:fit-content;">@sg.SemesterName: @sg.GPA.ToString("N2")</span>
+                            }
+                        }
+                        else
+                        {
+                            <span class="text-muted">-</span>
+                        }
+                    </div>
+                </Template>
+            </GridColumn>
+            <GridColumn Field=@nameof(GraduatedDiplomaRow.FinalCGPA) HeaderText="Final CGPA" Format="N2" TextAlign="TextAlign.Center" Width="110" />
+            <GridColumn HeaderText="Classification" Width="130" TextAlign="TextAlign.Center">
+                <Template>
+                    @{ var row = (context as GraduatedDiplomaRow); var classification = HonoursClassification.Resolve(row.FinalCGPA); }
+                    <span class="badge @ClassificationBadgeCss(classification)">@classification</span>
+                </Template>
+            </GridColumn>
+            <GridColumn HeaderText="Serial No" Width="130" TextAlign="TextAlign.Center">
+                <Template>
+                    @{ var row = (context as GraduatedDiplomaRow); }
+                    @if (string.IsNullOrWhiteSpace(row.SerialNo))
+                    {
+                        <span class="text-muted" title="Set via Enrollment Edit page">-</span>
+                    }
+                    else
+                    {
+                        <span>@row.SerialNo</span>
+                    }
+                </Template>
+            </GridColumn>
+            <GridColumn HeaderText="Final Certificate" Width="230" TextAlign="TextAlign.Center">
+                <Template>
+                    @{ var row = (context as GraduatedDiplomaRow); }
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button class="btn btn-outline-secondary" disabled="@(_generatingKey != null)" @onclick="() => GenerateCertificate(row, LogoOld)">
+                            @if (_generatingKey == $"{row.EnrollmentId}-{LogoOld}")
+                            { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            Old Logo
+                        </button>
+                        <button class="btn btn-outline-primary" disabled="@(_generatingKey != null)" @onclick="() => GenerateCertificate(row, LogoNew)">
+                            @if (_generatingKey == $"{row.EnrollmentId}-{LogoNew}")
+                            { <span class="spinner-border spinner-border-sm me-1"></span> }
+                            New Logo
+                        </button>
+                    </div>
+                </Template>
+            </GridColumn>
+            <GridColumn HeaderText="Completion Letter" Width="150" TextAlign="TextAlign.Center">
+                <Template>
+                    @{ var row = (context as GraduatedDiplomaRow); }
+                    <button class="btn btn-sm btn-outline-success" disabled="@(_generatingKey != null)" @onclick="() => GenerateCompletionLetter(row)">
+                        @if (_generatingKey == $"{row.EnrollmentId}-{CompletionLetterKey}")
+                        { <span class="spinner-border spinner-border-sm me-1"></span> }
+                        Generate
+                    </button>
+                </Template>
+            </GridColumn>
+        </GridColumns>
+    </SfGrid>
+}
+
+@code {
+    private const string LogoOld = "CertOldLogo";
+    private const string LogoNew = "CertNewLogo";
+    private const string CompletionLetterKey = "CompletionLetter";
+
+    // Registrar signatory looked up from Staff records, same convention as StudentTranscriptV2.
+    private const string RegistrarStaffName = "Lee Shao Wan";
+    private const string RegistrarFallbackTitle = "Registrar";
+    private string _registrarName = RegistrarStaffName;
+    private string _registrarTitle = RegistrarFallbackTitle;
+
+    private bool isLoading = true;
+    private bool _firstRenderCompleted = false;
+    private string? _pendingJsError;
+    private string? _generatingKey = null;
+    private SfGrid<GraduatedDiplomaRow> Grid;
+    private List<GraduatedDiplomaRow> rows = new();
+
+    class SemesterGpa
+    {
+        public string SemesterName { get; set; } = string.Empty;
+        public double GPA { get; set; }
+    }
+
+    class GraduatedDiplomaRow
+    {
+        public int StudentId { get; set; }
+        public int EnrollmentId { get; set; }
+        public string StudentNumber { get; set; } = string.Empty;
+        public string FormalName { get; set; } = string.Empty;
+        public string ProgrammeCode { get; set; } = string.Empty;
+        public string ProgrammeName { get; set; } = string.Empty;
+        public string SchoolName { get; set; } = string.Empty;
+        public string IntakeCode { get; set; } = string.Empty;
+        public string IntakeName { get; set; } = string.Empty;
+        public string? NRIC { get; set; }
+        public string? Passport { get; set; }
+        public string? ModeOfStudy { get; set; }
+        public string? Gender { get; set; }
+        public double FinalCGPA { get; set; }
+        public int TotalCreditHours { get; set; }
+        public int CoursesCount { get; set; }
+        public DateTime? GraduatedDate { get; set; }
+        public string? SerialNo { get; set; }
+        public List<SemesterGpa> SemesterGpas { get; set; } = new();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _firstRenderCompleted = true;
+            if (!string.IsNullOrEmpty(_pendingJsError))
+            {
+                // Safe to invoke JS now
+                await SafeLogToConsoleAsync(_pendingJsError);
+                _pendingJsError = null;
+            }
+        }
+    }
+
+    private async Task SafeLogToConsoleAsync(string message)
+    {
+        try
+        {
+            await _jsRuntime.InvokeVoidAsync("console.error", message);
+        }
+        catch
+        {
+            // swallow to avoid throwing from logging
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        try
+        {
+            isLoading = true;
+            var graduated = (await _enrollmentRepository.GetGraduatedStudent()).ToList();
+            if (!graduated.Any()) { isLoading = false; return; }
+
+            var staffList = await _staffRepository.GetAll();
+            var registrarStaff = staffList.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Name)
+                && s.Name.Trim().Equals(RegistrarStaffName, StringComparison.OrdinalIgnoreCase));
+            _registrarName = registrarStaff?.Name ?? RegistrarStaffName;
+            _registrarTitle = registrarStaff?.Designation ?? RegistrarFallbackTitle;
+
+            var list = new List<GraduatedDiplomaRow>();
+            foreach (var enrol in graduated)
+            {
+                // sequential processing avoids concurrent DbContext operations
+                var student = await _student_repository.Get(enrol.StudentId);
+
+                ProgrammeDTO? programme = null;
+                if (enrol.ProgrammeId.HasValue && enrol.ProgrammeId.Value > 0)
+                    programme = await _programmeRepository.Get(enrol.ProgrammeId.Value);
+
+                string schoolName = string.Empty;
+                if (programme?.SchoolId != null)
+                    schoolName = await _schoolRepository.GetSchoolNameById(programme.SchoolId.Value) ?? string.Empty;
+
+                IntakeDTO? intake = null;
+                if (enrol.IntakeId.HasValue && enrol.IntakeId.Value > 0)
+                    intake = await _intakeRepository.GetById(enrol.IntakeId.Value);
+
+                var semesterList = await _semesterRepository.GetSemesterWithSeqLatest(enrol.StudentId, enrol.Id) ?? Enumerable.Empty<SemesterDTO>();
+
+                // Build per-semester GPA list (for the on-screen badges only)
+                var semesterGpas = new List<SemesterGpa>();
+                foreach (var sem in semesterList.OrderBy(s => s.SequenceNumber))
+                {
+                    var slip = await _resultSlipDataRepository.Get(enrol.StudentId, sem.Id);
+                    if (slip != null && (slip.GPA > 0 || slip.CGPA.HasValue))
+                    {
+                        semesterGpas.Add(new SemesterGpa
+                        {
+                            SemesterName = sem.Name,
+                            GPA = slip.GPA > 0 ? Math.Round(slip.GPA, 2, MidpointRounding.AwayFromZero) : Math.Round((slip.CGPA ?? 0), 2, MidpointRounding.AwayFromZero)
+                        });
+                    }
+                }
+
+                // Last semester the student actually enrolled to a class, from the course-enrollment
+                // records (which only exist where a FinalResult + ResultSlipData already exist - see
+                // GetListCourseEnrolledByEnrollment), taking the highest SemesterId there. This is more
+                // reliable than GetSemesterWithSeqLatest's class-attendance-based list, which can include a
+                // semester the student was scheduled into but never sat results for.
+                var courseEnrollments = await _enrollmentRepository.GetListCourseEnrolledByEnrollment(enrol.Id);
+                int lastSemesterId = courseEnrollments.Any(c => c.SemesterId.HasValue)
+                    ? courseEnrollments.Where(c => c.SemesterId.HasValue).Max(c => c.SemesterId!.Value)
+                    : (enrol.SemesterId ?? 0);
+
+                double finalCgpa = 0; int totalCH = 0; int coursesCount = 0;
+                if (lastSemesterId > 0)
+                {
+                    var slipLast = await _resultSlipDataRepository.Get(enrol.StudentId, lastSemesterId);
+                    if (slipLast != null && (slipLast.CGPA.HasValue || slipLast.GPA > 0))
+                        finalCgpa = slipLast.CGPA ?? slipLast.GPA;
+
+                    var cumulative = await _finalResultRepository.GetStudentResultByCumulativeSemesterFinalResultv2(enrol.StudentId, enrol.Id, lastSemesterId) ?? Enumerable.Empty<FinalResultDTO>();
+                    var best = PickBestAttempts(cumulative).ToList();
+                    double gpxch = best.Sum(x => x.GPxCH);
+                    totalCH = best.Sum(x => x.CreditHour);
+                    coursesCount = best.Count;
+                    if (finalCgpa == 0 && totalCH > 0)
+                        finalCgpa = Math.Round(gpxch / totalCH, 2, MidpointRounding.AwayFromZero);
+                }
+
+                list.Add(new GraduatedDiplomaRow
+                {
+                    StudentId = enrol.StudentId,
+                    EnrollmentId = enrol.Id,
+                    StudentNumber = enrol.StudentNumber ?? string.Empty,
+                    FormalName = student.FormalName ?? string.Empty,
+                    ProgrammeCode = programme?.Code ?? string.Empty,
+                    ProgrammeName = programme?.Name ?? string.Empty,
+                    SchoolName = schoolName,
+                    IntakeCode = intake?.Code ?? string.Empty,
+                    IntakeName = intake?.Name ?? string.Empty,
+                    NRIC = student.NRIC,
+                    Passport = student.Passport,
+                    ModeOfStudy = enrol.ModeOfStudy,
+                    Gender = student.Gender,
+                    FinalCGPA = finalCgpa,
+                    TotalCreditHours = totalCH,
+                    CoursesCount = coursesCount,
+                    GraduatedDate = enrol.GraduatedDate,
+                    SerialNo = enrol.SerialNo,
+                    SemesterGpas = semesterGpas
+                });
+            }
+
+            rows = list.OrderBy(r => r.IntakeCode).ThenBy(r => r.StudentNumber).ToList();
+        }
+        catch (Exception ex)
+        {
+            var msg = $"Error loading graduated diploma list: {ex.Message}";
+            if (_firstRenderCompleted) await SafeLogToConsoleAsync(msg); else _pendingJsError = msg;
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private static string ClassificationBadgeCss(string classification) => classification switch
+    {
+        HonoursClassification.Distinction => "bg-success",
+        HonoursClassification.Merit => "bg-primary",
+        HonoursClassification.Pass => "bg-secondary",
+        _ => "bg-light text-dark"
+    };
+
+    private static IEnumerable<FinalResultDTO> PickBestAttempts(IEnumerable<FinalResultDTO> finals)
+    {
+        return finals
+            .GroupBy(r => r.CourseId)
+            .Select(g =>
+            {
+                if (g.Count() == 1) return g.First();
+                return g.OrderByDescending(x => x.GradePoint).ThenByDescending(x => x.GPxCH).ThenByDescending(x => x.ClassId).First();
+            });
+    }
+
+    private async Task OnToolbarClick(ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("excel"))
+            await Grid.ExportToExcelAsync();
+        else if (args.Item.Id.Contains("pdf"))
+            await Grid.ExportToPdfAsync();
+    }
+
+    private async Task GenerateCertificate(GraduatedDiplomaRow row, string logoVariant)
+    {
+        if (row == null || _generatingKey != null) return;
+        var key = $"{row.EnrollmentId}-{logoVariant}";
+        try
+        {
+            // Serial No is typed in manually on the Enrollment Edit page once Status = Graduated -
+            // this method only ever reads it, never allocates one, so a missing value blocks generation
+            // instead of silently printing a certificate with a blank serial.
+            if (string.IsNullOrWhiteSpace(row.SerialNo))
+            {
+                await _jsRuntime.ToastrError($"No Serial No set for {row.FormalName}. Set it first on the Enrollment Edit page (Status = Graduated reveals the field).");
+                return;
+            }
+
+            if (row.GraduatedDate == null)
+            {
+                await _jsRuntime.ToastrError($"No Graduated Month Year set for {row.FormalName}. Set it first on the Enrollment Edit page (Status = Graduated reveals the field).");
+                return;
+            }
+
+            _generatingKey = key;
+            StateHasChanged();
+
+            var templateUrl = await _finalCertificatePdfService.ResolveTemplateUrlAsync(logoVariant);
+            if (string.IsNullOrWhiteSpace(templateUrl))
+            {
+                var templateKey = FinalCertificatePdfService.ResolveTemplateKey(logoVariant);
+                await _jsRuntime.ToastrError($"No Google Doc template configured for '{logoVariant}'. Please set it in Admin > Document Templates (Template Key: {templateKey}).");
+                return;
+            }
+
+            var placeholders = _finalCertificatePdfService.BuildPlaceholders(
+                row.FormalName,
+                row.StudentNumber,
+                row.ProgrammeName,
+                row.SchoolName,
+                row.IntakeCode,
+                row.FinalCGPA,
+                row.GraduatedDate.Value,
+                row.SerialNo);
+
+            var pdfBytes = await _finalCertificatePdfService.BuildFinalCertificatePdfAsync(templateUrl, placeholders);
+            var logoLabel = logoVariant == LogoOld ? "Old Logo" : "New Logo";
+            var fileName = $"{row.FormalName}_{row.StudentNumber}_FinalCertificate_{logoVariant}.pdf".Replace(' ', '_');
+            await _jsRuntime.SaveAs(fileName, pdfBytes);
+            await _jsRuntime.ToastrSuccess($"Final Certificate ({logoLabel}) generated for {row.FormalName}.");
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error generating certificate for {row?.FormalName}: {ex.Message}");
+        }
+        finally
+        {
+            _generatingKey = null;
+            StateHasChanged();
+        }
+    }
+
+    private async Task GenerateCompletionLetter(GraduatedDiplomaRow row)
+    {
+        if (row == null || _generatingKey != null) return;
+        var key = $"{row.EnrollmentId}-{CompletionLetterKey}";
+        try
+        {
+            if (row.GraduatedDate == null)
+            {
+                await _jsRuntime.ToastrError($"No Graduated Month Year set for {row.FormalName}. Set it first on the Enrollment Edit page (Status = Graduated reveals the field).");
+                return;
+            }
+
+            _generatingKey = key;
+            StateHasChanged();
+
+            var templateUrl = await _completionLetterPdfService.ResolveTemplateUrlAsync();
+            if (string.IsNullOrWhiteSpace(templateUrl))
+            {
+                await _jsRuntime.ToastrError("No Google Doc template configured for the Completion Letter. Please set it in Admin > Document Templates (Template Key: CompletionLetter).");
+                return;
+            }
+
+            var placeholders = _completionLetterPdfService.BuildPlaceholders(
+                row.FormalName,
+                row.StudentNumber,
+                row.NRIC,
+                row.Passport,
+                row.ProgrammeName,
+                row.ModeOfStudy,
+                row.IntakeName,
+                row.TotalCreditHours,
+                row.GraduatedDate.Value,
+                _registrarName,
+                _registrarTitle,
+                row.Gender);
+
+            var pdfBytes = await _completionLetterPdfService.BuildCompletionLetterPdfAsync(templateUrl, placeholders);
+            var fileName = $"{row.FormalName}_{row.StudentNumber}_CompletionLetter.pdf".Replace(' ', '_');
+            await _jsRuntime.SaveAs(fileName, pdfBytes);
+            await _jsRuntime.ToastrSuccess($"Completion Letter generated for {row.FormalName}.");
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error generating completion letter for {row?.FormalName}: {ex.Message}");
+        }
+        finally
+        {
+            _generatingKey = null;
+            StateHasChanged();
+        }
+    }
+}

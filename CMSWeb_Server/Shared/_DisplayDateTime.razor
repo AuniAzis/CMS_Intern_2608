@@ -1,0 +1,51 @@
+﻿<span>@dateTimeString</span>
+
+
+
+@code {
+    [Parameter]
+    public string Mode { get; set; } = "DateTime"; // or "Date" for date only
+
+    [Parameter]
+    public DateTime? Value { get; set; } = DateTime.UtcNow.AddHours(8); // or "Date" for date only
+
+    [Parameter]
+    public string Prefix { get; set; } = "";
+
+    [Parameter]
+    public string Postfix { get; set; } = "";
+
+    private string dateTimeString = "";
+
+    protected override void OnInitialized()
+    {
+
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (Value != null)
+        {
+            DateTime dateValue = (DateTime)Value; // need to cast to DateTime from nullable DateTime because .ToString() only works with DateTime.
+
+            if (Mode == "DateTime")
+            {
+                dateTimeString = String.Concat(Prefix, dateValue.ToString("d/M/yyyy h:mm tt"), Postfix);
+            }
+            else if (Mode == "Date")
+            {
+                dateTimeString = String.Concat(Prefix, dateValue.ToString("d/M/yyyy"), Postfix);
+            }
+            else // default
+            {
+                dateTimeString = String.Concat(Prefix, dateValue.ToString("d/M/yyyy h:mm tt"), Postfix);
+            }
+        }
+        else
+        {
+            dateTimeString = String.Concat(Prefix, Postfix);
+        }
+
+    }
+
+}

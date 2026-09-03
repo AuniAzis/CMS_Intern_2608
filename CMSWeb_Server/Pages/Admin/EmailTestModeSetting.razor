@@ -1,0 +1,55 @@
+@page "/admin/emailtestmode"
+@inject IJSRuntime _jsRuntime
+@inject CMSWeb_Server.Service.EmailTestModeService _emailTestMode
+
+@attribute [Authorize(Roles = "Registry, SystemAdmin, TeachingAsistant")]
+
+<h3>Email Test Mode</h3>
+<p style="font-size:80%; color:Dimgrey;">
+    When enabled, <b>every email</b> sent by the system (enrollment notifications, verification alerts, offer letters, etc.)
+    is redirected to the test recipient below instead of the real recipients.
+    The original To/CC addresses are noted in the email subject so you can see who would have received it.
+    <br />
+    This setting applies immediately, but resets to the <code>appsettings.json</code> value when the app restarts.
+</p>
+
+<div class="card" style="max-width:600px">
+    <div class="card-body">
+        <div class="form-group mb-3">
+            <SfSwitch @bind-Checked="@_emailTestMode.Enabled"></SfSwitch>
+            <label class="ms-2" style="font-weight:600;">
+                @(_emailTestMode.Enabled ? "Test mode is ON — emails go only to the test recipient" : "Test mode is OFF — emails go to real recipients")
+            </label>
+        </div>
+
+        <div class="form-group mb-3">
+            <SfTextBox Placeholder="Test Recipient Email" FloatLabelType="@FloatLabelType.Auto"
+                       @bind-Value="@_emailTestMode.TestRecipientEmail"
+                       Enabled="@_emailTestMode.Enabled">
+            </SfTextBox>
+        </div>
+
+        <SfButton CssClass="e-success" @onclick="Save">Save</SfButton>
+    </div>
+</div>
+
+@code {
+    private async Task Save()
+    {
+        if (_emailTestMode.Enabled && string.IsNullOrWhiteSpace(_emailTestMode.TestRecipientEmail))
+        {
+            await _jsRuntime.ToastrError("Please enter a test recipient email before enabling test mode.");
+            _emailTestMode.Enabled = false;
+            return;
+        }
+
+        if (_emailTestMode.Enabled)
+        {
+            await _jsRuntime.ToastrSuccess($"Test mode ON. All emails now go to {_emailTestMode.TestRecipientEmail}.");
+        }
+        else
+        {
+            await _jsRuntime.ToastrSuccess("Test mode OFF. Emails now go to real recipients.");
+        }
+    }
+}

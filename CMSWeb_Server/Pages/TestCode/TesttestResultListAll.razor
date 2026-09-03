@@ -1,0 +1,563 @@
+@page "/resultstudentalltesttest"
+
+@inject IFinalResultRepository _finalResultRepository
+@inject ISemesterRepository _semesterRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IResultSlipDataRepository _resultSlipDataRepository
+@inject IIntakeRepository _intakeRepository
+
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+
+<h3>All Result List</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1200px">
+        <div class="row">
+            <div class="col-md-4">
+                <SfDropDownList Placeholder="Filter : Semester" FloatLabelType="@FloatLabelType.Auto"
+                @bind-Value="@filterSemesterId" ID="SemesterId"
+                DataSource="semesterLookupData" TItem="SemesterLookup"
+                AllowFiltering="true"
+                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                TValue="int">
+                    <DropDownListFieldSettings Text="Name" Value="SemesterId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2" style="margin-top:24px">
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter-clear" @onclick="onFilterResetSemester"></SfButton>
+            </div>
+
+            <div class="col-md-4">
+                <SfDropDownList Placeholder="Filter : Programme" FloatLabelType="@FloatLabelType.Auto"
+                @bind-Value="@filterProgrammeId" ID="ProgrammeId"
+                DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                AllowFiltering="true"
+                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="ProgrammeId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2" style="margin-top:24px">
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter-clear" @onclick="onFilterResetProgramme"></SfButton>
+            </div>
+
+            <div class="col-md-2" style="margin-top:24px">
+                <button class="btn btn-primary" type="button" @onclick="ExportSfGridToPdf">Generate  Report</button>
+            </div>
+        </div>
+
+        <div class="row">
+            <div>
+                <br />
+                @foreach (var group in resultGroups)
+                {
+                    if (group.Data.Count > 0)
+                    {
+                        <br />
+                        <h4>@group.Title</h4>
+                        <SfGrid DataSource="@group.Data" AutoGenerateColumns="false">
+                            <GridColumns>
+                                <GridColumn Field="StudentName" HeaderText="Student Name" Width="150" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+                                <GridColumn Field="StudentNumber" HeaderText="Student Number" Width="150" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left"></GridColumn>
+
+                                @foreach (var courseCode in group.CourseCodes)
+                                {
+                                    <GridColumn HeaderText="@courseCode" Width="200" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                        <Template>
+                                            @{
+                                                var student = context as StudentResultFinal;
+                                                if (student != null && student.CourseCode.ContainsKey(courseCode))
+                                                {
+                                                    if (IsIndustrialTrainingCourse(courseCode))
+                                                    {
+                                                        var details = student.CourseCode[courseCode];
+                                                        <span>
+                                                            @details.FinalMarks  |
+                                                            @details.GradeObtain
+                                                        </span>
+                                                    }
+                                                    else
+                                                    {
+                                                        var details = student.CourseCode[courseCode];
+                                                        <span>
+                                                            @details.FinalMarks  |
+                                                            @details.GradeObtain   |
+                                                            @details.GradePointObtain.ToString("F2")  |
+                                                            @details.GPxCH.ToString("F2")
+                                                        </span>
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    <span>No Data</span>
+                                                }
+                                            }
+                                        </Template>
+                                    </GridColumn>
+                                }
+
+                                @if (HasOnlyIndustrialTraining(group.CourseCodes))
+                                {
+                                    <GridColumn Field="CGPA" HeaderText="CGPA" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left" Format="N2"></GridColumn>
+                                }
+                                else
+                                {
+                                    <GridColumn Field="GPA" HeaderText="GPA" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left" Format="N2"></GridColumn>
+                                    <GridColumn Field="CGPA" HeaderText="CGPA" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Left" Format="N2"></GridColumn>
+                                }
+                            </GridColumns>
+                        </SfGrid>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    // Industrial training course codes that get special display treatment
+    private static readonly HashSet<string> IndustrialTrainingCourses = new HashSet<string> { "TRM2318", "TRE2318" };
+
+    public bool IsLoading { get; set; } = true;
+
+    public IEnumerable<SemesterLookup> semesterLookupData { get; set; }
+    public IEnumerable<ProgrammeLookup> programmeLookupData { get; set; }
+    public IEnumerable<IntakeLookup> intakeLookupData { get; set; }
+
+    public IEnumerable<FinalResultDTO> FinalResultSummarySemester { get; set; } = new List<FinalResultDTO>();
+    public IEnumerable<FinalResultDTO> FinalResultSummarySemesterRetake { get; set; } = new List<FinalResultDTO>();
+    public IEnumerable<EnrollmentClassDTO> EnrollmentClassData { get; set; } = new List<EnrollmentClassDTO>();
+
+    public IEnumerable<EnrollmentClassDTO> EnrolledStudentData { get; set; }
+    public ResultSlipDataDTO ResultSlipDataStudent { get; set; }
+    public SemesterDTO SemesterData { get; set; }
+    public ProgrammeDTO Programme { get; set; }
+    public IEnumerable<SemesterDTO> SemesterSeq { get; set; }
+
+    private int filterSemesterId = 1;
+    private int? filterProgrammeId = null;
+
+    private double GPA;
+    private double CGPA;
+    private double finalGPA;
+    private double finalCGPA;
+    private int totalCH;
+    private int totalAllCH;
+    private string status;
+    private string overallstatus;
+    private int semCount;
+
+    // Dynamic list of result groups replacing all hardcoded variables
+    private List<ResultGroupData> resultGroups = new List<ResultGroupData>();
+
+    /// <summary>
+    /// Holds the data for one programme+intake combination
+    /// </summary>
+    private class ResultGroupData
+    {
+        public string Title { get; set; }
+        public List<StudentResultFinal> Data { get; set; } = new List<StudentResultFinal>();
+        public List<string> CourseCodes { get; set; } = new List<string>();
+        public int ProgrammeId { get; set; }
+        public int IntakeId { get; set; }
+    }
+
+    private bool IsIndustrialTrainingCourse(string courseCode)
+    {
+        return IndustrialTrainingCourses.Contains(courseCode);
+    }
+
+    private bool HasOnlyIndustrialTraining(List<string> courseCodes)
+    {
+        return courseCodes.Any(c => IndustrialTrainingCourses.Contains(c)) && courseCodes.Count <= 1;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        semesterLookupData = await _semesterRepository.GetLookup();
+        programmeLookupData = await _programmeRepository.GetLookup_IsActive();
+        intakeLookupData = await _intakeRepository.GetLookup();
+        SemesterData = await _semesterRepository.Get(1);
+        await LoadMainData();
+        await LoadPrgmData();
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        if (filterSemesterId != null)
+        {
+            if (filterProgrammeId == null)
+            {
+                EnrolledStudentData = await _enrollmentClassRepository.GetStudentEnrolledSemester(filterSemesterId);
+            }
+            else
+            {
+                Programme = await _programmeRepository.Get((int)filterProgrammeId);
+                EnrolledStudentData = await _enrollmentClassRepository.GetStudentEnrolledSemesterProgramme((int)filterSemesterId, (int)filterProgrammeId);
+            }
+
+            foreach (var item in EnrolledStudentData)
+            {
+                await ProcessStudentResult(item);
+            }
+        }
+    }
+
+    private async Task ProcessStudentResult(EnrollmentClassDTO item)
+    {
+        SemesterSeq = await _semesterRepository.GetSemesterWithSeqLatest(item.StudentId, item.EnrollmentId);
+        foreach (var sem in SemesterSeq)
+        {
+            if (sem.Id == filterSemesterId)
+            {
+                semCount = sem.SequenceNumber;
+            }
+        }
+
+        EnrollmentClassData = await _enrollmentClassRepository.GetStudentResultBySemv2(item.StudentId, filterSemesterId);
+
+        int effectiveSemesterId = filterSemesterId;
+        if (EnrollmentClassData.Any(e => e.CourseName == "Industrial Training"))
+        {
+            effectiveSemesterId = filterSemesterId - 1;
+            EnrollmentClassData = await _enrollmentClassRepository.GetStudentResultBySemv2(item.StudentId, effectiveSemesterId);
+        }
+
+        GPA = EnrollmentClassData.Sum(x => x.GPxCH);
+        totalCH = EnrollmentClassData.Sum(x => x.CreditHour);
+
+        FinalResultSummarySemester = await _finalResultRepository.GetStudentResultByCumulativeSemesterFinalResut(item.StudentId, item.EnrollmentId, effectiveSemesterId);
+
+        if (FinalResultSummarySemester.GroupBy(x => x.CourseId).Any(g => g.Count() > 1 && g.All(x => x.IsRetake == true)))
+        {
+            CGPA = FinalResultSummarySemester.Sum(x => x.GPxCH);
+            totalAllCH = FinalResultSummarySemester.Sum(x => x.CreditHour);
+        }
+        else if (FinalResultSummarySemester.GroupBy(x => x.CourseId).Any(g => g.Count() > 1))
+        {
+            FinalResultSummarySemesterRetake = FinalResultSummarySemester.GroupBy(x => x.CourseId).SelectMany(g => g.Count() > 1
+                ? g.Where(x => !x.IsRetake)
+                : g)
+            .ToList();
+
+            CGPA = FinalResultSummarySemesterRetake.Sum(x => x.GPxCH);
+            totalAllCH = FinalResultSummarySemesterRetake.Sum(x => x.CreditHour);
+        }
+        else
+        {
+            CGPA = FinalResultSummarySemester.Sum(x => x.GPxCH);
+            totalAllCH = FinalResultSummarySemester.Sum(x => x.CreditHour);
+        }
+
+        var gpaDecimal = Math.Round(GPA / totalCH, 2);
+        finalGPA = ((double)gpaDecimal);
+        finalCGPA = Math.Round(CGPA / totalAllCH, 2, MidpointRounding.AwayFromZero);
+
+        if (double.IsNaN(finalGPA)) finalGPA = 0;
+        if (double.IsNaN(finalCGPA)) finalCGPA = 0;
+        if (semCount == 1) finalCGPA = 0.00;
+
+        ResultSlipDataStudent = await _resultSlipDataRepository.Get(item.StudentId, (int)filterSemesterId);
+        if (ResultSlipDataStudent.Id == 0)
+        {
+            ResultSlipDataStudent.StudentId = item.StudentId;
+            ResultSlipDataStudent.SemesterId = (int)filterSemesterId;
+            ResultSlipDataStudent.GPA = finalGPA;
+            ResultSlipDataStudent.CGPA = finalCGPA;
+            ResultSlipDataStudent = await _resultSlipDataRepository.Create(ResultSlipDataStudent);
+        }
+        else
+        {
+            ResultSlipDataStudent.StudentId = item.StudentId;
+            ResultSlipDataStudent.SemesterId = (int)filterSemesterId;
+            ResultSlipDataStudent.GPA = finalGPA;
+            ResultSlipDataStudent.CGPA = finalCGPA;
+        }
+    }
+
+    public async Task LoadPrgmData()
+    {
+        IEnumerable<FinalResultDTO> rawdata = Enumerable.Empty<FinalResultDTO>();
+
+        if (filterSemesterId != null)
+        {
+            if (filterProgrammeId == null)
+            {
+                rawdata = await _finalResultRepository.GetAllResultFinalBySemester(filterSemesterId);
+            }
+            else
+            {
+                rawdata = await _finalResultRepository.GetAllResultFinalBySemesterProgramme(filterSemesterId, (int)filterProgrammeId);
+            }
+        }
+
+        // Build lookup dictionaries for programme codes and intake names
+        var programmeLookup = programmeLookupData.ToDictionary(p => p.ProgrammeId, p => p.Code);
+        var intakeLookup = intakeLookupData.ToDictionary(i => i.IntakeId, i => i.Name);
+
+        // Dynamically group by ProgrammeId and IntakeId
+        var groups = rawdata
+            .GroupBy(x => new { x.ProgrammeId, x.IntakeId })
+            .OrderBy(g => g.Key.ProgrammeId)
+            .ThenBy(g => g.Key.IntakeId)
+            .ToList();
+
+        resultGroups = new List<ResultGroupData>();
+
+        foreach (var group in groups)
+        {
+            var programmeCode = programmeLookup.ContainsKey(group.Key.ProgrammeId)
+                ? programmeLookup[group.Key.ProgrammeId]
+                : $"Programme {group.Key.ProgrammeId}";
+
+            var intakeName = intakeLookup.ContainsKey(group.Key.IntakeId)
+                ? intakeLookup[group.Key.IntakeId]
+                : $"Intake {group.Key.IntakeId}";
+
+            var title = $"{programmeCode} {intakeName}";
+
+            var courseCodes = group.Select(r => r.CourseCode).Distinct().ToList();
+
+            var transformedData = group
+                .GroupBy(ar => new { ar.StudentId, ar.StudentName, ar.StudentNumber, ar.TotalGP, ar.GPA, ar.CGPA })
+                .Select(g2 => new StudentResultFinal
+                {
+                    StudentId = g2.Key.StudentId,
+                    StudentName = g2.Key.StudentName,
+                    StudentNumber = g2.Key.StudentNumber,
+                    TotalGP = g2.Key.TotalGP,
+                    GPA = g2.Key.GPA,
+                    CGPA = g2.Key.CGPA,
+                    CourseCode = g2
+                        .GroupBy(r => r.CourseCode)
+                        .ToDictionary(
+                            grp => grp.Key,
+                            grp => new ResultDetail
+                            {
+                                FinalMarks = grp.First().FinalMarks,
+                                GradeObtain = grp.First().Grade,
+                                GradePointObtain = grp.First().GradePoint,
+                                GPxCH = grp.First().GPxCH
+                            }
+                        )
+                }).ToList();
+
+            resultGroups.Add(new ResultGroupData
+            {
+                Title = title,
+                Data = transformedData,
+                CourseCodes = courseCodes,
+                ProgrammeId = group.Key.ProgrammeId,
+                IntakeId = group.Key.IntakeId
+            });
+        }
+    }
+
+    private async Task onFilter(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+        SemesterData = await _semesterRepository.Get(filterSemesterId);
+        await LoadMainData();
+        await LoadPrgmData();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task onFilterResetSemester(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+        filterSemesterId = 1;
+        filterProgrammeId = null;
+        await LoadMainData();
+        await LoadPrgmData();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task onFilterResetProgramme(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+        filterSemesterId = 1;
+        filterProgrammeId = null;
+        await LoadMainData();
+        await LoadPrgmData();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task ExportSfGridToPdf()
+    {
+        PdfDocument pdfDocument = new PdfDocument();
+        pdfDocument.PageSettings.Orientation = PdfPageOrientation.Landscape;
+
+        PdfPage currentPage = pdfDocument.Pages.Add();
+        PdfGraphics graphics = currentPage.Graphics;
+
+        RectangleF bounds = new RectangleF(0, 0, currentPage.GetClientSize().Width, 100);
+        PdfPageTemplateElement header = new PdfPageTemplateElement(bounds);
+        pdfDocument.Template.Top = header;
+
+        string logofilename = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "NEW_logo.png");
+        FileStream logoStream = new(logofilename, FileMode.Open, FileAccess.Read);
+        PdfImage image = new PdfBitmap(logoStream);
+
+        header.Graphics.DrawImage(image, new PointF(40, 0), new SizeF(100, 80));
+
+        PdfStandardFont companyaNameFont = new(PdfFontFamily.Helvetica, 18, PdfFontStyle.Bold);
+        PdfStandardFont companyAddressFont = new(PdfFontFamily.Helvetica, 14, PdfFontStyle.Regular);
+        PdfStringFormat stringFormat = new();
+        stringFormat.Alignment = PdfTextAlignment.Center;
+
+        string addressText = "RESULT LIST";
+        header.Graphics.DrawString(addressText, companyaNameFont, PdfBrushes.Black, new RectangleF(80, 0, currentPage.GetClientSize().Width, currentPage.GetClientSize().Height), stringFormat);
+
+        if (filterProgrammeId != null)
+        {
+            addressText = Programme.Name + Environment.NewLine;
+            header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 30, currentPage.GetClientSize().Width, currentPage.GetClientSize().Height), stringFormat);
+
+            addressText = SemesterData.Name + Environment.NewLine;
+            header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 48, currentPage.GetClientSize().Width, currentPage.GetClientSize().Height), stringFormat);
+        }
+        else
+        {
+            addressText = SemesterData.Name + Environment.NewLine;
+            header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 30, currentPage.GetClientSize().Width, currentPage.GetClientSize().Height), stringFormat);
+        }
+
+        float yPosition = 80;
+        float pageHeight = currentPage.GetClientSize().Height;
+
+        void AddTable(string title, List<StudentResultFinal> data, List<string> courseCodes)
+        {
+            if (data.Count == 0) return;
+
+            bool isOnlyIndustrialTraining = HasOnlyIndustrialTraining(courseCodes);
+
+            yPosition += 25;
+
+            float estimatedTableHeight = 20 + (data.Count * 20);
+
+            if (yPosition + estimatedTableHeight > pageHeight)
+            {
+                currentPage = pdfDocument.Pages.Add();
+                graphics = currentPage.Graphics;
+                yPosition = 0;
+            }
+
+            graphics.DrawString(title, new PdfStandardFont(PdfFontFamily.Helvetica, 14, PdfFontStyle.Bold), PdfBrushes.Black, new PointF(0, yPosition));
+            yPosition += 20;
+
+            PdfGrid pdfGrid = new PdfGrid();
+            int extraColumns = isOnlyIndustrialTraining ? 1 : 2;
+            pdfGrid.Columns.Add(3 + courseCodes.Count + extraColumns);
+
+            pdfGrid.Columns[0].Width = 30;
+            pdfGrid.Columns[1].Width = 150;
+            pdfGrid.Columns[2].Width = 80;
+
+            PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+            headerRow.Cells[0].Value = "No";
+            headerRow.Cells[1].Value = "Student Name";
+            headerRow.Cells[2].Value = "Student Number";
+            for (int i = 0; i < courseCodes.Count; i++)
+            {
+                headerRow.Cells[3 + i].Value = courseCodes[i];
+            }
+
+            if (isOnlyIndustrialTraining)
+            {
+                headerRow.Cells[3 + courseCodes.Count].Value = "CGPA";
+            }
+            else
+            {
+                headerRow.Cells[3 + courseCodes.Count].Value = "GPA";
+                headerRow.Cells[3 + courseCodes.Count + 1].Value = "CGPA";
+            }
+
+            int rowIndex = 1;
+            foreach (var student in data)
+            {
+                PdfGridRow row = pdfGrid.Rows.Add();
+                row.Cells[0].Value = rowIndex.ToString();
+                row.Cells[1].Value = student.StudentName;
+                row.Cells[2].Value = student.StudentNumber;
+
+                for (int i = 0; i < courseCodes.Count; i++)
+                {
+                    var courseCode = courseCodes[i];
+                    if (isOnlyIndustrialTraining || IsIndustrialTrainingCourse(courseCode))
+                    {
+                        row.Cells[3 + i].Value = student.CourseCode.ContainsKey(courseCode)
+                            ? $"{student.CourseCode[courseCode].FinalMarks} | {student.CourseCode[courseCode].GradeObtain}"
+                            : "No Data";
+                    }
+                    else
+                    {
+                        row.Cells[3 + i].Value = student.CourseCode.ContainsKey(courseCode)
+                            ? $"{student.CourseCode[courseCode].FinalMarks} | {student.CourseCode[courseCode].GradeObtain} | {student.CourseCode[courseCode].GradePointObtain:F2} | {student.CourseCode[courseCode].GPxCH:F2}"
+                            : "No Data";
+                    }
+                }
+
+                if (isOnlyIndustrialTraining)
+                {
+                    row.Cells[3 + courseCodes.Count].Value = student.CGPA.ToString("F2");
+                }
+                else
+                {
+                    row.Cells[3 + courseCodes.Count].Value = student.GPA.ToString("F2");
+                    row.Cells[3 + courseCodes.Count + 1].Value = student.CGPA.ToString("F2");
+                }
+
+                rowIndex++;
+            }
+
+            PdfLayoutFormat layoutFormat = new PdfLayoutFormat
+            {
+                Layout = PdfLayoutType.Paginate
+            };
+
+            PdfLayoutResult result = pdfGrid.Draw(currentPage, new PointF(0, yPosition), layoutFormat);
+
+            currentPage = result.Page;
+            graphics = currentPage.Graphics;
+            yPosition = result.Bounds.Bottom + 20;
+        }
+
+        foreach (var group in resultGroups)
+        {
+            AddTable(group.Title, group.Data, group.CourseCodes);
+        }
+
+        using (MemoryStream memoryStream = new MemoryStream())
+        {
+            pdfDocument.Save(memoryStream);
+            memoryStream.Position = 0;
+            var filename = JS.SaveAs("Student Result " + SemesterData.Name + ".pdf", memoryStream.ToArray());
+        }
+
+        pdfDocument.Close(true);
+    }
+}

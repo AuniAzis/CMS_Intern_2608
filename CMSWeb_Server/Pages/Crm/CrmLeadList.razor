@@ -1,0 +1,883 @@
+﻿@page "/crmlead"
+@inject ICrmLeadRepository _crmLeadRepository
+@inject ICrmSchoolRepository _crmSchoolRepository
+@inject ICrmEventRepository _crmEventRepository
+@inject NavigationManager _navigationManager
+@using System.Linq
+@using Microsoft.AspNetCore.WebUtilities @*for QueryHelpers*@
+@inject IJSRuntime _jsRuntime
+@attribute [Authorize(Roles = "Marketing, Counseling,SLDNRegistry, SystemAdmin")]
+
+
+<h3>Lead List</h3>
+
+ @if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+
+    @*    <NavLink class="nav-link" href="@($"crmlead/create")">
+            <span class="oi oi-plus" aria-hidden="true"></span>Add in full form
+        </NavLink>*@
+        <div class="row">
+            <div class="col-md-2">  
+                <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+            </div>
+            <div class="col-md-4">
+                <SfDropDownList TValue="int" TItem="DataGridPageSizeOption" Placeholder="Number of rows to show"
+                            DataSource="@pagingSizeOptionData" @bind-value="@dataGridPagingRowCount">
+                    <DropDownListEvents TItem="DataGridPageSizeOption" TValue="int" ValueChange="@pagingValueChangeHandler"></DropDownListEvents>
+                        <DropDownListFieldSettings Value="RowCount" Text="Text"></DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+           
+        </div>
+        
+        <div class="row">
+            <div class="col-md-4">
+                <SfDropDownList TValue="string" TItem="StatusDropDownList" FloatLabelType="@FloatLabelType.Auto" Placeholder="Lead Status"
+                                DataSource="@statusListData" @bind-Value="@statusGridList">
+                    <DropDownListEvents TItem="StatusDropDownList" TValue="string" ValueChange="@onListChange"></DropDownListEvents>
+                    <DropDownListFieldSettings Value="StatusString" Text="Text"></DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+
+            <div class="col-md-2" style="margin-top:24px">
+                <SfButton Content="Update Status" CssClass="e-success" IconCss="e-icons e-refresh" @onclick="onUpdateStatusList"></SfButton>
+            </div>
+
+            <div class="col-md-4">
+                <SfDropDownList TValue="string" TItem="AgeDropDownList" FloatLabelType="@FloatLabelType.Auto" Placeholder="Lead Age"
+                            DataSource="@ageListData" @bind-Value="@ageGridList">
+                    <DropDownListEvents TItem="AgeDropDownList" TValue="string" ValueChange="@onListChangeAge"></DropDownListEvents>
+                        <DropDownListFieldSettings Value="AgeString" Text="Text"></DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            
+        </div>
+
+        <div class="row">
+            <div class="col-md-4">
+                <SfDropDownList Placeholder="Filter: school" FloatLabelType="@FloatLabelType.Auto" Width="200"
+                            @bind-value="@filterCrmSchoolId" ID="CrmSchoolId" style="margin-top:0px"
+                            DataSource="crmSchoolLookupData" TItem="CrmSchoolLookup"
+                            AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="CrmSchoolId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2" style="margin-top:24px">
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter-clear" @onclick="onFilterResetSchool"></SfButton>
+            </div>
+
+            <div class="col-md-4">
+                <SfDropDownList Placeholder="Filter: event" FloatLabelType="@FloatLabelType.Auto" Width="200"
+                            @bind-value="@filterCrmEventId" ID="CrmEventId" style="margin-top:0px"
+                            DataSource="crmEventLookupData" TItem="CrmEventLookup"
+                            AllowFiltering="true"
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            TValue="int?">
+                    <DropDownListFieldSettings Text="Name" Value="CrmEventId">
+                    </DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-2" style="margin-top:24px">
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter" @onclick="onFilter"></SfButton>
+                <SfButton Content="" CssClass="e-primary" IconCss="e-icons e-filter-clear" @onclick="onFilterResetEvent"></SfButton>
+            </div>
+        </div>
+
+        <br>
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" 
+            AllowSorting="true" AllowFiltering="false" AllowGrouping="false"
+            DataSource="tableData" Toolbar="@toolbar" AllowPaging="@dataGridPagingAllow" >
+            <GridPageSettings PageSize="@dataGridPagingRowCount"></GridPageSettings>
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="false" AllowDeleting="true">
+              <HeaderTemplate>
+                    <span>@(GetDialogHeaderText(context as CrmLeadDTO))</span>
+                </HeaderTemplate>
+                <FooterTemplate>
+                    <SfButton OnClick="@Save" IsPrimary = "true">@DialogButtonCaption</SfButton>
+                    <SfButton OnClick="@Cancel">Cancel</SfButton>
+                </FooterTemplate>
+            </GridEditSettings>
+
+            <GridEvents 
+                OnBatchSave = "OnBatchUpdateHandler" 
+                CommandClicked="OnCommandClicked" 
+                OnToolbarClick="ToolbarBtnClickHandler" 
+                OnActionBegin="ActionBeginHandler" 
+                OnActionComplete="ActionCompleteHandler" 
+                RowSelected="RowSelectHandler"
+                RowDataBound="RowBoundHandler"
+                TValue="CrmLeadDTO">
+            </GridEvents>
+
+
+            @*Detail template. See https://blazor.syncfusion.com/documentation/datagrid/detail-template*@
+            <GridTemplates>
+                <DetailTemplate>
+                    @{
+                        var record = (context as CrmLeadDTO);
+                                <table class="detailtable" width="100%">
+                                    <colgroup>
+                                        <col width="35%">
+                                        <col width="35%">
+                                        <col width="30%">
+                                    </colgroup>
+                                    <tbody>
+                                        <tr>
+                                            <td>
+                                                <span style="font-weight: 500;">School: </span> @record.CrmSchoolName
+                                            </td>
+                                            <td>
+                                                <span style="font-weight: 500;">NRIC: </span> @record.NRIC
+                                            </td>
+                                            <td>
+                                                <span style="font-weight: 500;">Email: </span> @record.Email
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td>
+                                                <span style="font-weight: 500;">Date of birth: </span> @record.DOBString
+                                            </td>
+                                            <td>
+                                                <span style="font-weight: 500;">Mobile: </span> @record.Mobile
+                                            </td>
+                                            <td>
+                                                <span style="font-weight: 500;">Parent Name: </span> @record.ParentsName
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td>
+                                                <span style="font-weight: 500;">Status:</span>@record.Status
+                                            </td>
+                                            <td>
+                                                <span style="font-weight: 500;">Created on:</span> @record.CreatedDateString
+                                            </td>
+                                            <td>
+                                                <span style="font-weight: 500;">Parent Contact: </span> @record.ParentsContact
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td>
+                                                <span style="font-weight: 500;">Gender:</span>@record.Gender
+                                            </td>
+                                            <td>
+                                                <span style="font-weight: 500;">Age:</span>@record.CrmAge
+                                            </td>                                            
+                                        </tr>
+                                    </tbody>
+                                </table>
+                    }
+                </DetailTemplate>
+            </GridTemplates>
+            
+            <GridColumns>
+                <GridColumn HeaderText="No." Type="ColumnType.Number" AllowFiltering="false" AllowEditing="false" AllowSorting="true"
+                    TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right" AutoFit="true">
+                <Template>
+                    @{
+                        var val = GetRowCounter(context as CrmLeadDTO);
+                        @val.Result
+                    }
+                </Template>
+            </GridColumn>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(CrmLeadDTO.Id) HeaderText="ID" Width="60" Visible="false"></GridColumn>
+
+                <GridColumn HeaderText="Name" Field="@nameof(CrmLeadDTO.FormalName)" Width="250"
+                        CustomAttributes="@(new Dictionary<string, object>(){ { "class", "formalNameColumn" }})"></GridColumn>
+                @*<GridColumn HeaderText="Nick Name" Field="@nameof(CrmLeadDTO.NickName)" Width="100"></GridColumn>*@
+                <GridColumn HeaderText="Mobile" Field="@nameof(CrmLeadDTO.Mobile)" Width="100" Visible="false"></GridColumn>
+                <GridColumn HeaderText="Email" Field="@nameof(CrmLeadDTO.Email)" Width="100" Visible="false"></GridColumn>
+                <GridColumn HeaderText="Age" Field="@nameof(CrmLeadDTO.CrmAge)" Width="100" Visible="false"></GridColumn>
+                <GridColumn HeaderText="School" Field="@nameof(CrmLeadDTO.CrmSchoolName)" Width="100" Visible="false"></GridColumn>
+                <GridColumn HeaderText="NRIC" Field="@nameof(CrmLeadDTO.NRIC)" Width="100" Visible="false"></GridColumn>
+                <GridColumn HeaderText="Date of Birth" Field="@nameof(CrmLeadDTO.DOBString)" Width="100" Visible="false"></GridColumn>
+
+                <GridColumn HeaderText="From Event" Field="@nameof(CrmLeadDTO.CrmEventName)" Width="350"></GridColumn>
+
+@*                <GridColumn HeaderText="Email" Field="@nameof(CrmLeadDTO.Email)" ></GridColumn>
+                <GridColumn HeaderText="Parents" Field="@nameof(CrmLeadDTO.ParentsName)" ></GridColumn>
+                <GridColumn HeaderText="Parent Contact" Field="@nameof(CrmLeadDTO.ParentsContact)" ></GridColumn>*@
+                <GridColumn HeaderText="Issue #" Field="@nameof(CrmLeadDTO.CrmIssueCount)"></GridColumn>
+
+                <GridColumn HeaderText="Edit" Width="80">
+                    <GridCommandColumns> <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+@*                <GridColumn HeaderText="Edit...">
+                    <Template>
+                        @{
+                            var obj = (context as CrmLeadDTO);
+                            <div>
+                                <a href="@($"/crmlead/edit/{obj.Id}")"> @($"{obj.FirstName}")</a>
+                            </div>
+                        }
+                    </Template>
+                </GridColumn>*@
+
+
+                <GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+@*                        <GridCommandColumn Type = "CommandButtonType.Edit"
+                                ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-edit",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>*@
+
+                        <GridCommandColumn Type = "CommandButtonType.Delete"
+                                ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-delete",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type = "CommandButtonType.Save"
+                                ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-update",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type = "CommandButtonType.Cancel"
+                                ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-cancel-icon",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+    <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+    <DialogTemplates>
+        <Header> Delete Record</Header>
+        <Content> You are about to Delete a Record @selectedRowData ?</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+<p></p>
+<p style="font-size: 12px;">Notes: Only leads with no issues can be deleted.</p>
+
+<style>
+    
+    .Has-Invalid-NRICDate {
+        background-color: rgb(255, 204, 203);
+    }
+
+</style>
+
+@code {
+    public bool IsLoading { get; set; } = true;
+
+    public int? eventId;
+
+    private SfGrid<CrmLeadDTO>? SfTableGrid { get; set; }
+
+    public IEnumerable<CrmLeadDTO> tableData { get; set; }
+    public IEnumerable<CrmLeadDTO> updateData { get; set; }
+    private CrmLeadDTO Lead = new CrmLeadDTO();
+    private List<StatusDropDownList> statusListData = new List<StatusDropDownList>();
+    private List<AgeDropDownList> ageListData = new List<AgeDropDownList>();
+
+    private bool VisibleProp { get; set; } = false;
+    private string DialogButtonCaption { get; set; }
+
+    // filtering
+    private int? filterCrmSchoolId = null;
+    private int? filterCrmEventId = null;
+    private IEnumerable<CrmSchoolLookup> crmSchoolLookupData { get; set; } // used to dropdownlist filter
+    private IEnumerable<CrmEventLookup> crmEventLookupData { get; set; } // used to dropdownlist filter
+
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> { // "Add", "Update", "Cancel",
+        "Search","ExcelExport","PdfExport"
+        //,
+        //new ItemModel(){
+        //    Text = "XML Export", TooltipText ="Export Data to XML", 
+        //    PrefixIcon = "e-click", Id = "XmlExport"
+        //}
+    };
+
+    private bool onlyShowHotList= false;
+    private bool onlyShowWarmList = false;
+    private bool showAllList;
+    private string statuslListString = "all";
+    private string ageListString = "all";
+    public int RowCounter = 0;
+    private int currentYear = DateTime.Now.Year;
+    private int year18;
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading=true;
+        VisibleProp = true;
+        StateHasChanged();
+        year18 = currentYear - 18;
+        await LoadstatusList();
+        await LoadAgeList();
+        crmSchoolLookupData = await _crmSchoolRepository.GetLookup();
+        crmEventLookupData = await _crmEventRepository.GetLookup();
+
+        // Get URL query string data
+        var uri = _navigationManager.ToAbsoluteUri(_navigationManager.Uri);
+        if (QueryHelpers.ParseQuery(uri.Query).TryGetValue("event", out var _stringValue))
+        {
+            if(!string.IsNullOrEmpty(_stringValue))
+            {
+                filterCrmEventId = Convert.ToInt32(_stringValue);
+            }
+        }
+        // Get URL query string data
+        if (QueryHelpers.ParseQuery(uri.Query).TryGetValue("school", out var _stringValue2))
+        {
+            if (!string.IsNullOrEmpty(_stringValue2))
+            {
+                filterCrmSchoolId = Convert.ToInt32(_stringValue2);
+            }
+        }
+        await LoadMainGridData();
+        showAllList = true;
+        VisibleProp = false;
+        IsLoading=false;
+        StateHasChanged();
+    }
+
+    public async Task LoadMainGridData()
+    {
+        if(filterCrmEventId != null)  // event is specified
+        {
+            if (filterCrmSchoolId == null)  // no school is specified
+                tableData = await _crmLeadRepository.GetAllWithIssueCountByEvent((int)filterCrmEventId);
+            else
+                tableData = await _crmLeadRepository.GetAllWithIssueCountByEventAndSchool((int)filterCrmEventId, (int)filterCrmSchoolId);
+        }
+        else // no event is specified
+        {
+            if(filterCrmSchoolId == null) // no school is specified
+                tableData = await _crmLeadRepository.GetAllWithIssueCount3(); //GetAll();
+            else
+                tableData = await _crmLeadRepository.GetAllWithIssueCountBySchool((int)filterCrmSchoolId); //GetAll();
+        }
+    }
+
+    private async Task onFilter(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        if (String.Equals(statuslListString, "all") && String.Equals(ageListString, "all"))
+        {
+            await LoadMainGridData();
+
+        }
+        else if (String.Equals(statuslListString, "all") && !String.Equals(ageListString, "all"))
+        {
+            await LoadAgeGridData();
+        }
+        else
+        {
+            await LoadHotGridData();
+            
+        }
+        // SfTableGrid.Refresh();  // no need to fresh
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task onFilterResetSchool(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        filterCrmSchoolId = null;
+
+        await LoadMainGridData();
+        statusGridList = "all";
+        // SfTableGrid.Refresh();  // no need to fresh
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task onFilterResetEvent(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        filterCrmEventId = null;
+
+        await LoadMainGridData();
+        // SfTableGrid.Refresh();  // no need to fresh
+        statusGridList = "all";
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo("crmlead/create");
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<CrmLeadDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+
+            args.Data.UpdatedDate = DateTime.UtcNow.AddHours(8);
+
+            if(args.Action == "Add")
+            {
+                if(args.Data.CrmEventId == 0 && eventId != null)
+                {
+                    args.Data.CrmEventId = (int)eventId;
+                }
+                args.Data.Market = "College";
+                await _crmLeadRepository.Create(args.Data);
+
+            }
+            else if(args.Action == "Edit")
+            {
+                await _crmLeadRepository.Update(args.Data);
+            }
+
+        }
+        //else if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        //{
+        //    await _crmLeadRepository.Delete(args.Data.Id);
+        //}
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<CrmLeadDTO> args)
+    {
+        if ( args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) || args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Refresh))
+        {
+            if (args.Action == "Add")
+            {
+                await LoadMainGridData();
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            ExcelExportProperties ExportProperties = new ExcelExportProperties();
+            //ExportProperties.IncludeTemplateColumn = true;
+            ExportProperties.IncludeHiddenColumn = true;
+            ExportProperties.FileName = "Lead List "+DateTime.UtcNow.AddHours(8).ToString("dd/MM/yy")+".xlsx";
+            //await SfTableGrid.ExportToExcelAsync(ExportProperties);
+            await SfTableGrid.ExcelExport(ExportProperties);
+
+        }
+        else if(args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+        //else if(args.Item.Id == "XmlExport")
+        //{
+        //    Console.Write("Export to Xml functionality");
+        //}
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<CrmLeadDTO> args)
+    {
+        if(args.CommandColumn.ButtonOption.Content == "...")
+        {
+            // <a href="@($"/crmlead/edit/{obj.Id}")"> @($"{obj.FirstName}")</a>
+            _navigationManager.NavigateTo("crmlead/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "O2")
+        {
+            Console.Write("Custom Operation 2");
+        }
+    }
+
+    private string GetDialogHeaderText(CrmLeadDTO obj)
+    {
+        if(obj.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add Lead";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit Details: {obj.FirstName}";
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+    public async Task OnBatchUpdateHandler(BeforeBatchSaveArgs<CrmLeadDTO> args)
+    {
+        var addedRecords = args.BatchChanges.AddedRecords;
+        var updatedRecords = args.BatchChanges.ChangedRecords;
+        var deletedRecords = args.BatchChanges.DeletedRecords;
+
+        foreach(CrmLeadDTO obj in addedRecords)
+        {
+            await _crmLeadRepository.Create(obj);
+        }
+        foreach(CrmLeadDTO obj in updatedRecords)
+        {
+            await _crmLeadRepository.Update(obj);
+        }
+        foreach(CrmLeadDTO obj in deletedRecords)
+        {
+            await _crmLeadRepository.Delete(obj.Id);
+        }
+
+    }    
+
+    #region STATUSLIST
+    private string statusGridList= "all";
+    private class StatusDropDownList
+    {
+        public string StatusString { get; set; }
+        public string Text { get; set; }
+    }
+    public async Task LoadstatusList()
+    {
+        statusListData = new List<StatusDropDownList> {
+        new StatusDropDownList() { StatusString = "hot", Text= "Show Hot List (SPM leaver 18 years old)" },
+        //new StatusDropDownList() { StatusString = "hot05", Text= "Show Hot List ("+year18+")" },
+        new StatusDropDownList() { StatusString = "warm", Text= "Show Warm List (SPM candidate 17 years old)" },
+        new StatusDropDownList() { StatusString = "cold", Text= "Show Cold List (Others) " },
+        new StatusDropDownList() { StatusString = "obsolete", Text= "Show Obsolete List Only" },
+        new StatusDropDownList() { StatusString = "closed", Text= "Show Closed List Only" },
+        new StatusDropDownList() { StatusString = "nostatus", Text= "Show No Status List (Age M.I.A)" },
+        //new StatusDropDownList() { StatusString = "follow up", Text= "Show Follow Up List" },
+        new StatusDropDownList() { StatusString = "all", Text= "Show All list" },
+    };
+    }
+    
+    private string ageGridList = "all";
+
+    private class AgeDropDownList
+    {
+        public string AgeString { get; set; }
+        public string Text { get; set; }
+    }
+    public async Task LoadAgeList()
+    {
+        ageListData = new List<AgeDropDownList> {
+        new AgeDropDownList() { AgeString = "18", Text= "SPM Leaver (>18 year old)" },
+        new AgeDropDownList() { AgeString = "17", Text= "Form 5 (17 year old)" },
+        new AgeDropDownList() { AgeString = "16", Text= "Form 4 (16 year old)" },
+        new AgeDropDownList() { AgeString = "15", Text= "Form 3 (15 year old)" },
+        new AgeDropDownList() { AgeString = "14", Text= "Form 2 (14 year old)" },
+        new AgeDropDownList() { AgeString = "13", Text= "Form 1 (13 year old)" },
+        new AgeDropDownList() { AgeString = "all", Text= "Show All list" },
+    };
+    }
+
+    private async void onListChange(ChangeEventArgs<string, StatusDropDownList> args)
+    {
+        statuslListString = args.Value;
+        if (String.Equals(args.Value, "hot") || String.Equals(args.Value, "warm") || String.Equals(args.Value, "cold") || String.Equals(args.Value, "nostatus") || String.Equals(args.Value, "obsolete") || String.Equals(args.Value, "closed") || String.Equals(args.Value, "follow up" )/* || String.Equals(args.Value, "hot05" )*/)
+        {
+            await LoadHotGridData();
+            StateHasChanged();
+        }
+        else
+        {
+            //await _jsRuntime.ToastrSuccess("" + args.Value);
+            await LoadMainGridData();
+            StateHasChanged();
+        }
+    }
+    
+    private async void onListChangeAge(ChangeEventArgs<string, AgeDropDownList> args)
+    {
+        ageListString = args.Value;
+        if (String.Equals(args.Value, "18") || String.Equals(args.Value, "17") || String.Equals(args.Value, "16") || String.Equals(args.Value, "15") || String.Equals(args.Value, "14") || String.Equals(args.Value, "13"))
+        {
+            await LoadAgeGridData();
+            StateHasChanged();
+        }
+        else
+        {
+            //await _jsRuntime.ToastrSuccess("" + args.Value);
+            await LoadMainGridData();
+            StateHasChanged();
+        }
+    }
+
+    public async Task LoadHotGridData()
+    {
+        IsLoading = true;
+
+        if (filterCrmEventId != null)  // event is specified
+        {
+            if (filterCrmSchoolId == null)  // no school is specified
+                tableData = await _crmLeadRepository.GetAllWithIssueCountByEventStatus((int)filterCrmEventId,statuslListString);
+            else
+                tableData = await _crmLeadRepository.GetAllWithIssueCountByEventAndSchoolStatus((int)filterCrmEventId, (int)filterCrmSchoolId, statuslListString);
+        }
+        else // no event is specified
+        {
+            if (filterCrmSchoolId == null) // no school is specified
+                tableData = await _crmLeadRepository.GetAllWithIssueCountByStatus(statuslListString); //GetAll();
+            else
+                tableData = await _crmLeadRepository.GetAllWithIssueCountBySchoolStatus((int)filterCrmSchoolId,statuslListString); //GetAll();
+        }
+        IsLoading = false;
+
+    }
+    
+    public async Task LoadAgeGridData()
+    {
+        IsLoading = true;
+
+        if (filterCrmEventId != null)  // event is specified
+        {
+            if (filterCrmSchoolId == null)  // no school is specified
+                tableData = await _crmLeadRepository.GetAllWithIssueCountByEventAge((int)filterCrmEventId, ageListString);
+            else
+                tableData = await _crmLeadRepository.GetAllWithIssueCountByEventAndSchoolAge((int)filterCrmEventId, (int)filterCrmSchoolId, ageListString);
+        }
+        else // no event is specified
+        {
+            if (filterCrmSchoolId == null) // no school is specified
+                tableData = await _crmLeadRepository.GetAllWithIssueCountByAge(ageListString); //GetAll();
+            else
+                tableData = await _crmLeadRepository.GetAllWithIssueCountBySchoolAge((int)filterCrmSchoolId, ageListString); //GetAll();
+        }
+        IsLoading = false;
+
+    }
+
+    private async Task onUpdateStatusList(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        IsLoading = true;
+
+        //updateData = await _crmLeadRepository.GetAll();
+        updateData = await _crmLeadRepository.GetAllActive();
+        foreach (var item in updateData)
+        {
+            //if(item.DOB == null)
+            //{
+            //await _jsRuntime.ToastrError("null + args.Value");
+
+            //}
+            Lead = await _crmLeadRepository.Get(item.Id);
+            Lead.UpdatedDate = DateTime.UtcNow.AddHours(8);
+            if(item.CrmAge == 19)
+            {
+                
+                Lead.Status = "Hot05";
+                await _crmLeadRepository.Update(Lead);
+            }
+            else if(item.CrmAge == 18)
+            {
+                
+                Lead.Status = "Hot";
+                Lead.Category = "Student";
+                await _crmLeadRepository.Update(Lead);
+            }
+            // else if(item.CrmAge > 19)
+            // {
+            //     //Lead = await _crmLeadRepository.Get(item.Id);
+                
+            //     Lead.Status = "Warm";
+            //     await _crmLeadRepository.Update(Lead);
+            // }
+            else if(item.CrmAge == 17)
+            {
+                //Lead = await _crmLeadRepository.Get(item.Id);
+                Lead.Status = "Warm";
+                Lead.Category = "Student";
+                await _crmLeadRepository.Update(Lead);
+            }            
+            else if(item.CrmAge == null)
+            {
+                //Lead = await _crmLeadRepository.Get(item.Id);
+                Lead.Status = "NoStatus";
+                await _crmLeadRepository.Update(Lead);
+            }
+            else
+            {
+                //Lead = await _crmLeadRepository.Get(item.Id);
+                Lead.Status = "Cold";
+                await _crmLeadRepository.Update(Lead);
+            }
+        }
+        LoadMainGridData();
+        StateHasChanged();
+
+        IsLoading=false;
+        
+    }
+    #endregion STATUSLIST
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<CrmLeadDTO> Args)
+    {
+        selectedRowData = Args.Data.FirstName;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        try
+        {
+            await _crmLeadRepository.Delete((int)selectedRowId);
+            await confirmDeleteDialog.HideAsync();
+            await LoadMainGridData();
+            SfTableGrid?.Refresh();
+            enableDeleteConfirmation = true;
+
+        }
+        catch (Exception ex)
+        {
+            if(ex.InnerException.Message.Contains("conflicted with the REFERENCE constraint"))
+            {
+                await _jsRuntime.ToastrError("You cannot delete this record because there are related issues data attached to it.");
+                await confirmDeleteDialog.HideAsync();
+            }
+        }
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    // Hide Delete command if appropriate
+    // Based on approach from:
+    // https://blazor.syncfusion.com/documentation/datagrid/how-to/hide-command-column-based-on-record-detail
+    public void RowBoundHandler(RowDataBoundEventArgs<CrmLeadDTO> Args)
+    {
+        if (Args.Data.CrmIssueCount != 0)
+        {
+            Args.Row.AddClass(new string[] { "e-removeDeletecommand" });
+        }
+
+        if (Args.Data.HasInvalidNRICDate == true)
+        {
+            Args.Row.AddClass(new string[] { "Has-Invalid-NRICDate" });
+        }
+    }
+
+    public async Task<int> GetRowCounter(CrmLeadDTO val)
+    {
+        RowCounter = tableData.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    #region PAGING ROW COUNT OPTIONS ===============================================================
+    // paging row count
+    private bool dataGridPagingAllow = true;
+    private int dataGridPagingRowCount = 20;
+
+    private class DataGridPageSizeOption
+    {
+        public int RowCount { get; set; }
+        public string Text { get; set; }
+    }
+    List<DataGridPageSizeOption> pagingSizeOptionData = new List<DataGridPageSizeOption> {
+        new DataGridPageSizeOption() { RowCount = 20, Text= "Show 20 records" },
+        new DataGridPageSizeOption() { RowCount = 50, Text= "Show 50 rows" },
+        new DataGridPageSizeOption() { RowCount = 100, Text= "Show 100 rows" },
+        new DataGridPageSizeOption() { RowCount = 0, Text= "Show all (slow)" },
+    };
+
+    private void pagingValueChangeHandler(ChangeEventArgs<int, DataGridPageSizeOption> args)
+    {
+        if(args.ItemData.RowCount == 0 ) // show all
+        {
+            dataGridPagingAllow = false;
+            StateHasChanged();
+        }
+        else
+        {
+            dataGridPagingAllow = true;
+            dataGridPagingRowCount = args.ItemData.RowCount;
+            StateHasChanged();
+        }
+    }
+    #endregion PAGING ROW COUNT OPTIONS
+}
+
+
+<style>
+    /* From https://blazor.syncfusion.com/documentation/datagrid/how-to/hide-command-column-based-on-record-detail*/
+    /*to remove the edit button alone*/
+    .e-removeEditcommand .e-unboundcell .e-unboundcelldiv button.e-Editbutton {
+        display: none;
+    }
+
+    /*to remove the delete button alone*/
+    .e-removeDeletecommand .e-unboundcell .e-unboundcelldiv button.e-Deletebutton {
+        display: none;
+    }
+
+    .detailtable td {
+        font-size: 13px;
+        padding: 4px;
+        max-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    
+    .formalNameColumn {
+        font-weight:500;
+    }
+</style>

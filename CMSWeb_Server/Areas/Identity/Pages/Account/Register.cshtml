@@ -1,0 +1,154 @@
+﻿@page
+@model RegisterModel
+@{
+    ViewData["Title"] = "ViTrox College CMS";
+}
+
+<div class="container mt-5">
+    <div class="card">
+        <div class="card-body">
+            <h2 class="card-title text-center"><span class="label.e-float-text" style="color:red;"><b>Register</b></span> an account <br /></h2>
+            <hr />
+
+            @* --- External Logins --- *@
+            @if ((Model.ExternalLogins?.Count ?? 0) == 0)
+            {
+            <div>
+                <p>
+                    There are no external authentication services configured. See this <a href="https://go.microsoft.com/fwlink/?LinkID=532715">
+                        article
+                        about setting up this ASP.NET application to support logging in via external services
+                    </a>.
+                </p>
+            </div>
+            }
+            else 
+            {
+                <div class="text-center mt-3">
+                    <form id="external-account" asp-page="./ExternalLogin" asp-route-returnUrl="@Model.ReturnUrl" method="post" class="form-horizontal">
+                        <p>Using your <b>vitrox.edu</b> account:</p>
+                        @foreach (var provider in Model.ExternalLogins)
+                        {
+                            var providerStyle = provider.Name == "Google" ? "font-weight: bold; color: white;" : "";
+                            <button type="submit" class="btn btn-register-primary" style="@providerStyle" name="provider" value="@provider.Name" title="Register using your @provider.DisplayName account">@provider.DisplayName</button>
+                        }
+
+                    </form>
+                </div>
+            }
+
+            <div class="text-center mt-3">
+                <p style="font-size: 16px; text-align: center; ">
+                    <b>or</b>
+                </p>
+            </div>
+
+            @* --- Traditional Login Form --- *@
+
+            <!-- Link to trigger modal -->
+            <a href="#" class="text-center d-block" style="font-size: 14px;" data-bs-toggle="modal" data-bs-target="#registerModal">Non-student/Non-VA-staff</a>
+
+            <!-- Modal -->
+            <div class="modal fade" id="registerModal" tabindex="-1" aria-labelledby="registerModalLabel" aria-hidden="true">
+                <div class="modal-dialog">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="registerModalLabel">Register (external user only)</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <form id="registerForm" asp-route-returnUrl="@Model.ReturnUrl" method="post">
+                                <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+                                <div class="mb-3">
+                                    <input type="text" asp-for="Input.Email" class="form-control" placeholder="Email" aria-required="true" />
+                                    <span asp-validation-for="Input.Email" class="text-danger"></span>
+                                </div>
+                                <div class="mb-3">
+                                    <input type="password" asp-for="Input.Password" class="form-control" placeholder="Password" aria-required="true" />
+                                    <span asp-validation-for="Input.Password" class="text-danger"></span>
+                                </div>
+                                <div class="mb-3">
+                                    <input type="password" asp-for="Input.ConfirmPassword" class="form-control" placeholder="Confirm Your Password" aria-required="true" />
+                                    <span asp-validation-for="Input.ConfirmPassword" class="text-danger"></span>
+                                </div>
+                                <div class="d-grid gap-2">
+                                    <button id="registerSubmit" type="submit" class="btn btn-primary">Register</button>
+                                </div>
+                                <br />
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <hr />
+
+            @* --- Register and Cookies Notice --- *@
+            <div class="text-center mt-3">
+                <p style="color: dimgray; font-size: 14px; text-align: center; ">
+                    Already have an existing account?
+                </p>
+
+                <a class="btn btn-secondary d-inline-block" asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl">Login to your account</a>
+
+            </div>
+
+            <div class="text-center mt-3">
+                <a href="/CookiesNotice" style="font-size: 14px;">Cookies notice</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<style>
+    .container {
+        max-width: 500px;
+        margin-top: 5px;
+    }
+
+    .card {
+        box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+        padding: 20px;
+        border-radius: 8px;
+        margin-bottom: 10px;
+    }
+
+    .card-title {
+        margin-bottom: 20px;
+    }
+
+    .btn-register-primary {
+        width: 100%;
+        margin-top: 10px;
+        background-color: red;
+        border-color: red;
+    }
+
+    .text-center a {
+        display: block;
+        margin-top: 10px;
+    }
+
+    .form-control {
+        margin-bottom: 10px;
+    }
+
+    .btn-primary {
+        width: 100%;
+        margin-top: 10px;
+        background-color: #007bff;
+        border-color: #007bff;
+    }
+
+    .btn-secondary {
+        width: 80%;
+        background-color: #6c757d;
+        border-color: #6c757d;
+    }
+
+</style>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

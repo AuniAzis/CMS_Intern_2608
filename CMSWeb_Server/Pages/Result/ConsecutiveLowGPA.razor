@@ -1,0 +1,505 @@
+@page "/result/consecutive-low-gpa"
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@inject IResultSlipDataRepository _resultSlipDataRepository
+@inject ISemesterRepository _semesterRepository
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IProgrammeRepository _programmeRepository
+
+@attribute [Authorize(Roles = "SystemAdmin, Registry, HOP, Exam, TeachingAsistant")]
+
+<div class="consecutive-low-gpa-page">
+    <div class="page-header mb-4">
+        <h3 class="mb-1" style="font-weight:700; color:#1a1a2e;">
+            <span class="oi oi-warning" style="color:#e74c3c; margin-right:8px;"></span>
+            Consecutive Low GPA Report
+        </h3>
+        <p class="text-muted mb-0">Students with GPA &le; 2.00 for consecutive semesters</p>
+        @if (_isHop && !string.IsNullOrEmpty(_hopProgrammeNames))
+        {
+            <p class="text-muted mt-1 mb-0"><small>Your programme(s): <strong>@_hopProgrammeNames</strong></small></p>
+        }
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="text-center py-5">
+            <img src="/images/loading.gif" style="width:60px;">
+            <p class="text-muted mt-2">Loading data...</p>
+        </div>
+    }
+    else
+    {
+        <div style="max-width:1400px">
+            <!-- Filter Bar -->
+            <div class="card shadow-sm border-0 mb-4" style="border-radius:12px;">
+                <div class="card-body py-3">
+                    <div class="row align-items-end g-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold text-muted small mb-1">Minimum Consecutive Semesters</label>
+                            <SfDropDownList Placeholder="Select filter"
+                                            @bind-Value="@minConsecutive"
+                                            DataSource="@consecutiveOptions" TItem="ConsecutiveOption"
+                                            TValue="int"
+                                            CssClass="e-outline">
+                                <DropDownListFieldSettings Text="Label" Value="Value"></DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+                        @if (_showProgrammeFilter)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold text-muted small mb-1">Programme</label>
+                                <SfDropDownList Placeholder="All Programmes"
+                                                @bind-Value="@filterProgrammeId"
+                                                DataSource="@programmeLookupData" TItem="ProgrammeLookup"
+                                                AllowFiltering="true"
+                                                FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                PopupWidth="auto"
+                                                TValue="int?"
+                                                CssClass="e-outline"
+                                                ShowClearButton="true">
+                                    <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId"></DropDownListFieldSettings>
+                                </SfDropDownList>
+                            </div>
+                        }
+                        <div class="col-md-2 mt-2 mt-md-0" style="display:flex; gap:6px; align-items:flex-end;">
+                            <SfButton Content="Apply Filter" CssClass="e-primary e-round-corner" IconCss="e-icons e-filter" @onclick="LoadData" style="height:40px; border-radius:8px;"></SfButton>
+                            <SfButton Content="Clear" CssClass="e-outline e-round-corner" IconCss="e-icons e-close" @onclick="ClearFilter" style="height:40px; border-radius:8px;"></SfButton>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Summary Cards -->
+            <div class="row mb-4 g-3">
+                <div class="col-md-3 col-6">
+                    <div class="summary-card" style="border-left: 4px solid #e74c3c;">
+                        <div class="summary-value" style="color:#e74c3c;">@StudentList.Count</div>
+                        <div class="summary-label">Total Students</div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="summary-card" style="border-left: 4px solid #e67e22;">
+                        <div class="summary-value" style="color:#e67e22;">@StudentList.Count(s => s.ConsecutiveCount >= 3)</div>
+                        <div class="summary-label">3+ Semesters</div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="summary-card" style="border-left: 4px solid #3498db;">
+                        <div class="summary-value" style="color:#3498db;">@StudentList.Select(s => s.ProgrammeName).Distinct().Count()</div>
+                        <div class="summary-label">Programmes Affected</div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="summary-card" style="border-left: 4px solid #9b59b6;">
+                        <div class="summary-value" style="color:#9b59b6;">@(StudentList.Any() ? StudentList.Max(s => s.ConsecutiveCount) : 0)</div>
+                        <div class="summary-label">Max Consecutive</div>
+                    </div>
+                </div>
+            </div>
+
+            @if (StudentList != null && StudentList.Any())
+            {
+                <div class="card shadow-sm border-0" style="border-radius:12px; overflow:hidden;">
+                    <SfGrid DataSource="@StudentList" AllowPaging="true" AllowSorting="true" AllowFiltering="true"
+                            AllowExcelExport="true" @ref="Grid">
+                        <GridPageSettings PageSize="15"></GridPageSettings>
+                        <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Excel"></GridFilterSettings>
+                        <GridColumns>
+                            <GridColumn HeaderText="#" Width="55" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" AllowFiltering="false" AllowSorting="false">
+                                <Template>
+                                    @{
+                                        var item = context as ConsecutiveLowGPAStudent;
+                                        <span class="row-number">@(StudentList.ToList().IndexOf(item) + 1)</span>
+                                    }
+                                </Template>
+                            </GridColumn>
+                            <GridColumn Field="StudentName" HeaderText="Student Name" Width="190">
+                                <Template>
+                                    @{
+                                        var item = context as ConsecutiveLowGPAStudent;
+                                        <div style="font-weight:600; color:#2c3e50;">@item.StudentName</div>
+                                    }
+                                </Template>
+                            </GridColumn>
+                            <GridColumn Field="StudentNumber" HeaderText="Student No." Width="140">
+                                <Template>
+                                    @{
+                                        var item = context as ConsecutiveLowGPAStudent;
+                                        <code style="font-size:0.9em; background:#f0f4f8; padding:3px 8px; border-radius:4px;">@item.StudentNumber</code>
+                                    }
+                                </Template>
+                            </GridColumn>
+                            <GridColumn Field="ProgrammeName" HeaderText="Programme" Width="200"></GridColumn>
+                            <GridColumn Field="ConsecutiveCount" HeaderText="Consecutive" Width="110" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                <Template>
+                                    @{
+                                        var item = context as ConsecutiveLowGPAStudent;
+                                        var badgeClass = item.ConsecutiveCount >= 4 ? "badge-critical" :
+                                                         item.ConsecutiveCount >= 3 ? "badge-warning" : "badge-caution";
+                                        <span class="consecutive-badge @badgeClass">@item.ConsecutiveCount semesters</span>
+                                    }
+                                </Template>
+                            </GridColumn>
+                            <GridColumn Field="SemesterDetails" HeaderText="Semester GPA Progression" Width="420" AllowFiltering="false">
+                                <Template>
+                                    @{
+                                        var item = context as ConsecutiveLowGPAStudent;
+                                        var reversed = item.SemesterGPAs.AsEnumerable().Reverse().ToList();
+                                        <div class="gpa-progression">
+                                            @foreach (var (semGpa, index) in reversed.Select((s, i) => (s, i)))
+                                            {
+                                                if (index > 0)
+                                                {
+                                                    <span class="gpa-arrow">&#8592;</span>
+                                                }
+                                                var chipClass = semGpa.GPA <= 1.49 ? "gpa-chip-fail" :
+                                                                semGpa.GPA <= 1.99 ? "gpa-chip-warning" : "gpa-chip-low";
+                                                <span class="gpa-chip @chipClass" title="@semGpa.SemesterName">
+                                                    <span class="gpa-chip-sem">@semGpa.SemesterName</span>
+                                                    <span class="gpa-chip-value">@semGpa.GPA.ToString("F2")</span>
+                                                </span>
+                                            }
+                                        </div>
+                                    }
+                                </Template>
+                            </GridColumn>
+                        </GridColumns>
+                    </SfGrid>
+                </div>
+            }
+            else
+            {
+                <div class="card shadow-sm border-0 text-center py-5" style="border-radius:12px;">
+                    <div style="font-size:3em; opacity:0.3;">&#10003;</div>
+                    <h5 class="text-muted mt-2">No students found</h5>
+                    <p class="text-muted">No students have consecutive GPA &le; 2.00 matching the filter criteria.</p>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<style>
+    .consecutive-low-gpa-page {
+        padding: 10px;
+    }
+
+    /* Summary Cards */
+    .summary-card {
+        background: #fff;
+        border-radius: 10px;
+        padding: 16px 20px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    .summary-value {
+        font-size: 1.8em;
+        font-weight: 800;
+        line-height: 1.2;
+    }
+    .summary-label {
+        font-size: 0.82em;
+        color: #7f8c8d;
+        font-weight: 500;
+        margin-top: 2px;
+    }
+
+    /* Row Number */
+    .row-number {
+        display: inline-block;
+        width: 26px;
+        height: 26px;
+        line-height: 26px;
+        text-align: center;
+        border-radius: 50%;
+        background: #f0f4f8;
+        color: #7f8c8d;
+        font-size: 0.8em;
+        font-weight: 600;
+    }
+
+    /* Consecutive Badge */
+    .consecutive-badge {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 20px;
+        font-size: 0.78em;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+    }
+    .badge-caution {
+        background: #fef3cd;
+        color: #856404;
+    }
+    .badge-warning {
+        background: #ffe0cc;
+        color: #c0392b;
+    }
+    .badge-critical {
+        background: #f8d7da;
+        color: #721c24;
+    }
+
+    /* GPA Progression */
+    .gpa-progression {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px;
+    }
+    .gpa-arrow {
+        color: #bdc3c7;
+        font-size: 1em;
+        margin: 0 2px;
+        font-weight: bold;
+    }
+    .gpa-chip {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 4px 10px;
+        border-radius: 8px;
+        line-height: 1.2;
+        min-width: 58px;
+    }
+    .gpa-chip-sem {
+        font-size: 0.65em;
+        font-weight: 500;
+        opacity: 0.8;
+        white-space: nowrap;
+    }
+    .gpa-chip-value {
+        font-size: 0.85em;
+        font-weight: 800;
+    }
+    .gpa-chip-fail {
+        background: #fde2e2;
+        color: #c0392b;
+    }
+    .gpa-chip-warning {
+        background: #fff3e0;
+        color: #e67e22;
+    }
+    .gpa-chip-low {
+        background: #fef9e7;
+        color: #b7950b;
+    }
+</style>
+
+@code {
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private bool IsLoading { get; set; } = true;
+    private int minConsecutive = 2;
+    private int? filterProgrammeId = null;
+    private List<ConsecutiveLowGPAStudent> StudentList = new();
+    private SfGrid<ConsecutiveLowGPAStudent> Grid;
+
+    // Role-based state
+    private bool _isHop = false;
+    private bool _showProgrammeFilter = false;
+    private HashSet<int> _hopProgrammeIds = new();
+    private string _hopProgrammeNames = string.Empty;
+    private IEnumerable<ProgrammeLookup> programmeLookupData = new List<ProgrammeLookup>();
+
+    private List<ConsecutiveOption> consecutiveOptions = new()
+    {
+        new ConsecutiveOption { Value = 2, Label = "2 or more consecutive semesters" },
+        new ConsecutiveOption { Value = 3, Label = "3 or more consecutive semesters" },
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        var authState = await AuthenticationState;
+        var identityUser = await UserManager.GetUserAsync(authState.User);
+
+        var isSystemAdmin = authState.User.IsInRole("SystemAdmin");
+        var isRegistry = authState.User.IsInRole("Registry");
+        var isExam = authState.User.IsInRole("Exam");
+        _isHop = authState.User.IsInRole("HOP")
+                 && !isSystemAdmin && !isRegistry;
+
+        if (isSystemAdmin || isRegistry || isExam)
+        {
+            // Admin/Exam: show programme filter with all active programmes
+            _showProgrammeFilter = true;
+            programmeLookupData = await _programmeRepository.GetLookup_IsActive();
+        }
+        else if (_isHop && identityUser != null)
+        {
+            // HOP: auto-restrict to their programmes, no dropdown needed
+            var currentUserId = new Guid(identityUser.Id);
+            var hopProgrammes = (await _programmeRepository.GetAllActiveHop(currentUserId)).ToList();
+            _hopProgrammeIds = hopProgrammes.Select(p => p.Id).ToHashSet();
+            _hopProgrammeNames = string.Join(", ", hopProgrammes.Select(p => p.Name));
+            _showProgrammeFilter = false;
+        }
+
+        await LoadData();
+    }
+
+    private async Task ClearFilter()
+    {
+        minConsecutive = 2;
+        filterProgrammeId = null;
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            // Get the current active semester
+            var currentSem = await _semesterRepository.GetCurrentSem();
+            int currentSemId = currentSem?.Id ?? 0;
+
+            var allResultSlips = (await _resultSlipDataRepository.GetAll()).ToList();
+
+            var studentGroups = allResultSlips
+                .Where(r => r.GPA > 0)
+                .GroupBy(r => r.StudentId);
+
+            StudentList = new List<ConsecutiveLowGPAStudent>();
+
+            foreach (var group in studentGroups)
+            {
+                int studentId = group.Key;
+
+                EnrollmentDTO enrollment;
+                try
+                {
+                    enrollment = await _enrollmentRepository.GetLatestEnrollmentByStudentID(studentId);
+                    if (enrollment == null || enrollment.Id == 0) continue;
+                }
+                catch { continue; }
+
+                // Programme filtering
+                int? studentProgrammeId = enrollment.ProgrammeId;
+
+                // HOP: skip students not in HOP's programmes
+                if (_isHop && studentProgrammeId.HasValue && !_hopProgrammeIds.Contains(studentProgrammeId.Value))
+                    continue;
+
+                // Admin/Exam programme filter dropdown
+                if (_showProgrammeFilter && filterProgrammeId.HasValue && studentProgrammeId != filterProgrammeId)
+                    continue;
+
+                IEnumerable<SemesterDTO> semesterSeq;
+                try
+                {
+                    semesterSeq = await _semesterRepository.GetSemesterWithSeqLatest(studentId, enrollment.Id);
+                    if (semesterSeq == null || !semesterSeq.Any()) continue;
+                }
+                catch { continue; }
+
+                var orderedSemesters = semesterSeq.OrderBy(s => s.SequenceNumber).ToList();
+                var resultSlipDict = group.ToDictionary(r => r.SemesterId, r => r);
+
+                // Find the current semester's sequence number for this student
+                var currentSemInSeq = orderedSemesters.FirstOrDefault(s => s.Id == currentSemId);
+                int currentSeqNum = currentSemInSeq?.SequenceNumber ?? 0;
+
+                // The previous semester = currentSeqNum - 1
+                // The streak's last semester must be current or previous (i.e., SequenceNumber >= currentSeqNum - 1)
+
+                // Only consider the streak ending at the student's latest semester (ongoing streak)
+                int currentConsecutive = 0;
+                var consecutiveSemesters = new List<SemesterGPA>();
+                int lastStreakSeqNum = 0;
+
+                // Walk semesters in order; only keep the trailing streak
+                foreach (var sem in orderedSemesters)
+                {
+                    if (resultSlipDict.TryGetValue(sem.Id, out var slip) && slip.GPA <= 2.00 && slip.GPA > 0)
+                    {
+                        currentConsecutive++;
+                        consecutiveSemesters.Add(new SemesterGPA { SemesterName = sem.Name ?? $"Sem {sem.SequenceNumber}", GPA = slip.GPA });
+                        lastStreakSeqNum = sem.SequenceNumber;
+                    }
+                    else
+                    {
+                        currentConsecutive = 0;
+                        consecutiveSemesters.Clear();
+                        lastStreakSeqNum = 0;
+                    }
+                }
+
+                // Only include if:
+                // 1. The streak meets the minimum consecutive count
+                // 2. The streak's last semester is the current active semester or the one immediately before it
+                if (currentConsecutive >= minConsecutive
+                    && currentSeqNum > 0
+                    && lastStreakSeqNum >= currentSeqNum - 1)
+                {
+                    StudentDTO student;
+                    string programmeName = "";
+                    string studentNumber = "";
+
+                    try
+                    {
+                        student = await _studentRepository.Get(studentId);
+                        studentNumber = enrollment.StudentNumber ?? "";
+                        if (studentProgrammeId.HasValue)
+                        {
+                            var programme = await _programmeRepository.Get(studentProgrammeId.Value);
+                            programmeName = programme?.Name ?? "";
+                        }
+                    }
+                    catch { continue; }
+
+                    StudentList.Add(new ConsecutiveLowGPAStudent
+                    {
+                        StudentId = studentId,
+                        StudentName = student?.FormalName ?? "Unknown",
+                        StudentNumber = studentNumber,
+                        ProgrammeName = programmeName,
+                        ConsecutiveCount = currentConsecutive,
+                        SemesterGPAs = consecutiveSemesters,
+                        SemesterDetails = string.Join(", ", consecutiveSemesters.Select(s => $"{s.SemesterName} ({s.GPA:F2})"))
+                    });
+                }
+            }
+
+            StudentList = StudentList.OrderByDescending(s => s.ConsecutiveCount).ThenBy(s => s.StudentName).ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading consecutive low GPA data: {ex.Message}");
+        }
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    public class SemesterGPA
+    {
+        public string SemesterName { get; set; }
+        public double GPA { get; set; }
+    }
+
+    public class ConsecutiveLowGPAStudent
+    {
+        public int StudentId { get; set; }
+        public string StudentName { get; set; }
+        public string StudentNumber { get; set; }
+        public string ProgrammeName { get; set; }
+        public int ConsecutiveCount { get; set; }
+        public string SemesterDetails { get; set; }
+        public List<SemesterGPA> SemesterGPAs { get; set; } = new();
+    }
+
+    public class ConsecutiveOption
+    {
+        public int Value { get; set; }
+        public string Label { get; set; }
+    }
+}

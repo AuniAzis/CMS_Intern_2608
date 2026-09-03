@@ -1,0 +1,734 @@
+@page "/enrollment/resulttransfer/{studentId:int}"
+
+@using ChangeEventArgs = Microsoft.AspNetCore.Components.ChangeEventArgs
+@inject IStudentRepository _studentRepository
+@inject IEnrollmentRepository _enrollmentRepository
+@inject IEnrollmentClassRepository _enrollmentClassRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ISemesterRepository _semesterRepository
+@inject ICourseRepository _courseRepository
+@inject IClassRepository _classRepository
+@inject IFinalResultRepository _finalResultRepository
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "Registry, SystemAdmin, Faculty, TeachingAsistant")]
+
+<h3 class="mb-1">
+    <span class="oi oi-transfer me-2"></span> Result Transfer � Programme Change
+</h3>
+<p class="text-muted mb-3">When a student changes programme, transfer enrolled class results from the old programme enrollment to the new one.</p>
+
+<div style="max-width:1400px">
+    @if (IsLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="text-muted mt-2">Loading student data...</p>
+        </div>
+    }
+    else
+    {
+        <!-- Student Info -->
+        <div class="card shadow-sm border-0 mb-3">
+            <div class="card-body py-3">
+                <div class="row">
+                    <div class="col-md-4">
+                        <strong>Student Name:</strong> @Student.FormalName
+                    </div>
+                    <div class="col-md-4">
+                        <strong>Student ID:</strong> @(LatestEnrollment?.StudentNumber ?? "-")
+                    </div>
+                    <div class="col-md-4 text-end">
+                        <a href="/programmeenrollment/@StudentId" class="btn btn-outline-secondary btn-sm">
+                            <span class="oi oi-arrow-left me-1"></span> Back to Programme Enrollment
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Enrollment Selection -->
+        <div class="row g-3 mb-4">
+            <!-- Source Enrollment (Old Programme) -->
+            <div class="col-md-6">
+                <div class="card shadow-sm border-0 h-100">
+                    <div class="card-header bg-danger bg-opacity-10 border-bottom">
+                        <h6 class="mb-0 fw-semibold text-danger">
+                            <span class="oi oi-arrow-right me-2"></span> Source (Old Programme)
+                        </h6>
+                    </div>
+                    <div class="card-body">
+                        <SfDropDownList Placeholder="Select Source Enrollment"
+                                        FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="sourceEnrollmentOptions"
+                                        TItem="EnrollmentOption" TValue="int?"
+                                        @bind-Value="SelectedSourceEnrollmentId"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                            <DropDownListFieldSettings Text="DisplayText" Value="EnrollmentId"></DropDownListFieldSettings>
+                            <DropDownListEvents ValueChange="OnSourceEnrollmentChanged" TItem="EnrollmentOption" TValue="int?"></DropDownListEvents>
+                        </SfDropDownList>
+                        @if (SourceProgramme != null && SourceProgramme.Id != 0)
+                        {
+                            <div class="mt-2 p-2 bg-light rounded small">
+                                <strong>Programme:</strong> @SourceProgramme.Name<br />
+                                <strong>Status:</strong> <span class="badge bg-secondary">@SourceEnrollment.Status</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+            <!-- Target Enrollment (New Programme) -->
+            <div class="col-md-6">
+                <div class="card shadow-sm border-0 h-100">
+                    <div class="card-header bg-success bg-opacity-10 border-bottom">
+                        <h6 class="mb-0 fw-semibold text-success">
+                            <span class="oi oi-arrow-left me-2"></span> Target (New Programme)
+                        </h6>
+                    </div>
+                    <div class="card-body">
+                        <SfDropDownList Placeholder="Select Target Enrollment"
+                                        FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="targetEnrollmentOptions"
+                                        TItem="EnrollmentOption" TValue="int?"
+                                        @bind-Value="SelectedTargetEnrollmentId"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                            <DropDownListFieldSettings Text="DisplayText" Value="EnrollmentId"></DropDownListFieldSettings>
+                            <DropDownListEvents ValueChange="OnTargetEnrollmentChanged" TItem="EnrollmentOption" TValue="int?"></DropDownListEvents>
+                        </SfDropDownList>
+                        @if (TargetProgramme != null && TargetProgramme.Id != 0)
+                        {
+                            <div class="mt-2 p-2 bg-light rounded small">
+                                <strong>Programme:</strong> @TargetProgramme.Name<br />
+                                <strong>Status:</strong> <span class="badge bg-success">@TargetEnrollment.Status</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Load Results Button -->
+        @if (SelectedSourceEnrollmentId.HasValue && SelectedTargetEnrollmentId.HasValue)
+        {
+            <div class="text-center mb-3">
+                <button class="btn btn-primary px-4" @onclick="LoadResultsForTransfer" disabled="@IsProcessing">
+                    <span class="oi oi-magnifying-glass me-1"></span> Load Enrolled Classes for Transfer
+                    @if (IsProcessing)
+                    {
+                        <span class="spinner-border spinner-border-sm ms-2"></span>
+                    }
+                </button>
+            </div>
+        }
+
+        <!-- Results Transfer Grid -->
+        @if (HasLoadedResults)
+        {
+            @if (!ResultTransferItems.Any())
+            {
+                <div class="alert alert-info">
+                    <span class="oi oi-info me-1"></span> No enrolled class results found in the source enrollment to transfer.
+                </div>
+            }
+            else
+            {
+                <div class="card shadow-sm border-0 mb-3">
+                    <div class="card-header bg-white border-bottom d-flex justify-content-between align-items-center">
+                        <h6 class="mb-0 fw-semibold">
+                            <span class="oi oi-list me-2 text-primary"></span>
+                            Enrolled Classes with Results
+                            <span class="badge bg-primary ms-2">@ResultTransferItems.Count item(s)</span>
+                        </h6>
+                        <div>
+                            <button class="btn btn-outline-primary btn-sm me-2" @onclick="SelectAll">Select All</button>
+                            <button class="btn btn-outline-secondary btn-sm" @onclick="DeselectAll">Deselect All</button>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-hover mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width:50px;" class="text-center">Select</th>
+                                        <th>Course Code</th>
+                                        <th>Course Name</th>
+                                        <th>Class</th>
+                                        <th class="text-center">Credit Hour</th>
+                                        <th class="text-center">Grade</th>
+                                        <th class="text-center">Grade Point</th>
+                                        <th class="text-center">Include in GPA</th>
+                                        <th class="text-center">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (int i = 0; i < ResultTransferItems.Count; i++)
+                                    {
+                                        var idx = i;
+                                        var item = ResultTransferItems[idx];
+                                        <tr class="@(item.IsAlreadyTransferred ? "table-warning opacity-75" : item.IsSelected ? "table-success" : "")">
+                                            <td class="text-center">
+                                                @if (item.IsAlreadyTransferred)
+                                                {
+                                                    <span class="badge bg-warning text-dark">Done</span>
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" class="btn btn-sm @(item.IsSelected ? "btn-success" : "btn-outline-secondary")"
+                                                            @onclick="() => ToggleItem(idx)">
+                                                        <span class="oi @(item.IsSelected ? "oi-check" : "oi-media-record")"></span>
+                                                    </button>
+                                                }
+                                            </td>
+                                            <td>@item.SourceCourseCode</td>
+                                            <td>@item.SourceCourseName</td>
+                                            <td><small class="text-muted">@item.ClassName</small></td>
+                                            <td class="text-center">@item.CreditHour</td>
+                                            <td class="text-center">
+                                                <span class="badge @GetGradeBadgeClass(item.Grade)">@item.Grade</span>
+                                            </td>
+                                            <td class="text-center">@item.GradePoint.ToString("N2")</td>
+                                            <td class="text-center">
+                                                @if (item.IsMpu)
+                                                {
+                                                    <div class="form-check form-switch d-flex justify-content-center mb-0">
+                                                        <input class="form-check-input" type="checkbox" checked="@item.IncludeInGpa"
+                                                               disabled="@item.IsAlreadyTransferred"
+                                                               @onchange="() => ToggleIncludeInGpa(idx)" />
+                                                    </div>
+                                                    <small class="text-muted">@(item.IncludeInGpa ? "Yes" : "No")</small>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-success small">Yes</span>
+                                                }
+                                            </td>
+                                            <td class="text-center">
+                                                @if (item.IsAlreadyTransferred)
+                                                {
+                                                    <span class="text-success small"><span class="oi oi-check"></span> Transferred</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted small">Pending</span>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Transfer Summary & Action -->
+                <div class="card shadow-sm border-0 mb-4">
+                    <div class="card-body">
+                        <div class="row align-items-center">
+                            <div class="col-md-7">
+                                <p class="mb-1"><strong>Selected for transfer:</strong> @ResultTransferItems.Count(x => x.IsSelected) / @ResultTransferItems.Count</p>
+                                <p class="mb-1"><strong>Total Credit Hours:</strong> @ResultTransferItems.Where(x => x.IsSelected).GroupBy(x => x.SourceCourseId).Sum(g => g.First().CreditHour)</p>
+                                <p class="mb-0 text-muted small">
+                                    <span class="oi oi-info me-1"></span>
+                                    Selected classes will be enrolled under the new programme. Results (FinalResult) are preserved since they are linked by StudentId + ClassId.
+                                </p>
+                            </div>
+                            <div class="col-md-5 text-end">
+                                <button class="btn btn-success px-4" @onclick="ExecuteTransfer" disabled="@(!ResultTransferItems.Any(x => x.IsSelected) || IsProcessing)">
+                                    <span class="oi oi-check me-1"></span> Transfer Selected to New Programme
+                                    @if (IsProcessing)
+                                    {
+                                        <span class="spinner-border spinner-border-sm ms-2"></span>
+                                    }
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        }
+
+        <!-- Transferred Classes in Target -->
+        @if (SelectedTargetEnrollmentId.HasValue && TargetTransferredClasses.Any())
+        {
+            <div class="card shadow-sm border-0 mb-4">
+                <div class="card-header bg-white border-bottom">
+                    <h6 class="mb-0 fw-semibold">
+                        <span class="oi oi-check me-2 text-success"></span>
+                        Transferred Results in Target Programme
+                        <span class="badge bg-success ms-2">@TargetTransferredClasses.Count()</span>
+                    </h6>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Course Code</th>
+                                    <th>Course Name</th>
+                                    <th>Class</th>
+                                    <th class="text-center">Include in GPA</th>
+                                    <th class="text-center">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var ec in TargetTransferredClasses)
+                                {
+                                    var ecId = ec.Id;
+                                    var isMpu = IsMpuCourse(ec.CourseCode);
+                                    <tr>
+                                        <td>@ec.CourseCode</td>
+                                        <td>@ec.CourseName</td>
+                                        <td>@ec.ClassName</td>
+                                        <td class="text-center">
+                                            @if (isMpu)
+                                            {
+                                                <span class="badge @(ec.IsTransfered ? "bg-success" : "bg-secondary")">
+                                                    @(ec.IsTransfered ? "Yes" : "No")
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-success">Yes</span>
+                                            }
+                                        </td>
+                                        <td class="text-center">
+                                            <div class="btn-group btn-group-sm" role="group">
+                                                @if (isMpu)
+                                                {
+                                                    @if (ec.IsTransfered)
+                                                    {
+                                                        <button class="btn btn-outline-warning" @onclick="() => ToggleTransferredGpa(ecId, false)" disabled="@IsProcessing" title="Exclude from GPA calculation">
+                                                            <span class="oi oi-x me-1"></span> Exclude GPA
+                                                        </button>
+                                                    }
+                                                    else
+                                                    {
+                                                        <button class="btn btn-outline-success" @onclick="() => ToggleTransferredGpa(ecId, true)" disabled="@IsProcessing" title="Include in GPA calculation">
+                                                            <span class="oi oi-check me-1"></span> Include GPA
+                                                        </button>
+                                                    }
+                                                }
+                                                <button class="btn btn-outline-danger" @onclick="() => RemoveTransferredClass(ecId)" disabled="@IsProcessing" title="Remove this transferred class from target enrolment">
+                                                    <span class="oi oi-trash me-1"></span> Remove
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int StudentId { get; set; }
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    // State
+    private bool IsLoading { get; set; } = true;
+    private bool IsProcessing { get; set; }
+    private bool HasLoadedResults { get; set; }
+
+    // Data
+    private StudentDTO Student { get; set; } = new StudentDTO();
+    private EnrollmentDTO LatestEnrollment { get; set; } = new EnrollmentDTO();
+    private IEnumerable<EnrollmentDTO> AllEnrollments { get; set; } = new List<EnrollmentDTO>();
+
+    // Source
+    private int? SelectedSourceEnrollmentId { get; set; }
+    private EnrollmentDTO SourceEnrollment { get; set; } = new EnrollmentDTO();
+    private ProgrammeDTO SourceProgramme { get; set; } = new ProgrammeDTO();
+
+    // Target
+    private int? SelectedTargetEnrollmentId { get; set; }
+    private EnrollmentDTO TargetEnrollment { get; set; } = new EnrollmentDTO();
+    private ProgrammeDTO TargetProgramme { get; set; } = new ProgrammeDTO();
+
+    // Lookup data
+    private List<EnrollmentOption> sourceEnrollmentOptions { get; set; } = new List<EnrollmentOption>();
+    private List<EnrollmentOption> targetEnrollmentOptions { get; set; } = new List<EnrollmentOption>();
+
+    // Transfer items
+    private List<ResultTransferItem> ResultTransferItems { get; set; } = new List<ResultTransferItem>();
+    private IEnumerable<EnrollmentClassDTO> TargetEnrolledClasses { get; set; } = new List<EnrollmentClassDTO>();
+    private IEnumerable<EnrollmentClassDTO> TargetTransferredClasses => TargetEnrolledClasses.Where(x => x.IsTransfered || (IsMpuCourse(x.CourseCode) && x.OldClassId.HasValue && x.OldClassId.Value > 0));
+
+    private Guid currentUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        StateHasChanged();
+
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+
+        Student = await _studentRepository.Get(StudentId);
+        LatestEnrollment = await _enrollmentRepository.GetLatestEnrollmentByStudentID(StudentId);
+        AllEnrollments = await _enrollmentRepository.GetAllEnrollmentListByStudentId(StudentId);
+
+        await BuildEnrollmentOptions();
+
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task BuildEnrollmentOptions()
+    {
+        sourceEnrollmentOptions.Clear();
+        targetEnrollmentOptions.Clear();
+
+        foreach (var enrollment in AllEnrollments)
+        {
+            var programmeName = "Unknown";
+            if (enrollment.ProgrammeId.HasValue)
+            {
+                var prog = await _programmeRepository.Get(enrollment.ProgrammeId.Value);
+                if (prog != null) programmeName = prog.Name;
+            }
+
+            var semName = "";
+            if (enrollment.SemesterId.HasValue)
+            {
+                var sem = await _semesterRepository.Get(enrollment.SemesterId.Value);
+                if (sem != null) semName = sem.Name;
+            }
+
+            var option = new EnrollmentOption
+            {
+                EnrollmentId = enrollment.Id,
+                DisplayText = $"{programmeName} ({enrollment.Status}) - {semName} [{enrollment.StudentNumber}]"
+            };
+
+            sourceEnrollmentOptions.Add(option);
+
+            if (enrollment.Status == "Active" || enrollment.Status == "Pending")
+            {
+                targetEnrollmentOptions.Add(option);
+            }
+        }
+    }
+
+    private async Task OnSourceEnrollmentChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, EnrollmentOption> args)
+    {
+        HasLoadedResults = false;
+        ResultTransferItems.Clear();
+
+        if (args.ItemData == null) return;
+
+        SourceEnrollment = await _enrollmentRepository.Get(args.ItemData.EnrollmentId);
+        if (SourceEnrollment.ProgrammeId.HasValue)
+        {
+            SourceProgramme = await _programmeRepository.Get(SourceEnrollment.ProgrammeId.Value);
+        }
+        StateHasChanged();
+    }
+
+    private async Task OnTargetEnrollmentChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, EnrollmentOption> args)
+    {
+        HasLoadedResults = false;
+        ResultTransferItems.Clear();
+
+        if (args.ItemData == null) return;
+
+        TargetEnrollment = await _enrollmentRepository.Get(args.ItemData.EnrollmentId);
+        if (TargetEnrollment.ProgrammeId.HasValue)
+        {
+            TargetProgramme = await _programmeRepository.Get(TargetEnrollment.ProgrammeId.Value);
+        }
+
+        await LoadTargetEnrolledClasses();
+        StateHasChanged();
+    }
+
+    private async Task LoadTargetEnrolledClasses()
+    {
+        var rawClasses = await _enrollmentClassRepository.GetAllEnrollmentByEnrollmentId(TargetEnrollment.Id);
+        var enrichedList = new List<EnrollmentClassDTO>();
+
+        foreach (var ec in rawClasses)
+        {
+            var classDto = await _classRepository.Get(ec.ClassId);
+            if (classDto != null)
+            {
+                var course = await _courseRepository.Get(classDto.CourseId);
+                ec.ClassName = classDto.Name ?? classDto.DerivedName ?? $"Class {ec.ClassId}";
+                ec.CourseCode = course?.Code ?? "";
+                ec.CourseName = course?.Name ?? "";
+            }
+            enrichedList.Add(ec);
+        }
+
+        TargetEnrolledClasses = enrichedList;
+    }
+
+    private async Task LoadResultsForTransfer()
+    {
+        if (!SelectedSourceEnrollmentId.HasValue || !SelectedTargetEnrollmentId.HasValue) return;
+
+        IsProcessing = true;
+        HasLoadedResults = false;
+        ResultTransferItems.Clear();
+        StateHasChanged();
+
+        try
+        {
+            var sourceEnrollmentClasses = await _enrollmentClassRepository.GetAllEnrollmentByEnrollmentId(SelectedSourceEnrollmentId.Value);
+            var targetClassIds = TargetEnrolledClasses.Select(x => x.ClassId).ToHashSet();
+
+            foreach (var ec in sourceEnrollmentClasses)
+            {
+                var classDto = await _classRepository.Get(ec.ClassId);
+                if (classDto == null || classDto.Id == 0) continue;
+
+                var course = await _courseRepository.Get(classDto.CourseId);
+                if (course == null || course.Id == 0) continue;
+
+                var finalResult = await _finalResultRepository.Get(SourceEnrollment.StudentId, ec.ClassId);
+                string grade = "";
+                double gradePoint = 0;
+                double finalMarks = 0;
+                if (finalResult != null && finalResult.Id != 0)
+                {
+                    grade = finalResult.Grade ?? "";
+                    gradePoint = finalResult.GradePoint;
+                    finalMarks = finalResult.FinalMarks;
+                }
+
+                bool alreadyInTarget = targetClassIds.Contains(ec.ClassId);
+
+                ResultTransferItems.Add(new ResultTransferItem
+                {
+                    SourceEnrollmentClassId = ec.Id,
+                    SourceClassId = ec.ClassId,
+                    SourceCourseId = course.Id,
+                    SourceCourseCode = course.Code,
+                    SourceCourseName = course.Name,
+                    ClassName = classDto.Name ?? classDto.DerivedName ?? $"Class {ec.ClassId}",
+                    CreditHour = course.CreditHour,
+                    Grade = grade,
+                    GradePoint = gradePoint,
+                    FinalMarks = finalMarks,
+                    IsSelected = !alreadyInTarget,
+                    IsAlreadyTransferred = alreadyInTarget,
+                    IsMpu = IsMpuCourse(course.Code),
+                    IncludeInGpa = true
+                });
+            }
+
+            HasLoadedResults = true;
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error loading results: {ex.Message}");
+        }
+        finally
+        {
+            IsProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ExecuteTransfer()
+    {
+        var selectedItems = ResultTransferItems.Where(x => x.IsSelected && !x.IsAlreadyTransferred).ToList();
+
+        if (!selectedItems.Any())
+        {
+            await _jsRuntime.ToastrError("Please select at least one class to transfer.");
+            return;
+        }
+
+        IsProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            int transferredCount = 0;
+
+            foreach (var item in selectedItems)
+            {
+                bool markAsTransferred = item.IsMpu ? item.IncludeInGpa : true;
+
+                var newEnrollmentClass = new EnrollmentClassDTO
+                {
+                    EnrollmentId = TargetEnrollment.Id,
+                    StudentId = StudentId,
+                    ClassId = item.SourceClassId,
+                    CreatedBy = currentUserId,
+                    CreatedDate = DateTime.UtcNow.AddHours(8),
+                    IsTransfered = markAsTransferred,
+                    OldClassId = item.SourceClassId,
+                    IsRetakeClass = false
+                };
+
+                await _enrollmentClassRepository.Create(newEnrollmentClass);
+                transferredCount++;
+            }
+
+            await LoadTargetEnrolledClasses();
+
+            foreach (var item in selectedItems)
+            {
+                item.IsAlreadyTransferred = true;
+                item.IsSelected = false;
+            }
+
+            await _jsRuntime.ToastrSuccess($"Successfully transferred {transferredCount} class(es) to the new programme enrollment.");
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error during transfer: {ex.Message}");
+        }
+        finally
+        {
+            IsProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private void SelectAll()
+    {
+        foreach (var item in ResultTransferItems.Where(x => !x.IsAlreadyTransferred))
+            item.IsSelected = true;
+    }
+
+    private void DeselectAll()
+    {
+        foreach (var item in ResultTransferItems)
+            item.IsSelected = false;
+    }
+
+    private void ToggleItem(int index)
+    {
+        if (!ResultTransferItems[index].IsAlreadyTransferred)
+            ResultTransferItems[index].IsSelected = !ResultTransferItems[index].IsSelected;
+    }
+
+    private void ToggleIncludeInGpa(int index)
+    {
+        if (!ResultTransferItems[index].IsAlreadyTransferred)
+            ResultTransferItems[index].IncludeInGpa = !ResultTransferItems[index].IncludeInGpa;
+    }
+
+    private async Task ToggleTransferredGpa(int enrollmentClassId, bool includeInGpa)
+    {
+        IsProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            var ec = await _enrollmentClassRepository.Get(enrollmentClassId);
+            if (ec != null && ec.Id != 0)
+            {
+                ec.IsTransfered = includeInGpa;
+                await _enrollmentClassRepository.Update(ec);
+                await LoadTargetEnrolledClasses();
+                await _jsRuntime.ToastrSuccess($"Updated: MPU course {(includeInGpa ? "included in" : "excluded from")} GPA calculation.");
+            }
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error updating: {ex.Message}");
+        }
+        finally
+        {
+            IsProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RemoveTransferredClass(int enrollmentClassId)
+    {
+        IsProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            var result = await _enrollmentClassRepository.Delete(enrollmentClassId);
+            if (result > 0)
+            {
+                // Reload target classes
+                await LoadTargetEnrolledClasses();
+
+                // Update the source grid: mark this class as no longer transferred
+                var matchingItem = ResultTransferItems.FirstOrDefault(x =>
+                    x.IsAlreadyTransferred && TargetEnrolledClasses.All(t => t.ClassId != x.SourceClassId));
+                if (matchingItem != null)
+                {
+                    matchingItem.IsAlreadyTransferred = false;
+                    matchingItem.IsSelected = false;
+                }
+
+                await _jsRuntime.ToastrSuccess("Transferred class removed from target enrollment.");
+            }
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Error removing: {ex.Message}");
+        }
+        finally
+        {
+            IsProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private bool IsMpuCourse(string courseCode)
+        => !string.IsNullOrWhiteSpace(courseCode) && courseCode.Trim().StartsWith("MPU", StringComparison.OrdinalIgnoreCase);
+
+    private string GetGradeBadgeClass(string grade)
+    {
+        if (string.IsNullOrEmpty(grade)) return "bg-secondary";
+        return grade switch
+        {
+            "A" or "A-" => "bg-success",
+            "B+" or "B" or "B-" => "bg-primary",
+            "C+" or "C" => "bg-info",
+            "C-" or "D+" or "D" => "bg-warning text-dark",
+            "E" or "F" => "bg-danger",
+            _ => "bg-secondary"
+        };
+    }
+
+    // Models
+    public class EnrollmentOption
+    {
+        public int EnrollmentId { get; set; }
+        public string DisplayText { get; set; }
+    }
+
+    public class ResultTransferItem
+    {
+        public int SourceEnrollmentClassId { get; set; }
+        public int SourceClassId { get; set; }
+        public int SourceCourseId { get; set; }
+        public string SourceCourseCode { get; set; }
+        public string SourceCourseName { get; set; }
+        public string ClassName { get; set; }
+        public int CreditHour { get; set; }
+        public string Grade { get; set; }
+        public double GradePoint { get; set; }
+        public double FinalMarks { get; set; }
+        public bool IsSelected { get; set; }
+        public bool IsAlreadyTransferred { get; set; }
+        public bool IsMpu { get; set; }
+        public bool IncludeInGpa { get; set; } = true;
+    }
+}

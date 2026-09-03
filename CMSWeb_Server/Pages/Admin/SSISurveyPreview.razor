@@ -1,0 +1,591 @@
+@page "/admin/ssi-survey-preview"
+@page "/admin/ssi-survey-preview/{SurveyId:int}"
+@using System.Globalization
+@using CMS_Models
+@using Syncfusion.Blazor.DropDowns
+@inject NavigationManager Navigation
+@inject ISemesterRepository SemesterRepository
+@inject ISSISurveyRepository SSISurveyRepository
+@inject ISSISurveyQuestionRepository SSISurveyQuestionRepository
+@inject ISSICategoryRepository SSICategoryRepository
+@inject IStudentRepository StudentRepository
+@inject IEnrollmentClassRepository EnrollmentClassRepository
+@inject IClassRepository ClassRepository
+@inject IUserRepository UserRepository
+
+<PageTitle>SSI Survey Preview</PageTitle>
+
+<h3>SSI Survey Preview (Admin)</h3>
+
+<style>
+    .ssi-option {
+        display: inline-flex;
+        align-items: center;
+        gap: .5rem;
+        padding: .35rem .6rem;
+        border: 1px solid rgba(0,0,0,.1);
+        border-radius: .5rem;
+        background: #fff;
+        cursor: not-allowed;
+        user-select: none;
+        opacity: 0.7;
+    }
+
+    .ssi-option input[type="radio"],
+    .ssi-option input[type="checkbox"] {
+        transform: scale(1.1);
+    }
+
+    .ssi-option-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: .5rem;
+    }
+
+    @@media (min-width: 576px) {
+        .ssi-option-grid {
+            grid-template-columns: 1fr 1fr;
+        }
+    }
+
+    .preview-banner {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        padding: 1rem;
+        border-radius: 0.5rem;
+        margin-bottom: 1rem;
+    }
+
+    .tab-active {
+        border-bottom: 3px solid #0d6efd;
+        font-weight: 600;
+    }
+</style>
+
+@if (IsLoading)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <div class="preview-banner">
+        <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-eye-fill fs-4"></i>
+            <div>
+                <strong>Preview Mode</strong>
+                <div class="small">This is a read-only preview of how students see the survey.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row mb-3">
+        <div class="col-md-4">
+            <label class="form-label">Select Survey</label>
+            <SfDropDownList TValue="int" TItem="SSISurveyDTO" 
+                            DataSource="@Surveys" 
+                            @bind-Value="SelectedSurveyId"
+                            Placeholder="-- Select Survey --">
+                <DropDownListFieldSettings Value="Id" Text="Title"></DropDownListFieldSettings>
+                <DropDownListEvents TValue="int" TItem="SSISurveyDTO" ValueChange="OnSurveyChanged"></DropDownListEvents>
+            </SfDropDownList>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label">View As Student</label>
+            <SfDropDownList TValue="int" TItem="StudentDisplayItem"
+                            DataSource="@StudentDisplayItems"
+                            @bind-Value="SelectedStudentId"
+                            Placeholder="-- Select Student --"
+                            AllowFiltering="true"
+                            FilterBarPlaceholder="Search student name..."
+                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                <DropDownListFieldSettings Value="StudentId" Text="FormalName"></DropDownListFieldSettings>
+                <DropDownListEvents TValue="int" TItem="StudentDisplayItem" ValueChange="OnStudentChanged"></DropDownListEvents>
+            </SfDropDownList>
+        </div>
+        <div class="col-md-4 d-flex align-items-end">
+            <button class="btn btn-outline-secondary" @onclick="GoBack">
+                <i class="bi bi-arrow-left"></i> Back to Setup
+            </button>
+        </div>
+    </div>
+
+    @if (SelectedSurvey != null && SelectedStudentId > 0)
+    {
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <strong>Survey:</strong> @SelectedSurvey.Title<br />
+                        <strong>Semester:</strong> @GetSemesterName(SelectedSurvey.SemId)<br />
+                        <strong>Period:</strong> @SelectedSurvey.DateStart.ToString("dd/MM/yyyy") - @SelectedSurvey.DateEnd.ToString("dd/MM/yyyy")
+                    </div>
+                    <div class="col-md-6">
+                        <strong>Viewing As:</strong> @SelectedStudent?.FormalName<br />
+                        <strong>Student ID:</strong> @SelectedStudent?.StudentNumber<br />
+                        <strong>Email:</strong> @SelectedStudent?.VitroxEmail
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @* Tab Navigation *@
+        <ul class="nav nav-tabs mb-3">
+            <li class="nav-item">
+                <button class="nav-link @(ActiveTab == "support" ? "active tab-active" : "")" 
+                        @onclick="@(() => SetActiveTab("support"))">
+                    <i class="bi bi-headset"></i> Support Survey
+                   
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link @(ActiveTab == "academic" ? "active tab-active" : "")" 
+                        @onclick="@(() => SetActiveTab("academic"))">
+                    <i class="bi bi-mortarboard"></i> Academic Evaluation
+                    
+                </button>
+            </li>
+        </ul>
+
+        @* Support Survey Preview *@
+        @if (ActiveTab == "support")
+        {
+            @if (!SupportBlocks.Any())
+            {
+                <div class="alert alert-info">No support survey questions configured for this survey.</div>
+            }
+            else
+            {
+                <h5>Academic Support Services Survey</h5>
+                @foreach (var block in SupportBlocks)
+                {
+                    <div class="card mb-3">
+                        <div class="card-body">
+                            <h6 class="card-title">@block.Header <span class="text-danger">*</span></h6>
+
+                            <div class="table-responsive d-none d-md-block">
+                                <table class="table table-borderless align-middle">
+                                    <thead>
+                                        <tr>
+                                            <th style="width:40%"></th>
+                                            @foreach (var opt in LikertOptions)
+                                            {
+                                                @if (opt.Value == 0 && block.Applicable)
+                                                {
+                                                    // Skip "Not Applicable" header when Applicable is true
+                                                }
+                                                else
+                                                {
+                                                    <th class="text-center" style="min-width:100px">@opt.Label</th>
+                                                }
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var q in block.Questions)
+                                        {
+                                            <tr>
+                                                <td>@q.Question</td>
+                                                @foreach (var opt in LikertOptions)
+                                                {
+                                                    @if (opt.Value == 0 && block.Applicable)
+                                                    {
+                                                        // Skip "Not Applicable" option
+                                                    }
+                                                    else
+                                                    {
+                                                        <td class="text-center">
+                                                            <input type="checkbox" disabled />
+                                                        </td>
+                                                    }
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            @* Mobile view *@
+                            <div class="d-block d-md-none">
+                                @foreach (var q in block.Questions)
+                                {
+                                    <div class="border rounded p-2 mb-2">
+                                        <div class="fw-semibold mb-2">@q.Question</div>
+                                        <div class="ssi-option-grid">
+                                            @foreach (var opt in LikertOptions)
+                                            {
+                                                @if (opt.Value == 0 && block.Applicable)
+                                                {
+                                                    // Skip
+                                                }
+                                                else
+                                                {
+                                                    <label class="ssi-option">
+                                                        <input type="checkbox" disabled />
+                                                        <span>@opt.Label</span>
+                                                    </label>
+                                                }
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+
+                <div class="d-flex gap-2 mb-3">
+                    <button class="btn btn-secondary" disabled>Back</button>
+                    <button class="btn btn-primary" disabled>Submit Survey</button>
+                </div>
+            }
+        }
+
+        @* Academic (Non-Support) Survey Preview *@
+        @if (ActiveTab == "academic")
+        {
+            @if (!NonSupportCategoryBlocks.Any())
+            {
+                <div class="alert alert-info">No academic evaluation questions configured for this survey.</div>
+            }
+            else if (!EnrolledClasses.Any())
+            {
+                <div class="alert alert-warning">
+                    <i class="bi bi-exclamation-triangle"></i> 
+                    The selected student has no enrolled classes for this semester (@GetSemesterName(SelectedSurvey.SemId)).
+                </div>
+            }
+            else
+            {
+                <h5>ViTrox College Academic Evaluation</h5>
+                @foreach (var cls in EnrolledClasses)
+                {
+                    <div class="card mb-3">
+                        <div class="card-body">
+                            <h6 class="card-title">@cls.ClassName <span class="text-danger">*</span></h6>
+
+                            @foreach (var lec in cls.Lecturers)
+                            {
+                                <div class="mt-2">
+                                    <div class="text-muted" style="font-size:0.9rem">
+                                        <i class="bi bi-person-badge"></i> Lecturer: @lec.LecturerName
+                                    </div>
+
+                                    @foreach (var catBlock in NonSupportCategoryBlocks)
+                                    {
+                                        <div class="mt-3">
+                                            <div class="fw-semibold mb-2">@catBlock.CategoryName</div>
+
+                                            <div class="table-responsive d-none d-md-block">
+                                                <table class="table table-borderless align-middle">
+                                                    <thead>
+                                                        <tr>
+                                                            <th style="width:40%"></th>
+                                                            @foreach (var opt in LikertOptionsAcademic)
+                                                            {
+                                                                <th class="text-center" style="min-width:100px">@opt.Label</th>
+                                                            }
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        @foreach (var q in catBlock.Questions)
+                                                        {
+                                                            <tr>
+                                                                <td>@q.Question</td>
+                                                                @foreach (var opt in LikertOptionsAcademic)
+                                                                {
+                                                                    <td class="text-center">
+                                                                        <input type="checkbox" disabled />
+                                                                    </td>
+                                                                }
+                                                            </tr>
+                                                        }
+                                                    </tbody>
+                                                </table>
+                                            </div>
+
+                                            @* Mobile view *@
+                                            <div class="d-block d-md-none">
+                                                @foreach (var q in catBlock.Questions)
+                                                {
+                                                    <div class="border rounded p-2 mb-2">
+                                                        <div class="fw-semibold mb-2">@q.Question</div>
+                                                        <div class="ssi-option-grid">
+                                                            @foreach (var opt in LikertOptionsAcademic)
+                                                            {
+                                                                <label class="ssi-option">
+                                                                    <input type="checkbox" disabled />
+                                                                    <span>@opt.Label</span>
+                                                                </label>
+                                                            }
+                                                        </div>
+                                                    </div>
+                                                }
+                                            </div>
+                                        </div>
+                                    }
+
+                                    <div class="mt-4">
+                                        <label class="form-label">Comment (optional)</label>
+                                        <textarea class="form-control" rows="3" disabled placeholder="Students can leave comments here..."></textarea>
+                                    </div>
+
+                                    <hr />
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+
+                <div class="d-flex gap-2 mb-3">
+                    <button class="btn btn-secondary" disabled>Back</button>
+                    <button class="btn btn-primary" disabled>Submit Survey</button>
+                </div>
+            }
+        }
+    }
+    else if (SelectedSurveyId > 0 && SelectedStudentId <= 0)
+    {
+        <div class="alert alert-info">
+            <i class="bi bi-info-circle"></i> Please select a student to preview the survey as they would see it.
+        </div>
+    }
+    else
+    {
+        <div class="alert alert-info">
+            <i class="bi bi-info-circle"></i> Please select a survey to preview.
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int SurveyId { get; set; }
+
+    private bool IsLoading = true;
+    private string ActiveTab = "support";
+
+    private List<SSISurveyDTO> Surveys = new();
+    private List<SemesterLookup> Semesters = new();
+    private List<StudentDisplayItem> StudentDisplayItems = new();
+    private List<SSICategoryDTO> Categories = new();
+
+    private int SelectedSurveyId;
+    private SSISurveyDTO? SelectedSurvey;
+    private int SelectedStudentId;
+    private StudentDisplayItem? SelectedStudent;
+
+    private List<SSISurveyQuestionDTO> SurveyQuestions = new();
+    private List<SupportBlock> SupportBlocks = new();
+    private List<CategoryBlock> NonSupportCategoryBlocks = new();
+    private List<EnrolledClassRow> EnrolledClasses = new();
+
+    private static readonly List<LikertOption> LikertOptions = new()
+    {
+        new LikertOption(1, "Strongly Disagree"),
+        new LikertOption(2, "Disagree"),
+        new LikertOption(3, "Neither Agree nor Disagree"),
+        new LikertOption(4, "Agree"),
+        new LikertOption(5, "Strongly Agree"),
+        new LikertOption(0, "Not Applicable")
+    };
+
+    private static readonly List<LikertOption> LikertOptionsAcademic = new()
+    {
+        new LikertOption(1, "Strongly Disagree"),
+        new LikertOption(2, "Disagree"),
+        new LikertOption(3, "Neither Agree nor Disagree"),
+        new LikertOption(4, "Agree"),
+        new LikertOption(5, "Strongly Agree")
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+
+        Semesters = (await SemesterRepository.GetLookup()).ToList();
+        Surveys = (await SSISurveyRepository.GetAll()).OrderByDescending(s => s.DateStart).ToList();
+        Categories = (await SSICategoryRepository.GetAll()).ToList();
+
+        // Get all students and filter to only active ones, showing only name
+        var allStudents = (await StudentRepository.GetAll()).ToList();
+        StudentDisplayItems = allStudents
+            .Where(s => s.IsActive)
+            .OrderBy(s => s.FormalName)
+            .Select(s => new StudentDisplayItem
+            {
+                StudentId = s.Id,
+                FormalName = s.FormalName ?? "Unknown",
+                StudentNumber = s.StudentNumber,
+                VitroxEmail = s.VitroxEmail
+            }).ToList();
+
+        // If SurveyId is passed via route parameter, pre-select it
+        if (SurveyId > 0)
+        {
+            SelectedSurveyId = SurveyId;
+            SelectedSurvey = Surveys.FirstOrDefault(s => s.Id == SurveyId);
+            if (SelectedSurvey != null)
+            {
+                await LoadSurveyQuestions();
+            }
+        }
+
+        IsLoading = false;
+    }
+
+    private string GetSemesterName(int semId)
+    {
+        return Semesters.FirstOrDefault(s => s.SemesterId == semId)?.Name ?? semId.ToString();
+    }
+
+    private void SetActiveTab(string tab)
+    {
+        ActiveTab = tab;
+    }
+
+    private async Task OnSurveyChanged(ChangeEventArgs<int, SSISurveyDTO> args)
+    {
+        SelectedSurveyId = args.Value;
+        SelectedSurvey = Surveys.FirstOrDefault(s => s.Id == SelectedSurveyId);
+        
+        await LoadSurveyQuestions();
+        await LoadStudentEnrollments();
+        StateHasChanged();
+    }
+
+    private async Task OnStudentChanged(ChangeEventArgs<int, StudentDisplayItem> args)
+    {
+        SelectedStudentId = args.Value;
+        SelectedStudent = StudentDisplayItems.FirstOrDefault(s => s.StudentId == SelectedStudentId);
+        
+        await LoadStudentEnrollments();
+        StateHasChanged();
+    }
+
+    private async Task LoadSurveyQuestions()
+    {
+        SupportBlocks.Clear();
+        NonSupportCategoryBlocks.Clear();
+
+        if (SelectedSurvey == null) return;
+
+        SurveyQuestions = (await SSISurveyQuestionRepository.GetBySurveyId(SelectedSurvey.Id)).ToList();
+
+        var supportCategoryIds = Categories.Where(c => c.Support).Select(c => c.Id).ToHashSet();
+
+        // Support questions
+        var supportQuestions = SurveyQuestions.Where(q => supportCategoryIds.Contains(q.SSICategoryId)).ToList();
+        SupportBlocks = supportQuestions
+            .GroupBy(q => q.SSICategoryId)
+            .Select(g =>
+            {
+                var category = Categories.FirstOrDefault(c => c.Id == g.Key);
+                return new SupportBlock
+                {
+                    CategoryId = g.Key,
+                    Header = category?.CategoryName ?? "Support",
+                    Applicable = category?.Applicable ?? false,
+                    Sequence = category?.Sequence,
+                    Questions = g.OrderBy(x => x.Id).ToList()
+                };
+            })
+            .OrderBy(b => b.Sequence == null)
+            .ThenBy(b => b.Sequence)
+            .ThenBy(b => b.Header)
+            .ToList();
+
+        // Non-support questions
+        var nonSupportQuestions = SurveyQuestions
+            .Where(q => !supportCategoryIds.Contains(q.SSICategoryId))
+            .OrderBy(q => q.SSICategoryId)
+            .ThenBy(q => q.Id)
+            .ToList();
+
+        NonSupportCategoryBlocks = nonSupportQuestions
+            .GroupBy(q => q.SSICategoryId)
+            .Select(g => new CategoryBlock
+            {
+                CategoryId = g.Key,
+                CategoryName = Categories.FirstOrDefault(c => c.Id == g.Key)?.CategoryName ?? "Category",
+                Questions = g.ToList()
+            })
+            .OrderBy(b => b.CategoryName)
+            .ToList();
+    }
+
+    private async Task LoadStudentEnrollments()
+    {
+        EnrolledClasses.Clear();
+
+        if (SelectedStudentId <= 0 || SelectedSurvey == null) return;
+
+        var enrollments = (await EnrollmentClassRepository.GetAllEnrollmentByStudentId(SelectedStudentId)).ToList();
+
+        foreach (var ec in enrollments)
+        {
+            var cls = await ClassRepository.Get(ec.ClassId);
+            if (cls != null && cls.SemesterId == SelectedSurvey.SemId)
+            {
+                var lecturers = new List<LecturerRow>();
+
+                var lecturerName = await SafeDerivedName(cls.LecturerId);
+                lecturers.Add(new LecturerRow(cls.LecturerId, lecturerName));
+
+                if (cls.SecondLecturerId.HasValue)
+                {
+                    var secondName = await SafeDerivedName(cls.SecondLecturerId.Value);
+                    lecturers.Add(new LecturerRow(cls.SecondLecturerId.Value, secondName));
+                }
+
+                EnrolledClasses.Add(new EnrolledClassRow(ec.ClassId, cls.Name ?? $"Class {ec.ClassId}", lecturers));
+            }
+        }
+    }
+
+    private async Task<string> SafeDerivedName(Guid lecturerId)
+    {
+        try
+        {
+            var n = await UserRepository.GetDerivedName(lecturerId);
+            return string.IsNullOrWhiteSpace(n) ? "Unknown" : n;
+        }
+        catch
+        {
+            return "Unknown";
+        }
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo("/admin/ssi-survey-setup");
+    }
+
+    private sealed record LikertOption(int Value, string Label);
+
+    private sealed class SupportBlock
+    {
+        public int CategoryId { get; set; }
+        public string Header { get; set; } = string.Empty;
+        public bool Applicable { get; set; }
+        public int? Sequence { get; set; }
+        public List<SSISurveyQuestionDTO> Questions { get; set; } = new();
+    }
+
+    private sealed class CategoryBlock
+    {
+        public int CategoryId { get; set; }
+        public string CategoryName { get; set; } = string.Empty;
+        public List<SSISurveyQuestionDTO> Questions { get; set; } = new();
+    }
+
+    private sealed record LecturerRow(Guid LecturerId, string LecturerName);
+
+    private sealed record EnrolledClassRow(int ClassId, string ClassName, List<LecturerRow> Lecturers);
+
+    private sealed class StudentDisplayItem
+    {
+        public int StudentId { get; set; }
+        public string FormalName { get; set; } = string.Empty;
+        public string? StudentNumber { get; set; }
+        public string? VitroxEmail { get; set; }
+    }
+}
