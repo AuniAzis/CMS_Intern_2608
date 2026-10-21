@@ -1,0 +1,371 @@
+@page "/skmstudent/create"
+@page "/dkmstudent/create"
+
+@inject ISKMDKMStudentService _SKMDKMStudentService
+@inject ISKMDKMProgrammeRepository _SKMDKMProgrammeRepository
+@inject ISKMClassRepository _SKMClassRepository
+@inject IDKMClassRepository _DKMClassRepository
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@using CMS_DataAccess
+@using CMS_Business.Services
+@using CMS_Business.Repository
+@using CMSWeb_Server.Helper
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry")]
+
+@* One New Student form for both modules, opened by the student list's New student button. The Programme picked here
+   (from the SKM / DKM Programme tab) decides whether the student is an SKM or a DKM student (SKMDKMStudentService), and
+   brings that programme's custom fields onto the form. It offers only the active programmes of the modules the user is
+   the registry of, and starts blank unless there is just one, so the programme is always a deliberate choice. The
+   fields are those of the per-module edit pages (SKM/SKMStudentUpsert, DKM/DKMStudentUpsert), where the student is
+   edited later. *@
+
+<div class="row my-2">
+    <h3 class="card-title text-primary mb-3 ml-3">New Student</h3>
+
+    <div class="col-md-12" style="max-width:1100px">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="Student" OnValidSubmit="CreateRecord">
+                <DataAnnotationsValidator />
+
+                <h5 class="mt-2">Personal Particulars</h5>
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Name (as per IC)*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.Name"></SfTextBox>
+                        <ValidationMessage For="() => Student.Name"></ValidationMessage>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="IC / Passport No.*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.NRIC"></SfTextBox>
+                        <ValidationMessage For="() => Student.NRIC"></ValidationMessage>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfDatePicker TValue="DateTime?" Placeholder="Date of Birth" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="d/M/yyyy" @bind-Value="@Student.DateOfBirth"></SfDatePicker>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="Mobile*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.Mobile"></SfTextBox>
+                        <ValidationMessage For="() => Student.Mobile"></ValidationMessage>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfDropDownList Placeholder="Gender" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="GenderList" TItem="string" TValue="string" @bind-Value="@Student.Gender">
+                        </SfDropDownList>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfDropDownList Placeholder="Nationality" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="NationalityList" TItem="string" TValue="string" @bind-Value="@Student.Nationality">
+                        </SfDropDownList>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfDropDownList Placeholder="Race" FloatLabelType="@FloatLabelType.Auto" AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="RaceList" TItem="string" TValue="string" @bind-Value="@Student.Race">
+                        </SfDropDownList>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-3">
+                        <SfDropDownList Placeholder="Religion" FloatLabelType="@FloatLabelType.Auto" AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="ReligionList" TItem="string" TValue="string" @bind-Value="@Student.Religion">
+                        </SfDropDownList>
+                    </div>
+                    <div class="form-group col-md-9">
+                        <SfTextBox Placeholder="Address" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.Address"></SfTextBox>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="Postcode" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.Postcode"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfDropDownList Placeholder="State" FloatLabelType="@FloatLabelType.Auto" AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="StateList" TItem="string" TValue="string" @bind-Value="@Student.State">
+                        </SfDropDownList>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Personal Email" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.PersonalEmail"></SfTextBox>
+                        <ValidationMessage For="() => Student.PersonalEmail"></ValidationMessage>
+                    </div>
+                </div>
+
+                <h5 class="mt-3">Programme &amp; Class</h5>
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Edu Email (login)*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.EduEmail"></SfTextBox>
+                        <ValidationMessage For="() => Student.EduEmail"></ValidationMessage>
+                        <small class="text-muted">The student signs in with this account. It must match exactly. A self-registered account starting with skm_ or dkm_ gets that programme's student role.</small>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="Student No." FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.StudentNumber"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="Student Badge" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.StudentBadge"></SfTextBox>
+                        <small class="text-muted">At least @SKMConstants.StudentBadgeMinLength characters.</small>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfDropDownList Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="ProgrammeChoices" TItem="string" TValue="string"
+                                        @bind-Value="@Student.Programme">
+                            <DropDownListEvents TValue="string" TItem="string" ValueChange="OnProgrammeChanged"></DropDownListEvents>
+                        </SfDropDownList>
+                        <ValidationMessage For="() => Student.Programme"></ValidationMessage>
+                        <small class="text-muted">Decides whether this is an SKM or a DKM student.</small>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <SfDropDownList Placeholder="Class" FloatLabelType="@FloatLabelType.Auto" ShowClearButton="true"
+                                        AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="ClassesForProgramme" TItem="ClassOption" TValue="int?"
+                                        @bind-Value="@Student.SKMClassId">
+                            <DropDownListFieldSettings Text="Name" Value="ClassId"></DropDownListFieldSettings>
+                        </SfDropDownList>
+                        @if (string.IsNullOrEmpty(Student.Programme))
+                        {
+                            <small class="text-muted">Pick the programme first; the classes listed are that programme's.</small>
+                        }
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-3">
+                        <SfNumericTextBox TValue="int?" Placeholder="Year of Intake" FloatLabelType="@FloatLabelType.Auto"
+                                          Format="####" Min="2000" Max="2100" @bind-Value="@Student.IntakeYear"></SfNumericTextBox>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfDropDownList Placeholder="Month of Intake" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="MonthList" TItem="string" TValue="string" @bind-Value="@Student.IntakeMonth">
+                        </SfDropDownList>
+                    </div>
+                </div>
+
+                <SKMDKMCustomFieldInputs Inputs="CustomFieldInputs" />
+
+                <h5 class="mt-3">Status &amp; Leave</h5>
+                <div class="row">
+                    <div class="form-group col-md-3">
+                        <SfDropDownList Placeholder="Status*" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="SKMConstants.StudentStatuses_All" TItem="string" TValue="string"
+                                        @bind-Value="@Student.Status">
+                        </SfDropDownList>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfNumericTextBox TValue="double" Placeholder="Leave Quota (days)" FloatLabelType="@FloatLabelType.Auto"
+                                          Min="0" Max="60" Step="0.5" @bind-Value="@Student.LeaveQuota"></SfNumericTextBox>
+                        <ValidationMessage For="() => Student.LeaveQuota"></ValidationMessage>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Status Remarks (shown to the student, e.g. reason for rejection)" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Student.StatusRemarks"></SfTextBox>
+                    </div>
+                </div>
+
+                <h5 class="mt-3">Employment &amp; Sponsorship</h5>
+                <div class="row">
+                    <div class="form-group col-md-4">
+                        <SfTextBox Placeholder="Company" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.Company"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-4">
+                        <SfTextBox Placeholder="Position" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.Position"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-4">
+                        <SfTextBox Placeholder="Department" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.Department"></SfTextBox>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="form-group col-md-4">
+                        <SfDropDownList Placeholder="Sponsorship" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="SponsorshipList" TItem="string" TValue="string" @bind-Value="@Student.Sponsorship">
+                        </SfDropDownList>
+                    </div>
+                    <div class="form-group col-md-8">
+                        <SfTextBox Placeholder="Sponsor Detail" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.SponsorDetail"></SfTextBox>
+                    </div>
+                </div>
+
+                <h5 class="mt-3">Emergency Contact</h5>
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Name" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.EmergencyName"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <SfDropDownList Placeholder="Relationship" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="RelationshipList" TItem="string" TValue="string" @bind-Value="@Student.EmergencyRelationship">
+                        </SfDropDownList>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Contact Number" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.EmergencyMobile"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Email" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Student.EmergencyEmail"></SfTextBox>
+                        <ValidationMessage For="() => Student.EmergencyEmail"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="form-group py-3">
+                    <button class="btn btn-primary" disabled="@IsSaving">Save student</button>
+                    <NavLink href="skmstudent" class="btn btn-secondary">Back to student list</NavLink>
+                </div>
+
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    private bool IsLoading { get; set; } = true;
+    private bool IsSaving { get; set; } = false;
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+
+    // The form for either module; SKMDKMStudentService copies it into a DKM student when the programme is DKM's.
+    private SKMStudentDTO Student = new SKMStudentDTO();
+    private List<SKMDKMProgrammeDTO> Programmes { get; set; } = new List<SKMDKMProgrammeDTO>();
+    private List<string> ProgrammeChoices { get; set; } = new List<string>();
+    private List<SKMDKMCustomFieldInput> CustomFieldInputs { get; set; } = new List<SKMDKMCustomFieldInput>();
+    private string? ModuleOfStudent => SKMDKMProgrammeRepository.ModuleOf(Programmes, Student.Programme);
+
+    // A class of either programme. The SKM and DKM class ids overlap, so only one programme's classes are ever offered.
+    public class ClassOption
+    {
+        public int ClassId { get; set; }
+        public string Name { get; set; } = "";
+        public string Programme { get; set; } = "";
+    }
+    private List<ClassOption> ClassOptions { get; set; } = new List<ClassOption>();
+    private List<ClassOption> ClassesForProgramme => ClassOptions.Where(c => c.Programme == Student.Programme).ToList();
+
+    // Dropdown values copied from the SKM DKM portal's registration form, as on the edit pages
+    IEnumerable<String> GenderList = new List<String>() { "Male", "Female" };
+    IEnumerable<String> NationalityList = new List<String>() { "Malaysian", "Non-Malaysian" };
+    IEnumerable<String> RaceList = new List<String>()
+    {
+        "Bajau", "Bidayuh", "Chinese", "Dayak", "Iban", "Indian", "Kadazan-Dusun", "Malay", "Melanau", "Siamese", "Others"
+    };
+    IEnumerable<String> ReligionList = new List<String>()
+    {
+        "Buddhist", "Catholicism", "Christianity", "Confucianism", "Hinduism", "Islam", "Sikhism", "Taoism", "Others"
+    };
+    IEnumerable<String> StateList = new List<String>()
+    {
+        "Johor", "Kedah", "Kelantan", "Kuala Lumpur", "Labuan", "Melaka", "Negeri Sembilan", "Pahang", "Penang",
+        "Perak", "Perlis", "Putrajaya", "Sabah", "Sarawak", "Selangor", "Terengganu"
+    };
+    IEnumerable<String> MonthList = new List<String>()
+    {
+        "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"
+    };
+    IEnumerable<String> SponsorshipList = new List<String>() { "Fully Sponsored by Company", "Self-Funded", "Partial Sponsorship" };
+    IEnumerable<String> RelationshipList = new List<String>() { "Father", "Mother", "Guardian", "Spouse", "Brother", "Sister", "Others" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+        Programmes = (await _SKMDKMProgrammeRepository.GetAll()).ToList();
+        ProgrammeChoices = Access.ManagedProgrammes(Programmes);
+
+        if (Access.SKMRegistry)
+        {
+            ClassOptions.AddRange((await _SKMClassRepository.GetLookup())
+                .Select(c => new ClassOption { ClassId = c.SKMClassId, Name = c.Name, Programme = c.Programme }));
+        }
+        if (Access.DKMRegistry)
+        {
+            ClassOptions.AddRange((await _DKMClassRepository.GetLookup())
+                .Select(c => new ClassOption { ClassId = c.DKMClassId, Name = c.Name, Programme = c.Programme }));
+        }
+
+        // Only one programme to choose from: pick it. Otherwise the registry picks it.
+        Student.Programme = ProgrammeChoices.Count == 1 ? ProgrammeChoices[0] : null!;
+        await LoadProgrammeDetails();
+        IsLoading = false;
+    }
+
+    private async Task OnProgrammeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, string> args)
+    {
+        // The class belongs to one programme, and the ids of the other module's classes overlap with its own.
+        Student.SKMClassId = null;
+        await LoadProgrammeDetails();
+    }
+
+    // The chosen programme's module sets the leave quota, and its active custom fields become boxes on the form.
+    private async Task LoadProgrammeDetails()
+    {
+        Student.LeaveQuota = ModuleOfStudent == SKMDKMStaffAccess.Module_DKM
+            ? DKMConstants.DefaultLeaveQuota
+            : SKMConstants.DefaultLeaveQuota;
+
+        var programme = Programmes.FirstOrDefault(p => p.Name == Student.Programme);
+        var fields = programme == null
+            ? new List<SKMDKMProgrammeCustomFieldDTO>()
+            : (await _SKMDKMProgrammeRepository.GetFields(programme.Id, activeOnly: true)).ToList();
+        CustomFieldInputs = SKMDKMCustomFieldInput.For(fields, new Dictionary<int, string?>());
+    }
+
+    private async Task CreateRecord()
+    {
+        var module = ModuleOfStudent;
+        if (module == null)
+        {
+            await _jsRuntime.ToastrError("Please select the programme: it says whether the student is SKM or DKM.");
+            return;
+        }
+        if (!Access.Manages(module))
+        {
+            await _jsRuntime.ToastrError($"Only the {module} registry can add {module} students.");
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            Student.CreatedByUserId = currentUserId;
+            await _SKMDKMStudentService.Create(Student, SKMDKMCustomFieldInput.ToValues(CustomFieldInputs));
+            await _jsRuntime.ToastrSuccess($"{module} student created successfully.");
+            _navigationManager.NavigateTo("skmstudent");
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not save the student: {ex.Message}");
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        Access = SKMDKMStaffAccess.For(user);
+    }
+    #endregion USER MANAGEMENT
+}

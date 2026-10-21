@@ -1,0 +1,158 @@
+@page "/skmmyattendance"
+
+@inject ISKMStudentRepository _SKMStudentRepository
+@inject ISKMAttendanceRepository _SKMAttendanceRepository
+@inject ISKMWarningLetterRepository _SKMWarningLetterRepository
+@using CMS_DataAccess
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SKMStudent")]
+
+<h3 class="card-title text-primary mb-3 ml-3">My Attendance</h3>
+
+<div style="max-width:1000px">
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else if (SKMStudent.Id == 0)
+    {
+        <div class="alert alert-warning">
+            No SKM student record is linked to <b>@currentUserEmail</b> yet. Please <a href="/skmregistration">fill in the SKM registration form</a>; the SKM registry will approve it.
+        </div>
+    }
+    else
+    {
+        <div class="row mb-3">
+            <div class="col-md-3">
+                <div class="card text-center"><div class="card-body">
+                    <div class="text-muted">Present</div>
+                    <h3>@TotalPresent</h3>
+                </div></div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center"><div class="card-body">
+                    <div class="text-muted">Late</div>
+                    <h3>@TotalLate</h3>
+                </div></div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center"><div class="card-body">
+                    <div class="text-muted">Absent</div>
+                    <h3 class="@(TotalAbsent > 0 ? "text-danger" : "")">@TotalAbsent</h3>
+                </div></div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center"><div class="card-body">
+                    <div class="text-muted">Attendance</div>
+                    <h3>@AttendancePercentage%</h3>
+                </div></div>
+            </div>
+        </div>
+        <small class="text-muted">Attendance % counts Present and Late out of all marked sessions.</small>
+
+        <div class="card mt-3">
+            <div class="card-body">
+                <h6 class="card-title mb-1">Absence: <b>@AbsenceSummary.AbsenceDays.ToString("0.#") day(s)</b>
+                    <small class="text-muted fw-normal">(@AbsenceSummary.ApprovedLeaveDays.ToString("0.#") on approved leave, @AbsenceSummary.AbsentWithoutLeaveDays.ToString("0.#") without leave)</small></h6>
+                <small class="text-muted">
+                    Every absence counts towards attendance letters, including approved leave, half a day per class.
+                    @if (AbsenceSummary.NextLetterType != null)
+                    {
+                        <span>A @SKMConstants.WarningLetterTitle(AbsenceSummary.NextLetterType) is issued at @SKMConstants.WarningLetterThresholdDays(AbsenceSummary.NextLetterType) days.</span>
+                    }
+                    If you are absent for a valid reason, still apply for leave from your dashboard within one month of the class.
+                </small>
+                @if (AbsenceSummary.Letters.Any())
+                {
+                    <div class="mt-2">
+                        <b class="small">Letters issued to you:</b>
+                        @foreach (var letter in AbsenceSummary.Letters)
+                        {
+                            <span class="badge bg-warning text-dark ms-1">@letter.LetterTitle · @letter.SentDate.ToString("d MMM yyyy")</span>
+                        }
+                    </div>
+                    @foreach (var letter in AbsenceSummary.Letters.Where(l => l.LetterType == SKMConstants.WarningLetter_FW && !string.IsNullOrWhiteSpace(l.MeetingRemarks)))
+                    {
+                        <div class="alert alert-danger mt-2 mb-0 small">
+                            <b>Meeting about your absenteeism:</b> @letter.MeetingRemarks
+                            @if (letter.MeetingDate != null)
+                            {
+                                <br /><span>Date and time: @letter.MeetingDate.Value.ToString("dddd, d MMMM yyyy, h:mm tt")</span>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(letter.MeetingVenue))
+                            {
+                                <br /><span>Venue: @letter.MeetingVenue</span>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+
+        <br />
+        <SfGrid AllowSorting="true" DataSource="tableData">
+            <GridColumns>
+                <GridColumn HeaderText="Date" Field="@nameof(SKMAttendanceDTO.SessionDate)" Format="d/M/yyyy" Type="ColumnType.Date" Width="110"></GridColumn>
+                <GridColumn HeaderText="Session" Field="@nameof(SKMAttendanceDTO.Session)" Width="110"></GridColumn>
+                <GridColumn HeaderText="Class" Field="@nameof(SKMAttendanceDTO.ClassName)"></GridColumn>
+                <GridColumn HeaderText="Status" Field="@nameof(SKMAttendanceDTO.Status)" Width="110"></GridColumn>
+                <GridColumn HeaderText="Remarks" Field="@nameof(SKMAttendanceDTO.Remarks)"></GridColumn>
+            </GridColumns>
+        </SfGrid>
+    }
+</div>
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private SKMStudentDTO SKMStudent = new SKMStudentDTO();
+    private SKMAbsenceSummaryDTO AbsenceSummary = new SKMAbsenceSummaryDTO();
+    public IEnumerable<SKMAttendanceDTO> tableData { get; set; } = new List<SKMAttendanceDTO>();
+
+    private int TotalPresent { get; set; }
+    private int TotalLate { get; set; }
+    private int TotalAbsent { get; set; }
+    private int AttendancePercentage { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+
+        // On a student page, "which student" always comes from the login, never from the URL.
+        SKMStudent = await _SKMStudentRepository.GetByEduEmail(currentUserEmail);
+        if (SKMStudent.Id != 0)
+        {
+            tableData = await _SKMAttendanceRepository.GetAllByStudent(SKMStudent.Id);
+            AbsenceSummary = await _SKMWarningLetterRepository.GetAbsenceSummary(SKMStudent.Id);
+            TotalPresent = tableData.Count(a => a.Status == SKMConstants.AttendanceStatus_Present);
+            TotalLate = tableData.Count(a => a.Status == SKMConstants.AttendanceStatus_Late);
+            TotalAbsent = tableData.Count(a => a.Status == SKMConstants.AttendanceStatus_Absent);
+            var totalMarked = TotalPresent + TotalLate + TotalAbsent;
+            AttendancePercentage = totalMarked == 0 ? 0 : (int)Math.Round((TotalPresent + TotalLate) * 100.0 / totalMarked);
+        }
+        IsLoading = false;
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+    #endregion USER MANAGEMENT
+}

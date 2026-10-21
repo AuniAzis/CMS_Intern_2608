@@ -363,3 +363,8 @@ MigrationBackup/
 FodyWeavers.xsd
 
 appsettings.json
+
+# Local working files, kept out of the repo
+/Claude outputs/
+/CLAUDE.md
+/roadmap.md

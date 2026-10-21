@@ -269,7 +269,7 @@ namespace CMS_Business.Repository
         {
             using var context = _contextFactory.CreateDbContext();
 
-            var lecturerRole = await context.Roles.FirstOrDefaultAsync(r => r.Name == "SLDNInstructor");
+            var lecturerRole = await context.Roles.FirstOrDefaultAsync(r => r.Name == "TVETInstructor");
             if (lecturerRole == null)
             {
                 return new List<UserLookup>();
@@ -295,8 +295,54 @@ namespace CMS_Business.Repository
 
             return userLookupList;
         }
-        
-        public async Task<List<UserLookup>> GetAllSLDNLecturerAsync()
+
+        // Users holding the SKMInstructor role, for the SKM class instructor dropdown.
+        public async Task<List<UserLookup>> GetAllSKMInstructorAsync()
+        {
+            using var context = _contextFactory.CreateDbContext();
+
+            var instructorRole = await context.Roles.FirstOrDefaultAsync(r => r.Name == CMS_DataAccess.SKMConstants.Role_SKMInstructor);
+            if (instructorRole == null)
+            {
+                return new List<UserLookup>();
+            }
+
+            var userIds = await context.UserRoles.Where(ur => ur.RoleId == instructorRole.Id).Select(ur => ur.UserId).ToListAsync();
+            var users = await context.Users.Where(u => userIds.Contains(u.Id)).ToListAsync();
+
+            return users.Select(user => new UserLookup
+            {
+                UserId = new Guid(user.Id),
+                InstructorId = new Guid(user.Id),
+                Email = user.Email,
+                DerivedName = ConvertEmailToFullName(user.Email)
+            }).OrderBy(x => x.DerivedName).ToList();
+        }
+
+        // Users holding the DKMInstructor role, for the DKM class instructor dropdown.
+        public async Task<List<UserLookup>> GetAllDKMInstructorAsync()
+        {
+            using var context = _contextFactory.CreateDbContext();
+
+            var instructorRole = await context.Roles.FirstOrDefaultAsync(r => r.Name == CMS_DataAccess.DKMConstants.Role_DKMInstructor);
+            if (instructorRole == null)
+            {
+                return new List<UserLookup>();
+            }
+
+            var userIds = await context.UserRoles.Where(ur => ur.RoleId == instructorRole.Id).Select(ur => ur.UserId).ToListAsync();
+            var users = await context.Users.Where(u => userIds.Contains(u.Id)).ToListAsync();
+
+            return users.Select(user => new UserLookup
+            {
+                UserId = new Guid(user.Id),
+                InstructorId = new Guid(user.Id),
+                Email = user.Email,
+                DerivedName = ConvertEmailToFullName(user.Email)
+            }).OrderBy(x => x.DerivedName).ToList();
+        }
+
+        public async Task<List<UserLookup>> GetAllTVETLecturerAsync()
         {
             using var context = _contextFactory.CreateDbContext();
 

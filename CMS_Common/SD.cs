@@ -44,8 +44,8 @@ namespace CMS_Common
         //public const string Role_ExtFac = "ExtFac"; //external Facility
         //public const string Role_CollageAdmin = "CollageAdmin";
         //public const string Role_ExtFinance = "ExtFinance";
-        //public const string Role_SLDNInstructor = "SLDNInstructor";
-        //public const string Role_SLDNRegistry = "SLDNRegistry";
+        //public const string Role_TVETInstructor = "TVETInstructor";
+        //public const string Role_TVETRegistry = "TVETRegistry";
         //public const string Role_HOS = "HOS";
 
         public const string Local_Token = "JWT Token";

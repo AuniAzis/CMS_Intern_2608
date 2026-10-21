@@ -1,0 +1,342 @@
+@* SKM student dashboard, shown on /skm (SKMHome) for SKMStudent users, the same way the CMS home page
+   embeds MyTimetableScheduler for students. Timetable, leave balance and Apply for Leave in one place. *@
+
+@inject ISKMStudentRepository _SKMStudentRepository
+@inject ISKMLeaveApplicationRepository _SKMLeaveApplicationRepository
+@inject ISKMAttendanceSessionRepository _SKMAttendanceSessionRepository
+@inject ISKMClassRepository _SKMClassRepository
+@inject IUserRepository _userRepository
+@using CMS_DataAccess
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+<div class="skm-dashboard">
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else if (SKMStudent.Id == 0)
+    {
+        <div class="alert alert-warning">
+            No SKM student record is linked to <b>@currentUserEmail</b> yet. Please <a href="/skmregistration">fill in the SKM registration form</a>; the SKM registry will approve it.
+        </div>
+    }
+    else
+    {
+        <div class="skm-card">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span class="bi bi-mortarboard skm-hero-icon"></span>
+                <div>
+                    <h4 class="mb-0">Welcome, @SKMStudent.Name</h4>
+                    <div class="text-muted small">
+                        @SKMStudent.Programme · @(SKMStudent.ClassName ?? "No class yet")
+                        @if (!string.IsNullOrEmpty(InstructorName))
+                        {
+                            <span> · Instructor: @InstructorName</span>
+                        }
+                    </div>
+                </div>
+                <span class="badge @StatusBadgeCss ms-auto">@SKMStudent.Status</span>
+            </div>
+            @if (SKMStudent.Status == SKMConstants.StudentStatus_Pending)
+            {
+                <div class="alert alert-info mt-3 mb-0">Your registration is awaiting approval by the SKM registry. <a href="/skmregistration">View or update your registration form</a>.</div>
+            }
+            else if (SKMStudent.Status == SKMConstants.StudentStatus_Rejected)
+            {
+                <div class="alert alert-danger mt-3 mb-0">
+                    Your registration was not approved. <a href="/skmregistration">Correct and resubmit your registration form</a>.
+                    @if (!string.IsNullOrWhiteSpace(SKMStudent.StatusRemarks))
+                    {
+                        <br /><span>Reason: @SKMStudent.StatusRemarks</span>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="row g-3 mb-3">
+            <div class="col-6 col-md">
+                <div class="skm-tile">
+                    <div class="skm-tile-label">Leave Remaining</div>
+                    <div class="skm-tile-value @(LeaveBalance.DaysRemaining <= 0 ? "text-danger" : "")">@LeaveBalance.DaysRemaining</div>
+                    <div class="skm-tile-note">quota − absence days</div>
+                </div>
+            </div>
+            <div class="col-6 col-md">
+                <div class="skm-tile">
+                    <div class="skm-tile-label">Absence Days</div>
+                    <div class="skm-tile-value @(LeaveBalance.AbsentWithoutLeaveDays > 0 ? "text-danger" : "")">@LeaveBalance.AbsenceDays</div>
+                    <div class="skm-tile-note">@LeaveBalance.DaysTaken on leave · @LeaveBalance.AbsentWithoutLeaveDays without leave</div>
+                </div>
+            </div>
+            <div class="col-6 col-md">
+                <div class="skm-tile">
+                    <div class="skm-tile-label">Leave Taken</div>
+                    <div class="skm-tile-value">@LeaveBalance.DaysTaken</div>
+                    <div class="skm-tile-note">approved</div>
+                </div>
+            </div>
+            <div class="col-6 col-md">
+                <div class="skm-tile">
+                    <div class="skm-tile-label">Leave Quota</div>
+                    <div class="skm-tile-value">@LeaveBalance.LeaveQuota</div>
+                    <div class="skm-tile-note">day(s)</div>
+                </div>
+            </div>
+            <div class="col-12 col-md">
+                <div class="skm-tile">
+                    <div class="skm-tile-label">Pending Applications</div>
+                    <div class="skm-tile-value">@PendingCount</div>
+                    <div class="skm-tile-note">awaiting decision</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="skm-card">
+            <div class="skm-card-header">
+                <span class="bi bi-calendar-week"></span>
+                <h4>My Timetable</h4>
+                <span class="skm-week-badge">@TimetableBadgeText</span>
+            </div>
+            @if (!Timetable.Any())
+            {
+                <div class="text-muted fst-italic">No upcoming classes have been scheduled yet.</div>
+            }
+            else
+            {
+                @foreach (var day in Timetable.GroupBy(s => s.SessionDate.Date))
+                {
+                    <div class="skm-agenda-day @(day.Key == Today ? "is-today" : "")">
+                        <div class="skm-agenda-day-header">
+                            @day.Key.ToString("dddd, d MMMM yyyy")
+                            @if (day.Key == Today)
+                            {
+                                <span class="skm-today-badge">Today</span>
+                            }
+                        </div>
+                        @foreach (var s in day)
+                        {
+                            var sessionId = s.SKMAttendanceSessionId;
+                            <div class="skm-agenda-event">
+                                <div class="d-flex flex-wrap align-items-start gap-2">
+                                    <div class="flex-grow-1">
+                                        <div class="skm-agenda-event-time">@s.Session · @s.SessionTime</div>
+                                        <div class="skm-agenda-event-subject">@s.ClassName@(string.IsNullOrWhiteSpace(s.Topic) ? "" : $" - {s.Topic}")</div>
+                                        <div class="skm-agenda-event-room">
+                                            @(string.IsNullOrWhiteSpace(s.Venue) ? "Venue to be announced" : s.Venue)
+                                            @if (InstructorNames.TryGetValue(s.InstructorId, out var instructor))
+                                            {
+                                                <span> · @instructor</span>
+                                            }
+                                        </div>
+                                    </div>
+                                    <div class="text-end">
+                                        @if (s.LeaveStatus != null)
+                                        {
+                                            <span class="badge @LeaveBadgeCss(s.LeaveStatus)">Leave @s.LeaveStatus.ToLower()</span>
+                                        }
+                                        else if (s.CanApplyLeave)
+                                        {
+                                            <button type="button" class="btn btn-outline-primary btn-sm" @onclick="@(() => ApplyFor(sessionId))">Apply Leave</button>
+                                        }
+                                        else if (s.LeaveWindowOpens > Today && SKMStudent.Status == SKMConstants.StudentStatus_Active)
+                                        {
+                                            <small class="text-muted">Leave opens @s.LeaveWindowOpens.ToString("d MMM")</small>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+            <div class="skm-footnote">*Showing the next @TimetableWeeks weeks. This timetable is subject to change at the discretion of the administration.</div>
+        </div>
+
+        <SKMLeaveApplyCard @ref="ApplyCard" Student="SKMStudent" CurrentUserId="currentUserId" OnApplied="OnLeaveApplied" />
+
+        <div class="skm-card">
+            <div class="skm-card-header">
+                <span class="bi bi-clock-history"></span>
+                <h4>My Recent Leave Applications</h4>
+                <a href="/skmmyleave" class="ms-auto small">View all</a>
+            </div>
+            @if (!RecentLeave.Any())
+            {
+                <div class="text-muted fst-italic">You haven't applied for leave yet.</div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr><th>Date</th><th>Session</th><th>Type</th><th>Status</th><th>Remarks</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var l in RecentLeave)
+                            {
+                                <tr>
+                                    <td>@l.LeaveDate?.ToString("ddd, d MMM yyyy")</td>
+                                    <td>@(l.AttendanceSession ?? l.Session)</td>
+                                    <td>@l.LeaveType</td>
+                                    <td><span class="badge @LeaveBadgeCss(l.Status)">@l.Status</span></td>
+                                    <td>@l.DecisionRemarks</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private const int TimetableWeeks = 8;
+
+    public bool IsLoading { get; set; }
+
+    private SKMStudentDTO SKMStudent = new SKMStudentDTO();
+    private SKMLeaveBalanceDTO LeaveBalance = new SKMLeaveBalanceDTO();
+    private List<SKMStudentSessionDTO> Timetable = new List<SKMStudentSessionDTO>();
+    private List<SKMLeaveApplicationDTO> RecentLeave = new List<SKMLeaveApplicationDTO>();
+    private Dictionary<Guid, string> InstructorNames = new Dictionary<Guid, string>();
+    private int PendingCount { get; set; }
+    private string InstructorName { get; set; } = string.Empty;
+
+    private SKMLeaveApplyCard? ApplyCard;
+
+    private DateTime Today => DateTime.UtcNow.AddHours(8).Date;
+
+    private string TimetableBadgeText
+    {
+        get
+        {
+            var next = Timetable.FirstOrDefault();
+            return next == null ? "No upcoming class" : $"Next: {next.SessionDate:ddd d MMM}, {next.Session}";
+        }
+    }
+
+    private string StatusBadgeCss => SKMStudent.Status switch
+    {
+        SKMConstants.StudentStatus_Active => "bg-success",
+        SKMConstants.StudentStatus_Pending => "bg-info text-dark",
+        SKMConstants.StudentStatus_Rejected => "bg-danger",
+        SKMConstants.StudentStatus_Graduated => "bg-primary",
+        _ => "bg-secondary"
+    };
+
+    private static string LeaveBadgeCss(string? status) => status switch
+    {
+        SKMConstants.LeaveStatus_Approved => "bg-success",
+        SKMConstants.LeaveStatus_Rejected => "bg-danger",
+        _ => "bg-warning text-dark"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+
+        // On a student page, "which student" always comes from the login, never from the URL.
+        SKMStudent = await _SKMStudentRepository.GetByEduEmail(currentUserEmail);
+        if (SKMStudent.Id != 0)
+        {
+            await LoadDashboard();
+        }
+        IsLoading = false;
+    }
+
+    private async Task LoadDashboard()
+    {
+        LeaveBalance = await _SKMLeaveApplicationRepository.GetLeaveBalance(SKMStudent.Id);
+
+        var leave = (await _SKMLeaveApplicationRepository.GetAllByStudent(SKMStudent.Id)).ToList();
+        PendingCount = leave.Count(l => l.Status == SKMConstants.LeaveStatus_Pending);
+        RecentLeave = leave.Take(5).ToList();
+
+        Timetable = (await _SKMAttendanceSessionRepository.GetAllForStudent(SKMStudent.Id, Today, Today.AddDays(TimetableWeeks * 7))).ToList();
+
+        var instructorIds = Timetable.Select(s => s.InstructorId).ToList();
+        Guid classInstructorId = Guid.Empty;
+        if (SKMStudent.SKMClassId != null)
+        {
+            classInstructorId = (await _SKMClassRepository.Get(SKMStudent.SKMClassId.Value)).InstructorId;
+            instructorIds.Add(classInstructorId);
+        }
+        foreach (var instructorId in instructorIds.Distinct().Where(id => id != Guid.Empty && !InstructorNames.ContainsKey(id)))
+        {
+            InstructorNames[instructorId] = await _userRepository.GetDerivedName(instructorId);
+        }
+        InstructorName = InstructorNames.TryGetValue(classInstructorId, out var name) ? name : string.Empty;
+    }
+
+    private async Task ApplyFor(int skmAttendanceSessionId)
+    {
+        if (ApplyCard != null)
+        {
+            await ApplyCard.OpenApplyFor(skmAttendanceSessionId);
+        }
+    }
+
+    private async Task OnLeaveApplied()
+    {
+        await LoadDashboard();
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+    #endregion USER MANAGEMENT
+}
+
+<style>
+    .skm-dashboard { max-width: 1100px; }
+    .skm-hero-icon { font-size: 2rem; color: #4e91f0; margin-right: 0.25rem; }
+    .skm-week-badge {
+        margin-left: auto;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #4e91f0;
+        background: #eaf2fe;
+        padding: 0.3rem 0.7rem;
+        border-radius: 999px;
+        white-space: nowrap;
+    }
+    .skm-tile {
+        background: #fff;
+        border-radius: 10px;
+        border: 1px solid #eceef1;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+        padding: 0.9rem 1rem;
+        text-align: center;
+        height: 100%;
+    }
+    .skm-tile-label { font-size: 0.78rem; font-weight: 600; color: #6c757d; text-transform: uppercase; letter-spacing: 0.03em; }
+    .skm-tile-value { font-size: 1.9rem; font-weight: 700; color: #212529; line-height: 1.2; }
+    .skm-tile-note { font-size: 0.75rem; color: #adb5bd; }
+    .skm-footnote { margin-top: 0.75rem; font-size: 11px; color: #868e96; }
+    .skm-agenda-day { margin-bottom: 14px; }
+    .skm-agenda-day:last-of-type { margin-bottom: 0; }
+    .skm-agenda-day-header { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; font-weight: 700; color: #4e91f0; text-transform: uppercase; letter-spacing: 0.04em; padding: 4px 2px; border-bottom: 2px solid #eaf2fe; margin-bottom: 8px; }
+    .skm-agenda-day.is-today { background: #eaf2fe; border-radius: 10px; padding: 8px 8px 4px; margin: 0 -8px 14px; }
+    .skm-agenda-day.is-today .skm-agenda-day-header { border-bottom-color: #c3dcfb; }
+    .skm-today-badge { font-size: 0.65rem; font-weight: 700; color: #fff; background: #4e91f0; padding: 1px 8px; border-radius: 999px; }
+    .skm-agenda-event { padding: 10px 12px; margin-bottom: 8px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.06); box-shadow: 0 1px 4px rgba(0,0,0,0.08); background: #f7fbff; color: #222; }
+    .skm-agenda-event-time { font-size: 0.72rem; font-weight: 700; color: #495057; text-transform: uppercase; letter-spacing: 0.02em; }
+    .skm-agenda-event-subject { font-size: 0.92rem; font-weight: 700; color: #212529; margin-top: 3px; }
+    .skm-agenda-event-room { font-size: 0.8rem; color: #495057; margin-top: 2px; }
+</style>

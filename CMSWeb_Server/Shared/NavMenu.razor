@@ -1,4 +1,4 @@
-﻿@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Identity
 @using CMS_Business.Repository.IRepository
 @using CMS_Models
 @using CMSWeb_Server.Service
@@ -53,7 +53,10 @@
                     </div>
 
                     <nav class="flex-column">
-                        @if (not_Student)
+                        @* SKM-only users (see SKMAccessHelper) only get the SKM / DKM groups further down, never the rest of the CMS menu. *@
+                        @if (!isSKMOnlyUser)
+                        {
+                        if (not_Student)
                         {
                             <!-- ==================== Academic Core ==================== -->
                             <!------- Registry Related ------->
@@ -407,45 +410,45 @@
                                 </Authorized>
                             </AuthorizeView>
 
-                            <!----- SLDN Related ---->
-                            <AuthorizeView Roles="SystemAdmin, SLDNRegistry, SLDNInstructor">
+                            <!----- TVET Related ---->
+                            <AuthorizeView Roles="SystemAdmin, TVETRegistry, TVETInstructor">
                                 <Authorized Context="ParentItem">
                                     <div class="nav-item px-2">
-                                        <a class="nav-link" @onclick="() => expand_SLDN_Nav = !expand_SLDN_Nav" @onclick:stopPropagation="true">
-                                            <span class="oi oi-vertical-align-bottom" aria-hidden="true"></span> SLDN Related
-                                            <span class="menu-arrow @(expand_SLDN_Nav ? "expanded" : "")">
+                                        <a class="nav-link" @onclick="() => expand_TVET_Nav = !expand_TVET_Nav" @onclick:stopPropagation="true">
+                                            <span class="oi oi-vertical-align-bottom" aria-hidden="true"></span> TVET Related
+                                            <span class="menu-arrow @(expand_TVET_Nav ? "expanded" : "")">
                                                 <span class="oi oi-chevron-right"></span>
                                             </span>
                                         </a>
-                                        @if (expand_SLDN_Nav)
+                                        @if (expand_TVET_Nav)
                                         {
                                             <div class="nav-submenu">
-                                                <AuthorizeView Roles="SystemAdmin, SLDNRegistry, SLDNInstructor">
+                                                <AuthorizeView Roles="SystemAdmin, TVETRegistry, TVETInstructor">
                                                     <Authorized>
                                                         <!-- Company -->
                                                         <div class="nav-item px-2">
-                                                            <NavLink class="nav-link" href="/sldncompany">
+                                                            <NavLink class="nav-link" href="/tvetcompany">
                                                                 <span class="oi oi-home" aria-hidden="true"></span> Company
                                                             </NavLink>
                                                         </div>
 
                                                         <!-- Student -->
                                                         <div class="nav-item px-2">
-                                                            <NavLink class="nav-link" href="/sldnstudent">
+                                                            <NavLink class="nav-link" href="/tvetstudent">
                                                                 <span class="oi oi-signal" aria-hidden="true"></span> Student
                                                             </NavLink>
                                                         </div>
 
                                                         <!-- Class -->
                                                         <div class="nav-item px-2">
-                                                            <NavLink class="nav-link" href="/sldnclass">
+                                                            <NavLink class="nav-link" href="/tvetclass">
                                                                 <span class="oi oi-badge" aria-hidden="true"></span> Class
                                                             </NavLink>
                                                         </div>
 
 
                                                         <div class="nav-item px-2">
-                                                            <NavLink class="nav-link" href="/sldnimport">
+                                                            <NavLink class="nav-link" href="/tvetimport">
                                                                 <span class="oi oi-flash" aria-hidden="true"></span> Import Excel
                                                             </NavLink>
                                                         </div>
@@ -752,7 +755,7 @@
 
                             <!------- BD & Marketing Related ------->
                             <!-- Leads -->
-                            <AuthorizeView Roles="Marketing, Counseling, SLDNRegistry, SystemAdmin">
+                            <AuthorizeView Roles="Marketing, Counseling, TVETRegistry, SystemAdmin">
                                 <Authorized Context="ParentItem">
                                     <div class="nav-item px-2">
                                         <a class="nav-link" @onclick="() => expand_Lead_Nav = !expand_Lead_Nav" @onclick:stopPropagation="true">
@@ -765,7 +768,7 @@
                                         {
                                             <div class="nav-submenu">
                                                 <!-- Partner School -->
-                                                <AuthorizeView Roles="Marketing, Counseling, SLDNRegistry, SystemAdmin">
+                                                <AuthorizeView Roles="Marketing, Counseling, TVETRegistry, SystemAdmin">
                                                     <Authorized>
                                                         <div class="nav-item px-2">
                                                             <NavLink class="nav-link" href="/crmschool">
@@ -776,7 +779,7 @@
                                                 </AuthorizeView>
 
                                                 <!-- Leads List -->
-                                                <AuthorizeView Roles="Marketing, Counseling, SLDNRegistry, SystemAdmin">
+                                                <AuthorizeView Roles="Marketing, Counseling, TVETRegistry, SystemAdmin">
                                                     <Authorized>
                                                         <div class="nav-item px-2">
                                                             <NavLink class="nav-link" href="/crmlead">
@@ -787,7 +790,7 @@
                                                 </AuthorizeView>
 
                                                 <!-- Leads Issues -->
-                                                <AuthorizeView Roles="Marketing, Counseling, SLDNRegistry, SystemAdmin">
+                                                <AuthorizeView Roles="Marketing, Counseling, TVETRegistry, SystemAdmin">
                                                     <Authorized>
                                                         <div class="nav-item px-2">
                                                             <NavLink class="nav-link" href="/crmissue">
@@ -798,7 +801,7 @@
                                                 </AuthorizeView>
 
                                                 <!-- Import Excel -->
-                                                <AuthorizeView Roles="Marketing, Counseling, SLDNRegistry, SystemAdmin">
+                                                <AuthorizeView Roles="Marketing, Counseling, TVETRegistry, SystemAdmin">
                                                     <Authorized>
                                                         <div class="nav-item px-2">
                                                             <NavLink class="nav-link" href="/crmleadimport">
@@ -819,7 +822,7 @@
                                                 </AuthorizeView>
 
                                                 <!-- Leads Reports -->
-                                                <AuthorizeView Roles="Marketing, Counseling, SLDNRegistry, SystemAdmin">
+                                                <AuthorizeView Roles="Marketing, Counseling, TVETRegistry, SystemAdmin">
                                                     <Authorized>
                                                         <div class="nav-item px-2">
                                                             <NavLink class="nav-link" href="/reportsleads">
@@ -835,7 +838,7 @@
                             </AuthorizeView>
 
                             <!-- Events -->
-                            <AuthorizeView Roles="Marketing, Counseling,SLDNRegistry, SystemAdmin">
+                            <AuthorizeView Roles="Marketing, Counseling,TVETRegistry, SystemAdmin">
                                 <Authorized Context="ParentItem">
                                     <div class="nav-item px-2">
                                         <a class="nav-link" @onclick="() => expand_Event_Nav = !expand_Event_Nav" @onclick:stopPropagation="true">
@@ -848,7 +851,7 @@
                                         {
                                             <div class="nav-submenu">
                                                 <!-- Events List -->
-                                                <AuthorizeView Roles="SystemAdmin, Marketing, SLDNRegistry, Counseling">
+                                                <AuthorizeView Roles="SystemAdmin, Marketing, TVETRegistry, Counseling">
                                                     <Authorized>
                                                         <div class="nav-item px-2">
                                                             <NavLink class="nav-link" href="/crmevent">
@@ -859,7 +862,7 @@
                                                 </AuthorizeView>
 
                                                 <!-- Event Categories -->
-                                                <AuthorizeView Roles="SystemAdmin, Marketing, SLDNRegistry, Counseling">
+                                                <AuthorizeView Roles="SystemAdmin, Marketing, TVETRegistry, Counseling">
                                                     <Authorized>
                                                         <div class="nav-item px-2">
                                                             <NavLink class="nav-link" href="/crmeventcategory">
@@ -1553,6 +1556,128 @@
                                 </div>
                             </Authorized>
                         </AuthorizeView> *@
+                        }
+
+                        <!-- ==================== SKM / DKM ==================== -->
+                        @* One group for both programmes. The staff pages (Pages/SKMDKM) show SKM and DKM together, each row only for
+                           the programmes the user holds a role for; students get their own programme's pages. *@
+                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, SKMInstructor, SKMStudent, DKMRegistry, DKMInstructor, DKMStudent">
+                            <Authorized Context="SKMDKMParentItem">
+                                <div class="nav-item px-2">
+                                    <a class="nav-link" @onclick="() => expand_SKMDKM_Nav = !expand_SKMDKM_Nav" @onclick:stopPropagation="true">
+                                        <span class="oi oi-wrench" aria-hidden="true"></span> SKM / DKM
+                                        <span class="menu-arrow @(expand_SKMDKM_Nav ? "expanded" : "")">
+                                            <span class="oi oi-chevron-right"></span>
+                                        </span>
+                                    </a>
+                                    @if (expand_SKMDKM_Nav)
+                                    {
+                                        <div class="nav-submenu">
+                                            <div class="nav-item px-2">
+                                                <NavLink class="nav-link" href="@skmDkmHomePath" Match="NavLinkMatch.All">
+                                                    <span class="oi oi-home" aria-hidden="true"></span> Home
+                                                </NavLink>
+                                            </div>
+
+                                            <AuthorizeView Roles="SystemAdmin, SKMRegistry, DKMRegistry">
+                                                <Authorized>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/skmprogramme">
+                                                            <span class="oi oi-signal" aria-hidden="true"></span> Programme
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/skmregistrations">
+                                                            <span class="oi oi-clipboard" aria-hidden="true"></span> Registration Forms
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/skmstudentimport">
+                                                            <span class="oi oi-data-transfer-upload" aria-hidden="true"></span> Import Students
+                                                        </NavLink>
+                                                    </div>
+                                                </Authorized>
+                                            </AuthorizeView>
+
+                                            <AuthorizeView Roles="SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor">
+                                                <Authorized>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/skmstudent">
+                                                            <span class="oi oi-people" aria-hidden="true"></span> Students
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/skmclass">
+                                                            <span class="oi oi-badge" aria-hidden="true"></span> Classes
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/skmleave">
+                                                            <span class="oi oi-envelope-closed" aria-hidden="true"></span> Leave Applications
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/skmwarningletter">
+                                                            <span class="oi oi-warning" aria-hidden="true"></span> Attendance Letters
+                                                        </NavLink>
+                                                    </div>
+                                                </Authorized>
+                                            </AuthorizeView>
+
+                                            <AuthorizeView Roles="SKMStudent">
+                                                <Authorized>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/skmregistration">
+                                                            <span class="oi oi-document" aria-hidden="true"></span> My Registration
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/skmmyprofile">
+                                                            <span class="oi oi-person" aria-hidden="true"></span> My Profile
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/skmmyleave">
+                                                            <span class="oi oi-envelope-closed" aria-hidden="true"></span> My Leave
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/skmmyattendance">
+                                                            <span class="oi oi-calendar" aria-hidden="true"></span> My Attendance
+                                                        </NavLink>
+                                                    </div>
+                                                </Authorized>
+                                            </AuthorizeView>
+
+                                            <AuthorizeView Roles="DKMStudent">
+                                                <Authorized>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/dkmregistration">
+                                                            <span class="oi oi-document" aria-hidden="true"></span> My Registration
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/dkmmyprofile">
+                                                            <span class="oi oi-person" aria-hidden="true"></span> My Profile
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/dkmmyleave">
+                                                            <span class="oi oi-envelope-closed" aria-hidden="true"></span> My Leave
+                                                        </NavLink>
+                                                    </div>
+                                                    <div class="nav-item px-2">
+                                                        <NavLink class="nav-link" href="/dkmmyattendance">
+                                                            <span class="oi oi-calendar" aria-hidden="true"></span> My Attendance
+                                                        </NavLink>
+                                                    </div>
+                                                </Authorized>
+                                            </AuthorizeView>
+                                        </div>
+                                    }
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
 
                         <!-- Logout Button -->
                         <AuthorizeView>
@@ -1721,7 +1846,9 @@
     private bool expand_ExamMonitoring_Nav;
     private bool expand_Fin_Nav;
     private bool expand_Faculty_Nav;
-    private bool expand_SLDN_Nav;
+    private bool expand_TVET_Nav;
+    private bool expand_SKMDKM_Nav;
+    private string skmDkmHomePath = "/skm";   // /dkm for a user whose every role is a DKM role (SKMAccessHelper.HomePathFor)
     private bool expand_Enrollment_Nav;
 
     private bool expand_Student_Nav;
@@ -1793,6 +1920,9 @@
     private bool not_Student = true;
     private bool not_SystemAdmin = true;
 
+    // True for users whose every role is an SKM role; they only see the SKM / DKM group (SKMAccessHelper).
+    private bool isSKMOnlyUser = false;
+
     // SSI Survey submission status
     private bool _hasSurveySubmitted = false; // Default to locked; only unlocked once submission is confirmed
 
@@ -1830,6 +1960,10 @@
             {
                 not_SystemAdmin = false;
             }
+
+            isSKMOnlyUser = SKMAccessHelper.IsSKMOnlyUser(user);
+            expand_SKMDKM_Nav = isSKMOnlyUser; // it's their whole menu, so open it
+            skmDkmHomePath = "/" + SKMAccessHelper.HomePathFor(user);
 
             var isImpersonating = user.HasClaim(c => c.Type == ImpersonateModel.OriginalAdminIdClaimType);
             var realAdminEmail = isImpersonating

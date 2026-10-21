@@ -1,0 +1,294 @@
+@page "/skmattendance/{classid:int}"
+
+@inject IJSRuntime _jsRuntime
+@inject ISKMClassRepository _SKMClassRepository
+@inject ISKMAttendanceSessionRepository _SKMAttendanceSessionRepository
+@inject NavigationManager _navigationManager
+@using CMS_DataAccess
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor")]
+
+<h3 class="card-title text-primary mb-3 ml-3">SKM Attendance Sessions</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else if (SKMClass.Id == 0)
+{
+    <p class="text-danger">Class not found.</p>
+    <NavLink href="skmclass" class="btn btn-secondary">Back to class list</NavLink>
+}
+else if (!CanAccessClass)
+{
+    <p class="text-danger">You can only take attendance for your own classes.</p>
+    <NavLink href="skmclass" class="btn btn-secondary">Back to class list</NavLink>
+}
+else
+{
+    <div style="max-width:1100px">
+        <h5>Class : @SKMClass.Name</h5>
+        <h6 class="text-muted">@SKMClass.Programme</h6>
+
+        @if (SKMClass.IsActive)
+        {
+            <EditForm Model="NewSession" OnValidSubmit="CreateSession">
+                <DataAnnotationsValidator />
+                <div class="row align-items-end mt-3">
+                    <div class="form-group col-md-3">
+                        <SfDatePicker TValue="DateTime?" Placeholder="Session Date*" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="d/M/yyyy" @bind-Value="@NewSession.SessionDate"></SfDatePicker>
+                        <ValidationMessage For="() => NewSession.SessionDate"></ValidationMessage>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfDropDownList Placeholder="Session*" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="SKMConstants.AttendanceSessions_All" TItem="string" TValue="string"
+                                        @bind-Value="@NewSession.Session">
+                        </SfDropDownList>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="Topic" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@NewSession.Topic"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <SfTextBox Placeholder="Venue" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@NewSession.Venue"></SfTextBox>
+                    </div>
+                </div>
+                <div class="row align-items-end">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Remarks" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@NewSession.Remarks"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-3">
+                        <button class="btn btn-primary" disabled="@IsSaving">Create Session</button>
+                    </div>
+                </div>
+            </EditForm>
+            <small class="text-muted">Sessions show on the students' timetable. Students can apply for leave from @CMS_DataAccess.SKMConstants.LeaveApply_DaysBeforeClass days before a session until one month after it.</small>
+        }
+        else
+        {
+            <p class="text-muted mt-3">This class is inactive, so no new sessions can be created.</p>
+        }
+
+        <br />
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="tableData" Toolbar="@toolbar">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowEditing="true"></GridEditSettings>
+
+            <GridEvents CommandClicked="OnCommandClicked"
+                        OnToolbarClick="ToolbarBtnClickHandler"
+                        OnActionBegin="ActionBeginHandler"
+                        TValue="SKMAttendanceSessionDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" Visible="false" Field=@nameof(SKMAttendanceSessionDTO.Id) HeaderText="ID"></GridColumn>
+                <GridColumn HeaderText="Date" AllowEditing="false" Field="@nameof(SKMAttendanceSessionDTO.SessionDate)" Format="d/M/yyyy" Type="ColumnType.Date" Width="105"></GridColumn>
+                <GridColumn HeaderText="Session" AllowEditing="false" Field="@nameof(SKMAttendanceSessionDTO.Session)" Width="100"></GridColumn>
+                <GridColumn HeaderText="Topic" Field="@nameof(SKMAttendanceSessionDTO.Topic)"></GridColumn>
+                <GridColumn HeaderText="Venue" Field="@nameof(SKMAttendanceSessionDTO.Venue)" Width="120"></GridColumn>
+                <GridColumn HeaderText="Students" AllowEditing="false" Field="@nameof(SKMAttendanceSessionDTO.TotalStudents)" Width="90" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right"></GridColumn>
+                <GridColumn HeaderText="Marked" AllowEditing="false" Field="@nameof(SKMAttendanceSessionDTO.TotalMarked)" Width="85" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right"></GridColumn>
+                <GridColumn HeaderText="Present" AllowEditing="false" Field="@nameof(SKMAttendanceSessionDTO.TotalPresent)" Width="85" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right"></GridColumn>
+                <GridColumn HeaderText="Late" AllowEditing="false" Field="@nameof(SKMAttendanceSessionDTO.TotalLate)" Width="70" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right"></GridColumn>
+                <GridColumn HeaderText="Absent" AllowEditing="false" Field="@nameof(SKMAttendanceSessionDTO.TotalAbsent)" Width="80" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right"></GridColumn>
+                <GridColumn HeaderText="Remarks" Field="@nameof(SKMAttendanceSessionDTO.Remarks)"></GridColumn>
+
+                <GridColumn HeaderText="Edit" Width="100">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                           ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-update", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-cancel-icon", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                <GridColumn Width="110px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Mark", IconCss = "e-icons e-check", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+                <GridColumn Width="110px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Delete", IconCss = "e-icons e-delete", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+
+        <br />
+        <NavLink href="skmclass" class="btn btn-secondary">Back to class list</NavLink>
+    </div>
+}
+
+<SfDialog Width="320px" IsModal="true" ShowCloseIcon="true" @bind-Visible="ShowDeleteDialog">
+    <DialogTemplates>
+        <Header> Delete Session</Header>
+        <Content> Delete the @selectedSession?.Session session on @selectedSession?.SessionDate?.ToString("d/M/yyyy")? Only a session with no attendance marked can be deleted.</Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+        <DialogButton OnClick="@(() => ShowDeleteDialog = false)" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    [Parameter]
+    public int ClassId { get; set; }
+
+    public bool IsLoading { get; set; }
+    private bool IsSaving { get; set; } = false;
+    private bool VisibleProp { get; set; } = false;
+
+    // SystemAdmin / SKMRegistry can open any class; an SKMInstructor only their own.
+    private bool CanAccessClass { get; set; } = false;
+
+    private SKMClassDTO SKMClass = new SKMClassDTO();
+    private SKMAttendanceSessionDTO NewSession = new SKMAttendanceSessionDTO();
+    private SfGrid<SKMAttendanceSessionDTO>? SfTableGrid { get; set; }
+    public IEnumerable<SKMAttendanceSessionDTO> tableData { get; set; } = new List<SKMAttendanceSessionDTO>();
+
+    private bool ShowDeleteDialog { get; set; } = false;
+    private SKMAttendanceSessionDTO? selectedSession;
+
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+        SKMClass = await _SKMClassRepository.Get(ClassId);
+        CanAccessClass = SKMClass.Id != 0 && (IsRegistry || SKMClass.InstructorId == currentUserId);
+        if (CanAccessClass)
+        {
+            await LoadMainData();
+        }
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        tableData = await _SKMAttendanceSessionRepository.GetAllByClassId(ClassId);
+    }
+
+    private async Task CreateSession()
+    {
+        if (!CanAccessClass) return;
+
+        IsSaving = true;
+        try
+        {
+            NewSession.SKMClassId = ClassId;
+            NewSession.CreatedByUserId = currentUserId;
+            var created = await _SKMAttendanceSessionRepository.Create(NewSession);
+            await _jsRuntime.ToastrSuccess($"Session created with {created.TotalStudents} student(s).");
+            NewSession = new SKMAttendanceSessionDTO();
+            await LoadMainData();
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not create the session: {ex.Message}");
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    // Inline edit saves Topic, Venue and Remarks only (see SKMAttendanceSessionRepository.Update).
+    public async Task ActionBeginHandler(ActionEventArgs<SKMAttendanceSessionDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) && args.Action == "Edit")
+        {
+            if (!CanAccessClass)
+            {
+                args.Cancel = true;
+                return;
+            }
+
+            args.Data.UpdatedByUserId = currentUserId;
+            await _SKMAttendanceSessionRepository.Update(args.Data);
+            await _jsRuntime.ToastrSuccess("Session updated.");
+        }
+    }
+
+    public void OnCommandClicked(CommandClickEventArgs<SKMAttendanceSessionDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "Mark")
+        {
+            _navigationManager.NavigateTo("skmattendance/session/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.Content == "Delete")
+        {
+            selectedSession = args.RowData;
+            ShowDeleteDialog = true;
+        }
+    }
+
+    private async Task ConfirmDeleteDialogOkClick()
+    {
+        ShowDeleteDialog = false;
+        if (selectedSession == null || !CanAccessClass) return;
+
+        try
+        {
+            await _SKMAttendanceSessionRepository.Delete(selectedSession.Id);
+            await _jsRuntime.ToastrSuccess("Session deleted.");
+            await LoadMainData();
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+    private bool IsRegistry { get; set; } = false;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+        IsRegistry = user.IsInRole("SystemAdmin") || user.IsInRole("SKMRegistry");
+    }
+    #endregion USER MANAGEMENT
+}

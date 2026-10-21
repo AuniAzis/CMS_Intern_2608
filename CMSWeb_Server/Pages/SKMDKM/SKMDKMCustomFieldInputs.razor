@@ -1,0 +1,44 @@
+@using CMS_DataAccess
+@using CMSWeb_Server.Helper
+
+@* The custom fields of a student's programme (set up in the SKM / DKM Programme tab), on the student forms: one box per
+   field, suited to its type, as on the CMS enrollment page. Used by New Student and the SKM / DKM student edit pages. *@
+
+@if (Inputs.Any())
+{
+    <h6 class="mt-2">Programme Fields</h6>
+    <div class="row">
+        @foreach (var field in Inputs)
+        {
+            <div class="form-group col-md-6" @key="field.FieldId">
+                @if (field.FieldType == SKMDKMConstants.CustomFieldType_Date)
+                {
+                    <SfDatePicker TValue="DateTime?" Placeholder="@field.FieldName"
+                                  FloatLabelType="@FloatLabelType.Auto"
+                                  Format="d/M/yyyy" Start="@CalendarView.Month"
+                                  @bind-Value="@field.DateValue">
+                    </SfDatePicker>
+                }
+                else if (field.FieldType == SKMDKMConstants.CustomFieldType_Number)
+                {
+                    <SfNumericTextBox TValue="double?" Placeholder="@field.FieldName"
+                                      FloatLabelType="@FloatLabelType.Auto"
+                                      @bind-Value="@field.NumberValue">
+                    </SfNumericTextBox>
+                }
+                else
+                {
+                    <SfTextBox Placeholder="@field.FieldName"
+                               FloatLabelType="@FloatLabelType.Auto"
+                               @bind-Value="@field.TextValue">
+                    </SfTextBox>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter]
+    public List<SKMDKMCustomFieldInput> Inputs { get; set; } = new List<SKMDKMCustomFieldInput>();
+}

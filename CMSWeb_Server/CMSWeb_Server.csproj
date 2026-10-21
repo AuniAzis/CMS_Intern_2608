@@ -17,7 +17,7 @@
     <Content Remove="Pages\Order\OrderDetails.razor" />
     <Content Remove="Pages\Order\OrderList.razor" />
     <Content Remove="Pages\Report\ReportEnrollStudent.razor" />
-    <Content Remove="Pages\SLDNAttendance\SLDNClassAttandanceStudent.razor" />
+    <Content Remove="Pages\TVETAttendance\TVETClassAttandanceStudent.razor" />
     <Content Remove="Pages\User\UserRoleList.razor" />
 	  <Content Remove="Pages\PLO\PloResultStudentUpsert.razor" />
 	  <Content Remove="Pages\Report\ReportEnrollStudent.razor" />

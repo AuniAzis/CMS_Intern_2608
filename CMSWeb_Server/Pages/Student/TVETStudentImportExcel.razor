@@ -1,0 +1,430 @@
+﻿@page "/tvetimport"
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry")]
+
+@using ClosedXML.Excel;
+@using Microsoft.AspNetCore.Identity;
+@inject ITVETStudentRepository _TVETStudentRepository
+@inject ITVETCompanyRepository _TVETCompanyRepository
+@inject IProgrammeRepository _programmeRepository
+@inject IFileStorageRepository _fileStorageRepository
+
+@inject UserManager<IdentityUser> UserManager
+
+@inject IJSRuntime _jsRuntime
+
+<h3>Student Import File</h3>
+
+<div class="row mb-3">
+    <div class="col-md-4">
+        <label><strong>Import Mode:</strong></label>
+        <SfDropDownList TItem="string" TValue="string" DataSource="@importModes" @bind-Value="@selectedImportMode">
+        </SfDropDownList>
+    </div>
+</div>
+
+@if (selectedImportMode == "Update Existing")
+{
+    <div class="row mb-3">
+        <div class="col-md-12">
+            <label><strong>Select fields to update:</strong></label>
+            <div class="row">
+                <div class="col-md-2"><input type="checkbox" @bind="updateStudentBadge" /> Student Badge</div>
+                <div class="col-md-2"><input type="checkbox" @bind="updateStatus" /> Status</div>
+            </div>
+            <div class="row mt-1">
+                <div class="col-md-12">
+                    <small class="text-muted">* Student Id is required to match existing records.</small>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="row">
+    <div class="col-md-2">
+        <label for="file-upload" class="custom-file-upload">
+            <i class="fa fa-cloud-upload"></i> Import Excel File (.xlxs, .xls)
+        </label>
+        <InputFile id="file-upload" accept=".xlsx, .xls" OnChange="HandleFileChange" style="display: none;" />
+    </div>
+    <div class="col-md-4">
+        <h6 style="margin:10px;">@selectedFileName</h6>
+    </div>
+    <div class="col-md-6">
+        <a href="@TVETStudentExcelTemplateUrl" target="_blank">
+            <button class="btn btn-primary" style="float: right;">Download Excel Template</button>
+        </a>
+    </div>
+</div>
+
+<hr />
+@if (importedDataList != null && importedDataList.Count > 0)
+{
+    <div style="max-width:1400px">
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="importedDataList">
+
+            <GridColumns>
+
+                <GridColumn HeaderText="#" Field="@nameof(TVETStudentDTO.RowCount)"></GridColumn>
+                <GridColumn HeaderText="Name" Field="@nameof(TVETStudentDTO.Name)"></GridColumn>
+                <GridColumn HeaderText="NRIC" Field="@nameof(TVETStudentDTO.NRIC)"></GridColumn>
+                <GridColumn HeaderText="Mobile" Field="@nameof(TVETStudentDTO.Mobile)"></GridColumn>
+                <GridColumn HeaderText="Email" Field="@nameof(TVETStudentDTO.PersonalEmail)"></GridColumn>
+                <GridColumn HeaderText="Gender" Field="@nameof(TVETStudentDTO.Gender)"></GridColumn>
+                <GridColumn HeaderText="Race" Field="@nameof(TVETStudentDTO.Race)"></GridColumn>
+                <GridColumn HeaderText="Religion" Field="@nameof(TVETStudentDTO.Religion)"></GridColumn>
+                <GridColumn HeaderText="Address" Field="@nameof(TVETStudentDTO.Address)"></GridColumn>
+                <GridColumn HeaderText="Emergency Name" Field="@nameof(TVETStudentDTO.EmergencyName)"></GridColumn>
+                <GridColumn HeaderText="Relationship" Field="@nameof(TVETStudentDTO.EmergencyRelationship)"></GridColumn>
+                <GridColumn HeaderText="Emergency Mobile" Field="@nameof(TVETStudentDTO.EmergencyMobile)"></GridColumn>
+                <GridColumn HeaderText="Emergency Email" Field="@nameof(TVETStudentDTO.EmergencyEmail)"></GridColumn>
+                <GridColumn HeaderText="Company" Field="@nameof(TVETStudentDTO.CompanyName)"></GridColumn>
+                <GridColumn HeaderText="Programme" Field="@nameof(TVETStudentDTO.ProgrammeName)"></GridColumn>
+                <GridColumn HeaderText="Student Id" Field="@nameof(TVETStudentDTO.StudentId)"></GridColumn>
+                <GridColumn HeaderText="Student Badge" Field="@nameof(TVETStudentDTO.StudentBadge)"></GridColumn>
+                <GridColumn HeaderText="Status" Field="@nameof(TVETStudentDTO.Status)"></GridColumn>
+
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+        <br />
+        @if (selectedImportMode == "Create New")
+        {
+            <button class="btn btn-success" @onclick="ImportExcel">Import (Create New)</button>
+        }
+        else
+        {
+            <button class="btn btn-warning" @onclick="ImportExcelUpdate">Import (Update Existing)</button>
+        }
+        <button class="btn btn-danger" @onclick="ClearList">Clear List</button>
+    </div>
+}
+
+<style>
+
+    .custom-file-upload {
+        border: 1px solid #ccc;
+        display: inline-block;
+        padding: 6px 12px;
+        cursor: pointer;
+    }
+</style>
+
+@code {
+    private SfGrid<TVETStudentDTO>? SfTableGrid { get; set; }
+
+    private List<TVETStudentDTO> importedDataList = new List<TVETStudentDTO>();
+    public TVETStudentDTO importedData = new TVETStudentDTO();
+    public TVETCompanyDTO company = new TVETCompanyDTO();
+    public ProgrammeDTO programme = new ProgrammeDTO();
+    private bool VisibleProp { get; set; }
+    private bool CheckData { get; set; } = true;
+    private bool CheckCompanyData { get; set; } = true;
+    private bool CheckProgData { get; set; } = true;
+    private bool CheckNRIC { get; set; } = true;
+    HashSet<string> checkedCompany = new HashSet<string>();
+    private MemoryStream excelMemoryStream;
+
+    private string TVETStudentExcelTemplate { get; set; } = "";
+    private string TVETStudentExcelTemplateUrl;
+   
+    private string selectedFileName = "No Selected file";
+
+    // Import mode
+    private List<string> importModes = new List<string> { "Create New", "Update Existing" };
+    private string selectedImportMode = "Create New";
+
+    // Update field selections
+    private bool updateStudentBadge = true;
+    private bool updateStatus = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await GetCurrentAndAllUsers();
+        GenerateExcelTemplate();
+    }
+
+    private async Task HandleFileChange(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        var memoryStream = new MemoryStream();
+        await file.OpenReadStream().CopyToAsync(memoryStream);
+
+        using var workBook = new XLWorkbook(memoryStream);
+        var workSheet = workBook.Worksheet(1);
+
+        bool isFirstRow = true;
+
+        var fileName = e.GetMultipleFiles().FirstOrDefault();
+        if (fileName != null)
+        {
+            selectedFileName = fileName.Name;
+        }
+        else
+        {
+            selectedFileName = "";
+        }
+
+        foreach (IXLRow row in workSheet.Rows())
+        {
+            if (!isFirstRow)
+            {
+                if (IsRowEmpty(row))
+                {
+                    continue;
+                }
+
+               
+                string mobileValue = row.Cell(4).Value.ToString();
+                importedData = new TVETStudentDTO
+                    {
+                        RowCount = row.RowNumber() - 1,
+                        Name = row.Cell(2).Value.ToString(),
+                        NRIC = string.IsNullOrEmpty(row.Cell(3).Value.ToString()) ? null : row.Cell(3).Value.ToString(),
+                        Mobile = string.IsNullOrEmpty(mobileValue) ? null : (mobileValue.StartsWith("0") ? mobileValue : "0" + mobileValue),
+                        PersonalEmail = string.IsNullOrEmpty(row.Cell(5).Value.ToString()) ? null : row.Cell(5).Value.ToString(),
+                        Gender = string.IsNullOrEmpty(row.Cell(6).Value.ToString()) ? null : row.Cell(6).Value.ToString(),
+                        Race = string.IsNullOrEmpty(row.Cell(7).Value.ToString()) ? null : row.Cell(7).Value.ToString(),
+                        Religion = string.IsNullOrEmpty(row.Cell(8).Value.ToString()) ? null : row.Cell(8).Value.ToString(),
+                        Address = string.IsNullOrEmpty(row.Cell(9).Value.ToString()) ? null : row.Cell(9).Value.ToString(),
+                        EmergencyName = string.IsNullOrEmpty(row.Cell(10).Value.ToString()) ? null : row.Cell(10).Value.ToString(),
+                        EmergencyRelationship = string.IsNullOrEmpty(row.Cell(11).Value.ToString()) ? null : row.Cell(11).Value.ToString(),
+                        EmergencyMobile = string.IsNullOrEmpty(row.Cell(12).Value.ToString()) ? null : row.Cell(12).Value.ToString(),
+                        EmergencyEmail = string.IsNullOrEmpty(row.Cell(13).Value.ToString()) ? null : row.Cell(13).Value.ToString(),
+                        CompanyName = string.IsNullOrEmpty(row.Cell(14).Value.ToString()) ? null : row.Cell(14).Value.ToString(),
+                        ProgrammeName = string.IsNullOrEmpty(row.Cell(15).Value.ToString()) ? null : row.Cell(15).Value.ToString(),
+                        StudentId = string.IsNullOrEmpty(row.Cell(16).Value.ToString()) ? null : row.Cell(16).Value.ToString(),
+                        StudentBadge = string.IsNullOrEmpty(row.Cell(17).Value.ToString()) ? null : row.Cell(17).Value.ToString(),
+                        Status = string.IsNullOrEmpty(row.Cell(18).Value.ToString()) ? null : row.Cell(18).Value.ToString(),
+                    };
+
+                VisibleProp = true;
+                importedDataList.Add(importedData);
+                VisibleProp = false;
+            }
+            else
+            {
+                isFirstRow = false;
+            }
+        }
+        StateHasChanged();
+    }
+
+    private bool IsRowEmpty(IXLRow row)
+    {
+        foreach (var cell in row.Cells())
+        {
+            if (!string.IsNullOrWhiteSpace(cell.GetValue<string>()))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private async Task ImportExcelUpdate()
+    {
+        int updatedCount = 0;
+        int notFoundCount = 0;
+
+        if (!updateStudentBadge && !updateStatus)
+        {
+            _jsRuntime.ToastrError("Please select at least one field to update.");
+            return;
+        }
+
+        // Validate StudentBadge minimum 10 characters
+        if (updateStudentBadge)
+        {
+            foreach (var item in importedDataList)
+            {
+                if (!string.IsNullOrEmpty(item.StudentBadge) && item.StudentBadge.Length < 10)
+                {
+                    _jsRuntime.ToastrError("Student Badge must have at least 10 characters. Row " + item.RowCount + " has \"" + item.StudentBadge + "\".");
+                    return;
+                }
+            }
+        }
+
+        foreach (var item in importedDataList)
+        {
+            if (string.IsNullOrEmpty(item.StudentId))
+            {
+                notFoundCount++;
+                _jsRuntime.ToastrError("Student Id is empty at Row " + item.RowCount + ". Student Id is required for update.");
+                continue;
+            }
+
+            // Find existing student by StudentId
+            var existingStudent = await _TVETStudentRepository.GetByStudentId(item.StudentId);
+            if (existingStudent == null || existingStudent.Id == 0)
+            {
+                notFoundCount++;
+                _jsRuntime.ToastrError("Student with Student Id " + item.StudentId + " not found. Row " + item.RowCount);
+                continue;
+            }
+
+            // Update only selected fields
+            if (updateStudentBadge) existingStudent.StudentBadge = item.StudentBadge;
+            if (updateStatus && !string.IsNullOrEmpty(item.Status)) existingStudent.Status = item.Status;
+
+            existingStudent.UpdatedByUserId = currentUserId;
+            existingStudent.UpdatedDate = DateTime.Now;
+
+            await _TVETStudentRepository.Update(existingStudent);
+            updatedCount++;
+        }
+
+        await _jsRuntime.ToastrSuccess(updatedCount + " record(s) updated successfully." +
+            (notFoundCount > 0 ? " " + notFoundCount + " record(s) not found." : ""));
+
+        await ClearList();
+    }
+
+    private async Task ImportExcel()
+    {
+        var groupedCompanyData = importedDataList.GroupBy(item => item.CompanyName);
+
+        foreach (var item in groupedCompanyData)
+        {
+            if (item.Key != null)
+            {
+                company = await _TVETCompanyRepository.GetIdByName(item.Key);
+                if (company.Id == 0)
+                {
+                    _jsRuntime.ToastrError(item.Key + " not in list, please add in Company list");
+                    CheckCompanyData = false;
+                }
+            }
+        }
+
+        var groupedPrgData = importedDataList.GroupBy(item => item.ProgrammeName);
+
+        foreach (var item in groupedPrgData)
+        {
+            if (item.Key != null)
+            {
+                programme = await _programmeRepository.GetIdByName(item.Key);
+                if (programme.Id == 0)
+                {
+                    _jsRuntime.ToastrError(item.Key + " not in list, please add in Programme list");
+                    CheckProgData = false;
+                }
+            }
+        }
+
+
+        if (CheckData == true && CheckCompanyData == true && CheckProgData == true)
+        {
+            foreach (var item in importedDataList)
+            {
+                if (item.CompanyName != null)
+                {
+                    company = await _TVETCompanyRepository.GetIdByName(item.CompanyName);
+                }
+
+                if (item.Gender != null)
+                {
+                    if (item.Gender.ToLower() == "female" || item.Gender.ToLower() == "p" || item.Gender.ToLower() == "perempuan")
+                    {
+                        item.Gender = "F";
+                    }
+                    if (item.Gender.ToLower() == "male" || item.Gender.ToLower() == "l" || item.Gender.ToLower() == "lelaki")
+                    {
+                        item.Gender = "M";
+                    }
+                }
+                if (item.Mobile != null)
+                {
+                    if (!item.Mobile.StartsWith("0"))
+                    {
+                        item.Mobile = 0 + item.Mobile;
+                    }
+                }
+                if (item.NRIC != null)
+                {
+                    if (char.IsLetter(item.NRIC[0]))
+                    {
+                        item.NRIC = null;
+                    }
+                }
+                 if(company.Id == 0)
+                {
+                    item.CompanyId = 0;
+                }
+                else
+                {
+                    item.CompanyId = company.Id;
+                }
+
+                if (programme.Id == 0)
+                {
+                    item.ProgrammeId = 0;
+                }
+                else
+                {
+                    item.ProgrammeId = programme.Id;
+                }
+
+                item.CreatedByUserId = currentUserId;
+                importedData = item;
+                await _TVETStudentRepository.Create(item);
+            }
+            await _jsRuntime.ToastrSuccess("Record created successfully.");
+        }
+        await ClearList();
+    }
+
+    private void GenerateExcelTemplate()
+    {
+        TVETStudentExcelTemplate = _fileStorageRepository.ShowUrlAzure("TVET_SLDN Student Template.xlsx");
+
+        TVETStudentExcelTemplateUrl = TVETStudentExcelTemplate.Replace(" ", "%20");
+    }
+
+    private async Task ClearList()
+    {
+        importedDataList.Clear();
+        selectedFileName = "No Selected file";
+        StateHasChanged();
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    class UserDropdownLookup
+    {
+        public Guid AssignedToUserId { get; set; }
+        public string Email { get; set; }
+        public string Name { get; set; }
+    }
+
+    private List<UserDropdownLookup> UserIdEmailLookup = new List<UserDropdownLookup>();
+    private List<string> ListUserRole = new List<string>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        List<UserDropdownLookup> userListUnsorted = new List<UserDropdownLookup>();
+        foreach (IdentityUser u in UserManager.Users)
+        {
+            UserDropdownLookup ulk = new UserDropdownLookup();
+            ulk.AssignedToUserId = new Guid(u.Id);
+            ulk.Email = u.Email;
+            userListUnsorted.Add(ulk);
+        }
+        UserIdEmailLookup = userListUnsorted.OrderBy(o => o.Email).ToList();
+    }
+
+
+    #endregion USER MANAGEMENT
+}

@@ -189,13 +189,51 @@ namespace CMS_Business.Mapper
             CreateMap<InventoryFileStorageDTO, InventoryFileStorage>().ReverseMap();
             CreateMap<InventoryRecordDTO, InventoryRecord>().ReverseMap();
 
-            //sldn
-            CreateMap<SLDNStudentDTO, SLDNStudent>().ReverseMap();
-            CreateMap<SLDNClassDTO, SLDNClass>().ReverseMap();
-            CreateMap<SLDNCompanyDTO, SLDNCompany>().ReverseMap();
-            CreateMap<SLDNCompany, SLDNCompanyLookup>().ForMember(dest => dest.SLDNCompanyId, input => input.MapFrom(i => i.Id));
-            CreateMap<SLDNClassScheduleDTO, SLDNClassSchedule>().ReverseMap();
-            CreateMap<SLDNClassAttendanceDTO, SLDNClassAttendance>().ReverseMap();
+            //tvet
+            CreateMap<TVETStudentDTO, TVETStudent>().ReverseMap();
+            CreateMap<TVETClassDTO, TVETClass>().ReverseMap();
+            CreateMap<TVETCompanyDTO, TVETCompany>().ReverseMap();
+            CreateMap<TVETCompany, TVETCompanyLookup>().ForMember(dest => dest.TVETCompanyId, input => input.MapFrom(i => i.Id));
+            CreateMap<TVETClassScheduleDTO, TVETClassSchedule>().ReverseMap();
+            CreateMap<TVETClassAttendanceDTO, TVETClassAttendance>().ReverseMap();
+
+            // SKM DKM
+            CreateMap<SKMClassDTO, SKMClass>().ReverseMap();
+            CreateMap<SKMClass, SKMClassLookup>().ForMember(dest => dest.SKMClassId, input => input.MapFrom(i => i.Id));
+            CreateMap<SKMStudentDTO, SKMStudent>().ReverseMap();
+            CreateMap<SKMLeaveApplicationDTO, SKMLeaveApplication>().ReverseMap();
+            CreateMap<SKMAttendanceSessionDTO, SKMAttendanceSession>()
+                .ForMember(dest => dest.SKMAttendances, input => input.Ignore())   // never attach attendance rows from a DTO
+                .ReverseMap();
+            CreateMap<SKMAttendanceDTO, SKMAttendance>().ReverseMap();
+            CreateMap<SKMWarningLetterDTO, SKMWarningLetter>().ReverseMap();
+            CreateMap<SKMStudentQualificationDTO, SKMStudentQualification>().ReverseMap();
+            CreateMap<SKMStudentSiblingDTO, SKMStudentSibling>().ReverseMap();
+
+            // DKM
+            CreateMap<DKMClassDTO, DKMClass>().ReverseMap();
+            CreateMap<DKMClass, DKMClassLookup>().ForMember(dest => dest.DKMClassId, input => input.MapFrom(i => i.Id));
+            CreateMap<DKMStudentDTO, DKMStudent>().ReverseMap();
+            CreateMap<DKMLeaveApplicationDTO, DKMLeaveApplication>().ReverseMap();
+            CreateMap<DKMAttendanceSessionDTO, DKMAttendanceSession>()
+                .ForMember(dest => dest.DKMAttendances, input => input.Ignore())   // never attach attendance rows from a DTO
+                .ReverseMap();
+            CreateMap<DKMAttendanceDTO, DKMAttendance>().ReverseMap();
+            CreateMap<DKMWarningLetterDTO, DKMWarningLetter>().ReverseMap();
+            CreateMap<DKMStudentQualificationDTO, DKMStudentQualification>().ReverseMap();
+            CreateMap<DKMStudentSiblingDTO, DKMStudentSibling>().ReverseMap();
+
+            // The SKM / DKM programme list, shared by both modules
+            CreateMap<SKMDKMProgrammeDTO, SKMDKMProgramme>().ReverseMap();
+            CreateMap<SKMDKMProgrammeCustomFieldDTO, SKMDKMProgrammeCustomField>().ReverseMap();
+
+            // The combined New Student form fills an SKMStudentDTO; a DKM programme's student is copied into a DKMStudentDTO
+            // (SKMDKMStudentService). The form has no registration-form rows to copy.
+            CreateMap<SKMStudentDTO, DKMStudentDTO>()
+                .ForMember(dest => dest.DKMClassId, input => input.MapFrom(i => i.SKMClassId))
+                .ForMember(dest => dest.Qualifications, input => input.Ignore())
+                .ForMember(dest => dest.Siblings, input => input.Ignore());
+
             // NEW mappings
             CreateMap<CombinedClassGroupDTO, CombinedClassGroup>()
                 .ForMember(dest => dest.Members, opt => opt.Ignore());

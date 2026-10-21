@@ -165,12 +165,32 @@ builder.Services.AddScoped<IPaymentAllocationRepository, PaymentAllocationReposi
 builder.Services.AddScoped<IStaffRepository, StaffRepository>();
 builder.Services.AddScoped<IStaffBlockedTimeRepository, StaffBlockedTimeRepository>();
 
-//SLDN
-builder.Services.AddScoped<ISLDNClassRepository, SLDNClassRepository>();
-builder.Services.AddScoped<ISLDNStudentRepository, SLDNStudentRepository>();
-builder.Services.AddScoped<ISLDNCompanyRepository, SLDNCompanyRepository>();
-builder.Services.AddScoped<ISLDNClassScheduleRepository, SLDNClassScheduleRepository>();
-builder.Services.AddScoped<ISLDNClassAttendanceRepository, SLDNClassAttendanceRepository>();
+//TVET
+builder.Services.AddScoped<ITVETClassRepository, TVETClassRepository>();
+builder.Services.AddScoped<ITVETStudentRepository, TVETStudentRepository>();
+builder.Services.AddScoped<ITVETCompanyRepository, TVETCompanyRepository>();
+builder.Services.AddScoped<ITVETClassScheduleRepository, TVETClassScheduleRepository>();
+builder.Services.AddScoped<ITVETClassAttendanceRepository, TVETClassAttendanceRepository>();
+
+//SKM DKM
+builder.Services.AddScoped<ISKMClassRepository, SKMClassRepository>();
+builder.Services.AddScoped<ISKMStudentRepository, SKMStudentRepository>();
+builder.Services.AddScoped<ISKMLeaveApplicationRepository, SKMLeaveApplicationRepository>();
+builder.Services.AddScoped<ISKMAttendanceSessionRepository, SKMAttendanceSessionRepository>();
+builder.Services.AddScoped<ISKMAttendanceRepository, SKMAttendanceRepository>();
+builder.Services.AddScoped<ISKMWarningLetterRepository, SKMWarningLetterRepository>();
+builder.Services.AddScoped<ISKMWarningLetterPdfService, SKMWarningLetterPdfService>(); // R1/W1/W2/FW attendance letters
+
+//DKM
+builder.Services.AddScoped<IDKMClassRepository, DKMClassRepository>();
+builder.Services.AddScoped<IDKMStudentRepository, DKMStudentRepository>();
+builder.Services.AddScoped<IDKMLeaveApplicationRepository, DKMLeaveApplicationRepository>();
+builder.Services.AddScoped<IDKMAttendanceSessionRepository, DKMAttendanceSessionRepository>();
+builder.Services.AddScoped<IDKMAttendanceRepository, DKMAttendanceRepository>();
+builder.Services.AddScoped<IDKMWarningLetterRepository, DKMWarningLetterRepository>();
+builder.Services.AddScoped<IDKMWarningLetterPdfService, DKMWarningLetterPdfService>(); // R1/W1/W2/FW attendance letters
+builder.Services.AddScoped<ISKMDKMProgrammeRepository, SKMDKMProgrammeRepository>(); // the shared SKM / DKM programme list and its custom fields
+builder.Services.AddScoped<ISKMDKMStudentService, SKMDKMStudentService>(); // the combined New Student form: the programme decides SKM or DKM
 
 //Inventory
 builder.Services.AddScoped<IInventoryRepository, InventoryRepository>();

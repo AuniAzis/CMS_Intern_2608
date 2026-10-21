@@ -1,0 +1,119 @@
+@page "/skmmyleave"
+
+@inject ISKMStudentRepository _SKMStudentRepository
+@inject ISKMLeaveApplicationRepository _SKMLeaveApplicationRepository
+@using CMS_DataAccess
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SKMStudent")]
+
+<h3 class="card-title text-primary mb-3 ml-3">My Leave</h3>
+
+<div style="max-width:1100px">
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else if (SKMStudent.Id == 0)
+    {
+        <div class="alert alert-warning">
+            No SKM student record is linked to <b>@currentUserEmail</b> yet. Please <a href="/skmregistration">fill in the SKM registration form</a>; the SKM registry will approve it.
+        </div>
+    }
+    else
+    {
+        <div class="row mb-3">
+            <div class="col-md-3">
+                <div class="card text-center"><div class="card-body">
+                    <div class="text-muted">Leave Remaining</div>
+                    <h3 class="@(LeaveBalance.DaysRemaining <= 0 ? "text-danger" : "")">@LeaveBalance.DaysRemaining</h3>
+                </div></div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center"><div class="card-body">
+                    <div class="text-muted">Absence Days</div>
+                    <h3 class="@(LeaveBalance.AbsentWithoutLeaveDays > 0 ? "text-danger" : "")">@LeaveBalance.AbsenceDays</h3>
+                    <small class="text-muted">@LeaveBalance.DaysTaken on leave · @LeaveBalance.AbsentWithoutLeaveDays without leave</small>
+                </div></div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center"><div class="card-body">
+                    <div class="text-muted">Leave Taken</div>
+                    <h3>@LeaveBalance.DaysTaken</h3>
+                </div></div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center"><div class="card-body">
+                    <div class="text-muted">Leave Quota</div>
+                    <h3>@LeaveBalance.LeaveQuota</h3>
+                </div></div>
+            </div>
+        </div>
+
+        <SKMLeaveApplyCard Student="SKMStudent" CurrentUserId="currentUserId" OnApplied="LoadRecord" />
+
+        <h5>My Applications</h5>
+        <SfGrid AllowSorting="true" DataSource="tableData">
+            <GridColumns>
+                <GridColumn HeaderText="Class Date" Field="@nameof(SKMLeaveApplicationDTO.LeaveDate)" Format="d/M/yyyy" Type="ColumnType.Date" Width="110"></GridColumn>
+                <GridColumn HeaderText="Session" Field="@nameof(SKMLeaveApplicationDTO.AttendanceSession)" Width="105"></GridColumn>
+                <GridColumn HeaderText="Class" Field="@nameof(SKMLeaveApplicationDTO.ClassName)" Width="130"></GridColumn>
+                <GridColumn HeaderText="Days" Field="@nameof(SKMLeaveApplicationDTO.Days)" Width="75" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right"></GridColumn>
+                <GridColumn HeaderText="Type" Field="@nameof(SKMLeaveApplicationDTO.LeaveType)" Width="150"></GridColumn>
+                <GridColumn HeaderText="Reason" Field="@nameof(SKMLeaveApplicationDTO.Reason)"></GridColumn>
+                <GridColumn HeaderText="Applied On" Field="@nameof(SKMLeaveApplicationDTO.CreatedDate)" Format="d/M/yyyy" Type="ColumnType.Date" Width="110"></GridColumn>
+                <GridColumn HeaderText="Status" Field="@nameof(SKMLeaveApplicationDTO.Status)" Width="100"></GridColumn>
+                <GridColumn HeaderText="Remarks" Field="@nameof(SKMLeaveApplicationDTO.DecisionRemarks)"></GridColumn>
+            </GridColumns>
+        </SfGrid>
+    }
+</div>
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private SKMStudentDTO SKMStudent = new SKMStudentDTO();
+    private SKMLeaveBalanceDTO LeaveBalance = new SKMLeaveBalanceDTO();
+    public IEnumerable<SKMLeaveApplicationDTO> tableData { get; set; } = new List<SKMLeaveApplicationDTO>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+
+        // On a student page, "which student" always comes from the login, never from the URL.
+        SKMStudent = await _SKMStudentRepository.GetByEduEmail(currentUserEmail);
+        if (SKMStudent.Id != 0)
+        {
+            await LoadRecord();
+        }
+        IsLoading = false;
+    }
+
+    private async Task LoadRecord()
+    {
+        LeaveBalance = await _SKMLeaveApplicationRepository.GetLeaveBalance(SKMStudent.Id);
+        tableData = await _SKMLeaveApplicationRepository.GetAllByStudent(SKMStudent.Id);
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+    #endregion USER MANAGEMENT
+}

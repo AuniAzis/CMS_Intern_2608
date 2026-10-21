@@ -1,0 +1,394 @@
+@page "/skmleave"
+@page "/dkmleave"
+
+@inject IJSRuntime _jsRuntime
+@inject ISKMLeaveApplicationRepository _SKMLeaveApplicationRepository
+@inject IDKMLeaveApplicationRepository _DKMLeaveApplicationRepository
+@inject ISKMClassRepository _SKMClassRepository
+@inject IDKMClassRepository _DKMClassRepository
+@inject IFileUploadRepository _fileUploadRepository
+@inject IExtendedEmailSender _emailSender
+@inject NavigationManager _navigationManager
+@using System.Linq
+@using System.Net
+@using System.Text
+@using CMS_DataAccess
+@using CMSWeb_Server.Helper
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor")]
+
+@* SKM and DKM leave applications in one list. Each application is decided by its own programme's leave repository,
+   so each programme's rules still apply. A programme's registry sees and decides all of its applications; an
+   instructor only those routed to their own classes. *@
+
+<h3 class="card-title text-primary mb-3 ml-3">@(Access.IsRegistry ? "SKM / DKM Leave Applications" : "SKM / DKM Leave Applications - My Classes")</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1300px">
+        <div class="row">
+            <div class="col-md-3">
+                <SfDropDownList Placeholder="Status" FloatLabelType="@FloatLabelType.Auto"
+                                DataSource="StatusFilterList" TItem="string" TValue="string"
+                                @bind-Value="@SelectedStatus">
+                    <DropDownListEvents TValue="string" TItem="string" ValueChange="OnStatusFilterChanged"></DropDownListEvents>
+                </SfDropDownList>
+            </div>
+        </div>
+        <br />
+
+        <SfGrid @ref="SfTableGrid" TValue="LeaveRow" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                DataSource="tableData" Toolbar="@toolbar">
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+            <GridEvents CommandClicked="OnCommandClicked"
+                        OnToolbarClick="ToolbarBtnClickHandler"
+                        TValue="LeaveRow">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" Visible="false" Field=@nameof(LeaveRow.Key) HeaderText="ID"></GridColumn>
+                <GridColumn HeaderText="Programme" Field="@nameof(LeaveRow.Module)" Width="105">
+                    <Template>
+                        @{
+                            var row = (LeaveRow)context;
+                        }
+                        <span class="badge @(row.Module == SKMDKMStaffAccess.Module_DKM ? "bg-primary" : "bg-info text-dark")">@row.Module</span>
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Class Date" Field="@nameof(LeaveRow.LeaveDate)" Format="d/M/yyyy" Type="ColumnType.Date" Width="110"></GridColumn>
+                <GridColumn HeaderText="Session" Field="@nameof(LeaveRow.AttendanceSession)" Width="100"></GridColumn>
+                <GridColumn HeaderText="Applied On" Field="@nameof(LeaveRow.CreatedDate)" Format="d/M/yyyy" Type="ColumnType.Date" Width="110"></GridColumn>
+                <GridColumn HeaderText="Days" Field="@nameof(LeaveRow.Days)" Width="75" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right"></GridColumn>
+                <GridColumn HeaderText="Student" Field="@nameof(LeaveRow.StudentName)"></GridColumn>
+                <GridColumn HeaderText="Student No." Field="@nameof(LeaveRow.StudentNumber)" Width="115"></GridColumn>
+                <GridColumn HeaderText="Class" Field="@nameof(LeaveRow.ClassName)" Width="130"></GridColumn>
+                <GridColumn HeaderText="Type" Field="@nameof(LeaveRow.LeaveType)" Width="150"></GridColumn>
+                <GridColumn HeaderText="Status" Field="@nameof(LeaveRow.Status)" Width="100"></GridColumn>
+
+                <GridColumn Width="110px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Review", IconCss = "e-icons e-eye", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+<SfDialog Width="520px" IsModal="true" ShowCloseIcon="true" @bind-Visible="ShowReviewDialog">
+    <DialogTemplates>
+        <Header> @selectedLeave?.Module Leave Application</Header>
+        <Content>
+            @if (selectedLeave != null)
+            {
+                <table class="table table-sm">
+                    <tr><th style="width:40%">Student</th><td>@selectedLeave.StudentName (@selectedLeave.StudentNumber)</td></tr>
+                    <tr><th>Programme</th><td>@selectedLeave.Module</td></tr>
+                    <tr><th>Class</th><td>@selectedLeave.ClassName</td></tr>
+                    <tr><th>Class date</th><td>@selectedLeave.LeaveDate?.ToString("dddd, d MMMM yyyy")</td></tr>
+                    <tr><th>Session</th><td>@(selectedLeave.AttendanceSession ?? selectedLeave.Session) (@selectedLeave.Days day)</td></tr>
+                    <tr>
+                        <th>Applied on</th>
+                        <td>
+                            @selectedLeave.CreatedDate.ToString("d MMMM yyyy")
+                            @(selectedLeave.LeaveDate != null && selectedLeave.CreatedDate.Date > selectedLeave.LeaveDate.Value.Date ? "(after the class)" : "(before the class)")
+                        </td>
+                    </tr>
+                    <tr><th>Type</th><td>@selectedLeave.LeaveType</td></tr>
+                    <tr><th>Reason</th><td>@selectedLeave.Reason</td></tr>
+                    <tr>
+                        <th>MC</th>
+                        <td>
+                            @if (!string.IsNullOrEmpty(selectedLeave.MCFileName))
+                            {
+                                <a href="@_fileUploadRepository.ShowUrl(selectedLeave.MCFileName)" target="_blank">View MC</a>
+                            }
+                            else
+                            {
+                                <span class="text-muted">None</span>
+                            }
+                        </td>
+                    </tr>
+                    <tr><th>Leave balance</th><td>@selectedBalance.DaysRemaining of @selectedBalance.LeaveQuota day(s) remaining (absent @selectedBalance.AbsenceDays day(s): @selectedBalance.DaysTaken on leave, @selectedBalance.AbsentWithoutLeaveDays without leave)</td></tr>
+                    <tr><th>Status</th><td>@selectedLeave.Status</td></tr>
+                    @if (!string.IsNullOrEmpty(selectedLeave.DecisionRemarks))
+                    {
+                        <tr><th>Remarks</th><td>@selectedLeave.DecisionRemarks</td></tr>
+                    }
+                </table>
+
+                @if (selectedLeave.Status == SKMConstants.LeaveStatus_Pending)
+                {
+                    <SfTextBox Placeholder="Remarks (optional, sent to the student)" FloatLabelType="@FloatLabelType.Auto"
+                               Multiline="true" @bind-Value="@DecisionRemarks"></SfTextBox>
+                }
+            }
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        @if (selectedLeave != null && selectedLeave.Status == SKMConstants.LeaveStatus_Pending)
+        {
+            <DialogButton OnClick="@(() => DecideLeave(true))" Content="Approve" IsPrimary="true" Disabled="@IsSaving"></DialogButton>
+            <DialogButton OnClick="@(() => DecideLeave(false))" Content="Reject" Disabled="@IsSaving"></DialogButton>
+        }
+        <DialogButton OnClick="@(() => ShowReviewDialog = false)" Content="Close"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    // One leave application of either programme. Key is unique across both (the SKM and DKM ids overlap).
+    public class LeaveRow
+    {
+        public string Key => $"{Module}-{Id}";
+        public string Module { get; set; } = "";
+        public int Id { get; set; }
+        public int StudentId { get; set; }
+        public int? ClassId { get; set; }
+        public DateTime? LeaveDate { get; set; }
+        public string? AttendanceSession { get; set; }
+        public string? Session { get; set; }
+        public DateTime CreatedDate { get; set; }
+        public double Days { get; set; }
+        public string? StudentName { get; set; }
+        public string? StudentNumber { get; set; }
+        public string? StudentEduEmail { get; set; }
+        public string? ClassName { get; set; }
+        public string? LeaveType { get; set; }
+        public string? Reason { get; set; }
+        public string? MCFileName { get; set; }
+        public string? Status { get; set; }
+        public string? DecisionRemarks { get; set; }
+    }
+
+    // The leave balance shown in the dialog; SKM and DKM balances have the same fields.
+    public class BalanceView
+    {
+        public double LeaveQuota { get; set; }
+        public double DaysTaken { get; set; }
+        public double AbsentWithoutLeaveDays { get; set; }
+        public double AbsenceDays { get; set; }
+        public double DaysRemaining { get; set; }
+    }
+
+    public bool IsLoading { get; set; }
+    private bool IsSaving { get; set; } = false;
+    private bool VisibleProp { get; set; } = false;
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+
+    private SfGrid<LeaveRow>? SfTableGrid { get; set; }
+    public List<LeaveRow> tableData { get; set; } = new List<LeaveRow>();
+
+    // Classes the user teaches, per programme; an instructor may only decide applications routed to these classes.
+    private HashSet<int> mySKMClassIds = new HashSet<int>();
+    private HashSet<int> myDKMClassIds = new HashSet<int>();
+
+    // SKM and DKM use the same leave status values.
+    private const string AllStatuses = "All statuses";
+    private string SelectedStatus { get; set; } = SKMConstants.LeaveStatus_Pending;
+    private List<string> StatusFilterList = new List<string> { AllStatuses }.Concat(SKMConstants.LeaveStatuses_All).ToList();
+
+    private bool ShowReviewDialog { get; set; } = false;
+    private LeaveRow? selectedLeave;
+    private BalanceView selectedBalance = new BalanceView();
+    private string? DecisionRemarks { get; set; }
+
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        await GetCurrentAndAllUsers();
+        if (Access.SKMInstructor && !Access.SKMRegistry)
+        {
+            mySKMClassIds = (await _SKMClassRepository.GetAllByInstructor(currentUserId)).Select(c => c.Id).ToHashSet();
+        }
+        if (Access.DKMInstructor && !Access.DKMRegistry)
+        {
+            myDKMClassIds = (await _DKMClassRepository.GetAllByInstructor(currentUserId)).Select(c => c.Id).ToHashSet();
+        }
+        await LoadMainData();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        var status = SelectedStatus == AllStatuses ? null : SelectedStatus;
+        var rows = new List<LeaveRow>();
+        if (Access.SeesSKM)
+        {
+            var applications = Access.SKMRegistry
+                ? await _SKMLeaveApplicationRepository.GetAll(status)
+                : await _SKMLeaveApplicationRepository.GetAllByInstructor(currentUserId, status);
+            rows.AddRange(applications.Select(l => new LeaveRow
+            {
+                Module = SKMDKMStaffAccess.Module_SKM, Id = l.Id, StudentId = l.SKMStudentId, ClassId = l.SKMClassId, LeaveDate = l.LeaveDate,
+                AttendanceSession = l.AttendanceSession, Session = l.Session, CreatedDate = l.CreatedDate, Days = l.Days,
+                StudentName = l.StudentName, StudentNumber = l.StudentNumber, StudentEduEmail = l.StudentEduEmail, ClassName = l.ClassName,
+                LeaveType = l.LeaveType, Reason = l.Reason, MCFileName = l.MCFileName, Status = l.Status, DecisionRemarks = l.DecisionRemarks
+            }));
+        }
+        if (Access.SeesDKM)
+        {
+            var applications = Access.DKMRegistry
+                ? await _DKMLeaveApplicationRepository.GetAll(status)
+                : await _DKMLeaveApplicationRepository.GetAllByInstructor(currentUserId, status);
+            rows.AddRange(applications.Select(l => new LeaveRow
+            {
+                Module = SKMDKMStaffAccess.Module_DKM, Id = l.Id, StudentId = l.DKMStudentId, ClassId = l.DKMClassId, LeaveDate = l.LeaveDate,
+                AttendanceSession = l.AttendanceSession, Session = l.Session, CreatedDate = l.CreatedDate, Days = l.Days,
+                StudentName = l.StudentName, StudentNumber = l.StudentNumber, StudentEduEmail = l.StudentEduEmail, ClassName = l.ClassName,
+                LeaveType = l.LeaveType, Reason = l.Reason, MCFileName = l.MCFileName, Status = l.Status, DecisionRemarks = l.DecisionRemarks
+            }));
+        }
+        // Newest class dates first, as each programme lists them.
+        tableData = rows.OrderByDescending(r => r.LeaveDate).ThenByDescending(r => r.Id).ToList();
+    }
+
+    private async Task OnStatusFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, string> args)
+    {
+        SelectedStatus = args.Value ?? AllStatuses;
+        await LoadMainData();
+    }
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (SfTableGrid == null) return;
+
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async Task OnCommandClicked(CommandClickEventArgs<LeaveRow> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "Review")
+        {
+            selectedLeave = args.RowData;
+            if (selectedLeave.Module == SKMDKMStaffAccess.Module_DKM)
+            {
+                var b = await _DKMLeaveApplicationRepository.GetLeaveBalance(selectedLeave.StudentId);
+                selectedBalance = new BalanceView { LeaveQuota = b.LeaveQuota, DaysTaken = b.DaysTaken, AbsentWithoutLeaveDays = b.AbsentWithoutLeaveDays, AbsenceDays = b.AbsenceDays, DaysRemaining = b.DaysRemaining };
+            }
+            else
+            {
+                var b = await _SKMLeaveApplicationRepository.GetLeaveBalance(selectedLeave.StudentId);
+                selectedBalance = new BalanceView { LeaveQuota = b.LeaveQuota, DaysTaken = b.DaysTaken, AbsentWithoutLeaveDays = b.AbsentWithoutLeaveDays, AbsenceDays = b.AbsenceDays, DaysRemaining = b.DaysRemaining };
+            }
+            DecisionRemarks = null;
+            ShowReviewDialog = true;
+        }
+    }
+
+    private bool CanDecide(LeaveRow leave)
+    {
+        if (Access.Manages(leave.Module)) return true;
+        var myClassIds = leave.Module == SKMDKMStaffAccess.Module_DKM ? myDKMClassIds : mySKMClassIds;
+        return leave.ClassId != null && myClassIds.Contains(leave.ClassId.Value);
+    }
+
+    private async Task DecideLeave(bool approve)
+    {
+        if (selectedLeave == null) return;
+        if (!CanDecide(selectedLeave))
+        {
+            await _jsRuntime.ToastrError("You can only decide leave applications from your own classes.");
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            string decidedStatus;
+            string? decidedRemarks;
+            if (selectedLeave.Module == SKMDKMStaffAccess.Module_DKM)
+            {
+                var decided = await _DKMLeaveApplicationRepository.Decide(selectedLeave.Id, approve, DecisionRemarks, currentUserId);
+                (decidedStatus, decidedRemarks) = (decided.Status, decided.DecisionRemarks);
+            }
+            else
+            {
+                var decided = await _SKMLeaveApplicationRepository.Decide(selectedLeave.Id, approve, DecisionRemarks, currentUserId);
+                (decidedStatus, decidedRemarks) = (decided.Status, decided.DecisionRemarks);
+            }
+            await _jsRuntime.ToastrSuccess($"Leave application {decidedStatus.ToLower()}.");
+            await SendDecisionEmail(selectedLeave, decidedStatus, decidedRemarks);
+            ShowReviewDialog = false;
+            await LoadMainData();
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+            await LoadMainData();
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    // A mail failure must not undo or block the decision, so it is only reported.
+    private async Task SendDecisionEmail(LeaveRow leave, string decidedStatus, string? decidedRemarks)
+    {
+        if (string.IsNullOrEmpty(leave.StudentEduEmail)) return;
+
+        try
+        {
+            var body = new StringBuilder();
+            body.Append($"<p>Dear {WebUtility.HtmlEncode(leave.StudentName)},</p>");
+            body.Append($"<p>Your leave application for <b>{leave.LeaveDate:dd/MM/yyyy}</b> ");
+            body.Append($"({WebUtility.HtmlEncode(leave.Session)}, {WebUtility.HtmlEncode(leave.LeaveType)}) ");
+            body.Append($"has been <b>{WebUtility.HtmlEncode(decidedStatus.ToLower())}</b>.</p>");
+            if (!string.IsNullOrWhiteSpace(decidedRemarks))
+            {
+                body.Append($"<p>Remarks: {WebUtility.HtmlEncode(decidedRemarks)}</p>");
+            }
+            body.Append($"<p>You can view your applications in CMS under <a href=\"{_navigationManager.BaseUri}{leave.Module.ToLowerInvariant()}myleave\">My Leave</a>.</p>");
+
+            await _emailSender.SendEmailAsync(leave.StudentEduEmail, $"[CMS] {leave.Module} leave application {decidedStatus.ToLower()}", body.ToString(), "");
+        }
+        catch (Exception)
+        {
+            await _jsRuntime.ToastrError("The decision was saved, but the email to the student could not be sent.");
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+        Access = SKMDKMStaffAccess.For(user);
+    }
+    #endregion USER MANAGEMENT
+}

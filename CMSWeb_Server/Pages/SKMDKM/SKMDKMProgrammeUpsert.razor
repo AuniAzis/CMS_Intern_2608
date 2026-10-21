@@ -1,0 +1,343 @@
+@page "/skmprogramme/create"
+@page "/skmprogramme/edit/{id:int}"
+@page "/dkmprogramme/create"
+@page "/dkmprogramme/edit/{id:int}"
+@inject ISKMDKMProgrammeRepository _SKMDKMProgrammeRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@using CMS_DataAccess
+@using CMSWeb_Server.Helper
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry")]
+
+@* An SKM / DKM programme, laid out like the CMS New Programme page (Programme/ProgrammeUpsert.razor). Programme Type
+   (SKM or DKM) is chosen when the programme is created and never changes: it decides which module's students and classes
+   take the programme. Once saved, the programme's Custom Fields are set up here, like a CMS programme's Custom
+   Enrollment Fields, and filled in for each student on the student forms. *@
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Edit Programme: @Programme.Name</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Programme</h3>
+    }
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else if (Id != 0 && Programme.Id == 0)
+        {
+            <p class="text-danger">Programme not found.</p>
+            <NavLink href="skmprogramme" class="btn btn-secondary">Back to Programme list</NavLink>
+        }
+        else if (Programme.Id != 0 && !Access.Manages(Programme.Module))
+        {
+            <p class="text-danger">Only the @Programme.Module registry can change @Programme.Module programmes.</p>
+            <NavLink href="skmprogramme" class="btn btn-secondary">Back to Programme list</NavLink>
+        }
+        else
+        {
+            <EditForm Model="Programme" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Code" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Programme.Code">
+                        </SfTextBox>
+                        <ValidationMessage For="() => Programme.Code"></ValidationMessage>
+                    </div>
+
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Name" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Programme.Name">
+                        </SfTextBox>
+                        <ValidationMessage For="() => Programme.Name"></ValidationMessage>
+                        <small class="text-muted">Students and classes store this name, so it can't change once any of them takes the programme.</small>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Remark" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@Programme.Remark">
+                        </SfTextBox>
+                        <small class="text-muted">Optional note to help distinguish this programme from others with a similar name.</small>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Programme Type (SKM or DKM)" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="ModuleChoices" TItem="string" TValue="string"
+                                        @bind-Value="@Programme.Module" Enabled="@(Programme.Id == 0)">
+                        </SfDropDownList>
+                        <ValidationMessage For="() => Programme.Module"></ValidationMessage>
+                        <small class="text-muted">
+                            @(Programme.Id == 0
+                                ? "SKM or DKM decides which students and classes can take this programme. It can't change later."
+                                : "Set when the programme was created; it can't change.")
+                        </small>
+                    </div>
+                    <div class="col-md-6">
+                        <SfNumericTextBox Placeholder="Study Duration (years)" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-Value="@Programme.StudyDuration" Min="0" Format="n1" Step="0.5m">
+                        </SfNumericTextBox>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <br />
+                        <SfCheckBox Label="Active" @bind-Checked="@Programme.IsActive"></SfCheckBox>
+                        <br />
+                        <small class="text-muted">Only active programmes are offered on the class, student and registration forms.</small>
+                    </div>
+                </div>
+
+                <br />
+                <div class="row">
+                    <div class="col-md-12">
+                        <SfRichTextEditor Placeholder="Programme Description" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-value="@Programme.Description"></SfRichTextEditor>
+                    </div>
+                </div>
+
+                <div class="form-group py-2">
+                    <button class="btn btn-primary" disabled="@IsSaving">@SaveOrUpdateCaption programme</button>
+                    <NavLink href="skmprogramme" class="btn btn-secondary">Back to Programme list</NavLink>
+                </div>
+            </EditForm>
+
+            @if (Programme.Id != 0)
+            {
+                <hr />
+                <h5 class="mb-3">Custom Fields</h5>
+                <p style="font-size:80%; color:Dimgrey;">
+                    Additional fields captured for each student of this programme (e.g. a company badge number or a site induction date). They appear on the student's New Student and Edit Student forms.
+                </p>
+                <div style="max-width:900px">
+                    <SfGrid @ref="CustomFieldGrid" AllowSorting="true"
+                            DataSource="customFieldData" Toolbar="@customFieldToolbar">
+
+                        <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true" AllowDeleting="true"
+                                          ShowDeleteConfirmDialog="true">
+                        </GridEditSettings>
+
+                        <GridEvents OnActionBegin="CustomFieldActionBeginHandler"
+                                    OnActionComplete="CustomFieldActionCompleteHandler"
+                                    TValue="SKMDKMProgrammeCustomFieldDTO">
+                        </GridEvents>
+
+                        <GridColumns>
+                            <GridColumn IsPrimaryKey="true" AllowAdding="false" Visible="false"
+                                        Field=@nameof(SKMDKMProgrammeCustomFieldDTO.Id) HeaderText="ID" Width="60"></GridColumn>
+
+                            <GridColumn HeaderText="Field Name*" Field="@nameof(SKMDKMProgrammeCustomFieldDTO.FieldName)" Width="220">
+                            </GridColumn>
+
+                            <GridColumn HeaderText="Type" Field="@nameof(SKMDKMProgrammeCustomFieldDTO.FieldType)" Width="120">
+                                <EditTemplate>
+                                    <SfDropDownList @bind-Value="@((context as SKMDKMProgrammeCustomFieldDTO)!.FieldType)"
+                                                    DataSource="SKMDKMConstants.CustomFieldTypes_All" TItem="string" TValue="string">
+                                    </SfDropDownList>
+                                </EditTemplate>
+                            </GridColumn>
+
+                            <GridColumn HeaderText="Order" Field="@nameof(SKMDKMProgrammeCustomFieldDTO.DisplayOrder)" Width="90">
+                            </GridColumn>
+
+                            <GridColumn HeaderText="Active" Field="@nameof(SKMDKMProgrammeCustomFieldDTO.IsActive)" Width="80"
+                                        DisplayAsCheckBox="true" EditType="EditType.BooleanEdit">
+                            </GridColumn>
+
+                            <GridColumn HeaderText="Actions" Width="130">
+                                <GridCommandColumns>
+                                    <GridCommandColumn Type="CommandButtonType.Edit"
+                                                       ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                                    </GridCommandColumn>
+                                    <GridCommandColumn Type="CommandButtonType.Delete"
+                                                       ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-delete", CssClass = "e-flat" })">
+                                    </GridCommandColumn>
+                                    <GridCommandColumn Type="CommandButtonType.Save"
+                                                       ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-update", CssClass = "e-flat" })">
+                                    </GridCommandColumn>
+                                    <GridCommandColumn Type="CommandButtonType.Cancel"
+                                                       ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-cancel-icon", CssClass = "e-flat" })">
+                                    </GridCommandColumn>
+                                </GridCommandColumns>
+                            </GridColumn>
+                        </GridColumns>
+                    </SfGrid>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private SKMDKMProgrammeDTO Programme = new SKMDKMProgrammeDTO();
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+    private List<string> ModuleChoices { get; set; } = new List<string>();
+
+    private SfGrid<SKMDKMProgrammeCustomFieldDTO>? CustomFieldGrid { get; set; }
+    public IEnumerable<SKMDKMProgrammeCustomFieldDTO> customFieldData { get; set; } = new List<SKMDKMProgrammeCustomFieldDTO>();
+    private List<object> customFieldToolbar = new List<object> { "Add", "Search" };
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+    private bool IsSaving { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+        await LoadRecord();
+        IsLoading = false;
+    }
+
+    private async Task LoadRecord()
+    {
+        if (Id != 0) // editing a programme record
+        {
+            SaveOrUpdateCaption = "Update";
+            Programme = await _SKMDKMProgrammeRepository.Get(Id);
+            ModuleChoices = SKMDKMConstants.Modules_All.ToList();   // shown, not changeable
+            if (Programme.Id != 0)
+            {
+                await LoadCustomFieldList();
+            }
+        }
+        else
+        {
+            // Only the modules this user is the registry of; with just one, it is already chosen.
+            ModuleChoices = Access.ManagedModules;
+            Programme.Module = ModuleChoices.Count == 1 ? ModuleChoices[0] : null!;
+        }
+    }
+
+    private async Task LoadCustomFieldList()
+    {
+        customFieldData = await _SKMDKMProgrammeRepository.GetFields(Programme.Id);
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (!Access.Manages(Programme.Module ?? ""))
+        {
+            await _jsRuntime.ToastrError("Please choose whether the programme is SKM or DKM.");
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            if (Programme.Id == 0)
+            {
+                // create new record, then stay to set up its custom fields, as on the CMS New Programme page
+                Programme.CreatedByUserId = currentUserId;
+                Programme = await _SKMDKMProgrammeRepository.Create(Programme);
+                Id = Programme.Id;
+                SaveOrUpdateCaption = "Update";
+                ModuleChoices = SKMDKMConstants.Modules_All.ToList();
+                _navigationManager.NavigateTo(Programme.Module.ToLowerInvariant() + "programme/edit/" + Programme.Id, replace: true);
+                await LoadCustomFieldList();
+                await _jsRuntime.ToastrSuccess("Programme created. You can now add its custom fields.");
+            }
+            else // edit existing record
+            {
+                Programme.UpdatedByUserId = currentUserId;
+                Programme = await _SKMDKMProgrammeRepository.Update(Programme);
+                await _jsRuntime.ToastrSuccess("Programme updated successfully.");
+            }
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not save the programme: {ex.Message}");
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    public async Task CustomFieldActionBeginHandler(ActionEventArgs<SKMDKMProgrammeCustomFieldDTO> args)
+    {
+        try
+        {
+            if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+            {
+                if (args.Action == "Add")
+                {
+                    args.Data.SKMDKMProgrammeId = Programme.Id;
+                    args.Data.CreatedByUserId = currentUserId;
+                    await _SKMDKMProgrammeRepository.CreateField(args.Data);
+                    await _jsRuntime.ToastrSuccess("Custom field added successfully.");
+                }
+                else if (args.Action == "Edit")
+                {
+                    args.Data.UpdatedByUserId = currentUserId;
+                    await _SKMDKMProgrammeRepository.UpdateField(args.Data);
+                    await _jsRuntime.ToastrSuccess("Custom field updated successfully.");
+                }
+            }
+            else if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+            {
+                var result = await _SKMDKMProgrammeRepository.DeleteField(args.Data.Id);
+                if (result == -1)
+                {
+                    args.Cancel = true;
+                    await _jsRuntime.ToastrError("Students already have values for this field. Untick 'Active' instead of deleting it.");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            args.Cancel = true;
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+    }
+
+    public async Task CustomFieldActionCompleteHandler(ActionEventArgs<SKMDKMProgrammeCustomFieldDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) || args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
+        {
+            try
+            {
+                await LoadCustomFieldList();
+                CustomFieldGrid?.Refresh();
+            }
+            catch (Exception ex)
+            {
+                await _jsRuntime.ToastrError($"Could not reload the custom fields: {ex.Message}");
+            }
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        Access = SKMDKMStaffAccess.For(user);
+    }
+    #endregion USER MANAGEMENT
+}

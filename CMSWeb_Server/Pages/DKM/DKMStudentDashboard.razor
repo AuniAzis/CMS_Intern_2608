@@ -1,0 +1,342 @@
+@* DKM student dashboard, shown on /dkm (DKMHome) for DKMStudent users, the same way the CMS home page
+   embeds MyTimetableScheduler for students. Timetable, leave balance and Apply for Leave in one place. *@
+
+@inject IDKMStudentRepository _DKMStudentRepository
+@inject IDKMLeaveApplicationRepository _DKMLeaveApplicationRepository
+@inject IDKMAttendanceSessionRepository _DKMAttendanceSessionRepository
+@inject IDKMClassRepository _DKMClassRepository
+@inject IUserRepository _userRepository
+@using CMS_DataAccess
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+<div class="dkm-dashboard">
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else if (DKMStudent.Id == 0)
+    {
+        <div class="alert alert-warning">
+            No DKM student record is linked to <b>@currentUserEmail</b> yet. Please <a href="/dkmregistration">fill in the DKM registration form</a>; the DKM registry will approve it.
+        </div>
+    }
+    else
+    {
+        <div class="dkm-card">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span class="bi bi-mortarboard dkm-hero-icon"></span>
+                <div>
+                    <h4 class="mb-0">Welcome, @DKMStudent.Name</h4>
+                    <div class="text-muted small">
+                        @DKMStudent.Programme · @(DKMStudent.ClassName ?? "No class yet")
+                        @if (!string.IsNullOrEmpty(InstructorName))
+                        {
+                            <span> · Instructor: @InstructorName</span>
+                        }
+                    </div>
+                </div>
+                <span class="badge @StatusBadgeCss ms-auto">@DKMStudent.Status</span>
+            </div>
+            @if (DKMStudent.Status == DKMConstants.StudentStatus_Pending)
+            {
+                <div class="alert alert-info mt-3 mb-0">Your registration is awaiting approval by the DKM registry. <a href="/dkmregistration">View or update your registration form</a>.</div>
+            }
+            else if (DKMStudent.Status == DKMConstants.StudentStatus_Rejected)
+            {
+                <div class="alert alert-danger mt-3 mb-0">
+                    Your registration was not approved. <a href="/dkmregistration">Correct and resubmit your registration form</a>.
+                    @if (!string.IsNullOrWhiteSpace(DKMStudent.StatusRemarks))
+                    {
+                        <br /><span>Reason: @DKMStudent.StatusRemarks</span>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="row g-3 mb-3">
+            <div class="col-6 col-md">
+                <div class="dkm-tile">
+                    <div class="dkm-tile-label">Leave Remaining</div>
+                    <div class="dkm-tile-value @(LeaveBalance.DaysRemaining <= 0 ? "text-danger" : "")">@LeaveBalance.DaysRemaining</div>
+                    <div class="dkm-tile-note">quota − absence days</div>
+                </div>
+            </div>
+            <div class="col-6 col-md">
+                <div class="dkm-tile">
+                    <div class="dkm-tile-label">Absence Days</div>
+                    <div class="dkm-tile-value @(LeaveBalance.AbsentWithoutLeaveDays > 0 ? "text-danger" : "")">@LeaveBalance.AbsenceDays</div>
+                    <div class="dkm-tile-note">@LeaveBalance.DaysTaken on leave · @LeaveBalance.AbsentWithoutLeaveDays without leave</div>
+                </div>
+            </div>
+            <div class="col-6 col-md">
+                <div class="dkm-tile">
+                    <div class="dkm-tile-label">Leave Taken</div>
+                    <div class="dkm-tile-value">@LeaveBalance.DaysTaken</div>
+                    <div class="dkm-tile-note">approved</div>
+                </div>
+            </div>
+            <div class="col-6 col-md">
+                <div class="dkm-tile">
+                    <div class="dkm-tile-label">Leave Quota</div>
+                    <div class="dkm-tile-value">@LeaveBalance.LeaveQuota</div>
+                    <div class="dkm-tile-note">day(s)</div>
+                </div>
+            </div>
+            <div class="col-12 col-md">
+                <div class="dkm-tile">
+                    <div class="dkm-tile-label">Pending Applications</div>
+                    <div class="dkm-tile-value">@PendingCount</div>
+                    <div class="dkm-tile-note">awaiting decision</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="dkm-card">
+            <div class="dkm-card-header">
+                <span class="bi bi-calendar-week"></span>
+                <h4>My Timetable</h4>
+                <span class="dkm-week-badge">@TimetableBadgeText</span>
+            </div>
+            @if (!Timetable.Any())
+            {
+                <div class="text-muted fst-italic">No upcoming classes have been scheduled yet.</div>
+            }
+            else
+            {
+                @foreach (var day in Timetable.GroupBy(s => s.SessionDate.Date))
+                {
+                    <div class="dkm-agenda-day @(day.Key == Today ? "is-today" : "")">
+                        <div class="dkm-agenda-day-header">
+                            @day.Key.ToString("dddd, d MMMM yyyy")
+                            @if (day.Key == Today)
+                            {
+                                <span class="dkm-today-badge">Today</span>
+                            }
+                        </div>
+                        @foreach (var s in day)
+                        {
+                            var sessionId = s.DKMAttendanceSessionId;
+                            <div class="dkm-agenda-event">
+                                <div class="d-flex flex-wrap align-items-start gap-2">
+                                    <div class="flex-grow-1">
+                                        <div class="dkm-agenda-event-time">@s.Session · @s.SessionTime</div>
+                                        <div class="dkm-agenda-event-subject">@s.ClassName@(string.IsNullOrWhiteSpace(s.Topic) ? "" : $" - {s.Topic}")</div>
+                                        <div class="dkm-agenda-event-room">
+                                            @(string.IsNullOrWhiteSpace(s.Venue) ? "Venue to be announced" : s.Venue)
+                                            @if (InstructorNames.TryGetValue(s.InstructorId, out var instructor))
+                                            {
+                                                <span> · @instructor</span>
+                                            }
+                                        </div>
+                                    </div>
+                                    <div class="text-end">
+                                        @if (s.LeaveStatus != null)
+                                        {
+                                            <span class="badge @LeaveBadgeCss(s.LeaveStatus)">Leave @s.LeaveStatus.ToLower()</span>
+                                        }
+                                        else if (s.CanApplyLeave)
+                                        {
+                                            <button type="button" class="btn btn-outline-primary btn-sm" @onclick="@(() => ApplyFor(sessionId))">Apply Leave</button>
+                                        }
+                                        else if (s.LeaveWindowOpens > Today && DKMStudent.Status == DKMConstants.StudentStatus_Active)
+                                        {
+                                            <small class="text-muted">Leave opens @s.LeaveWindowOpens.ToString("d MMM")</small>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+            <div class="dkm-footnote">*Showing the next @TimetableWeeks weeks. This timetable is subject to change at the discretion of the administration.</div>
+        </div>
+
+        <DKMLeaveApplyCard @ref="ApplyCard" Student="DKMStudent" CurrentUserId="currentUserId" OnApplied="OnLeaveApplied" />
+
+        <div class="dkm-card">
+            <div class="dkm-card-header">
+                <span class="bi bi-clock-history"></span>
+                <h4>My Recent Leave Applications</h4>
+                <a href="/dkmmyleave" class="ms-auto small">View all</a>
+            </div>
+            @if (!RecentLeave.Any())
+            {
+                <div class="text-muted fst-italic">You haven't applied for leave yet.</div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr><th>Date</th><th>Session</th><th>Type</th><th>Status</th><th>Remarks</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var l in RecentLeave)
+                            {
+                                <tr>
+                                    <td>@l.LeaveDate?.ToString("ddd, d MMM yyyy")</td>
+                                    <td>@(l.AttendanceSession ?? l.Session)</td>
+                                    <td>@l.LeaveType</td>
+                                    <td><span class="badge @LeaveBadgeCss(l.Status)">@l.Status</span></td>
+                                    <td>@l.DecisionRemarks</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private const int TimetableWeeks = 8;
+
+    public bool IsLoading { get; set; }
+
+    private DKMStudentDTO DKMStudent = new DKMStudentDTO();
+    private DKMLeaveBalanceDTO LeaveBalance = new DKMLeaveBalanceDTO();
+    private List<DKMStudentSessionDTO> Timetable = new List<DKMStudentSessionDTO>();
+    private List<DKMLeaveApplicationDTO> RecentLeave = new List<DKMLeaveApplicationDTO>();
+    private Dictionary<Guid, string> InstructorNames = new Dictionary<Guid, string>();
+    private int PendingCount { get; set; }
+    private string InstructorName { get; set; } = string.Empty;
+
+    private DKMLeaveApplyCard? ApplyCard;
+
+    private DateTime Today => DateTime.UtcNow.AddHours(8).Date;
+
+    private string TimetableBadgeText
+    {
+        get
+        {
+            var next = Timetable.FirstOrDefault();
+            return next == null ? "No upcoming class" : $"Next: {next.SessionDate:ddd d MMM}, {next.Session}";
+        }
+    }
+
+    private string StatusBadgeCss => DKMStudent.Status switch
+    {
+        DKMConstants.StudentStatus_Active => "bg-success",
+        DKMConstants.StudentStatus_Pending => "bg-info text-dark",
+        DKMConstants.StudentStatus_Rejected => "bg-danger",
+        DKMConstants.StudentStatus_Graduated => "bg-primary",
+        _ => "bg-secondary"
+    };
+
+    private static string LeaveBadgeCss(string? status) => status switch
+    {
+        DKMConstants.LeaveStatus_Approved => "bg-success",
+        DKMConstants.LeaveStatus_Rejected => "bg-danger",
+        _ => "bg-warning text-dark"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+
+        // On a student page, "which student" always comes from the login, never from the URL.
+        DKMStudent = await _DKMStudentRepository.GetByEduEmail(currentUserEmail);
+        if (DKMStudent.Id != 0)
+        {
+            await LoadDashboard();
+        }
+        IsLoading = false;
+    }
+
+    private async Task LoadDashboard()
+    {
+        LeaveBalance = await _DKMLeaveApplicationRepository.GetLeaveBalance(DKMStudent.Id);
+
+        var leave = (await _DKMLeaveApplicationRepository.GetAllByStudent(DKMStudent.Id)).ToList();
+        PendingCount = leave.Count(l => l.Status == DKMConstants.LeaveStatus_Pending);
+        RecentLeave = leave.Take(5).ToList();
+
+        Timetable = (await _DKMAttendanceSessionRepository.GetAllForStudent(DKMStudent.Id, Today, Today.AddDays(TimetableWeeks * 7))).ToList();
+
+        var instructorIds = Timetable.Select(s => s.InstructorId).ToList();
+        Guid classInstructorId = Guid.Empty;
+        if (DKMStudent.DKMClassId != null)
+        {
+            classInstructorId = (await _DKMClassRepository.Get(DKMStudent.DKMClassId.Value)).InstructorId;
+            instructorIds.Add(classInstructorId);
+        }
+        foreach (var instructorId in instructorIds.Distinct().Where(id => id != Guid.Empty && !InstructorNames.ContainsKey(id)))
+        {
+            InstructorNames[instructorId] = await _userRepository.GetDerivedName(instructorId);
+        }
+        InstructorName = InstructorNames.TryGetValue(classInstructorId, out var name) ? name : string.Empty;
+    }
+
+    private async Task ApplyFor(int dkmAttendanceSessionId)
+    {
+        if (ApplyCard != null)
+        {
+            await ApplyCard.OpenApplyFor(dkmAttendanceSessionId);
+        }
+    }
+
+    private async Task OnLeaveApplied()
+    {
+        await LoadDashboard();
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+    #endregion USER MANAGEMENT
+}
+
+<style>
+    .dkm-dashboard { max-width: 1100px; }
+    .dkm-hero-icon { font-size: 2rem; color: #4e91f0; margin-right: 0.25rem; }
+    .dkm-week-badge {
+        margin-left: auto;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #4e91f0;
+        background: #eaf2fe;
+        padding: 0.3rem 0.7rem;
+        border-radius: 999px;
+        white-space: nowrap;
+    }
+    .dkm-tile {
+        background: #fff;
+        border-radius: 10px;
+        border: 1px solid #eceef1;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+        padding: 0.9rem 1rem;
+        text-align: center;
+        height: 100%;
+    }
+    .dkm-tile-label { font-size: 0.78rem; font-weight: 600; color: #6c757d; text-transform: uppercase; letter-spacing: 0.03em; }
+    .dkm-tile-value { font-size: 1.9rem; font-weight: 700; color: #212529; line-height: 1.2; }
+    .dkm-tile-note { font-size: 0.75rem; color: #adb5bd; }
+    .dkm-footnote { margin-top: 0.75rem; font-size: 11px; color: #868e96; }
+    .dkm-agenda-day { margin-bottom: 14px; }
+    .dkm-agenda-day:last-of-type { margin-bottom: 0; }
+    .dkm-agenda-day-header { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; font-weight: 700; color: #4e91f0; text-transform: uppercase; letter-spacing: 0.04em; padding: 4px 2px; border-bottom: 2px solid #eaf2fe; margin-bottom: 8px; }
+    .dkm-agenda-day.is-today { background: #eaf2fe; border-radius: 10px; padding: 8px 8px 4px; margin: 0 -8px 14px; }
+    .dkm-agenda-day.is-today .dkm-agenda-day-header { border-bottom-color: #c3dcfb; }
+    .dkm-today-badge { font-size: 0.65rem; font-weight: 700; color: #fff; background: #4e91f0; padding: 1px 8px; border-radius: 999px; }
+    .dkm-agenda-event { padding: 10px 12px; margin-bottom: 8px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.06); box-shadow: 0 1px 4px rgba(0,0,0,0.08); background: #f7fbff; color: #222; }
+    .dkm-agenda-event-time { font-size: 0.72rem; font-weight: 700; color: #495057; text-transform: uppercase; letter-spacing: 0.02em; }
+    .dkm-agenda-event-subject { font-size: 0.92rem; font-weight: 700; color: #212529; margin-top: 3px; }
+    .dkm-agenda-event-room { font-size: 0.8rem; color: #495057; margin-top: 2px; }
+</style>

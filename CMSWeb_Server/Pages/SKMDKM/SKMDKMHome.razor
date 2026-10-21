@@ -1,0 +1,135 @@
+@page "/skm"
+@page "/dkm"
+@using CMS_DataAccess
+@using CMSWeb_Server.Helper
+@using CMSWeb_Server.Pages.SKM
+@using CMSWeb_Server.Pages.DKM
+@inject ISKMStudentRepository _SKMStudentRepository
+@inject IDKMStudentRepository _DKMStudentRepository
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor, SKMStudent, DKMRegistry, DKMInstructor, DKMStudent")]
+
+@* Landing page of SKM / DKM. SKM- and DKM-only users are sent here by SKMAccessGuard (/skm or /dkm).
+   Students get their own programme's dashboard (timetable, leave balance, apply for leave); staff get links to the
+   combined SKM / DKM pages. *@
+
+<h3 class="card-title text-primary mb-3 ml-3">@(IsStudent && !Access.SeesSKM && !Access.SeesDKM ? "My Dashboard" : "SKM / DKM")</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="row" style="max-width:1100px">
+        @if (Access.IsRegistry)
+        {
+            <div class="col-md-4 mb-3">
+                <div class="card h-100 @(PendingRegistrations > 0 ? "border-warning" : "")">
+                    <div class="card-body">
+                        <h5 class="card-title"><span class="oi oi-clipboard me-2" aria-hidden="true"></span>Registration Forms</h5>
+                        <p class="card-text text-muted">@(PendingRegistrations == 0 ? "No forms waiting for approval." : $"{PendingRegistrations} form{(PendingRegistrations == 1 ? "" : "s")} waiting for you to recheck and approve.")</p>
+                        <a href="/skmregistrations" class="btn btn-primary">Open</a>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <h5 class="card-title"><span class="oi oi-people me-2" aria-hidden="true"></span>Students</h5>
+                        <p class="card-text text-muted">Register, approve and update @ProgrammeNames students.</p>
+                        <a href="/skmstudent" class="btn btn-primary">Open</a>
+                    </div>
+                </div>
+            </div>
+        }
+        @if (Access.SeesSKM || Access.SeesDKM)
+        {
+            <div class="col-md-4 mb-3">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <h5 class="card-title"><span class="oi oi-badge me-2" aria-hidden="true"></span>@(Access.IsRegistry ? "Classes" : "My Classes")</h5>
+                        <p class="card-text text-muted">@(Access.IsRegistry ? $"Manage {ProgrammeNames} classes and their instructors." : $"Your {ProgrammeNames} classes and their attendance.")</p>
+                        <a href="/skmclass" class="btn btn-primary">Open</a>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <h5 class="card-title"><span class="oi oi-envelope-closed me-2" aria-hidden="true"></span>Leave Applications</h5>
+                        <p class="card-text text-muted">@(Access.IsRegistry ? $"Every {ProgrammeNames} leave application." : $"Leave applications from your {ProgrammeNames} classes.")</p>
+                        <a href="/skmleave" class="btn btn-primary">Open</a>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <h5 class="card-title"><span class="oi oi-warning me-2" aria-hidden="true"></span>Attendance Letters</h5>
+                        <p class="card-text text-muted">@(Access.IsRegistry ? $"Send attendance letters to {ProgrammeNames} students for absence." : $"Absence and letters for students in your {ProgrammeNames} classes.")</p>
+                        <a href="/skmwarningletter" class="btn btn-primary">Open</a>
+                    </div>
+                </div>
+            </div>
+        }
+        @if ((Access.SKMInstructor || Access.DKMInstructor) && !Access.IsRegistry)
+        {
+            <div class="col-md-4 mb-3">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <h5 class="card-title"><span class="oi oi-people me-2" aria-hidden="true"></span>My Students</h5>
+                        <p class="card-text text-muted">Students in your @ProgrammeNames classes.</p>
+                        <a href="/skmstudent" class="btn btn-primary">Open</a>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (IsSKMStudent)
+    {
+        <SKMStudentDashboard />
+    }
+    else if (IsDKMStudent)
+    {
+        <DKMStudentDashboard />
+    }
+}
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+    private bool IsSKMStudent { get; set; }
+    private bool IsDKMStudent { get; set; }
+    private bool IsStudent => IsSKMStudent || IsDKMStudent;
+    private int PendingRegistrations { get; set; }
+
+    // "SKM / DKM", or just the one programme the user works with.
+    private string ProgrammeNames => string.Join(" / ", Access.Modules);
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        var user = (await AuthenticationState).User;
+        Access = SKMDKMStaffAccess.For(user);
+        IsSKMStudent = user.IsInRole(SKMConstants.Role_SKMStudent);
+        IsDKMStudent = user.IsInRole(DKMConstants.Role_DKMStudent);
+        PendingRegistrations = 0;
+        if (Access.SKMRegistry)
+        {
+            PendingRegistrations += await _SKMStudentRepository.CountPendingRegistrations();
+        }
+        if (Access.DKMRegistry)
+        {
+            PendingRegistrations += await _DKMStudentRepository.CountPendingRegistrations();
+        }
+        IsLoading = false;
+    }
+}

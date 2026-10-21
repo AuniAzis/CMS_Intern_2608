@@ -1,0 +1,193 @@
+@* A submitted SKM registration form, read only, laid out in the sections of the SKM Student Registration Form.
+   Used by the registry's review page (SKMRegistrationReview) and by the student once the form can no longer be edited. *@
+@inject IFileUploadRepository _fileUploadRepository
+@using CMS_DataAccess
+
+<div class="skm-reg-view">
+    <div class="d-flex flex-wrap gap-3 mb-3">
+        <div class="skm-reg-photo">
+            @if (!string.IsNullOrEmpty(R.PhotoFileName))
+            {
+                <img src="@_fileUploadRepository.ShowUrl(R.PhotoFileName)" alt="Passport photo" />
+            }
+            else
+            {
+                <span class="text-muted small">No photo</span>
+            }
+        </div>
+        <table class="table table-sm skm-reg-table flex-grow-1 mb-0">
+            <tr><th>Programme</th><td colspan="3">@R.Programme</td></tr>
+            <tr><th>Year of Intake</th><td>@R.IntakeYear</td><th>Month of Intake</th><td>@R.IntakeMonth</td></tr>
+            <tr><th>Login (edu) email</th><td colspan="3">@R.EduEmail</td></tr>
+            <tr><th>Submitted</th><td colspan="3">@(R.RegistrationSubmittedDate?.ToString("d MMMM yyyy, h:mm tt") ?? "Not submitted through the registration form")</td></tr>
+        </table>
+    </div>
+
+    <h6 class="skm-reg-heading">Documents</h6>
+    <table class="table table-sm skm-reg-table">
+        @DocumentRow("Passport-size photo", R.PhotoFileName)
+        @DocumentRow("Copy of IC / passport", R.ICCopyFileName)
+        @DocumentRow("Certified academic result sheet", R.ResultSheetFileName)
+        @DocumentRow("School Leaving Certification (Sijil Berhenti Sekolah)", R.SchoolLeavingCertFileName)
+        @DocumentRow(string.IsNullOrWhiteSpace(R.OtherDocumentDescription) ? "Others" : $"Others: {R.OtherDocumentDescription}", R.OtherDocumentFileName)
+    </table>
+
+    <h6 class="skm-reg-heading">Section 1 | Personal Information</h6>
+    <table class="table table-sm skm-reg-table">
+        <tr><th>Name</th><td colspan="3">@R.Name</td></tr>
+        <tr><th>IC / Passport</th><td>@R.NRIC</td><th>Date of Birth</th><td>@R.DateOfBirth?.ToString("dd/MM/yyyy")</td></tr>
+        <tr><th>Contact No</th><td>@R.Mobile</td><th>Home No</th><td>@R.HomeNo</td></tr>
+        <tr><th>Gender</th><td>@R.Gender</td><th>Marital Status</th><td>@R.MaritalStatus</td></tr>
+        <tr><th>Nationality</th><td>@R.Nationality</td><th>Race / Religion</th><td>@R.Race @(string.IsNullOrEmpty(R.Religion) ? "" : $"/ {R.Religion}")</td></tr>
+        <tr><th>Address</th><td colspan="3">@R.Address</td></tr>
+        <tr><th>Postcode / State</th><td>@R.Postcode @R.State</td><th>Country</th><td>@R.Country</td></tr>
+        <tr><th>Email</th><td colspan="3">@R.PersonalEmail</td></tr>
+    </table>
+
+    <h6 class="skm-reg-heading">Section 2 | Academic Qualifications</h6>
+    @if (!R.Qualifications.Any())
+    {
+        <p class="text-muted small">None listed.</p>
+    }
+    else
+    {
+        <table class="table table-sm table-bordered">
+            <thead><tr><th>Name of School / College</th><th>Exam</th><th>Year</th></tr></thead>
+            <tbody>
+                @foreach (var q in R.Qualifications)
+                {
+                    <tr><td>@q.SchoolName</td><td>@q.Exam</td><td>@q.Year</td></tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <h6 class="skm-reg-heading">Section 3 | Language Proficiency <small class="text-muted fw-normal">(1 to 10)</small></h6>
+    <table class="table table-sm table-bordered text-center skm-reg-lang">
+        <thead><tr><th></th><th>English</th><th>Malay</th><th>Chinese</th></tr></thead>
+        <tbody>
+            <tr><th>Speaking</th><td>@R.EnglishSpeaking</td><td>@R.MalaySpeaking</td><td>@R.ChineseSpeaking</td></tr>
+            <tr><th>Writing</th><td>@R.EnglishWriting</td><td>@R.MalayWriting</td><td>@R.ChineseWriting</td></tr>
+            <tr><th>Reading</th><td>@R.EnglishReading</td><td>@R.MalayReading</td><td>@R.ChineseReading</td></tr>
+        </tbody>
+    </table>
+
+    <h6 class="skm-reg-heading">Section 4 | Emergency Contact</h6>
+    <table class="table table-sm skm-reg-table">
+        <tr><th>Parent / Guardian's Name</th><td>@R.EmergencyName</td><th>Title</th><td>@R.EmergencyTitle</td></tr>
+        <tr><th>IC / Passport</th><td>@R.EmergencyNRIC</td><th>Occupation</th><td>@R.EmergencyOccupation</td></tr>
+        <tr><th>Relationship</th><td>@R.EmergencyRelationship</td><th>Contact No</th><td>@R.EmergencyMobile</td></tr>
+        <tr><th>Email</th><td colspan="3">@R.EmergencyEmail</td></tr>
+        <tr><th>Address</th><td colspan="3">@R.EmergencyAddress</td></tr>
+        <tr><th>Postcode / State</th><td>@R.EmergencyPostcode @R.EmergencyState</td><th>Country</th><td>@R.EmergencyCountry</td></tr>
+        <tr><th>Household Income (per month)</th><td colspan="3">@SKMConstants.HouseholdIncomeLabel(R.HouseholdIncome)</td></tr>
+    </table>
+
+    <h6 class="skm-reg-heading">Section 5 | Health Information</h6>
+    <p class="small mb-1">Disability, colour blindness or long-term medical condition which may affect studies:
+        <b>@(R.HasHealthCondition == null ? "Not answered" : R.HasHealthCondition == true ? "Yes" : "No")</b></p>
+    @if (R.HasHealthCondition == true)
+    {
+        <p class="small mb-1">Details: @R.HealthConditionDetails</p>
+        <table class="table table-sm skm-reg-table">@DocumentRow("Supporting document", R.HealthDocumentFileName)</table>
+    }
+
+    <h6 class="skm-reg-heading mt-3">Section 6 | Details of Siblings</h6>
+    @if (!R.Siblings.Any())
+    {
+        <p class="text-muted small">None listed.</p>
+    }
+    else
+    {
+        <table class="table table-sm table-bordered">
+            <thead><tr><th>Name</th><th>Relationship</th><th>Age</th><th>School / Occupation</th><th>Name of School / Company</th><th>Monthly Income</th></tr></thead>
+            <tbody>
+                @foreach (var s in R.Siblings)
+                {
+                    <tr><td>@s.Name</td><td>@s.Relationship</td><td>@s.Age</td><td>@s.SchoolOrOccupation</td><td>@s.SchoolOrCompanyName</td><td>@(s.MonthlyIncome == null ? "" : $"RM {s.MonthlyIncome:#,0.00}")</td></tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <h6 class="skm-reg-heading">Section 7 | Details of Employed Company</h6>
+    <table class="table table-sm skm-reg-table">
+        <tr><th>Name of Company</th><td colspan="3">@R.Company</td></tr>
+        <tr><th>Position</th><td>@R.Position</td><th>Department</th><td>@R.Department</td></tr>
+        <tr><th>Payable Party</th><td colspan="3">@SKMConstants.SponsorshipLabel(R.Sponsorship)
+            @if (R.Sponsorship == SKMConstants.Sponsorship_Partial && R.SponsoredAmountPerMonth != null)
+            {
+                <span> (sponsored amount per month: RM @R.SponsoredAmountPerMonth.Value.ToString("#,0.00"))</span>
+            }
+        </td></tr>
+        @if (R.Sponsorship == SKMConstants.Sponsorship_SelfPay)
+        {
+            <tr><th>Financial Assistance</th><td colspan="3">@(R.WantsFinancialAssistance == true ? "Yes, would like to apply" : R.WantsFinancialAssistance == false ? "No" : "Not answered")</td></tr>
+        }
+    </table>
+
+    <h6 class="skm-reg-heading">Section 9 | Declaration by Applicant</h6>
+    <p class="small mb-1">
+        @if (R.DeclarationDate != null)
+        {
+            <span><b>@R.Name</b> (@R.NRIC) accepted the declaration and the Terms and Conditions on <b>@R.DeclarationDate.Value.ToString("d MMMM yyyy, h:mm tt")</b>.</span>
+        }
+        else
+        {
+            <span class="text-muted">The declaration has not been accepted through the registration form.</span>
+        }
+    </p>
+    <table class="table table-sm skm-reg-table">
+        <tr><th>Parent / Guardian's Name</th><td>@R.GuardianName</td><th>IC / Passport</th><td>@R.GuardianNRIC</td></tr>
+        <tr><th>Parent / Guardian's Contact No</th><td colspan="3">@R.GuardianContact</td></tr>
+    </table>
+
+    @if (ShowOfficeUse)
+    {
+        <h6 class="skm-reg-heading">Section 10 | For Office Use Only</h6>
+        <table class="table table-sm skm-reg-table">
+            <tr><th>Counselled by</th><td>@R.CounselledBy</td><th>Date</th><td>@R.CounselledDate?.ToString("dd/MM/yyyy")</td></tr>
+            <tr><th>Remarks</th><td colspan="3">@R.OfficeRemarks</td></tr>
+            <tr><th>Enrolment / Enrol by</th><td>@R.EnrolledBy</td><th>Approved by</th><td>@ApprovedByName @(R.ApprovedDate == null ? "" : $"({R.ApprovedDate:dd/MM/yyyy})")</td></tr>
+            <tr><th>Receipt No</th><td>@R.ReceiptNo</td><th>Receipt Date</th><td>@R.ReceiptDate?.ToString("dd/MM/yyyy")</td></tr>
+        </table>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public SKMStudentDTO R { get; set; } = new SKMStudentDTO();
+
+    // Section 10 is for the registry only.
+    [Parameter]
+    public bool ShowOfficeUse { get; set; }
+
+    [Parameter]
+    public string? ApprovedByName { get; set; }
+
+    private RenderFragment DocumentRow(string label, string? fileName) => __builder =>
+    {
+        <tr>
+            <th>@label</th>
+            <td>
+                @if (string.IsNullOrEmpty(fileName))
+                {
+                    <span class="badge bg-light text-muted border">Not attached</span>
+                }
+                else
+                {
+                    <a href="@_fileUploadRepository.ShowUrl(fileName)" target="_blank">View</a>
+                }
+            </td>
+        </tr>
+    };
+}
+
+<style>
+    .skm-reg-view { font-size: 0.9rem; }
+    .skm-reg-heading { font-weight: 700; font-size: 0.85rem; text-transform: uppercase; border-bottom: 2px solid #223064; padding-bottom: 4px; margin-top: 18px; color: #223064; }
+    .skm-reg-table th { width: 22%; color: #495057; font-weight: 600; background: #f8f9fa; }
+    .skm-reg-lang { max-width: 520px; }
+    .skm-reg-photo { width: 130px; height: 160px; border: 2px solid #212529; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .skm-reg-photo img { width: 100%; height: 100%; object-fit: cover; }
+</style>

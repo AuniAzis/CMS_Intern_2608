@@ -1,0 +1,362 @@
+@* Apply for Leave card, used on the SKM student dashboard and on My Leave.
+   Lists the student's class sessions that are open for leave right now (5 days before a class until one
+   month after it, see SKMLeaveApplicationRepository.CannotApplyReason), lets them tick one or more, and
+   submits one application per session. The rules are enforced again by the repository on submit. *@
+
+@inject IJSRuntime _jsRuntime
+@inject ISKMAttendanceSessionRepository _SKMAttendanceSessionRepository
+@inject ISKMLeaveApplicationRepository _SKMLeaveApplicationRepository
+@inject ISKMClassRepository _SKMClassRepository
+@inject IFileUploadRepository _fileUploadRepository
+@inject IUserRepository _userRepository
+@inject IExtendedEmailSender _emailSender
+@inject NavigationManager _navigationManager
+@using System.Net
+@using System.Text
+@using CMS_DataAccess
+
+<div class="skm-card" id="skm-apply-leave">
+    <div class="skm-card-header">
+        <span class="bi bi-envelope-paper"></span>
+        <h4>Apply for Leave</h4>
+    </div>
+    <p class="text-muted small mb-2">
+        You can apply for leave for a class from @SKMConstants.LeaveApply_DaysBeforeClass days before it until one month after it.
+        Each class session (Morning or Afternoon) counts as half a day. Tick both sessions of a day for a full day.
+    </p>
+
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else if (Student.Status != SKMConstants.StudentStatus_Active)
+    {
+        <div class="alert alert-secondary mb-0">Only active students can apply for leave. Your status is <b>@Student.Status</b>.</div>
+    }
+    else if (!Sessions.Any())
+    {
+        <div class="text-muted fst-italic">None of your classes are open for leave right now.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-2">
+                <thead>
+                    <tr>
+                        <th style="width:36px"></th>
+                        <th>Date</th>
+                        <th>Session</th>
+                        <th>Class</th>
+                        <th>Leave</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in Sessions)
+                    {
+                        var sessionId = s.SKMAttendanceSessionId;
+                        <tr class="@(s.CanApplyLeave ? "" : "text-muted")">
+                            <td>
+                                @if (s.CanApplyLeave)
+                                {
+                                    <input type="checkbox" class="form-check-input" checked="@SelectedSessionIds.Contains(sessionId)"
+                                           @onchange="@(e => ToggleSession(sessionId, e.Value is bool b && b))" />
+                                }
+                            </td>
+                            <td>
+                                @s.SessionDate.ToString("ddd, d MMM yyyy")
+                                @if (s.SessionDate.Date < Today)
+                                {
+                                    <span class="badge bg-light text-dark border ms-1">Past</span>
+                                }
+                            </td>
+                            <td>@s.Session<br /><small class="text-muted">@s.SessionTime</small></td>
+                            <td>
+                                @s.ClassName
+                                @if (!string.IsNullOrWhiteSpace(s.Topic))
+                                {
+                                    <br /><small class="text-muted">@s.Topic</small>
+                                }
+                            </td>
+                            <td>
+                                @if (s.CanApplyLeave)
+                                {
+                                    <small class="text-success">Open until @s.LeaveWindowCloses.ToString("d MMM yyyy")</small>
+                                }
+                                else
+                                {
+                                    <small>@s.CannotApplyReason</small>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (SelectedSessionIds.Any())
+        {
+            <div class="skm-apply-form">
+                <h6 class="mb-2">
+                    Applying for @SelectedSessionIds.Count class session(s) - @SelectedDays day(s)
+                </h6>
+                <EditForm Model="NewLeave" OnValidSubmit="SubmitLeave">
+                    <DataAnnotationsValidator />
+                    <div class="row">
+                        <div class="form-group col-md-4">
+                            <SfDropDownList Placeholder="Type of Leave*" FloatLabelType="@FloatLabelType.Auto"
+                                            DataSource="SKMConstants.LeaveTypes_All" TItem="string" TValue="string"
+                                            @bind-Value="@NewLeave.LeaveType">
+                            </SfDropDownList>
+                        </div>
+                        <div class="form-group col-md-8">
+                            <SfTextBox Placeholder="Reason*" FloatLabelType="@FloatLabelType.Auto" Multiline="true"
+                                       @bind-Value="@NewLeave.Reason"></SfTextBox>
+                            <ValidationMessage For="() => NewLeave.Reason"></ValidationMessage>
+                        </div>
+                    </div>
+
+                    <div class="row mt-2">
+                        <div class="form-group col-md-12">
+                            <label class="form-label mb-1">
+                                @(NewLeave.LeaveType == SKMConstants.LeaveType_Medical ? "Medical certificate (MC)" : "Supporting document (optional)")
+                                @if (NewLeave.LeaveType == SKMConstants.LeaveType_Medical)
+                                {
+                                    <span class="text-danger">*</span>
+                                }
+                            </label>
+                            <p class="text-muted small mb-1">PDF, JPG or PNG, max 5 MB.</p>
+                            @if (!bClearInputFile)
+                            {
+                                <InputFile OnChange="LoadFile" accept=".pdf,.jpg,.jpeg,.png" />
+                            }
+                            @if (selectedFile != null)
+                            {
+                                <span class="ms-2 text-success"><i class="oi oi-check"></i> @selectedFile.Name</span>
+                                <button type="button" class="btn btn-link btn-sm" @onclick="RemoveFile">Remove</button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="py-2">
+                        <button class="btn btn-primary" disabled="@IsSaving">Submit Application</button>
+                        <button type="button" class="btn btn-secondary" disabled="@IsSaving" @onclick="ClearSelection">Cancel</button>
+                    </div>
+                </EditForm>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter]
+    public SKMStudentDTO Student { get; set; } = new SKMStudentDTO();
+
+    [Parameter]
+    public Guid CurrentUserId { get; set; }
+
+    // Lets the parent refresh its balance, timetable and history after an application is made.
+    [Parameter]
+    public EventCallback OnApplied { get; set; }
+
+    private bool IsLoading { get; set; } = true;
+    private bool IsSaving { get; set; } = false;
+    private int loadedStudentId = 0;
+
+    private DateTime Today => DateTime.UtcNow.AddHours(8).Date;
+    private List<SKMStudentSessionDTO> Sessions { get; set; } = new List<SKMStudentSessionDTO>();
+    private HashSet<int> SelectedSessionIds = new HashSet<int>();
+    private SKMLeaveApplicationDTO NewLeave = new SKMLeaveApplicationDTO();
+
+    private double SelectedDays => Sessions
+        .Where(s => SelectedSessionIds.Contains(s.SKMAttendanceSessionId))
+        .Sum(s => SKMConstants.LeaveDaysFor(SKMConstants.LeaveSessionFor(s.Session)));
+
+    private bool bClearInputFile = false;
+    private IBrowserFile? selectedFile;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Student.Id != 0 && Student.Id != loadedStudentId)
+        {
+            loadedStudentId = Student.Id;
+            await LoadSessions();
+        }
+        else if (Student.Id == 0)
+        {
+            IsLoading = false;
+        }
+    }
+
+    // Classes whose leave window includes today: from one month ago to 5 days ahead.
+    private async Task LoadSessions()
+    {
+        IsLoading = true;
+        var sessions = await _SKMAttendanceSessionRepository.GetAllForStudent(
+            Student.Id,
+            Today.AddMonths(-SKMConstants.LeaveApply_MonthsAfterClass),
+            Today.AddDays(SKMConstants.LeaveApply_DaysBeforeClass));
+        Sessions = sessions.ToList();
+        SelectedSessionIds.RemoveWhere(id => !Sessions.Any(s => s.SKMAttendanceSessionId == id && s.CanApplyLeave));
+        IsLoading = false;
+    }
+
+    /// <summary>Called by the dashboard timetable's "Apply Leave" button: selects that one class and scrolls here.</summary>
+    public async Task OpenApplyFor(int skmAttendanceSessionId)
+    {
+        if (Sessions.Any(s => s.SKMAttendanceSessionId == skmAttendanceSessionId && s.CanApplyLeave))
+        {
+            SelectedSessionIds.Add(skmAttendanceSessionId);
+            StateHasChanged();
+            await _jsRuntime.ScrollElementIntoView("skm-apply-leave");
+        }
+    }
+
+    private void ToggleSession(int skmAttendanceSessionId, bool selected)
+    {
+        if (selected)
+        {
+            SelectedSessionIds.Add(skmAttendanceSessionId);
+        }
+        else
+        {
+            SelectedSessionIds.Remove(skmAttendanceSessionId);
+        }
+    }
+
+    private void ClearSelection()
+    {
+        SelectedSessionIds.Clear();
+        NewLeave = new SKMLeaveApplicationDTO();
+        RemoveFile();
+    }
+
+    private async Task LoadFile(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file.Size > 5242880) // 5 MB
+        {
+            await _jsRuntime.ToastrError("File size exceeds 5 MB. Please upload a smaller file.");
+            return;
+        }
+
+        var allowedExtensions = new[] { ".pdf", ".jpg", ".jpeg", ".png" };
+        if (!allowedExtensions.Contains(Path.GetExtension(file.Name).ToLower()))
+        {
+            await _jsRuntime.ToastrError("Only PDF, JPG, JPEG and PNG files are allowed.");
+            return;
+        }
+
+        selectedFile = file;
+    }
+
+    private void RemoveFile()
+    {
+        selectedFile = null;
+        bClearInputFile = true;
+        StateHasChanged();
+        bClearInputFile = false;
+    }
+
+    private async Task SubmitLeave()
+    {
+        if (!SelectedSessionIds.Any())
+        {
+            await _jsRuntime.ToastrError("Please tick at least one class.");
+            return;
+        }
+        if (NewLeave.LeaveType == SKMConstants.LeaveType_Medical && selectedFile == null)
+        {
+            await _jsRuntime.ToastrError("Please upload your medical certificate (MC) for medical leave.");
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            NewLeave.MCFileName = null;
+            if (selectedFile != null)
+            {
+                // Unique blob name: the container is flat and uploads overwrite anything with the same name.
+                var blobName = $"skm_leave_{Student.Id}_{Guid.NewGuid():N}{Path.GetExtension(selectedFile.Name).ToLower()}";
+                NewLeave.MCFileName = await _fileUploadRepository.Upload(selectedFile, blobName);
+            }
+
+            NewLeave.SKMStudentId = Student.Id;
+            NewLeave.CreatedByUserId = CurrentUserId;
+            var created = (await _SKMLeaveApplicationRepository.Apply(NewLeave, SelectedSessionIds.ToList())).ToList();
+            await _jsRuntime.ToastrSuccess($"Leave application submitted for {created.Count} class session(s). Your instructor has been notified.");
+
+            await SendInstructorEmails(created, NewLeave.Reason);
+            ClearSelection();
+            await LoadSessions();
+            await OnApplied.InvokeAsync();
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not submit the application: {ex.Message}");
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    // One email per class to its instructor, like the CMS absent form emails the lecturer.
+    // A mail failure must not block the application, which is already saved and visible on /skmleave.
+    private async Task SendInstructorEmails(List<SKMLeaveApplicationDTO> created, string? reason)
+    {
+        foreach (var classGroup in created.Where(l => l.SKMClassId != null).GroupBy(l => l.SKMClassId!.Value))
+        {
+            try
+            {
+                var skmClass = await _SKMClassRepository.Get(classGroup.Key);
+                if (skmClass.Id == 0 || skmClass.InstructorId == Guid.Empty) continue;
+                var instructorEmail = await _userRepository.GetEmail(skmClass.InstructorId);
+                if (string.IsNullOrWhiteSpace(instructorEmail)) continue;
+
+                var body = new StringBuilder();
+                body.Append("<p>Dear Instructor,</p>");
+                body.Append($"<p>The student <b>{WebUtility.HtmlEncode(Student.Name)}</b> ({WebUtility.HtmlEncode(Student.StudentNumber ?? "-")}) ");
+                body.Append($"has applied for leave for <b>{WebUtility.HtmlEncode(skmClass.Name)}</b>:</p><ul>");
+                foreach (var leave in classGroup)
+                {
+                    body.Append($"<li>{leave.LeaveDate:ddd, d MMM yyyy} ({WebUtility.HtmlEncode(leave.Session)})</li>");
+                }
+                body.Append("</ul>");
+                body.Append($"<p><b>Type:</b> {WebUtility.HtmlEncode(classGroup.First().LeaveType)}<br/>");
+                body.Append($"<b>Reason:</b> {WebUtility.HtmlEncode(reason ?? "-")}<br/>");
+                body.Append($"<b>Supporting document:</b> {(string.IsNullOrEmpty(classGroup.First().MCFileName) ? "No" : "Yes")}</p>");
+                body.Append($"<p>Please review it in CMS under <a href=\"{_navigationManager.BaseUri}skmleave\">SKM &gt; Leave Applications</a>. This is an automated email.</p>");
+
+                await _emailSender.SendEmailAsync(instructorEmail, $"[CMS] SKM Leave Application - {Student.Name} - {skmClass.Name}", body.ToString(), "");
+            }
+            catch { /* Email failure should not block submission */ }
+        }
+    }
+}
+
+<style>
+    .skm-card {
+        background: #fff;
+        border-radius: 10px;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+        border: 1px solid #eceef1;
+        padding: 1.25rem 1.5rem 1.25rem;
+        margin-bottom: 1rem;
+    }
+    .skm-card-header {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding-bottom: 0.85rem;
+        margin-bottom: 1rem;
+        border-bottom: 1px solid #eceef1;
+    }
+    .skm-card-header .bi { font-size: 1.15rem; color: #4e91f0; }
+    .skm-card-header h4 { margin: 0; font-size: 1.15rem; font-weight: 600; color: #212529; }
+    .skm-apply-form { background: #f8f9fa; border: 1px solid #eceef1; border-radius: 8px; padding: 1rem; }
+</style>

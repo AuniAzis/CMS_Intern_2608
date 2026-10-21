@@ -124,7 +124,15 @@ namespace CMSWeb_Server.Areas.Identity.Pages.Account
 
                 if (result.Succeeded)
                 {
-                    if(Input.Email.Contains("st_"))
+                    // Exactly one role per new account. "skm_..." / "dkm_..." emails get SKMStudent / DKMStudent and nothing
+                    // else, so SKMAccessGuard keeps them inside the SKM/DKM module (an extra Customer role would let them out).
+                    var skmStudentRole = CMS_DataAccess.SKMConstants.StudentRoleForEmail(Input.Email)
+                                      ?? CMS_DataAccess.DKMConstants.StudentRoleForEmail(Input.Email);
+                    if (skmStudentRole != null)
+                    {
+                        await _userManager.AddToRoleAsync(user, skmStudentRole);
+                    }
+                    else if(Input.Email.Contains("st_"))
                     {
                         await _userManager.AddToRoleAsync(user, "Student");
                     }

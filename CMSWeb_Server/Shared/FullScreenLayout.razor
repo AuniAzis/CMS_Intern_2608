@@ -29,7 +29,9 @@
         </AuthorizeView>
 
         <article class="content px-4" style="@(NavHidden ? "padding-top:8px;" : "")">
-            @Body
+            <SKMAccessGuard>
+                @Body
+            </SKMAccessGuard>
         </article>
     </main>
 </div>

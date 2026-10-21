@@ -18,7 +18,7 @@ namespace CMS_Business.Repository.IRepository
         public Task<IEnumerable<ProgrammeDTO>> GetAllDipActive();
         public Task<IEnumerable<ProgrammeDTO>> GetAllActiveHop(Guid? userId);
         public Task<IEnumerable<ProgrammeLookup>> GetLookup_IsActive();
-        public Task<IEnumerable<ProgrammeLookup>> GetLookupSLDNActive();
+        public Task<IEnumerable<ProgrammeLookup>> GetLookupTVETActive();
         public Task<IEnumerable<ProgrammeLookup>> GetLookup_All();
         public Task<IEnumerable<ProgrammeLookup>> GetLookupCode();
         public Task<IEnumerable<ProgrammeLookup>> GetLookupWithSchoolID(int? schoolId);

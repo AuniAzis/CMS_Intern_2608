@@ -1,0 +1,410 @@
+@page "/skmstudent"
+@page "/dkmstudent"
+
+@inject ISKMStudentRepository _SKMStudentRepository
+@inject IDKMStudentRepository _DKMStudentRepository
+@inject ISKMClassRepository _SKMClassRepository
+@inject IDKMClassRepository _DKMClassRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+@using CMS_DataAccess
+@using CMSWeb_Server.Helper
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor")]
+
+@* SKM and DKM students in one list, laid out like TVET's student list (Student/TVETStudentList.razor), with a
+   Programme filter (All / SKM / DKM). The two programmes keep their own records; each row's Edit, Registration and
+   Attendance buttons open that programme's page. A user only sees the programmes they hold a role for, and an
+   instructor only the students of their own classes. /skmstudent?classid= and /dkmstudent?classid= (the class list's
+   Students button) open on that programme's class. New student opens one form for both programmes, where the programme
+   picked decides SKM or DKM. There is no Delete: students carry attendance and leave history, so the registry sets
+   their Status (Withdraw / Terminate) instead. *@
+
+<h3 class="card-title text-primary mb-3 ml-3">@(Access.IsRegistry ? "SKM / DKM Student List" : "My SKM / DKM Students")</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="row g-2 align-items-end">
+        @if (Access.IsRegistry)
+        {
+            <div class="col-md-4">
+                <SfButton Content="New student" CssClass="e-primary me-1" IconCss="e-icons e-plus" @onclick="CreateStudent"></SfButton>
+                <SfButton Content="Import Excel..." CssClass="e-outline" @onclick="@(() => _navigationManager.NavigateTo("skmstudentimport"))"></SfButton>
+            </div>
+        }
+        @if (Access.Modules.Count > 1)
+        {
+            <div class="col-md-2">
+                <SfDropDownList Placeholder="Programme" FloatLabelType="@FloatLabelType.Always"
+                                DataSource="ProgrammeFilterList" TItem="string" TValue="string"
+                                @bind-Value="@SelectedProgramme">
+                    <DropDownListEvents TValue="string" TItem="string" ValueChange="OnProgrammeFilterChanged"></DropDownListEvents>
+                </SfDropDownList>
+            </div>
+        }
+        <div class="col-md-2">
+            <SfDropDownList Placeholder="Status" FloatLabelType="@FloatLabelType.Always"
+                            DataSource="StatusFilterList" TItem="string" TValue="string"
+                            @bind-Value="@SelectedStatus">
+                <DropDownListEvents TValue="string" TItem="string" ValueChange="OnStatusFilterChanged"></DropDownListEvents>
+            </SfDropDownList>
+        </div>
+        <div class="col-md-3">
+            <SfDropDownList Placeholder="Class" FloatLabelType="@FloatLabelType.Always" ShowClearButton="true"
+                            DataSource="ClassesForProgramme" TItem="ClassOption" TValue="string"
+                            @bind-Value="@SelectedClass">
+                <DropDownListFieldSettings Text="Name" Value="Key"></DropDownListFieldSettings>
+                <DropDownListEvents TValue="string" TItem="ClassOption" ValueChange="OnClassFilterChanged"></DropDownListEvents>
+            </SfDropDownList>
+        </div>
+    </div>
+
+    @foreach (var pending in PendingRegistrations.Where(p => p.Value > 0))
+    {
+        <div class="alert alert-warning py-2 mt-2 mb-2">
+            <b>@pending.Value</b> @pending.Key registration form@(pending.Value == 1 ? "" : "s") waiting for approval.
+            <a href="skmregistrations">Review them in Registration Forms</a>.
+        </div>
+    }
+
+    <div class="mt-2">
+        <SfGrid @ref="studentGrid" TValue="StudentRow" DataSource="@tableData" AllowPaging="true" AllowFiltering="true" AllowSorting="true"
+                AllowExcelExport="true" AllowPdfExport="true" Toolbar="@toolbar">
+
+            <GridEvents CommandClicked="OnCommandClicked"
+                        OnToolbarClick="ToolbarBtnClickHandler"
+                        TValue="StudentRow">
+            </GridEvents>
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+            <GridTemplates>
+                <DetailTemplate>
+                    @{
+                        var student = (StudentRow)context;
+                        <table class="detailtable" width="100%">
+                            <colgroup>
+                                <col width="35%">
+                                <col width="35%">
+                                <col width="30%">
+                            </colgroup>
+                            <tbody>
+                                <tr>
+                                    <td><span style="font-weight: 500;">NRIC: </span> @student.NRIC</td>
+                                    <td><span style="font-weight: 500;">Mobile: </span> @student.Mobile</td>
+                                    <td><span style="font-weight: 500;">Status: </span> @student.Status</td>
+                                </tr>
+                                <tr>
+                                    <td><span style="font-weight: 500;">Edu Email: </span> @student.EduEmail</td>
+                                    <td><span style="font-weight: 500;">Programme: </span> @student.Programme</td>
+                                    <td><span style="font-weight: 500;">Class: </span> @student.ClassName</td>
+                                </tr>
+                                <tr>
+                                    <td><span style="font-weight: 500;">Student Badge: </span> @student.StudentBadge</td>
+                                    <td><span style="font-weight: 500;">Company: </span> @student.Company</td>
+                                    <td></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    }
+                </DetailTemplate>
+            </GridTemplates>
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" Field=@nameof(StudentRow.Key) Visible="false"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.Id) HeaderText="ID" Width="80px"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.Module) HeaderText="Programme" Width="110px">
+                    <Template>
+                        @{
+                            var row = (StudentRow)context;
+                        }
+                        <span class="badge @(row.Module == SKMDKMStaffAccess.Module_DKM ? "bg-primary" : "bg-info text-dark")">@row.Module</span>
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(StudentRow.Name) HeaderText="Name" Width="300px"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.StudentNumber) HeaderText="Student ID" Width="130px"></GridColumn>
+
+                @* Hidden on screen (they are in the expandable row) but included in the Excel / PDF export. *@
+                <GridColumn Field=@nameof(StudentRow.NRIC) HeaderText="NRIC" Visible="false"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.Mobile) HeaderText="Mobile" Visible="false"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.EduEmail) HeaderText="Edu Email" Visible="false"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.StudentBadge) HeaderText="Student Badge" Visible="false"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.Company) HeaderText="Company" Visible="false"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.Programme) HeaderText="Programme Name" Visible="false"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.ClassName) HeaderText="Class" Visible="false"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.Status) HeaderText="Status" Visible="false"></GridColumn>
+
+                <GridColumn HeaderText="Report" Width="80">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                            new CommandButtonOptions() { Content = "Attendance", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                @if (Access.IsRegistry)
+                {
+                    <GridColumn HeaderText="Registration" Width="110">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(
+                                new CommandButtonOptions() { Content = "Registration", CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+
+                    <GridColumn HeaderText="Edit" Width="80">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(
+                                new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                }
+            </GridColumns>
+        </SfGrid>
+    </div>
+}
+
+@code {
+    // Pre-filters the list by class, e.g. from the "Students" button on the class list. Which programme's class it is
+    // comes from the route: /skmstudent or /dkmstudent.
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "classid")]
+    public int? ClassId { get; set; }
+
+    // One student of either programme. Key is unique across both (the SKM and DKM ids overlap).
+    public class StudentRow
+    {
+        public string Key => $"{Module}-{Id}";
+        public string Module { get; set; } = "";
+        public int Id { get; set; }
+        public string? Name { get; set; }
+        public string? StudentNumber { get; set; }
+        public string? NRIC { get; set; }
+        public string? Mobile { get; set; }
+        public string? EduEmail { get; set; }
+        public string? Programme { get; set; }
+        public int? ClassId { get; set; }
+        public string? ClassName { get; set; }
+        public string? Status { get; set; }
+        public string? StudentBadge { get; set; }
+        public string? Company { get; set; }
+    }
+
+    public class ClassOption
+    {
+        public string Key { get; set; } = "";     // "SKM-3"
+        public string Module { get; set; } = "";
+        public string Name { get; set; } = "";
+    }
+
+    private bool IsLoading { get; set; } = true;
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+    public SfGrid<StudentRow>? studentGrid;
+    private List<StudentRow> allData = new List<StudentRow>();
+    private List<StudentRow> tableData = new List<StudentRow>();
+    private List<ClassOption> classOptions = new List<ClassOption>();
+    private Dictionary<string, int> PendingRegistrations = new Dictionary<string, int>();
+
+    private const string AllProgrammes = "All";
+    private string SelectedProgramme { get; set; } = AllProgrammes;
+    private List<string> ProgrammeFilterList => new List<string> { AllProgrammes }.Concat(Access.Modules).ToList();
+
+    // SKM and DKM use the same status values.
+    private const string AllStatuses = "All statuses";
+    private string SelectedStatus { get; set; } = AllStatuses;
+    private List<string> StatusFilterList = new List<string> { AllStatuses }.Concat(SKMConstants.StudentStatuses_All).ToList();
+
+    private string? SelectedClass { get; set; }
+    private IEnumerable<ClassOption> ClassesForProgramme =>
+        SelectedProgramme == AllProgrammes ? classOptions : classOptions.Where(c => c.Module == SelectedProgramme);
+
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await GetCurrentAndAllUsers();
+
+        // /dkmstudent?classid=4 is DKM class 4; /skmstudent?classid=4 is SKM class 4.
+        if (ClassId != null)
+        {
+            var routeModule = _navigationManager.ToBaseRelativePath(_navigationManager.Uri)
+                .StartsWith("dkm", StringComparison.OrdinalIgnoreCase) ? SKMDKMStaffAccess.Module_DKM : SKMDKMStaffAccess.Module_SKM;
+            SelectedProgramme = Access.Modules.Count > 1 ? routeModule : AllProgrammes;
+            SelectedClass = $"{routeModule}-{ClassId}";
+        }
+        await LoadRecord();
+    }
+
+    private async Task LoadRecord()
+    {
+        IsLoading = true;
+        var rows = new List<StudentRow>();
+        var classes = new List<ClassOption>();
+        PendingRegistrations = new Dictionary<string, int>();
+
+        if (Access.SeesSKM)
+        {
+            var students = Access.SKMRegistry
+                ? await _SKMStudentRepository.GetAll()
+                : await _SKMStudentRepository.GetAllByInstructor(currentUserId);
+            rows.AddRange(students.Select(s => new StudentRow
+            {
+                Module = SKMDKMStaffAccess.Module_SKM, Id = s.Id, Name = s.Name, StudentNumber = s.StudentNumber, NRIC = s.NRIC,
+                Mobile = s.Mobile, EduEmail = s.EduEmail, Programme = s.Programme, ClassId = s.SKMClassId, ClassName = s.ClassName,
+                Status = s.Status, StudentBadge = s.StudentBadge, Company = s.Company
+            }));
+            var skmClasses = Access.SKMRegistry
+                ? (await _SKMClassRepository.GetLookup()).Select(c => (c.SKMClassId, c.Name))
+                : (await _SKMClassRepository.GetAllByInstructor(currentUserId)).Select(c => (SKMClassId: c.Id, c.Name));
+            classes.AddRange(skmClasses.Select(c => new ClassOption { Key = $"{SKMDKMStaffAccess.Module_SKM}-{c.SKMClassId}", Module = SKMDKMStaffAccess.Module_SKM, Name = $"SKM · {c.Name}" }));
+            if (Access.SKMRegistry)
+            {
+                PendingRegistrations[SKMDKMStaffAccess.Module_SKM] = await _SKMStudentRepository.CountPendingRegistrations();
+            }
+        }
+        if (Access.SeesDKM)
+        {
+            var students = Access.DKMRegistry
+                ? await _DKMStudentRepository.GetAll()
+                : await _DKMStudentRepository.GetAllByInstructor(currentUserId);
+            rows.AddRange(students.Select(s => new StudentRow
+            {
+                Module = SKMDKMStaffAccess.Module_DKM, Id = s.Id, Name = s.Name, StudentNumber = s.StudentNumber, NRIC = s.NRIC,
+                Mobile = s.Mobile, EduEmail = s.EduEmail, Programme = s.Programme, ClassId = s.DKMClassId, ClassName = s.ClassName,
+                Status = s.Status, StudentBadge = s.StudentBadge, Company = s.Company
+            }));
+            var dkmClasses = Access.DKMRegistry
+                ? (await _DKMClassRepository.GetLookup()).Select(c => (c.DKMClassId, c.Name))
+                : (await _DKMClassRepository.GetAllByInstructor(currentUserId)).Select(c => (DKMClassId: c.Id, c.Name));
+            classes.AddRange(dkmClasses.Select(c => new ClassOption { Key = $"{SKMDKMStaffAccess.Module_DKM}-{c.DKMClassId}", Module = SKMDKMStaffAccess.Module_DKM, Name = $"DKM · {c.Name}" }));
+            if (Access.DKMRegistry)
+            {
+                PendingRegistrations[SKMDKMStaffAccess.Module_DKM] = await _DKMStudentRepository.CountPendingRegistrations();
+            }
+        }
+
+        allData = rows.OrderBy(r => r.Name).ToList();
+        classOptions = classes;
+        ApplyFilters();
+        IsLoading = false;
+    }
+
+    private void ApplyFilters()
+    {
+        IEnumerable<StudentRow> data = allData;
+        if (SelectedProgramme != AllProgrammes)
+        {
+            data = data.Where(s => s.Module == SelectedProgramme);
+        }
+        if (SelectedStatus != AllStatuses)
+        {
+            data = data.Where(s => s.Status == SelectedStatus);
+        }
+        if (!string.IsNullOrEmpty(SelectedClass))
+        {
+            data = data.Where(s => $"{s.Module}-{s.ClassId}" == SelectedClass);
+        }
+        tableData = data.ToList();
+    }
+
+    private void OnProgrammeFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, string> args)
+    {
+        SelectedProgramme = args.Value ?? AllProgrammes;
+        // A class of the other programme no longer fits the filter.
+        if (SelectedClass != null && SelectedProgramme != AllProgrammes && !SelectedClass.StartsWith(SelectedProgramme + "-"))
+        {
+            SelectedClass = null;
+        }
+        ApplyFilters();
+    }
+
+    private void OnStatusFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, string> args)
+    {
+        SelectedStatus = args.Value ?? AllStatuses;
+        ApplyFilters();
+    }
+
+    private void OnClassFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, ClassOption> args)
+    {
+        SelectedClass = args.Value;
+        ApplyFilters();
+    }
+
+    // Each programme's own pages: /skmstudent/edit/3, /dkmregistration/review/5...
+    private static string ModuleRoute(string module, string rest) => module.ToLowerInvariant() + rest;
+
+    // One New Student page for both programmes (SKMDKMStudentCreate): the programme picked on it decides SKM or DKM.
+    // A DKM-only registry opens it on its /dkm route, the rest on /skm; both routes show the same page.
+    private void CreateStudent()
+    {
+        var module = Access.SKMRegistry ? SKMDKMStaffAccess.Module_SKM : SKMDKMStaffAccess.Module_DKM;
+        _navigationManager.NavigateTo(ModuleRoute(module, "student/create"));
+    }
+
+    public async Task OnCommandClicked(CommandClickEventArgs<StudentRow> args)
+    {
+        var row = args.RowData;
+        var content = args.CommandColumn.ButtonOption.Content;
+        if (content == "Attendance")
+        {
+            _navigationManager.NavigateTo(ModuleRoute(row.Module, "studentattendance/" + row.Id));
+            return;
+        }
+        if (!Access.Manages(row.Module))
+        {
+            await _jsRuntime.ToastrError($"Only the {row.Module} registry can change {row.Module} students.");
+            return;
+        }
+        if (content == "...")
+        {
+            _navigationManager.NavigateTo(ModuleRoute(row.Module, "student/edit/" + row.Id));
+        }
+        else if (content == "Registration")
+        {
+            _navigationManager.NavigateTo(ModuleRoute(row.Module, "registration/review/" + row.Id));
+        }
+    }
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (studentGrid == null) return;
+
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await studentGrid.ExportToExcelAsync(new ExcelExportProperties { IncludeHiddenColumn = true });
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await studentGrid.ExportToPdfAsync(new PdfExportProperties { IncludeHiddenColumn = true, PageOrientation = PageOrientation.Landscape });
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+        Access = SKMDKMStaffAccess.For(user);
+    }
+    #endregion USER MANAGEMENT
+}

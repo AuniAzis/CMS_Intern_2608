@@ -1,0 +1,238 @@
+@page "/skmregistrations"
+@page "/dkmregistrations"
+
+@inject ISKMStudentRepository _SKMStudentRepository
+@inject IDKMStudentRepository _DKMStudentRepository
+@inject NavigationManager _navigationManager
+@using CMS_DataAccess
+@using CMSWeb_Server.Helper
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry")]
+
+@* The registry's queue of SKM and DKM registration forms (the "Registration Forms" tab). Students submit the form on
+   /skmregistration or /dkmregistration; the registry opens each one here, rechecks it on that programme's
+   RegistrationReview page and approves or rejects it. Each registry only sees its own programme's forms. Registry only:
+   the forms hold health and household-income details. *@
+
+<h3 class="card-title text-primary mb-3 ml-3">SKM / DKM Registration Forms</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="row g-3 mb-3" style="max-width:1100px">
+        @StatusTile("Waiting for approval", SKMConstants.StudentStatus_Pending, CountWaiting, "text-warning")
+        @StatusTile("Approved", SKMConstants.StudentStatus_Active, CountApproved, "text-success")
+        @StatusTile("Not approved", SKMConstants.StudentStatus_Rejected, CountRejected, "text-danger")
+        @StatusTile("All submitted forms", AllStatuses, allData.Count, "")
+    </div>
+
+    <div class="row">
+        <div class="col-md-3">
+            <SfDropDownList Placeholder="Status" FloatLabelType="@FloatLabelType.Auto"
+                            DataSource="StatusFilterList" TItem="string" TValue="string"
+                            @bind-Value="@SelectedStatus">
+                <DropDownListEvents TValue="string" TItem="string" ValueChange="OnStatusFilterChanged"></DropDownListEvents>
+            </SfDropDownList>
+        </div>
+    </div>
+
+    @if (!tableData.Any())
+    {
+        <p class="text-muted fst-italic mt-3">
+            @(SelectedStatus == SKMConstants.StudentStatus_Pending ? "No registration forms are waiting for approval." : "No registration forms to show.")
+        </p>
+    }
+    else
+    {
+        <SfGrid @ref="registrationGrid" TValue="RegistrationRow" DataSource="@tableData" AllowPaging="true" AllowFiltering="true" AllowSorting="true"
+                AllowExcelExport="true" AllowPdfExport="true" Toolbar="@toolbar">
+
+            <GridEvents CommandClicked="OnCommandClicked"
+                        OnToolbarClick="ToolbarBtnClickHandler"
+                        TValue="RegistrationRow">
+            </GridEvents>
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            <GridPageSettings PageSize="20"></GridPageSettings>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" Field=@nameof(RegistrationRow.Key) Visible="false"></GridColumn>
+                <GridColumn Field=@nameof(RegistrationRow.Id) HeaderText="ID" Width="70px"></GridColumn>
+                <GridColumn Field=@nameof(RegistrationRow.Module) HeaderText="Programme" Width="110px">
+                    <Template>
+                        @{
+                            var row = (RegistrationRow)context;
+                        }
+                        <span class="badge @(row.Module == SKMDKMStaffAccess.Module_DKM ? "bg-primary" : "bg-info text-dark")">@row.Module</span>
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(RegistrationRow.RegistrationSubmittedDate) HeaderText="Submitted" Format="dd/MM/yyyy" Type="ColumnType.Date" Width="115px"></GridColumn>
+                <GridColumn Field=@nameof(RegistrationRow.Name) HeaderText="Name" Width="240px"></GridColumn>
+                <GridColumn Field=@nameof(RegistrationRow.NRIC) HeaderText="IC / Passport" Width="140px"></GridColumn>
+                <GridColumn Field=@nameof(RegistrationRow.Mobile) HeaderText="Contact No" Width="120px"></GridColumn>
+                <GridColumn Field=@nameof(RegistrationRow.EduEmail) HeaderText="Login Email" Width="220px"></GridColumn>
+                <GridColumn Field=@nameof(RegistrationRow.Company) HeaderText="Company" Width="170px"></GridColumn>
+                <GridColumn Field=@nameof(RegistrationRow.PayableParty) HeaderText="Payable Party" Width="160px"></GridColumn>
+                <GridColumn Field=@nameof(RegistrationRow.Status) HeaderText="Status" Width="110px">
+                    <Template>
+                        @{
+                            var row = (RegistrationRow)context;
+                        }
+                        <span class="badge @StatusBadgeCss(row.Status)">@(row.Status == SKMConstants.StudentStatus_Pending ? "Waiting" : row.Status)</span>
+                    </Template>
+                </GridColumn>
+
+                <GridColumn HeaderText="Review" Width="100">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                            new CommandButtonOptions() { Content = "Review", IconCss = "e-icons e-eye", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            </GridColumns>
+        </SfGrid>
+    }
+}
+
+@code {
+    // One submitted form of either programme. Key is unique across both (the SKM and DKM ids overlap).
+    public class RegistrationRow
+    {
+        public string Key => $"{Module}-{Id}";
+        public string Module { get; set; } = "";
+        public int Id { get; set; }
+        public DateTime? RegistrationSubmittedDate { get; set; }
+        public string? Name { get; set; }
+        public string? NRIC { get; set; }
+        public string? Mobile { get; set; }
+        public string? EduEmail { get; set; }
+        public string? Company { get; set; }
+        public string? PayableParty { get; set; }
+        public string? Status { get; set; }
+    }
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private bool IsLoading { get; set; } = true;
+    private SfGrid<RegistrationRow>? registrationGrid;
+    private List<RegistrationRow> allData = new List<RegistrationRow>();
+    private List<RegistrationRow> tableData = new List<RegistrationRow>();
+
+    // SKM and DKM use the same status values.
+    private const string AllStatuses = "All statuses";
+    private string SelectedStatus { get; set; } = SKMConstants.StudentStatus_Pending;   // the queue is what the registry opens this tab for
+    private List<string> StatusFilterList = new List<string> { AllStatuses }.Concat(SKMConstants.StudentStatuses_All).ToList();
+
+    private int CountWaiting => allData.Count(s => s.Status == SKMConstants.StudentStatus_Pending);
+    private int CountApproved => allData.Count(s => s.Status == SKMConstants.StudentStatus_Active);
+    private int CountRejected => allData.Count(s => s.Status == SKMConstants.StudentStatus_Rejected);
+
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        var access = SKMDKMStaffAccess.For((await AuthenticationState).User);
+        var rows = new List<RegistrationRow>();
+        if (access.SKMRegistry)
+        {
+            rows.AddRange((await _SKMStudentRepository.GetAllRegistrations(null)).Select(s => new RegistrationRow
+            {
+                Module = SKMDKMStaffAccess.Module_SKM, Id = s.Id, RegistrationSubmittedDate = s.RegistrationSubmittedDate, Name = s.Name,
+                NRIC = s.NRIC, Mobile = s.Mobile, EduEmail = s.EduEmail, Company = s.Company,
+                PayableParty = SKMConstants.SponsorshipLabel(s.Sponsorship), Status = s.Status
+            }));
+        }
+        if (access.DKMRegistry)
+        {
+            rows.AddRange((await _DKMStudentRepository.GetAllRegistrations(null)).Select(s => new RegistrationRow
+            {
+                Module = SKMDKMStaffAccess.Module_DKM, Id = s.Id, RegistrationSubmittedDate = s.RegistrationSubmittedDate, Name = s.Name,
+                NRIC = s.NRIC, Mobile = s.Mobile, EduEmail = s.EduEmail, Company = s.Company,
+                PayableParty = DKMConstants.SponsorshipLabel(s.Sponsorship), Status = s.Status
+            }));
+        }
+
+        // As in each programme's GetAllRegistrations: forms waiting for approval first, oldest first; the rest newest first.
+        var waiting = rows.Where(s => s.Status == SKMConstants.StudentStatus_Pending).OrderBy(s => s.RegistrationSubmittedDate);
+        var decided = rows.Where(s => s.Status != SKMConstants.StudentStatus_Pending).OrderByDescending(s => s.RegistrationSubmittedDate);
+        allData = waiting.Concat(decided).ToList();
+        ApplyFilters();
+        IsLoading = false;
+    }
+
+    private void ApplyFilters()
+    {
+        tableData = SelectedStatus == AllStatuses
+            ? allData
+            : allData.Where(s => s.Status == SelectedStatus).ToList();
+    }
+
+    private void OnStatusFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, string> args)
+    {
+        SelectedStatus = args.Value ?? AllStatuses;
+        ApplyFilters();
+    }
+
+    private void ShowStatus(string status)
+    {
+        SelectedStatus = status;
+        ApplyFilters();
+    }
+
+    public void OnCommandClicked(CommandClickEventArgs<RegistrationRow> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "Review")
+        {
+            _navigationManager.NavigateTo(args.RowData.Module.ToLowerInvariant() + "registration/review/" + args.RowData.Id);
+        }
+    }
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (registrationGrid == null) return;
+
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await registrationGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await registrationGrid.ExportToPdfAsync(new PdfExportProperties { PageOrientation = PageOrientation.Landscape });
+        }
+    }
+
+    private static string StatusBadgeCss(string? status) => status switch
+    {
+        SKMConstants.StudentStatus_Active => "bg-success",
+        SKMConstants.StudentStatus_Pending => "bg-warning text-dark",
+        SKMConstants.StudentStatus_Rejected => "bg-danger",
+        _ => "bg-secondary"
+    };
+
+    // A count tile that also filters the list to that status.
+    private RenderFragment StatusTile(string label, string status, int count, string valueCss) => __builder =>
+    {
+        <div class="col-6 col-md-3">
+            <div class="card text-center h-100 skm-reg-tile @(SelectedStatus == status ? "is-selected" : "")" role="button" @onclick="@(() => ShowStatus(status))">
+                <div class="card-body py-2">
+                    <div class="text-muted small text-uppercase fw-semibold">@label</div>
+                    <div class="fs-3 fw-bold @valueCss">@count</div>
+                </div>
+            </div>
+        </div>
+    };
+}
+
+<style>
+    .skm-reg-tile { cursor: pointer; border: 1px solid #eceef1; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+    .skm-reg-tile.is-selected { border-color: #4e91f0; box-shadow: 0 0 0 2px #cfe0fb; }
+</style>

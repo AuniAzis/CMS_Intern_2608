@@ -26,7 +26,9 @@
         </AuthorizeView>
 
         <article class="content px-4">
-            @Body
+            <SKMAccessGuard>
+                @Body
+            </SKMAccessGuard>
         </article>
     </main>
 </div>

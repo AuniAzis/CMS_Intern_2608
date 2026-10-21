@@ -1,0 +1,138 @@
+﻿@page "/kyouthreportstudent/{id:int}"
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETInstructor")]
+
+@inject ITVETStudentRepository _tvetstudentRepository
+@inject ITVETClassRepository _tvetclassRepository
+@inject ITVETClassScheduleRepository _tvetclassScheduleRepository
+
+@inject IJSRuntime _jsRuntime
+
+
+<div style="max-width:1100px">
+    <div class="row">
+        <h3>Attendance list : @Student.Name</h3>
+    </div>
+
+    <br />
+    @if (IsLoading)
+    {
+        <div>
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else
+    {
+        <div>
+            <h5>Class List</h5>
+            <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+            DataSource="attendancestudentdata" Toolbar="@toolbar">
+                <GridEvents 
+                OnToolbarClick="ToolbarBtnClickHandler"
+                TValue="TVETClassScheduleDTO">
+                </GridEvents>
+                <GridColumns>
+                    <GridColumn IsPrimaryKey="true" AllowAdding="false" Visible="false" Field=@nameof(AttendanceStudentDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                    <GridColumn HeaderText="Class" Field="@nameof(TVETClassScheduleDTO.ClassName)"></GridColumn>
+                    <GridColumn HeaderText="Date" Field="@nameof(TVETClassScheduleDTO.ClassDate)" Format="dd/MM/yyyy" Width="120"></GridColumn>
+                    <GridColumn HeaderText="Time Start" Field="@nameof(TVETClassScheduleDTO.ClassStart)" Format="hh:mm tt" Width="100"></GridColumn>
+                    <GridColumn HeaderText="Time End" Field="@nameof(TVETClassScheduleDTO.ClassEnd)" Format="hh:mm tt" Width="100"></GridColumn>
+                    <GridColumn HeaderText="Status" Field="@nameof(TVETClassScheduleDTO.AttendanceStatus)" Width="150"></GridColumn>
+                    <GridColumn HeaderText="Remark" Field="@nameof(TVETClassScheduleDTO.Reasons)" Width="100"></GridColumn>
+                </GridColumns>
+
+
+            </SfGrid>
+        </div>
+        <br />
+        <NavLink onclick="history.back()" class="btn btn-secondary">Back</NavLink>
+    }
+
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; } //studentID
+
+    public IEnumerable<TVETClassScheduleDTO> attendancestudentdata = new List<TVETClassScheduleDTO>();
+
+    private SfGrid<TVETClassScheduleDTO> SfTableGrid { get; set; }
+    private TVETStudentDTO Student = new TVETStudentDTO();
+    private TVETClassDTO Class = new TVETClassDTO();
+
+    public bool IsLoading { get; set; }
+
+    public List<PdfHeaderFooterContent> HeaderContent;
+    public string ReportHeader = "";
+
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        Student = await _tvetstudentRepository.Get(Id);
+        Class = await _tvetclassRepository.Get(Id);
+        await LoadRecord();
+        IsLoading = false;
+    }
+
+    private async Task LoadRecord()
+    {
+        attendancestudentdata = await _tvetclassScheduleRepository.GetReportByStudent(Id);
+        ReportHeader = "Attendance List of " +Student.Name;
+    }
+    
+
+    public async void ToolbarBtnClickHandlersum(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        HeaderContent = new List<PdfHeaderFooterContent>
+        {
+            new PdfHeaderFooterContent()
+            {
+                Type = ContentType.Text,
+                Value = ReportHeader,
+                Position = new PdfPosition() { X = 0, Y = 50 },
+                Style = new PdfContentStyle() { TextBrushColor = "#000000", FontSize = 13 }
+            }
+        };
+
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            ExcelExportProperties ExportProperties = new ExcelExportProperties();
+            ExportProperties.IncludeHiddenColumn = true;
+            ExportProperties.FileName = "Attendance Report of " + Student.Name +".xlsx";
+            await SfTableGrid.ExcelExport(ExportProperties);
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            PdfExportProperties PDFExportProperties = new PdfExportProperties();
+            PdfHeader Header = new PdfHeader()
+                {
+                    FromTop = 0,
+                    Height = 130,
+                    Contents = HeaderContent
+                };
+            PDFExportProperties.Header = Header;
+            PDFExportProperties.IncludeHiddenColumn = false;
+            PDFExportProperties.IncludeTemplateColumn = true;
+            PDFExportProperties.PageOrientation = Syncfusion.Blazor.Grids.PageOrientation.Landscape;
+            PDFExportProperties.FileName = "Attendance Report of " + Student.Name +".pdf";
+            await SfTableGrid.PdfExport(PDFExportProperties);
+        }
+    }
+}

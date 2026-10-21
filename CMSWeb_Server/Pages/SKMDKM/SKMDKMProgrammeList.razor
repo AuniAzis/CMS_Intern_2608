@@ -1,0 +1,140 @@
+@page "/skmprogramme"
+@page "/dkmprogramme"
+@inject IJSRuntime _jsRuntime
+@inject ISKMDKMProgrammeRepository _SKMDKMProgrammeRepository
+@inject NavigationManager _navigationManager
+@using System.Linq
+@using CMSWeb_Server.Helper
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry")]
+
+@* The SKM / DKM programmes, laid out like the CMS Programme list (Programme/ProgrammeList.razor). Each programme is an
+   SKM or a DKM programme: that decides which module's students and classes take it. A registry sees and changes only
+   its own module's programmes. Programmes are never deleted; untick Active to retire one. *@
+
+<h3 class="card-title text-primary mb-3 ml-3">SKM / DKM Programme List</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+        <div class="row">
+            <div class="col-md-2">
+                <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
+            </div>
+        </div>
+        <br />
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                DataSource="tableData" Toolbar="@toolbar">
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+            <GridEvents CommandClicked="OnCommandClicked"
+                        OnToolbarClick="ToolbarBtnClickHandler"
+                        TValue="SKMDKMProgrammeDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowFiltering="false" Field=@nameof(SKMDKMProgrammeDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                <GridColumn HeaderText="Programme Type" Field="@nameof(SKMDKMProgrammeDTO.Module)" Width="140">
+                    <Template>
+                        @{
+                            var row = context as SKMDKMProgrammeDTO;
+                        }
+                        <span class="badge @(row?.Module == SKMDKMStaffAccess.Module_DKM ? "bg-primary" : "bg-info text-dark")">@row?.Module</span>
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Name" Field="@nameof(SKMDKMProgrammeDTO.Name)" AllowFiltering="false"></GridColumn>
+                <GridColumn HeaderText="Code" Field="@nameof(SKMDKMProgrammeDTO.Code)" AllowFiltering="false" Width="150px"></GridColumn>
+                <GridColumn HeaderText="Remark" Field="@nameof(SKMDKMProgrammeDTO.Remark)" AllowFiltering="false"></GridColumn>
+                <GridColumn HeaderText="Active" Field="@nameof(SKMDKMProgrammeDTO.IsActive)" DisplayAsCheckBox="true" Width="90"></GridColumn>
+                <GridColumn HeaderText="Edit" Width="80">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+@code {
+    public bool IsLoading { get; set; }
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+
+    private SfGrid<SKMDKMProgrammeDTO>? SfTableGrid { get; set; }
+    public IEnumerable<SKMDKMProgrammeDTO> tableData { get; set; } = new List<SKMDKMProgrammeDTO>();
+    private bool VisibleProp { get; set; } = false;
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        await GetCurrentUser();
+        await LoadMainData();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        // Only the programmes of the modules this user is the registry of (SystemAdmin: both).
+        tableData = (await _SKMDKMProgrammeRepository.GetAll()).Where(p => Access.Manages(p.Module)).ToList();
+    }
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (SfTableGrid == null) return;
+
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    // The pages answer both /skm... and /dkm... routes; a DKM-only registry stays on /dkm... ones.
+    private string RoutePrefix => Access.SKMRegistry ? "skm" : "dkm";
+
+    public void OnCommandClicked(CommandClickEventArgs<SKMDKMProgrammeDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "...")
+        {
+            _navigationManager.NavigateTo(RoutePrefix + "programme/edit/" + args.RowData.Id);
+        }
+    }
+
+    private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
+    {
+        _navigationManager.NavigateTo(RoutePrefix + "programme/create");
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        Access = SKMDKMStaffAccess.For(user);
+    }
+    #endregion USER MANAGEMENT
+}

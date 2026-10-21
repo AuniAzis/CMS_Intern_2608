@@ -1,0 +1,715 @@
+@page "/skmregistration"
+
+@inject ISKMStudentRepository _SKMStudentRepository
+@inject ISKMDKMProgrammeRepository _SKMDKMProgrammeRepository
+@inject IFileUploadRepository _fileUploadRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+@using CMS_DataAccess
+@using CMS_Business.Repository
+@using CMS_Business.Services
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SKMStudent")]
+
+@* The SKM Student Registration Form, filled in by the student. Sections and wording follow
+   "(New Updated) SKM Student Registration Form.pdf". Submitting makes the record Pending; the SKM registry approves or
+   rejects it on SKMRegistrationReview. The record is always found by the login email, never from the URL, and the
+   form's rules live in SKMStudentRepository.RegistrationProblems. *@
+
+<div class="skm-reg-banner">
+    <h3 class="mb-0">SKM Student<br />Registration Form</h3>
+    <div class="skm-reg-banner-logo"><img src="/images/@SKMWarningLetterPdfService.LetterLogoFileName" alt="ViTrox TVET" /></div>
+</div>
+
+<div class="skm-reg-page">
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else if (!CanEdit)
+    {
+        @if (Registration.Status == SKMConstants.StudentStatus_Active)
+        {
+            <div class="alert alert-success">
+                Your registration was approved@(Registration.ApprovedDate == null ? "" : $" on {Registration.ApprovedDate:d MMMM yyyy}").
+                To change any of these details, please contact the SKM registry.
+            </div>
+        }
+        else
+        {
+            <div class="alert alert-secondary">Your status is <b>@Registration.Status</b>. Please contact the SKM registry to change your registration.</div>
+        }
+        <SKMRegistrationView R="Registration" />
+    }
+    else
+    {
+        @if (Registration.Status == SKMConstants.StudentStatus_Rejected)
+        {
+            <div class="alert alert-danger">
+                <b>Your registration was not approved.</b>
+                @if (!string.IsNullOrWhiteSpace(Registration.StatusRemarks))
+                {
+                    <span> Reason: @Registration.StatusRemarks</span>
+                }
+                <br />Please correct the form below and submit it again.
+            </div>
+        }
+        else if (Registration.Id != 0)
+        {
+            <div class="alert alert-info">
+                You submitted this form@(Registration.RegistrationSubmittedDate == null ? "" : $" on {Registration.RegistrationSubmittedDate:d MMMM yyyy}").
+                The SKM registry will review it. Until they do, you can still update it and submit it again.
+            </div>
+        }
+        else
+        {
+            <div class="alert alert-info">
+                Welcome! Please fill in this form and attach the documents. The SKM registry will check it and approve your
+                registration. Fields marked * are required.
+            </div>
+        }
+
+        <EditForm Model="Registration" OnValidSubmit="Submit" OnInvalidSubmit="ShowInvalid">
+            <DataAnnotationsValidator />
+
+            <div class="row g-4">
+                <div class="col-md-8">
+                    @if (CanEdit && ProgrammeChoices.Count > 1)
+                    {
+                        <div class="form-group mb-2">
+                            <SfDropDownList Placeholder="Programme *" FloatLabelType="@FloatLabelType.Auto"
+                                            DataSource="ProgrammeChoices" TItem="string" TValue="string" @bind-Value="@Registration.Programme"></SfDropDownList>
+                            <ValidationMessage For="() => Registration.Programme"></ValidationMessage>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="mb-2"><span class="text-muted small">Programme</span><div class="fw-semibold">@(string.IsNullOrEmpty(Registration.Programme) ? "Not open for registration yet" : Registration.Programme)</div></div>
+                    }
+                    <div class="row">
+                        <div class="form-group col-md-6">
+                            <SfNumericTextBox TValue="int?" Placeholder="Year of Intake" FloatLabelType="@FloatLabelType.Auto"
+                                              Format="####" Min="2000" Max="2100" ShowSpinButton="false" @bind-Value="@Registration.IntakeYear"></SfNumericTextBox>
+                        </div>
+                        <div class="form-group col-md-6">
+                            <SfDropDownList Placeholder="Month of Intake" FloatLabelType="@FloatLabelType.Auto"
+                                            DataSource="MonthList" TItem="string" TValue="string" @bind-Value="@Registration.IntakeMonth"></SfDropDownList>
+                        </div>
+                    </div>
+
+                    <p class="small fw-bold mt-3 mb-1">Instruction to complete the registration procedure: attach</p>
+                    <table class="table table-sm align-middle skm-reg-docs mb-0">
+                        @DocumentUpload("One photocopy of I/C *", DocIC, ".pdf,.jpg,.jpeg,.png")
+                        @DocumentUpload("A certified academic result sheet", DocResult, ".pdf,.jpg,.jpeg,.png")
+                        @DocumentUpload("One School Leaving Certification (Sijil Berhenti Sekolah)", DocLeaving, ".pdf,.jpg,.jpeg,.png")
+                        @DocumentUpload("Others", DocOther, ".pdf,.jpg,.jpeg,.png")
+                    </table>
+                    @if (!string.IsNullOrEmpty(Registration.OtherDocumentFileName) || !string.IsNullOrWhiteSpace(Registration.OtherDocumentDescription))
+                    {
+                        <SfTextBox Placeholder="What is the other document?" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.OtherDocumentDescription"></SfTextBox>
+                    }
+                    <p class="text-muted small mt-1 mb-0">PDF, JPG or PNG, max 5 MB each.</p>
+                </div>
+                <div class="col-md-4 d-flex flex-column align-items-center">
+                    <div class="skm-reg-photo-box">
+                        @if (!string.IsNullOrEmpty(Registration.PhotoFileName))
+                        {
+                            <img src="@_fileUploadRepository.ShowUrl(Registration.PhotoFileName)" alt="Passport photo" />
+                        }
+                        else
+                        {
+                            <span>Passport size<br />photography *</span>
+                        }
+                    </div>
+                    <InputFile class="form-control form-control-sm mt-2" OnChange="@(e => UploadDocument(e, DocPhoto))" accept=".jpg,.jpeg,.png" />
+                    <small class="text-muted">Colour, JPG or PNG</small>
+                    @if (UploadingDocument == DocPhoto)
+                    {
+                        <small class="text-primary">Uploading...</small>
+                    }
+                </div>
+            </div>
+
+            @* ---------- Section 1 ---------- *@
+            <h6 class="skm-reg-heading">Section 1 | Personal Information</h6>
+            <div class="row">
+                <div class="form-group col-md-12">
+                    <SfTextBox Placeholder="Name (as per IC) *" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.Name"></SfTextBox>
+                    <ValidationMessage For="() => Registration.Name"></ValidationMessage>
+                </div>
+            </div>
+            <div class="row">
+                <div class="form-group col-md-6">
+                    <SfTextBox Placeholder="IC / Passport *" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.NRIC"></SfTextBox>
+                    <ValidationMessage For="() => Registration.NRIC"></ValidationMessage>
+                </div>
+                <div class="form-group col-md-6">
+                    <SfDatePicker TValue="DateTime?" Placeholder="Date of Birth *" FloatLabelType="@FloatLabelType.Auto"
+                                  Format="dd/MM/yyyy" @bind-Value="@Registration.DateOfBirth"></SfDatePicker>
+                </div>
+            </div>
+            <div class="row">
+                <div class="form-group col-md-3">
+                    <SfTextBox Placeholder="Contact No *" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.Mobile"></SfTextBox>
+                    <ValidationMessage For="() => Registration.Mobile"></ValidationMessage>
+                </div>
+                <div class="form-group col-md-3">
+                    <SfTextBox Placeholder="Home No" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.HomeNo"></SfTextBox>
+                </div>
+                <div class="form-group col-md-6 pt-3">
+                    <span class="me-2">Gender *</span>
+                    @Radio("gender", "Male", Registration.Gender == "Male", () => Registration.Gender = "Male")
+                    @Radio("gender", "Female", Registration.Gender == "Female", () => Registration.Gender = "Female")
+                </div>
+            </div>
+            <div class="row">
+                <div class="form-group col-md-4">
+                    <SfDropDownList Placeholder="Nationality" FloatLabelType="@FloatLabelType.Auto"
+                                    DataSource="NationalityList" TItem="string" TValue="string" @bind-Value="@Registration.Nationality"></SfDropDownList>
+                </div>
+                <div class="form-group col-md-4">
+                    <SfDropDownList Placeholder="Race" FloatLabelType="@FloatLabelType.Auto" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    DataSource="RaceList" TItem="string" TValue="string" @bind-Value="@Registration.Race"></SfDropDownList>
+                </div>
+                <div class="form-group col-md-4">
+                    <SfDropDownList Placeholder="Religion" FloatLabelType="@FloatLabelType.Auto" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    DataSource="ReligionList" TItem="string" TValue="string" @bind-Value="@Registration.Religion"></SfDropDownList>
+                </div>
+            </div>
+            <div class="row">
+                <div class="form-group col-md-12">
+                    <SfTextBox Placeholder="Address *" FloatLabelType="@FloatLabelType.Auto" Multiline="true" @bind-Value="@Registration.Address"></SfTextBox>
+                </div>
+            </div>
+            <div class="row">
+                <div class="form-group col-md-4">
+                    <SfTextBox Placeholder="Postcode" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.Postcode"></SfTextBox>
+                </div>
+                <div class="form-group col-md-4">
+                    <SfDropDownList Placeholder="State" FloatLabelType="@FloatLabelType.Auto" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    DataSource="StateList" TItem="string" TValue="string" @bind-Value="@Registration.State"></SfDropDownList>
+                </div>
+                <div class="form-group col-md-4">
+                    <SfTextBox Placeholder="Country" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.Country"></SfTextBox>
+                </div>
+            </div>
+            <div class="row">
+                <div class="form-group col-md-6">
+                    <SfTextBox Placeholder="Email (personal)" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.PersonalEmail"></SfTextBox>
+                    <ValidationMessage For="() => Registration.PersonalEmail"></ValidationMessage>
+                    <small class="text-muted">You sign in to CMS with @currentUserEmail.</small>
+                </div>
+                <div class="form-group col-md-6">
+                    <SfDropDownList Placeholder="Marital Status" FloatLabelType="@FloatLabelType.Auto"
+                                    DataSource="SKMConstants.MaritalStatuses_All" TItem="string" TValue="string" @bind-Value="@Registration.MaritalStatus"></SfDropDownList>
+                </div>
+            </div>
+
+            @* ---------- Section 2 ---------- *@
+            <h6 class="skm-reg-heading">Section 2 | Academic Qualifications</h6>
+            <table class="table table-sm table-bordered align-middle">
+                <thead><tr><th style="width:55%">Name of School / College</th><th>Exam</th><th style="width:110px">Year</th><th style="width:40px"></th></tr></thead>
+                <tbody>
+                    @foreach (var q in Registration.Qualifications)
+                    {
+                        <tr>
+                            <td><SfTextBox @bind-Value="@q.SchoolName"></SfTextBox></td>
+                            <td><SfTextBox @bind-Value="@q.Exam"></SfTextBox></td>
+                            <td><SfNumericTextBox TValue="int?" Format="####" Min="1950" Max="2100" ShowSpinButton="false" @bind-Value="@q.Year"></SfNumericTextBox></td>
+                            <td class="text-center"><button type="button" class="btn btn-link btn-sm text-danger p-0" title="Remove" @onclick="@(() => Registration.Qualifications.Remove(q))">&times;</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (Registration.Qualifications.Count < SKMConstants.RegistrationMaxQualifications)
+            {
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="@(() => Registration.Qualifications.Add(new SKMStudentQualificationDTO()))">+ Add qualification</button>
+            }
+
+            @* ---------- Section 3 ---------- *@
+            <h6 class="skm-reg-heading">Section 3 | Language Proficiency <small class="text-muted fw-normal text-transform-none">Please rate your language proficiency from 1 to 10</small></h6>
+            <table class="table table-sm table-bordered text-center align-middle skm-reg-lang">
+                <thead><tr><th></th><th>English</th><th>Malay</th><th>Chinese</th></tr></thead>
+                <tbody>
+                    <tr>
+                        <th>Speaking</th>
+                        <td><SfNumericTextBox TValue="int?" Min="1" Max="10" Format="#" ShowSpinButton="false" @bind-Value="@Registration.EnglishSpeaking"></SfNumericTextBox></td>
+                        <td><SfNumericTextBox TValue="int?" Min="1" Max="10" Format="#" ShowSpinButton="false" @bind-Value="@Registration.MalaySpeaking"></SfNumericTextBox></td>
+                        <td><SfNumericTextBox TValue="int?" Min="1" Max="10" Format="#" ShowSpinButton="false" @bind-Value="@Registration.ChineseSpeaking"></SfNumericTextBox></td>
+                    </tr>
+                    <tr>
+                        <th>Writing</th>
+                        <td><SfNumericTextBox TValue="int?" Min="1" Max="10" Format="#" ShowSpinButton="false" @bind-Value="@Registration.EnglishWriting"></SfNumericTextBox></td>
+                        <td><SfNumericTextBox TValue="int?" Min="1" Max="10" Format="#" ShowSpinButton="false" @bind-Value="@Registration.MalayWriting"></SfNumericTextBox></td>
+                        <td><SfNumericTextBox TValue="int?" Min="1" Max="10" Format="#" ShowSpinButton="false" @bind-Value="@Registration.ChineseWriting"></SfNumericTextBox></td>
+                    </tr>
+                    <tr>
+                        <th>Reading</th>
+                        <td><SfNumericTextBox TValue="int?" Min="1" Max="10" Format="#" ShowSpinButton="false" @bind-Value="@Registration.EnglishReading"></SfNumericTextBox></td>
+                        <td><SfNumericTextBox TValue="int?" Min="1" Max="10" Format="#" ShowSpinButton="false" @bind-Value="@Registration.MalayReading"></SfNumericTextBox></td>
+                        <td><SfNumericTextBox TValue="int?" Min="1" Max="10" Format="#" ShowSpinButton="false" @bind-Value="@Registration.ChineseReading"></SfNumericTextBox></td>
+                    </tr>
+                </tbody>
+            </table>
+
+            @* ---------- Section 4 ---------- *@
+            <h6 class="skm-reg-heading">Section 4 | Emergency Contact</h6>
+            <div class="row">
+                <div class="form-group col-md-8">
+                    <SfTextBox Placeholder="Parent / Guardian's Name *" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.EmergencyName"></SfTextBox>
+                </div>
+                <div class="form-group col-md-4 pt-3">
+                    <span class="me-2">Title</span>
+                    @foreach (var title in SKMConstants.EmergencyTitles_All)
+                    {
+                        var value = title;
+                        @Radio("emergency-title", value, Registration.EmergencyTitle == value, () => Registration.EmergencyTitle = value)
+                    }
+                </div>
+            </div>
+            <div class="row">
+                <div class="form-group col-md-6">
+                    <SfTextBox Placeholder="IC / Passport" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.EmergencyNRIC"></SfTextBox>
+                </div>
+                <div class="form-group col-md-6">
+                    <SfTextBox Placeholder="Occupation" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.EmergencyOccupation"></SfTextBox>
+                </div>
+            </div>
+            <div class="form-group">
+                <span class="me-2">Relationship *</span>
+                @foreach (var relationship in SKMConstants.EmergencyRelationships_All)
+                {
+                    var value = relationship;
+                    @Radio("emergency-relationship", value, Registration.EmergencyRelationship == value, () => Registration.EmergencyRelationship = value)
+                }
+            </div>
+            <div class="row">
+                <div class="form-group col-md-6">
+                    <SfTextBox Placeholder="Contact No *" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.EmergencyMobile"></SfTextBox>
+                </div>
+                <div class="form-group col-md-6">
+                    <SfTextBox Placeholder="Email" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.EmergencyEmail"></SfTextBox>
+                    <ValidationMessage For="() => Registration.EmergencyEmail"></ValidationMessage>
+                </div>
+            </div>
+            <div class="row">
+                <div class="form-group col-md-12">
+                    <SfTextBox Placeholder="Address" FloatLabelType="@FloatLabelType.Auto" Multiline="true" @bind-Value="@Registration.EmergencyAddress"></SfTextBox>
+                </div>
+            </div>
+            <div class="row">
+                <div class="form-group col-md-4">
+                    <SfTextBox Placeholder="Postcode" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.EmergencyPostcode"></SfTextBox>
+                </div>
+                <div class="form-group col-md-4">
+                    <SfDropDownList Placeholder="State" FloatLabelType="@FloatLabelType.Auto" AllowFiltering="true"
+                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                    DataSource="StateList" TItem="string" TValue="string" @bind-Value="@Registration.EmergencyState"></SfDropDownList>
+                </div>
+                <div class="form-group col-md-4">
+                    <SfTextBox Placeholder="Country" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.EmergencyCountry"></SfTextBox>
+                </div>
+            </div>
+            <div class="form-group">
+                <span class="me-2">Household Income (per month)</span>
+                @foreach (var income in SKMConstants.HouseholdIncomes_All)
+                {
+                    var value = income;
+                    @Radio("household-income", SKMConstants.HouseholdIncomeLabel(value), Registration.HouseholdIncome == value, () => Registration.HouseholdIncome = value)
+                }
+            </div>
+
+            @* ---------- Section 5 ---------- *@
+            <h6 class="skm-reg-heading">Section 5 | Health Information</h6>
+            <p class="small mb-1">Do you have a disability, colour blindness or long term medical condition which may affect your studies? If YES, please provide relevant supporting documents. *</p>
+            <div class="form-group">
+                @Radio("health", "Yes", Registration.HasHealthCondition == true, () => Registration.HasHealthCondition = true)
+                @Radio("health", "No", Registration.HasHealthCondition == false, () => Registration.HasHealthCondition = false)
+            </div>
+            @if (Registration.HasHealthCondition == true)
+            {
+                <div class="form-group">
+                    <SfTextBox Placeholder="Please specify *" FloatLabelType="@FloatLabelType.Auto" Multiline="true" @bind-Value="@Registration.HealthConditionDetails"></SfTextBox>
+                </div>
+                <table class="table table-sm align-middle skm-reg-docs">
+                    @DocumentUpload("Supporting document", DocHealth, ".pdf,.jpg,.jpeg,.png")
+                </table>
+            }
+
+            @* ---------- Section 6 ---------- *@
+            <h6 class="skm-reg-heading">Section 6 | Details of Siblings</h6>
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered align-middle">
+                    <thead><tr><th>Name</th><th>Relationship</th><th style="width:80px">Age</th><th>School / Occupation</th><th>Name of School / Company</th><th style="width:130px">Monthly Income (RM, if working)</th><th style="width:40px"></th></tr></thead>
+                    <tbody>
+                        @foreach (var s in Registration.Siblings)
+                        {
+                            <tr>
+                                <td><SfTextBox @bind-Value="@s.Name"></SfTextBox></td>
+                                <td><SfTextBox @bind-Value="@s.Relationship"></SfTextBox></td>
+                                <td><SfNumericTextBox TValue="int?" Min="0" Max="120" Format="#" ShowSpinButton="false" @bind-Value="@s.Age"></SfNumericTextBox></td>
+                                <td><SfTextBox @bind-Value="@s.SchoolOrOccupation"></SfTextBox></td>
+                                <td><SfTextBox @bind-Value="@s.SchoolOrCompanyName"></SfTextBox></td>
+                                <td><SfNumericTextBox TValue="decimal?" Min="0" Format="n2" ShowSpinButton="false" @bind-Value="@s.MonthlyIncome"></SfNumericTextBox></td>
+                                <td class="text-center"><button type="button" class="btn btn-link btn-sm text-danger p-0" title="Remove" @onclick="@(() => Registration.Siblings.Remove(s))">&times;</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (Registration.Siblings.Count < SKMConstants.RegistrationMaxSiblings)
+            {
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="@(() => Registration.Siblings.Add(new SKMStudentSiblingDTO()))">+ Add sibling</button>
+            }
+
+            @* ---------- Section 7 ---------- *@
+            <h6 class="skm-reg-heading">Section 7 | Details of Employed Company</h6>
+            <div class="row">
+                <div class="form-group col-md-12">
+                    <SfTextBox Placeholder="Name of Company" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.Company"></SfTextBox>
+                </div>
+            </div>
+            <div class="row">
+                <div class="form-group col-md-6">
+                    <SfTextBox Placeholder="Position" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.Position"></SfTextBox>
+                </div>
+                <div class="form-group col-md-6">
+                    <SfTextBox Placeholder="Department" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.Department"></SfTextBox>
+                </div>
+            </div>
+            <div class="form-group">
+                <span class="me-2">Payable Party *</span>
+                @foreach (var sponsorship in SKMConstants.Sponsorships_All)
+                {
+                    var value = sponsorship;
+                    @Radio("payable-party", SKMConstants.SponsorshipLabel(value), Registration.Sponsorship == value, () => Registration.Sponsorship = value)
+                }
+            </div>
+            @if (Registration.Sponsorship == SKMConstants.Sponsorship_Partial)
+            {
+                <div class="row">
+                    <div class="form-group col-md-4">
+                        <SfNumericTextBox TValue="decimal?" Placeholder="Sponsored Amount per Month (RM) *" FloatLabelType="@FloatLabelType.Auto"
+                                          Min="0" Format="n2" ShowSpinButton="false" @bind-Value="@Registration.SponsoredAmountPerMonth"></SfNumericTextBox>
+                    </div>
+                </div>
+            }
+            @if (Registration.Sponsorship == SKMConstants.Sponsorship_SelfPay)
+            {
+                <div class="form-group">
+                    <span class="me-2"><b>Self-Pay: Would you like to apply for Financial Assistance?</b> (Refer to Clause 3.0) *</span>
+                    @Radio("financial-assistance", "Yes", Registration.WantsFinancialAssistance == true, () => Registration.WantsFinancialAssistance = true)
+                    @Radio("financial-assistance", "No", Registration.WantsFinancialAssistance == false, () => Registration.WantsFinancialAssistance = false)
+                    <div class="small text-muted fst-italic">(Subject to eligibility and approval under the Terms and Conditions)</div>
+                </div>
+            }
+
+            @* ---------- Section 8 ---------- *@
+            <h6 class="skm-reg-heading">Section 8 | Terms and Conditions</h6>
+            <SKMRegistrationTerms />
+
+            @* ---------- Section 9 ---------- *@
+            <h6 class="skm-reg-heading">Section 9 | Declaration by Applicant</h6>
+            <div class="skm-reg-declaration">
+                <p>
+                    I, <b>@(string.IsNullOrWhiteSpace(Registration.Name) ? "(your name)" : Registration.Name)</b>,
+                    <b>@(string.IsNullOrWhiteSpace(Registration.NRIC) ? "(your NRIC / passport no)" : Registration.NRIC)</b>
+                    hereby declare that all information and supporting documents submitted in connection with this application are true,
+                    accurate, and complete. I understand that any false, misleading, or incomplete information may result in the rejection of
+                    my application or, if discovered after admission, the suspension or termination of my enrollment, withholding of
+                    certification, or any other action deemed appropriate by ViTrox Technical Academy.
+                </p>
+                <p>
+                    By signing or submitting this application, I acknowledge that I have read, understood, and agreed to be bound by the
+                    Terms and Conditions, policies, rules, regulations, fee schedule, payment obligations, and any written repayment arrangement
+                    approved by ViTrox Technical Academy, including the Apprentice Handbook. I accept any amendments that may be made from time
+                    to time at the Academy's discretion, and undertake to comply with all requirements applicable throughout my participation
+                    in the programme.
+                </p>
+                <p class="mb-2">
+                    I further understand and accept that participation in the programme does not constitute an employment relationship under
+                    the Employment Act 1955 or any other applicable employment legislation and shall not entitle me to any statutory employee
+                    benefits, rights, or protections unless otherwise provided by law.
+                </p>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="declaration" checked="@Registration.DeclarationAccepted"
+                           @onchange="@(e => Registration.DeclarationAccepted = (bool)(e.Value ?? false))" />
+                    <label class="form-check-label fw-semibold" for="declaration">
+                        I have read and agree to the Terms and Conditions, and I make the declaration above. *
+                    </label>
+                </div>
+            </div>
+            <p class="small fw-semibold mt-3 mb-1">Parent / Guardian (if you are below 18, or if your parent or guardian signs this application with you)</p>
+            <div class="row">
+                <div class="form-group col-md-6">
+                    <SfTextBox Placeholder="Parent / Guardian's Name" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.GuardianName"></SfTextBox>
+                </div>
+                <div class="form-group col-md-3">
+                    <SfTextBox Placeholder="NRIC / Passport No" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.GuardianNRIC"></SfTextBox>
+                </div>
+                <div class="form-group col-md-3">
+                    <SfTextBox Placeholder="Contact No" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.GuardianContact"></SfTextBox>
+                </div>
+            </div>
+
+            @if (Problems.Any())
+            {
+                <div class="alert alert-warning mt-3">
+                    <b>Please complete these before submitting:</b>
+                    <ul class="mb-0">
+                        @foreach (var problem in Problems)
+                        {
+                            <li>@problem</li>
+                        }
+                    </ul>
+                </div>
+            }
+
+            <div class="py-3">
+                <button type="submit" class="btn btn-primary" disabled="@(IsSaving || UploadingDocument != null)">
+                    @(IsSaving ? "Submitting..." : Registration.Id == 0 ? "Submit registration" : "Submit again")
+                </button>
+                <NavLink href="skm" class="btn btn-secondary">Back</NavLink>
+            </div>
+        </EditForm>
+    }
+</div>
+
+@code {
+    public bool IsLoading { get; set; }
+    private bool IsSaving { get; set; }
+    private bool CanEdit { get; set; }
+
+    private SKMStudentDTO Registration = new SKMStudentDTO();
+    private List<string> Problems = new List<string>();
+
+    // Documents, by the key used in their blob name.
+    private const string DocPhoto = "photo";
+    private const string DocIC = "ic";
+    private const string DocResult = "result";
+    private const string DocLeaving = "leaving";
+    private const string DocOther = "other";
+    private const string DocHealth = "health";
+    private const long MaxUploadBytes = 5 * 1024 * 1024; // the same 5 MB limit FileUploadRepository uses
+    private string? UploadingDocument;
+
+    // The active SKM programmes of the SKM / DKM Programme tab. With only one there is nothing to choose, so it is just shown.
+    private List<string> ProgrammeChoices { get; set; } = new List<string>();
+
+    // Dropdown values, the same as SKMStudentUpsert
+    IEnumerable<String> NationalityList = new List<String>() { "Malaysian", "Non-Malaysian" };
+    IEnumerable<String> RaceList = new List<String>()
+    {
+        "Bajau", "Bidayuh", "Chinese", "Dayak", "Iban", "Indian", "Kadazan-Dusun", "Malay", "Melanau", "Siamese", "Others"
+    };
+    IEnumerable<String> ReligionList = new List<String>()
+    {
+        "Buddhist", "Catholicism", "Christianity", "Confucianism", "Hinduism", "Islam", "Sikhism", "Taoism", "Others"
+    };
+    IEnumerable<String> StateList = new List<String>()
+    {
+        "Johor", "Kedah", "Kelantan", "Kuala Lumpur", "Labuan", "Melaka", "Negeri Sembilan", "Pahang", "Penang",
+        "Perak", "Perlis", "Putrajaya", "Sabah", "Sarawak", "Selangor", "Terengganu"
+    };
+    IEnumerable<String> MonthList = new List<String>()
+    {
+        "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+        ProgrammeChoices = await _SKMDKMProgrammeRepository.GetActiveNames(SKMDKMConstants.Module_SKM);
+
+        // On a student page, "which student" always comes from the login, never from the URL.
+        var existing = await _SKMStudentRepository.GetByEduEmail(currentUserEmail);
+        if (existing.Id != 0)
+        {
+            Registration = await _SKMStudentRepository.GetRegistration(existing.Id);
+            CanEdit = Registration.Status == SKMConstants.StudentStatus_Pending || Registration.Status == SKMConstants.StudentStatus_Rejected;
+            Registration.DeclarationAccepted = false; // ticked again on every submission
+            if (!string.IsNullOrEmpty(Registration.Programme) && !ProgrammeChoices.Contains(Registration.Programme))
+            {
+                ProgrammeChoices.Add(Registration.Programme);
+            }
+        }
+        else
+        {
+            Registration = new SKMStudentDTO
+            {
+                EduEmail = currentUserEmail,
+                Programme = ProgrammeChoices.Count == 1 ? ProgrammeChoices[0] : null!,
+                Country = "Malaysia",
+                EmergencyCountry = "Malaysia"
+            };
+            CanEdit = true;
+        }
+        if (CanEdit && !Registration.Qualifications.Any())
+        {
+            Registration.Qualifications.Add(new SKMStudentQualificationDTO());
+        }
+        IsLoading = false;
+    }
+
+    private async Task ShowInvalid()
+    {
+        Problems = SKMStudentRepository.RegistrationProblems(Registration);
+        await _jsRuntime.ToastrError("Please check the highlighted fields and the list at the bottom of the form.");
+    }
+
+    private async Task Submit()
+    {
+        // Rows the student added but left completely empty are dropped rather than reported.
+        Registration.Qualifications.RemoveAll(q => string.IsNullOrWhiteSpace(q.SchoolName) && string.IsNullOrWhiteSpace(q.Exam) && q.Year == null);
+        Registration.Siblings.RemoveAll(s => string.IsNullOrWhiteSpace(s.Name) && string.IsNullOrWhiteSpace(s.Relationship) && s.Age == null
+                                             && string.IsNullOrWhiteSpace(s.SchoolOrOccupation) && string.IsNullOrWhiteSpace(s.SchoolOrCompanyName) && s.MonthlyIncome == null);
+
+        Problems = SKMStudentRepository.RegistrationProblems(Registration);
+        if (Problems.Any())
+        {
+            await _jsRuntime.ToastrError("Please complete the items listed at the bottom of the form.");
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            await _SKMStudentRepository.SubmitRegistration(Registration, currentUserEmail, currentUserId);
+            await _jsRuntime.ToastrSuccess("Your registration has been submitted. The SKM registry will review it.");
+            _navigationManager.NavigateTo("skm");
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private async Task UploadDocument(InputFileChangeEventArgs e, string document)
+    {
+        var file = e.File;
+        var extension = Path.GetExtension(file.Name).ToLower();
+        var allowed = document == DocPhoto ? new[] { ".jpg", ".jpeg", ".png" } : new[] { ".pdf", ".jpg", ".jpeg", ".png" };
+        if (!allowed.Contains(extension))
+        {
+            await _jsRuntime.ToastrError(document == DocPhoto ? "Please choose a JPG or PNG photo." : "Please choose a PDF, JPG or PNG file.");
+            return;
+        }
+        if (file.Size > MaxUploadBytes)
+        {
+            await _jsRuntime.ToastrError("The file is larger than 5 MB.");
+            return;
+        }
+
+        UploadingDocument = document;
+        try
+        {
+            // Unique blob name: the container is flat and uploads overwrite anything with the same name.
+            var blobName = $"skm_reg_{currentUserId:N}_{document}_{Guid.NewGuid():N}{extension}";
+            var saved = await _fileUploadRepository.Upload(file, blobName);
+            switch (document)
+            {
+                case DocPhoto: Registration.PhotoFileName = saved; break;
+                case DocIC: Registration.ICCopyFileName = saved; break;
+                case DocResult: Registration.ResultSheetFileName = saved; break;
+                case DocLeaving: Registration.SchoolLeavingCertFileName = saved; break;
+                case DocOther: Registration.OtherDocumentFileName = saved; break;
+                case DocHealth: Registration.HealthDocumentFileName = saved; break;
+            }
+            await _jsRuntime.ToastrSuccess("File uploaded.");
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not upload the file: {ex.Message}");
+        }
+        finally
+        {
+            UploadingDocument = null;
+        }
+    }
+
+    private string? DocumentFileName(string document) => document switch
+    {
+        DocPhoto => Registration.PhotoFileName,
+        DocIC => Registration.ICCopyFileName,
+        DocResult => Registration.ResultSheetFileName,
+        DocLeaving => Registration.SchoolLeavingCertFileName,
+        DocOther => Registration.OtherDocumentFileName,
+        DocHealth => Registration.HealthDocumentFileName,
+        _ => null
+    };
+
+    private RenderFragment DocumentUpload(string label, string document, string accept) => __builder =>
+    {
+        var fileName = DocumentFileName(document);
+        <tr>
+            <td>
+                <span class="me-1">@(string.IsNullOrEmpty(fileName) ? "☐" : "☑")</span> @label
+            </td>
+            <td style="width:45%">
+                <InputFile class="form-control form-control-sm" OnChange="@(e => UploadDocument(e, document))" accept="@accept" />
+            </td>
+            <td style="width:90px" class="text-end">
+                @if (UploadingDocument == document)
+                {
+                    <small class="text-primary">Uploading...</small>
+                }
+                else if (!string.IsNullOrEmpty(fileName))
+                {
+                    <a href="@_fileUploadRepository.ShowUrl(fileName)" target="_blank" class="small">View</a>
+                }
+            </td>
+        </tr>
+    };
+
+    private RenderFragment Radio(string group, string label, bool isChecked, System.Action select) => __builder =>
+    {
+        var id = $"{group}-{label}".ToLower().Replace(" ", "-").Replace("(", "").Replace(")", "").Replace(",", "");
+        <div class="form-check form-check-inline">
+            <input class="form-check-input" type="radio" name="@group" id="@id" checked="@isChecked" @onchange="@(() => select())" />
+            <label class="form-check-label" for="@id">@label</label>
+        </div>
+    };
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+    #endregion USER MANAGEMENT
+}
+
+<style>
+    .skm-reg-banner { display: flex; justify-content: space-between; align-items: stretch; background: #223064; color: #fff; border-radius: 8px; overflow: hidden; max-width: 1100px; margin-bottom: 1rem; }
+    .skm-reg-banner h3 { padding: 18px 24px; font-weight: 700; line-height: 1.15; }
+    .skm-reg-banner-logo { background: #5bc8f0; padding: 12px 20px; display: flex; align-items: center; }
+    .skm-reg-banner-logo img { height: 52px; }
+    .skm-reg-page { max-width: 1100px; }
+    .skm-reg-heading { font-weight: 700; font-size: 0.85rem; text-transform: uppercase; border-bottom: 2px solid #223064; padding-bottom: 4px; margin-top: 26px; margin-bottom: 12px; color: #223064; }
+    .skm-reg-heading small { text-transform: none; }
+    .skm-reg-photo-box { width: 150px; height: 190px; border: 3px solid #212529; display: flex; align-items: center; justify-content: center; text-align: center; color: #868e96; font-size: 0.85rem; font-weight: 600; overflow: hidden; }
+    .skm-reg-photo-box img { width: 100%; height: 100%; object-fit: cover; }
+    .skm-reg-docs td { font-size: 0.88rem; }
+    .skm-reg-lang { max-width: 560px; }
+    .skm-reg-declaration { border: 1px solid #dee2e6; border-radius: 6px; padding: 12px 16px; font-size: 0.88rem; background: #fff; }
+</style>

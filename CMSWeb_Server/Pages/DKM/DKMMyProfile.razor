@@ -1,0 +1,152 @@
+@page "/dkmmyprofile"
+
+@inject IDKMStudentRepository _DKMStudentRepository
+@inject IDKMClassRepository _DKMClassRepository
+@inject IDKMLeaveApplicationRepository _DKMLeaveApplicationRepository
+@inject IUserRepository _userRepository
+@using CMS_DataAccess
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "DKMStudent")]
+
+<h3 class="card-title text-primary mb-3 ml-3">My Profile</h3>
+
+<div style="max-width:1000px">
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else if (DKMStudent.Id == 0)
+    {
+        <div class="alert alert-warning">
+            No DKM student record is linked to <b>@currentUserEmail</b> yet. Please <a href="/dkmregistration">fill in the DKM registration form</a>; the DKM registry will approve it.
+        </div>
+    }
+    else
+    {
+        @if (DKMStudent.Status == DKMConstants.StudentStatus_Pending)
+        {
+            <div class="alert alert-info">Your registration is awaiting approval.</div>
+        }
+        else if (DKMStudent.Status == DKMConstants.StudentStatus_Rejected)
+        {
+            <div class="alert alert-danger">
+                Your registration was not approved.
+                @if (!string.IsNullOrWhiteSpace(DKMStudent.StatusRemarks))
+                {
+                    <br /><span>Reason: @DKMStudent.StatusRemarks</span>
+                }
+            </div>
+        }
+        else if (DKMStudent.Status == DKMConstants.StudentStatus_Graduated)
+        {
+            <div class="alert alert-success">Congratulations, you have graduated.</div>
+        }
+        else if (DKMStudent.Status == DKMConstants.StudentStatus_Withdraw || DKMStudent.Status == DKMConstants.StudentStatus_Terminate)
+        {
+            <div class="alert alert-secondary">Your status is <b>@DKMStudent.Status</b>. Please contact the DKM registry if this is unexpected.</div>
+        }
+
+        @if (DKMStudent.Status == DKMConstants.StudentStatus_Active)
+        {
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <div class="card text-center"><div class="card-body">
+                        <div class="text-muted">Leave Remaining</div>
+                        <h3 class="@(LeaveBalance.DaysRemaining <= 0 ? "text-danger" : "")">@LeaveBalance.DaysRemaining</h3>
+                    </div></div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card text-center"><div class="card-body">
+                        <div class="text-muted">Absence Days</div>
+                        <h3 class="@(LeaveBalance.AbsentWithoutLeaveDays > 0 ? "text-danger" : "")">@LeaveBalance.AbsenceDays</h3>
+                        <small class="text-muted">@LeaveBalance.DaysTaken on leave · @LeaveBalance.AbsentWithoutLeaveDays without leave</small>
+                    </div></div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card text-center"><div class="card-body">
+                        <div class="text-muted">Leave Taken</div>
+                        <h3>@LeaveBalance.DaysTaken</h3>
+                    </div></div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card text-center"><div class="card-body">
+                        <div class="text-muted">Leave Quota</div>
+                        <h3>@LeaveBalance.LeaveQuota</h3>
+                    </div></div>
+                </div>
+            </div>
+        }
+
+        <div class="card">
+            <div class="card-body">
+                <table class="table table-sm mb-0">
+                    <tr><th style="width:30%">Name</th><td>@DKMStudent.Name</td></tr>
+                    <tr><th>Student No.</th><td>@DKMStudent.StudentNumber</td></tr>
+                    <tr><th>Status</th><td>@DKMStudent.Status</td></tr>
+                    <tr><th>Programme</th><td>@DKMStudent.Programme</td></tr>
+                    <tr><th>Class</th><td>@(DKMStudent.ClassName ?? "Not assigned yet")</td></tr>
+                    <tr><th>Instructor</th><td>@InstructorName</td></tr>
+                    <tr><th>Intake</th><td>@DKMStudent.IntakeMonth @DKMStudent.IntakeYear</td></tr>
+                    <tr><th>Edu Email</th><td>@DKMStudent.EduEmail</td></tr>
+                    <tr><th>Personal Email</th><td>@DKMStudent.PersonalEmail</td></tr>
+                    <tr><th>Mobile</th><td>@DKMStudent.Mobile</td></tr>
+                    <tr><th>Company</th><td>@DKMStudent.Company</td></tr>
+                    <tr><th>Emergency Contact</th><td>@DKMStudent.EmergencyName @(string.IsNullOrEmpty(DKMStudent.EmergencyRelationship) ? "" : $"({DKMStudent.EmergencyRelationship})") @DKMStudent.EmergencyMobile</td></tr>
+                </table>
+            </div>
+        </div>
+        <small class="text-muted">To correct any of these details, please contact the DKM registry.</small>
+    }
+</div>
+
+@code {
+    public bool IsLoading { get; set; }
+
+    private DKMStudentDTO DKMStudent = new DKMStudentDTO();
+    private DKMLeaveBalanceDTO LeaveBalance = new DKMLeaveBalanceDTO();
+    private string InstructorName { get; set; } = "-";
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+
+        // On a student page, "which student" always comes from the login, never from the URL.
+        DKMStudent = await _DKMStudentRepository.GetByEduEmail(currentUserEmail);
+        if (DKMStudent.Id != 0)
+        {
+            LeaveBalance = await _DKMLeaveApplicationRepository.GetLeaveBalance(DKMStudent.Id);
+            if (DKMStudent.DKMClassId != null)
+            {
+                var dkmClass = await _DKMClassRepository.Get(DKMStudent.DKMClassId.Value);
+                if (dkmClass.Id != 0 && dkmClass.InstructorId != Guid.Empty)
+                {
+                    InstructorName = await _userRepository.GetDerivedName(dkmClass.InstructorId);
+                }
+            }
+        }
+        IsLoading = false;
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+    #endregion USER MANAGEMENT
+}

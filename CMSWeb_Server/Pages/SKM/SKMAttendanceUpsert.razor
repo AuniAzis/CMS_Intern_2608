@@ -1,0 +1,234 @@
+@page "/skmattendance/session/{sessionid:int}"
+
+@inject IJSRuntime _jsRuntime
+@inject ISKMClassRepository _SKMClassRepository
+@inject ISKMAttendanceSessionRepository _SKMAttendanceSessionRepository
+@inject ISKMAttendanceRepository _SKMAttendanceRepository
+@using CMS_DataAccess
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor")]
+
+<h3 class="card-title text-primary mb-3 ml-3">SKM Student Attendance</h3>
+
+<div style="max-width:1100px">
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else if (SKMAttendanceSession.Id == 0)
+    {
+        <p class="text-danger">Session not found.</p>
+        <NavLink href="skmclass" class="btn btn-secondary">Back to class list</NavLink>
+    }
+    else if (!CanAccessClass)
+    {
+        <p class="text-danger">You can only take attendance for your own classes.</p>
+        <NavLink href="skmclass" class="btn btn-secondary">Back to class list</NavLink>
+    }
+    else
+    {
+        <h5>Class : @SKMClass.Name</h5>
+        <h5>Date : @SKMAttendanceSession.SessionDate?.ToString("dd MMMM yyyy") (@SKMAttendanceSession.Session)</h5>
+
+        <div class="row mt-3">
+            <div class="col-md-12">
+                <SfButton Type="button" CssClass="e-success" IconCss="e-icons e-check" @onclick="MarkAllUnmarkedPresent" Disabled="@IsSaving">Mark Unmarked as Present</SfButton>
+                <SfButton Type="button" CssClass="e-flat" IconCss="e-icons e-refresh" @onclick="SyncStudents" Disabled="@IsSaving">Add New Class Students</SfButton>
+            </div>
+        </div>
+        <small class="text-muted">Students on approved leave for this session are marked Absent (excused) instead of Present.</small>
+
+        <br />
+        <br />
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="tableData" Toolbar="@toolbar">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowEditing="true"></GridEditSettings>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                        OnActionBegin="ActionBeginHandler"
+                        TValue="SKMAttendanceDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" Visible="false" Field=@nameof(SKMAttendanceDTO.Id) HeaderText="ID"></GridColumn>
+                <GridColumn AllowEditing="false" Field=@nameof(SKMAttendanceDTO.StudentName) HeaderText="Name"></GridColumn>
+                <GridColumn AllowEditing="false" Field=@nameof(SKMAttendanceDTO.StudentNumber) HeaderText="Student No." Width="120"></GridColumn>
+                <GridColumn AllowEditing="false" Field=@nameof(SKMAttendanceDTO.OnApprovedLeave) HeaderText="Leave" Width="130">
+                    <Template>
+                        @{
+                            var row = (context as SKMAttendanceDTO);
+                            if (row != null && row.OnApprovedLeave)
+                            {
+                                <span class="badge bg-info text-dark">On approved leave</span>
+                            }
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Status" Field="@nameof(SKMAttendanceDTO.Status)" Width="140">
+                    <EditTemplate>
+                        <SfDropDownList DataSource="SKMConstants.AttendanceStatuses_All" TItem="string" TValue="string"
+                                        @bind-Value="((context as SKMAttendanceDTO).Status)">
+                        </SfDropDownList>
+                    </EditTemplate>
+                </GridColumn>
+                <GridColumn HeaderText="Remarks" Field="@nameof(SKMAttendanceDTO.Remarks)"></GridColumn>
+
+                <GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                           ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-update", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){ IconCss = "e-icons e-cancel-icon", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+
+        <br />
+        <NavLink href="@($"skmattendance/{SKMAttendanceSession.SKMClassId}")" class="btn btn-secondary">Back to sessions</NavLink>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int SessionId { get; set; }
+
+    public bool IsLoading { get; set; }
+    private bool IsSaving { get; set; } = false;
+    private bool VisibleProp { get; set; } = false;
+
+    // SystemAdmin / SKMRegistry can mark any class; an SKMInstructor only their own.
+    private bool CanAccessClass { get; set; } = false;
+
+    private SKMAttendanceSessionDTO SKMAttendanceSession = new SKMAttendanceSessionDTO();
+    private SKMClassDTO SKMClass = new SKMClassDTO();
+    private SfGrid<SKMAttendanceDTO>? SfTableGrid { get; set; }
+    public IEnumerable<SKMAttendanceDTO> tableData { get; set; } = new List<SKMAttendanceDTO>();
+
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+        SKMAttendanceSession = await _SKMAttendanceSessionRepository.Get(SessionId);
+        if (SKMAttendanceSession.Id != 0)
+        {
+            SKMClass = await _SKMClassRepository.Get(SKMAttendanceSession.SKMClassId);
+            CanAccessClass = SKMClass.Id != 0 && (IsRegistry || SKMClass.InstructorId == currentUserId);
+        }
+        if (CanAccessClass)
+        {
+            await LoadRecord();
+        }
+        IsLoading = false;
+    }
+
+    private async Task LoadRecord()
+    {
+        tableData = await _SKMAttendanceRepository.GetAllBySessionId(SessionId);
+    }
+
+    private async Task MarkAllUnmarkedPresent()
+    {
+        if (!CanAccessClass) return;
+
+        IsSaving = true;
+        try
+        {
+            var count = await _SKMAttendanceRepository.MarkAllUnmarkedPresent(SessionId, currentUserId);
+            await _jsRuntime.ToastrSuccess($"{count} unmarked student(s) updated.");
+            await LoadRecord();
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private async Task SyncStudents()
+    {
+        if (!CanAccessClass) return;
+
+        IsSaving = true;
+        try
+        {
+            var count = await _SKMAttendanceSessionRepository.SyncStudents(SessionId, currentUserId);
+            await _jsRuntime.ToastrSuccess(count == 0 ? "Everyone in the class is already on this session." : $"{count} student(s) added.");
+            await LoadRecord();
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async Task ActionBeginHandler(ActionEventArgs<SKMAttendanceDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save) && args.Action == "Edit")
+        {
+            if (!CanAccessClass)
+            {
+                args.Cancel = true;
+                return;
+            }
+
+            try
+            {
+                args.Data.UpdatedByUserId = currentUserId;
+                await _SKMAttendanceRepository.Update(args.Data);
+                await _jsRuntime.ToastrSuccess("Attendance updated.");
+            }
+            catch (InvalidOperationException ex)
+            {
+                args.Cancel = true;
+                await _jsRuntime.ToastrError(ex.Message);
+            }
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+    private bool IsRegistry { get; set; } = false;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+        IsRegistry = user.IsInRole("SystemAdmin") || user.IsInRole("SKMRegistry");
+    }
+    #endregion USER MANAGEMENT
+}

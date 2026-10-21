@@ -1,0 +1,50 @@
+@* Wraps @Body in every layout. An SKM-only user (SKMAccessHelper.IsSKMOnlyUser) may only open SKM/DKM
+   pages (/skm... and /dkm...). Any other page - including the pages that have no [Authorize] attribute - is never
+   rendered for them, and they are sent to their home (/dkm for DKM students, /skm otherwise) instead.
+   Everyone else passes straight through.
+   This is a real gate, not just hidden menu links: the page component is never created. *@
+@inject NavigationManager _navigationManager
+
+@if (IsAllowed)
+{
+    @ChildContent
+}
+
+@code {
+    [CascadingParameter]
+    public Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private bool IsSKMOnlyUser { get; set; }
+    private bool IsAllowed { get; set; }
+    private string HomePath { get; set; } = SKMAccessHelper.SKMHomePath;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthenticationState != null)
+        {
+            var user = (await AuthenticationState).User;
+            IsSKMOnlyUser = SKMAccessHelper.IsSKMOnlyUser(user);
+            HomePath = SKMAccessHelper.HomePathFor(user);
+        }
+    }
+
+    // Runs after OnInitializedAsync and again on every navigation, because the layout passes a new @Body.
+    protected override void OnParametersSet()
+    {
+        if (!IsSKMOnlyUser)
+        {
+            IsAllowed = true;
+            return;
+        }
+
+        var relativePath = _navigationManager.ToBaseRelativePath(_navigationManager.Uri);
+        IsAllowed = SKMAccessHelper.IsSKMPath(relativePath);
+        if (!IsAllowed)
+        {
+            _navigationManager.NavigateTo(HomePath);
+        }
+    }
+}

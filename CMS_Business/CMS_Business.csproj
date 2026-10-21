@@ -11,6 +11,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Embedded, not in wwwroot, so the signature is never served as a public static file. -->
+    <EmbeddedResource Include="Resources\SKMLetterSignature.png" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="AutoMapper" Version="11.0.1" />
     <PackageReference Include="Azure.Storage.Blobs" Version="12.14.1" />
     <PackageReference Include="BlazorInputFile" Version="0.2.0" />

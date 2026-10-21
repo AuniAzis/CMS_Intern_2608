@@ -1,0 +1,136 @@
+@page "/dkmstudentattendance/{id:int}"
+
+@inject IDKMStudentRepository _DKMStudentRepository
+@inject IDKMAttendanceRepository _DKMAttendanceRepository
+@inject IDKMLeaveApplicationRepository _DKMLeaveApplicationRepository
+@inject NavigationManager _navigationManager
+@using CMS_DataAccess
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, DKMRegistry, DKMInstructor")]
+
+@* One student's attendance, opened from "Attendance" on the DKM student list, like TVET's kyouthreportstudent.
+   A DKMInstructor can only open students in their own classes. *@
+
+<div style="max-width:1100px">
+    <div class="row">
+        <h3>Attendance list : @Student.Name</h3>
+    </div>
+
+    <br />
+    @if (IsLoading)
+    {
+        <div>
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else if (Student.Id == 0 || !CanView)
+    {
+        <div class="alert alert-warning">This student was not found, or is not in one of your classes.</div>
+        <button type="button" class="btn btn-secondary" @onclick="BackToList">Back</button>
+    }
+    else
+    {
+        <div class="text-muted mb-1">
+            @(string.IsNullOrWhiteSpace(Student.StudentNumber) ? "No student ID" : Student.StudentNumber) · @(Student.ClassName ?? "No class") · @Student.Status
+        </div>
+        <div class="mb-3">
+            Absence days: <b>@LeaveBalance.AbsenceDays</b> (@LeaveBalance.DaysTaken on leave, @LeaveBalance.AbsentWithoutLeaveDays without leave)
+            · Leave remaining: <b class="@(LeaveBalance.DaysRemaining <= 0 ? "text-danger" : "")">@LeaveBalance.DaysRemaining</b> of @LeaveBalance.LeaveQuota day(s)
+        </div>
+
+        <div>
+            <h5>Class List</h5>
+            <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                    DataSource="attendanceData" Toolbar="@toolbar">
+                <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                            TValue="DKMAttendanceDTO">
+                </GridEvents>
+                <GridColumns>
+                    <GridColumn IsPrimaryKey="true" AllowAdding="false" Visible="false" Field=@nameof(DKMAttendanceDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                    <GridColumn HeaderText="Class" Field="@nameof(DKMAttendanceDTO.ClassName)"></GridColumn>
+                    <GridColumn HeaderText="Date" Field="@nameof(DKMAttendanceDTO.SessionDate)" Format="dd/MM/yyyy" Type="ColumnType.Date" Width="120"></GridColumn>
+                    <GridColumn HeaderText="Session" Field="@nameof(DKMAttendanceDTO.Session)" Width="110"></GridColumn>
+                    <GridColumn HeaderText="Status" Field="@nameof(DKMAttendanceDTO.Status)" Width="120"></GridColumn>
+                    <GridColumn HeaderText="Remark" Field="@nameof(DKMAttendanceDTO.Remarks)"></GridColumn>
+                </GridColumns>
+            </SfGrid>
+        </div>
+        <br />
+        <button type="button" class="btn btn-secondary" @onclick="BackToList">Back</button>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; } // DKMStudent Id
+
+    private SfGrid<DKMAttendanceDTO>? SfTableGrid { get; set; }
+    private DKMStudentDTO Student = new DKMStudentDTO();
+    private DKMLeaveBalanceDTO LeaveBalance = new DKMLeaveBalanceDTO();
+    private IEnumerable<DKMAttendanceDTO> attendanceData = new List<DKMAttendanceDTO>();
+
+    public bool IsLoading { get; set; }
+    private bool CanView { get; set; }
+
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+
+        Student = await _DKMStudentRepository.Get(Id);
+        if (Student.Id != 0)
+        {
+            // SystemAdmin / DKMRegistry see every student; a DKMInstructor only the students of their own classes.
+            CanView = IsRegistry || (await _DKMStudentRepository.GetAllByInstructor(currentUserId)).Any(s => s.Id == Student.Id);
+            if (CanView)
+            {
+                attendanceData = await _DKMAttendanceRepository.GetAllByStudent(Student.Id);
+                LeaveBalance = await _DKMLeaveApplicationRepository.GetLeaveBalance(Student.Id);
+            }
+        }
+        IsLoading = false;
+    }
+
+    private void BackToList()
+    {
+        _navigationManager.NavigateTo("dkmstudent");
+    }
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (SfTableGrid == null) return;
+
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private bool IsRegistry { get; set; }
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        IsRegistry = user.IsInRole("SystemAdmin") || user.IsInRole("DKMRegistry");
+    }
+    #endregion USER MANAGEMENT
+}

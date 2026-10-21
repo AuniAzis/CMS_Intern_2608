@@ -1,0 +1,347 @@
+﻿@page "/tvetclassattendance/{scheduleid:int}"
+
+@inject ITVETClassAttendanceRepository _TVETClassAttendanceRepository
+@inject ITVETClassScheduleRepository _TVETClassScheduleRepository
+@inject ITVETClassRepository _TVETClassRepository
+@inject ITVETStudentRepository _TVETStudentRepository
+@inject IRoomRepository _roomRepository
+@inject IUserRepository _userRepository
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETInstructor")]
+
+<h3>Student Attendance</h3>
+
+<div style="max-width:1100px">
+    @if (IsLoading)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else
+    {
+        <div>
+            <div class="col-md-12">
+                <div class="row">
+                    <h5>Class Name :  @TVETClass.Name</h5>
+                </div>
+                <div class="row">
+                    <h5>Date :  @TVETClassSchedule.ClassDate.ToString("dd MMMM yyyy")</h5>
+                </div>
+                <div class="row">
+                    <h5>Start :  @TVETClassSchedule.ClassStart.ToString("hh:mm tt")</h5>
+                </div>
+                <div class="row">
+                    <h5>End :  @TVETClassSchedule.ClassEnd.ToString("hh:mm tt")</h5>
+                </div>
+                <div class="row">
+                    <h5>Room :  @Room.Name</h5>
+                </div>
+
+                <div class="row">
+                    <EditForm Model="TVETStudent" OnValidSubmit="UpsertRecord">
+
+                        <div class="form-group col-md-4">
+                            <SfTextBox @ref="txtCard" Placeholder="Scanner" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@TVETStudent.StudentBadge" Created="onCreated"></SfTextBox>
+                            <ValidationMessage For="() => TVETStudent.StudentBadge"></ValidationMessage>
+                        </div>
+
+                    </EditForm>
+                </div>
+
+                <br />
+                <div class="row">
+                    <div class="form-group col-md-4">
+                        <SfButton Type="button" style="background-color:forestgreen;" @onclick="markAll">Mark All Present</SfButton>
+                    </div>
+                </div>
+
+            </div>
+            <br />
+            <h5>Student List</h5>
+
+            <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                    DataSource="TVETattendancestudentdata" Toolbar="@toolbar">
+
+                <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Normal" AllowAdding="true" AllowEditing="true"></GridEditSettings>
+
+                <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                            OnActionBegin="ActionBeginHandler"
+                            OnActionComplete="ActionCompleteHandler"
+                            TValue="TVETClassAttendanceDTO">
+                </GridEvents>
+
+                <GridColumns>
+                    <GridColumn HeaderText="No." Type="ColumnType.Number" AllowSorting="true"
+                                TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right" AutoFit="true">
+                        <Template>
+                            @{
+                                var val = GetRowCounter(context as TVETClassAttendanceDTO);
+                                @val.Result
+                            }
+                        </Template>
+                    </GridColumn>
+                    <GridColumn IsPrimaryKey="true" AllowAdding="false" Visible="false" Field=@nameof(TVETClassAttendanceDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+                    <GridColumn AllowAdding="false" AllowEditing="false" Field=@nameof(TVETClassAttendanceDTO.StudentName) HeaderText="Name"></GridColumn>
+
+                    <GridColumn HeaderText="Status" Field="@nameof(TVETClassAttendanceDTO.Status)" Width="150">
+                        <EditTemplate>
+                            <SfDropDownList DataSource="StatusList" TItem="string" TValue="string" AllowFiltering="true"
+                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            @bind-Value="((context as TVETClassAttendanceDTO).Status)" >
+                            </SfDropDownList>
+                        </EditTemplate>
+                    </GridColumn>
+                    <GridColumn HeaderText="Reasons" Field="@nameof(TVETClassAttendanceDTO.Reasons)" Width="150"></GridColumn>
+
+                    <GridColumn HeaderText="Actions" Width="110">
+                        <GridCommandColumns>
+                            <GridCommandColumn Type="CommandButtonType.Edit"
+                                               ButtonOption="@(new CommandButtonOptions(){
+                                            IconCss = "e-icons e-edit",
+                                                CssClass = "e-flat"
+                                            })">
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Save"
+                                               ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-update",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                            </GridCommandColumn>
+                            <GridCommandColumn Type="CommandButtonType.Cancel"
+                                               ButtonOption="@(new CommandButtonOptions(){
+                                                    IconCss = "e-icons e-cancel-icon",
+                                                    CssClass ="e-flat"
+                                                })">
+
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                </GridColumns>
+                <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+            </SfGrid>
+        </div>
+
+        <br />
+        <NavLink onclick="history.back()" class="btn btn-secondary">Back</NavLink>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int ScheduleId { get; set; }
+
+    private TVETClassDTO TVETClass = new TVETClassDTO();
+    private TVETClassScheduleDTO TVETClassSchedule = new TVETClassScheduleDTO();
+    private RoomDTO Room = new RoomDTO();
+    private TVETStudentDTO TVETStudent = new TVETStudentDTO();
+    private SfGrid<TVETClassAttendanceDTO>? SfTableGrid { get; set; }
+    public IEnumerable<TVETClassAttendanceDTO> TVETattendancestudentdata = new List<TVETClassAttendanceDTO>();
+    private TVETClassAttendanceDTO TVETAttendanceStudent = new TVETClassAttendanceDTO();
+
+    // public IEnumerable<StudentLookup> studentData { get; set; }
+
+    public bool IsLoading { get; set; }
+    private bool VisibleProp { get; set; }
+    public int RowCounter = 0;
+    SfTextBox txtCard;
+
+    public string ReportHeader = "";
+    public List<PdfHeaderFooterContent> HeaderContent;
+
+    private List<object> toolbar = new List<object> {
+         "Search","ExcelExport","PdfExport"
+    };
+    IEnumerable<String> StatusList = new List<String>()
+    {
+        "Present",
+        "Absent",
+        "Absent with reason"
+    };
+
+    public async Task<int> GetRowCounter(TVETClassAttendanceDTO val)
+    {
+        RowCounter = TVETattendancestudentdata.IndexOf(val);
+        return RowCounter + 1;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        TVETClassSchedule = await _TVETClassScheduleRepository.Get(ScheduleId);
+        TVETClass = await _TVETClassRepository.Get(TVETClassSchedule.ClassId);
+        Room = await _roomRepository.Get(TVETClassSchedule.RoomId);
+        await GetCurrentAndAllUsers();
+        await LoadRecord();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    private async Task LoadRecord()
+    {
+
+        TVETattendancestudentdata = await _TVETClassAttendanceRepository.GetAllByTVETClassSchedule(TVETClassSchedule.ClassId, ScheduleId);
+        ReportHeader = TVETClass.Name.ToString() + " (" + TVETClassSchedule.ClassDate.ToString("dd/MM/yy") + ")";
+    }
+
+    private async Task UpsertRecord()
+    {
+        var stubadge = TVETStudent.StudentBadge.Replace(" ", "");
+        TVETStudent = await _TVETStudentRepository.GetByStudentBadgeId(stubadge);
+        if (TVETStudent.StudentBadge == null)
+        {
+            await _jsRuntime.ToastrError("Not available");
+        }
+        else
+        {
+
+            TVETAttendanceStudent = await _TVETClassAttendanceRepository.GetIdByTVETStudentAttendanceId(TVETStudent.Id, ScheduleId);
+            if (TVETAttendanceStudent.Id != 0)
+            {
+                await _jsRuntime.ToastrSuccess(TVETStudent.Name);
+                TVETAttendanceStudent.UpdatedByUserId = currentUserId;
+                TVETAttendanceStudent.Status = "Present";
+                await _TVETClassAttendanceRepository.Update(TVETAttendanceStudent);
+            }
+            else
+            {
+                await _jsRuntime.ToastrError("This student not in this class");
+            }
+
+
+        }
+        TVETStudent.StudentBadge= "";
+        SfTableGrid?.Refresh();
+        StateHasChanged();
+
+    }
+
+    public async void onCreated(Object args)
+    {
+        await txtCard.FocusAsync();
+    }
+
+    private async Task markAll()
+    {
+        IsLoading = true;
+        foreach (var student in TVETattendancestudentdata)
+        {
+            TVETAttendanceStudent.Id = student.Id;
+            student.Status = "Present";
+            TVETAttendanceStudent.TVETScheduleId = ScheduleId;
+            TVETAttendanceStudent.TVETStudentId = student.TVETStudentId;
+            TVETAttendanceStudent.Status = student.Status;
+            TVETAttendanceStudent.UpdatedByUserId = currentUserId;
+            await _TVETClassAttendanceRepository.Update(TVETAttendanceStudent);
+        }
+        IsLoading = false;
+        SfTableGrid?.Refresh();
+
+        StateHasChanged();
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        HeaderContent = new List<PdfHeaderFooterContent>
+        {
+            new PdfHeaderFooterContent()
+            {
+                Type = ContentType.Text,
+                Value = ReportHeader,
+                Position = new PdfPosition() { X = 0, Y = 50 },
+                Style = new PdfContentStyle() { TextBrushColor = "#000000", FontSize = 13 }
+            }
+        };
+
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            PdfExportProperties PDFExportProperties = new PdfExportProperties();
+            PdfHeader Header = new PdfHeader()
+                {
+                    FromTop = 0,
+                    Height = 130,
+                    Contents = HeaderContent
+                };
+            PDFExportProperties.Header = Header;
+            PDFExportProperties.IncludeHiddenColumn = false;
+            PDFExportProperties.IncludeTemplateColumn = false;
+            PDFExportProperties.PageOrientation = Syncfusion.Blazor.Grids.PageOrientation.Landscape;
+            PDFExportProperties.FileName = "Student Attendance " + TVETClass.Name + " " + TVETClassSchedule.ClassDate.ToString("dd/MM/yy") + ".pdf";
+            await SfTableGrid.ExportToPdfAsync(PDFExportProperties);
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<TVETClassAttendanceDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                // Insert the changes into your database here.
+                args.Data.CreatedByUserId = currentUserId;
+                args.Data.TVETScheduleId = ScheduleId;
+                await _TVETClassAttendanceRepository.Create(args.Data);
+            }
+            if (args.Action == "Edit")
+            {
+                args.Data.UpdatedByUserId = currentUserId;
+                await _TVETClassAttendanceRepository.Update(args.Data);
+                await _jsRuntime.ToastrSuccess("Record updated successfully.");
+                await LoadRecord();
+                SfTableGrid?.Refresh();
+                StateHasChanged();
+            }
+        }
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<TVETClassAttendanceDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                //await LoadRecord();
+                SfTableGrid?.Refresh();
+            }
+            else
+            {
+                await LoadRecord();
+                SfTableGrid?.Refresh();
+                StateHasChanged();
+
+            }
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private List<UserLookup> UserIdEmailLookup = new List<UserLookup>();
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+
+
+        UserIdEmailLookup = _userRepository.GetAllUsers();
+    }
+    #endregion USER MANAGEMENT
+}

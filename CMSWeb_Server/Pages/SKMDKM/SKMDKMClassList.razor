@@ -1,0 +1,219 @@
+@page "/skmclass"
+@page "/dkmclass"
+
+@inject IJSRuntime _jsRuntime
+@inject ISKMClassRepository _SKMClassRepository
+@inject IDKMClassRepository _DKMClassRepository
+@inject IUserRepository _userRepository
+@inject NavigationManager _navigationManager
+@using System.Linq
+@using CMSWeb_Server.Helper
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor")]
+
+@* SKM and DKM classes in one list. The two programmes keep their own classes; each row's Attendance, Students and
+   Edit buttons open that programme's page. The registry of a programme manages its classes; an instructor only sees
+   their own classes, read-only. *@
+
+<h3 class="card-title text-primary mb-3 ml-3">@(Access.IsRegistry ? "SKM / DKM Class List" : "My SKM / DKM Classes")</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1200px">
+        @if (Access.IsRegistry)
+        {
+            <div class="row">
+                <div class="col-md-6">
+                    @foreach (var module in Access.Modules.Where(Access.Manages))
+                    {
+                        var m = module;
+                        <SfButton Content="@($"New {m} class")" CssClass="e-primary me-1" IconCss="e-icons e-plus" @onclick="@(() => _navigationManager.NavigateTo(ModuleRoute(m, "class/create")))"></SfButton>
+                    }
+                </div>
+            </div>
+            <br />
+        }
+
+        <SfGrid @ref="SfTableGrid" TValue="ClassRow" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                DataSource="tableData" Toolbar="@toolbar">
+
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+
+            <GridEvents CommandClicked="OnCommandClicked"
+                        OnToolbarClick="ToolbarBtnClickHandler"
+                        TValue="ClassRow">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" Field=@nameof(ClassRow.Key) Visible="false"></GridColumn>
+                <GridColumn AllowFiltering="false" Field=@nameof(ClassRow.Id) HeaderText="ID" Width="60"></GridColumn>
+                <GridColumn HeaderText="Name" Field="@nameof(ClassRow.Name)"></GridColumn>
+                <GridColumn HeaderText="Programme" Field="@nameof(ClassRow.Programme)"></GridColumn>
+                <GridColumn HeaderText="Instructor" Field="@nameof(ClassRow.InstructorName)"></GridColumn>
+                <GridColumn HeaderText="Active Students" Field="@nameof(ClassRow.StudentCount)" Width="130" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right"></GridColumn>
+                <GridColumn HeaderText="Active" Field="@nameof(ClassRow.IsActive)" DisplayAsCheckBox="true" Width="90"></GridColumn>
+
+                <GridColumn Width="130px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Attendance", IconCss = "e-icons e-month", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                <GridColumn Width="120px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Students", IconCss = "e-icons e-people", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+                @if (Access.IsRegistry)
+                {
+                    <GridColumn HeaderText="Edit" Width="80">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                }
+            </GridColumns>
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+    </div>
+}
+
+@code {
+    // One class of either programme. Key is unique across both (the SKM and DKM ids overlap).
+    public class ClassRow
+    {
+        public string Key => $"{Module}-{Id}";
+        public string Module { get; set; } = "";
+        public int Id { get; set; }
+        public string? Name { get; set; }
+        public string? Programme { get; set; }
+        public string? InstructorName { get; set; }
+        public int StudentCount { get; set; }
+        public bool IsActive { get; set; }
+    }
+
+    public bool IsLoading { get; set; }
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+
+    private SfGrid<ClassRow>? SfTableGrid { get; set; }
+    private List<ClassRow> tableData { get; set; } = new List<ClassRow>();
+    private bool VisibleProp { get; set; } = false;
+
+    // Define toolbar items
+    private List<object> toolbar = new List<object> {
+        "Search","ExcelExport","PdfExport"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        await GetCurrentAndAllUsers();
+        await LoadMainData();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        // Instructor names from both programmes' instructor roles.
+        var instructorNames = new Dictionary<Guid, string>();
+        foreach (var u in (await _userRepository.GetAllSKMInstructorAsync()).Concat(await _userRepository.GetAllDKMInstructorAsync()))
+        {
+            instructorNames[u.InstructorId] = u.DerivedName;
+        }
+        string? NameOf(Guid id) => instructorNames.TryGetValue(id, out var name) ? name : null;
+
+        var rows = new List<ClassRow>();
+        if (Access.SeesSKM)
+        {
+            var classes = Access.SKMRegistry ? await _SKMClassRepository.GetAll() : await _SKMClassRepository.GetAllByInstructor(currentUserId);
+            rows.AddRange(classes.Select(c => new ClassRow
+            {
+                Module = SKMDKMStaffAccess.Module_SKM, Id = c.Id, Name = c.Name, Programme = c.Programme,
+                InstructorName = NameOf(c.InstructorId), StudentCount = c.StudentCount, IsActive = c.IsActive
+            }));
+        }
+        if (Access.SeesDKM)
+        {
+            var classes = Access.DKMRegistry ? await _DKMClassRepository.GetAll() : await _DKMClassRepository.GetAllByInstructor(currentUserId);
+            rows.AddRange(classes.Select(c => new ClassRow
+            {
+                Module = SKMDKMStaffAccess.Module_DKM, Id = c.Id, Name = c.Name, Programme = c.Programme,
+                InstructorName = NameOf(c.InstructorId), StudentCount = c.StudentCount, IsActive = c.IsActive
+            }));
+        }
+        tableData = rows;
+    }
+
+    // Each programme's own pages: /skmclass/edit/3, /dkmattendance/5...
+    private static string ModuleRoute(string module, string rest) => module.ToLowerInvariant() + rest;
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (SfTableGrid == null) return;
+
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async Task OnCommandClicked(CommandClickEventArgs<ClassRow> args)
+    {
+        var row = args.RowData;
+        var content = args.CommandColumn.ButtonOption.Content;
+        if (content == "...")
+        {
+            if (!Access.Manages(row.Module))
+            {
+                await _jsRuntime.ToastrError($"Only the {row.Module} registry can change {row.Module} classes.");
+                return;
+            }
+            _navigationManager.NavigateTo(ModuleRoute(row.Module, "class/edit/" + row.Id));
+        }
+        else if (content == "Attendance")
+        {
+            _navigationManager.NavigateTo(ModuleRoute(row.Module, "attendance/" + row.Id));
+        }
+        else if (content == "Students")
+        {
+            _navigationManager.NavigateTo(ModuleRoute(row.Module, "student?classid=" + row.Id));
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+        Access = SKMDKMStaffAccess.For(user);
+    }
+    #endregion USER MANAGEMENT
+}

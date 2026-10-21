@@ -1,0 +1,354 @@
+@page "/tvetclassattendancereport/{id:int}"
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETInstructor")]
+@using Syncfusion.Drawing
+@using Syncfusion.Pdf
+@using Syncfusion.Pdf.Graphics
+@using Syncfusion.Pdf.Grid
+
+@inject ITVETClassRepository _tvetclassRepository
+@inject ITVETClassAttendanceRepository _tvetClassAttendanceRepository
+@inject IUserRepository _userRepository
+
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+<h3>Attendance Report : @Class.Name</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1200px">
+
+        <div class="col-lg-4 control-section">
+            <div class="control-wrapper">
+                <SfDatePicker TValue="DateTime?" Value="@DateValue" Placeholder="Choose a Month" Format="MMMM yyyy" Start="CalendarView.Year" Depth="CalendarView.Year" ShowClearButton="true" FullScreen="true">
+                    <DatePickerEvents TValue="DateTime?" ValueChange="@OnDateChange"></DatePickerEvents>
+                </SfDatePicker>
+            </div>
+        </div>
+        <br />
+
+        @if (AttendanceListDetails != null)
+        {
+            <div style="overflow-x: auto;">
+                <table>
+                    @{
+                        var distinctDates = AttendanceListDetails.Select(itm => itm.ClassDate.Date).Distinct();
+                        int counter = 1;
+                    }
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th style="word-wrap: break-word;">Student</th>
+                            @foreach (var date in distinctDates)
+                            {
+                                <th>@date.ToString("dd/MM")</th>
+                            }
+                            <th>% present</th>
+                            <th>% Absent</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var student in AttendanceListDetails.GroupBy(itm => new { itm.StudentName, itm.totalPresent, itm.totalAbsent, itm.PercentagePresent, itm.PercentageAbsent }))
+                        {
+                            <tr>
+                                <td>@counter</td>
+                                <td style="word-wrap: break-word;">@student.Key.StudentName</td>
+                                @foreach (var date in distinctDates)
+                                {
+                                    var attendanceForDate = student.Where(itm => itm.ClassDate.Date == date);
+                                    <td style="word-wrap: break-word;">
+                                        @if (attendanceForDate.Any(x => x.Status == "Present"))
+                                        {
+                                            <span>P</span>
+                                        }
+                                        else if (attendanceForDate.Any(x => x.Status == "Absent with reason"))
+                                        {
+                                            <span>E</span>
+                                        }
+                                        else
+                                        {
+                                            <span>U</span>
+                                        }
+                                    </td>
+                                }
+                                <td style="word-wrap: break-word;">@student.Key.PercentagePresent</td>
+                                <td style="word-wrap: break-word;">@student.Key.PercentageAbsent</td>
+                            </tr>
+                            counter++;
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="form-group py-2">
+
+                <button class="btn btn-primary" type="button" @onclick="GenerateReport">Generate Attendance Report</button>
+
+                <NavLink href="tvetclass" class="btn btn-secondary">Back to list</NavLink>
+            </div>
+
+
+        }
+    </div>
+
+}
+<head>
+    <style>
+        table {
+        border-collapse: collapse;
+        width: 100%;
+        }
+
+        th, td {
+        border: 1px solid #dddddd;
+        text-align: left;
+        padding: 8px;
+        word-wrap: break-word;
+        }
+
+        tr:nth-child(even) {
+        background-color: #f2f2f2;
+        }
+    </style>
+</head>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    public IEnumerable<TVETClassAttendanceDTO> AttendanceListDetails { get; set; }
+    private TVETClassDTO Class = new TVETClassDTO();
+    private TVETClassDTO ClassDetail = new TVETClassDTO();
+
+    private string lecturerName = "";
+    public DateTime DateValue { get; set; } = DateTime.Now;
+    private int currentMonth = DateTime.Now.Month;
+    private int selectedMonth = DateTime.Now.Month;
+    public bool IsLoading { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Class = await _tvetclassRepository.Get(Id);
+        ClassDetail = await _tvetclassRepository.Get(Id);
+
+        lecturerName = await _userRepository.GetDerivedName(Class.InstructorId);
+        await LoadMainData();
+
+    }
+
+    public async Task LoadMainData()
+    {
+        // AttendanceListDetails = await _tvetClassAttendanceRepository.GetTVETReportAttendance(Id);
+        AttendanceListDetails = await _tvetClassAttendanceRepository.GetTVETReportAttendanceByDate(Id, currentMonth);
+    }
+
+
+    // private async Task onLeadsByYearChange(ChangedEventArgs<DateTime?> args)
+    private async Task OnDateChange(ChangedEventArgs<DateTime?> args)
+    {
+        if (DateTime.TryParse(args?.Value?.ToString(), out DateTime selectedDate))
+        {
+            DateValue = selectedDate;
+            selectedMonth = DateValue.Month;
+
+            // Load new data based on selected month
+            AttendanceListDetails = await _tvetClassAttendanceRepository.GetTVETReportAttendanceByDate(Id, selectedMonth);
+            StateHasChanged();
+        }
+        
+    }
+
+    private async Task GenerateReport()
+    {
+        //Create a PDF document.
+        PdfDocument pdfDocument = new PdfDocument();
+
+        pdfDocument.PageSettings.Orientation = PdfPageOrientation.Landscape;
+
+        //Add a new page to the PDF.
+        PdfPage page = pdfDocument.Pages.Add();
+
+        //Add the header at the top.
+        RectangleF bounds = new RectangleF(0, 0, page.GetClientSize().Width, 100);
+        PdfPageTemplateElement header = new PdfPageTemplateElement(bounds);
+        pdfDocument.Template.Top = header;
+
+        //Load image from disc
+        //string logofilename = @$"{Environment.CurrentDirectory}/wwwroot/images/NEW_logo.png";
+        string logofilename = Path.Combine(Environment.CurrentDirectory, "wwwroot", "images", "va_logo.png");
+        FileStream logoStream = new(logofilename, FileMode.Open, FileAccess.Read);
+        PdfImage image = new PdfBitmap(logoStream);
+
+        //Draw the image in the header.
+        header.Graphics.DrawImage(image, new PointF(40, 0), new SizeF(100, 80));
+
+        //font format
+        PdfStandardFont companyaNameFont = new(PdfFontFamily.Helvetica, 18, PdfFontStyle.Bold);
+        PdfStandardFont companyAddressFont = new(PdfFontFamily.Helvetica, 14, PdfFontStyle.Regular);
+        PdfStringFormat stringFormat = new();
+
+        stringFormat.Alignment = PdfTextAlignment.Center;
+
+        PdfStandardFont companyRegistrationFont = new(PdfFontFamily.Helvetica, 8, PdfFontStyle.Regular);
+
+        //Header
+        string addressText = "ATTENDANCE REPORT";
+        header.Graphics.DrawString(addressText, companyaNameFont, PdfBrushes.Black, new RectangleF(80, 0, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        addressText = Class.Name + " (" + DateValue.Month +"/" + DateValue.Year +") " + Environment.NewLine;
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 30, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        addressText = lecturerName;
+        header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 48, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        // addressText = "Tel: (+604) 545 9988 Fax: (+604) 545 9987";
+        // header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 58, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        // addressText = "www.college.vitrox.edu.com";
+        // header.Graphics.DrawString(addressText, companyAddressFont, PdfBrushes.Black, new RectangleF(80, 70, page.GetClientSize().Width, page.GetClientSize().Height), stringFormat);
+
+        //Line
+        PdfPen pen = new(Color.Black, 1);
+        header.Graphics.DrawLine(pen, 0, 100, header.Width, 100);
+
+
+        // String format settings for the table.
+        stringFormat.Alignment = PdfTextAlignment.Center;
+        stringFormat.LineAlignment = PdfVerticalAlignment.Middle; // Center vertically
+
+        PdfGrid pdfGrid = new PdfGrid();
+
+        // Disable header repetition.
+        pdfGrid.RepeatHeader = false;
+
+        
+
+        // Get distinct attendance dates.
+        var distinctDates = AttendanceListDetails.Select(itm => itm.ClassDate.Date).Distinct().ToList();
+
+        // Add columns to the grid (2 fixed + distinct dates + 4 for frequency and percentage).
+        pdfGrid.Columns.Add(2 + distinctDates.Count + 4);
+
+        // Set specific column widths
+        pdfGrid.Columns[0].Width = 30; // Smaller width for "No." column
+        pdfGrid.Columns[1].Width = 200; // Student Number
+
+        // Add the header row.
+        PdfGridRow headerRow = pdfGrid.Headers.Add(1)[0];
+        headerRow.Cells[0].Value = "#";
+        headerRow.Cells[1].Value = "Student Name";
+
+        // Add the dynamic date columns to the header.
+        int dateColumnIndex = 2;
+        foreach (var date in distinctDates)
+        {
+            headerRow.Cells[dateColumnIndex].Value = date.ToString("dd/MM");
+            dateColumnIndex++;
+        }
+
+        // Add the remaining columns for frequencies and percentages.
+        headerRow.Cells[dateColumnIndex].Value = "Present Frequency";
+        headerRow.Cells[dateColumnIndex + 1].Value = "Absence Frequency";
+        headerRow.Cells[dateColumnIndex + 2].Value = "% Present";
+        headerRow.Cells[dateColumnIndex + 3].Value = "% Absent";
+
+        // Style the header row.
+        foreach (PdfGridCell headerCell in headerRow.Cells)
+        {
+            headerCell.Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 10, PdfFontStyle.Bold);
+            headerCell.Style.BackgroundBrush = PdfBrushes.LightGray;
+            headerCell.Style.TextBrush = PdfBrushes.Black;
+            headerCell.StringFormat = stringFormat;
+        }
+
+        var groupedStudents = AttendanceListDetails.GroupBy(itm => new
+        {
+            itm.StudentName,
+            itm.totalPresent,
+            itm.totalAbsent,
+            itm.PercentagePresent,
+            itm.PercentageAbsent
+        }).ToList();
+
+        int rowCounter = 1;
+
+        // Iterate through each grouped student.
+        foreach (var student in groupedStudents)
+        {
+            PdfGridRow row = pdfGrid.Rows.Add();
+            row.Cells[0].Value = rowCounter.ToString(); // Row number
+            row.Cells[1].Value = student.Key.StudentName; // Student name
+
+            // Iterate through each distinct date and fill attendance data.
+            for (int dateIndex = 0; dateIndex < distinctDates.Count; dateIndex++)
+            {
+                var date = distinctDates[dateIndex];
+                var attendanceForDate = student.Where(itm => itm.ClassDate.Date == date).ToList();
+
+                if (attendanceForDate.Any(x => x.Status == "Present"))
+                {
+                    row.Cells[2 + dateIndex].Value = "P";
+                }
+                else if (attendanceForDate.Any(x => x.Status == "Absent with reason"))
+                {
+                    row.Cells[2 + dateIndex].Value = "E";
+                }
+                else
+                {
+                    row.Cells[2 + dateIndex].Value = "U";
+                }
+            }
+
+            // Fill in the present and absence frequencies and percentages.
+            row.Cells[2 + distinctDates.Count].Value = student.Key.totalPresent.ToString(); // Present Frequency
+            row.Cells[2 + distinctDates.Count + 1].Value = student.Key.totalAbsent.ToString(); // Absence Frequency
+            row.Cells[2 + distinctDates.Count + 2].Value = student.Key.PercentagePresent + "%"; // Percentage Present
+            row.Cells[2 + distinctDates.Count + 3].Value = student.Key.PercentageAbsent + "%"; // Percentage Absent
+
+            rowCounter++;
+        }
+
+        // Style the table rows if needed.
+        foreach (PdfGridRow gridRow in pdfGrid.Rows)
+        {
+            foreach (PdfGridCell cell in gridRow.Cells)
+            {
+                cell.Style.Font = new PdfStandardFont(PdfFontFamily.Helvetica, 9);
+                cell.Style.TextBrush = PdfBrushes.Black;
+                cell.StringFormat = stringFormat;
+            }
+        }
+
+        PdfGrid pdfGrid2 = new PdfGrid();
+
+        // Add columns to the grid (2 fixed + distinct dates + 4 for frequency and percentage).
+        pdfGrid2.Columns.Add(1);
+
+        // Add the header row.
+        PdfGridRow headerRow2 = pdfGrid2.Headers.Add(1)[0];
+        headerRow2.Cells[0].Value = "P : Present, E : Excused absence, U : Unexcused absence";
+
+        // Draw the PdfGrid on the page below the header.
+        pdfGrid.Draw(page, new PointF(10, 40)); // Adjust the Y value to place the table under the header.
+        pdfGrid2.Draw(page, new PointF(10, 15)); // Adjust the Y value to place the table under the header.
+
+        // Save the PDF document to a memory stream.
+        using (MemoryStream memoryStream = new MemoryStream())
+        {
+            pdfDocument.Save(memoryStream);
+
+            // Reset the stream position to the beginning.
+            memoryStream.Position = 0;
+
+            // Download the PDF document.
+            var filename = JS.SaveAs("Attendance Report " + ClassDetail.Name + " - " + lecturerName + ".pdf", memoryStream.ToArray());
+        }
+
+        // Clean up the PDF document.
+        pdfDocument.Close(true);
+    }
+}

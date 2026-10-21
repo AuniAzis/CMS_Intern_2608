@@ -1,0 +1,491 @@
+﻿@page "/tvetclassschedule/{id:int}"
+
+@inject ITVETClassRepository _TVETClassRepository
+@inject ITVETClassScheduleRepository _TVETClassScheduleRepository
+@inject ITVETStudentRepository _TVETStudentRepository
+@inject ITVETClassAttendanceRepository _TVETClassAttendanceRepository
+@inject IRoomRepository _roomRepository
+@inject IUserRepository _userRepository
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Identity.UI.Services
+@inject IJSRuntime _jsRuntime
+@inject NavigationManager _navigationManager
+@inject IEmailSender _emailSender
+@inject IExtendedEmailSender EmailSender
+
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETInstructor")]
+
+<h3>Attendance List Class : @TVETClass.Name</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1100px">
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true"
+                DataSource="tableData" Toolbar="@toolbar">
+
+            <GridEditSettings Mode="Syncfusion.Blazor.Grids.EditMode.Dialog" AllowAdding="true" AllowEditing="true" AllowDeleting="true">
+                <HeaderTemplate>
+                    <span style="font-size:18px;">@(GetEditDialogHeaderText(context as TVETClassScheduleDTO))</span>
+                </HeaderTemplate>
+                <Template>
+                    @{
+                        var attendance = (context as TVETClassScheduleDTO);
+                        <div class="d-flex flex-column gap-3 mb-3 mt-1">
+                            <div class="mb-3">
+                                <label class="form-label" style="color:Dimgrey; font-weight:600;">Date</label>
+                                <SfDatePicker @bind-Value="@((context as TVETClassScheduleDTO).ClassDate)"
+                                              TValue="DateTime"
+                                              FloatLabelType="@FloatLabelType.Never"
+                                              Format="dd-MM-yyyy"
+                                              Start="@CalendarView.Year">
+                                </SfDatePicker>
+                            </div>
+                            <div class="row">
+                                <div class="col mb-3">
+                                    <label class="form-label" style="color:Dimgrey; font-weight:600;">Time Start</label>
+                                    <SfTimePicker @bind-Value="@((context as TVETClassScheduleDTO).ClassStart)"
+                                                  TValue="DateTime"
+                                                  FloatLabelType="@FloatLabelType.Never"
+                                                  Format="hh:mm tt"
+                                                  Start="@DateTime.Now"
+                                                  Step="30">
+                                    </SfTimePicker>
+                                </div>
+                                <div class="col mb-3">
+                                    <label class="form-label" style="color:Dimgrey; font-weight:600;">Time End</label>
+                                    <SfTimePicker @bind-Value="@((context as TVETClassScheduleDTO).ClassEnd)"
+                                                  TValue="DateTime"
+                                                  FloatLabelType="@FloatLabelType.Never"
+                                                  Format="hh:mm tt"
+                                                  Start="@DateTime.Now"
+                                                  Step="30">
+                                    </SfTimePicker>
+                                </div>
+                            </div>
+
+                            <div class="row">
+                                <div class="col mb-3">
+                                    <label class="form-label" style="color:Dimgrey; font-weight:600;">Room</label>
+                                    <SfDropDownList @bind-value="@((context as TVETClassScheduleDTO).RoomId)"
+                                                    ID="RoomId"
+                                                    DataSource="roomData" TItem="RoomLookup"
+                                                    AllowFiltering="true"
+                                                    FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                    TValue="int">
+                                        <DropDownListFieldSettings Text="Name" Value="RoomId">
+                                        </DropDownListFieldSettings>
+                                    </SfDropDownList>
+                                </div>
+                            </div>
+
+                            <div class="row">
+                                <div class="col mb-3">
+                                    <label class="form-label" style="color:Dimgrey; font-weight:600;">Is Full Day?</label>
+                                    <SfCheckBox @bind-Checked="((context as TVETClassScheduleDTO).IsFullDay)">
+                                    </SfCheckBox>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </Template>
+                <FooterTemplate>
+                    <SfButton OnClick="@Save" IsPrimary="true">@DialogButtonCaption</SfButton>
+                    <SfButton OnClick="@Cancel">Cancel</SfButton>
+                </FooterTemplate>
+            </GridEditSettings>
+
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler"
+                        OnActionBegin="ActionBeginHandler"
+                        OnActionComplete="ActionCompleteHandler"
+                        CommandClicked="OnCommandClicked"
+                        TValue="TVETClassScheduleDTO">
+            </GridEvents>
+
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(TVETClassScheduleDTO.Id) HeaderText="ID" Width="80"></GridColumn>
+
+                <GridColumn HeaderText="Class Id" Field="@nameof(AttendanceScheduleDTO.ClassId)" DefaultValue="@TVETClass.Id" Visible="false"></GridColumn>
+
+                <GridColumn HeaderText="Date" Field="@nameof(TVETClassScheduleDTO.ClassDate)" Format="dd/MM/yyyy" DefaultValue="@(DateTime.Now)"></GridColumn>
+
+                <GridColumn HeaderText="Start" Field="@nameof(TVETClassScheduleDTO.ClassStart)" Format="hh:mm tt" DefaultValue="@(DateTime.Now)"></GridColumn>
+
+                <GridColumn HeaderText="End" Field="@nameof(TVETClassScheduleDTO.ClassEnd)" Format="hh:mm tt" DefaultValue="@(DateTime.Now)"></GridColumn>
+
+                <GridForeignColumn HeaderText="Room" TValue="RoomLookup"
+                                   Field="@nameof(TVETClassScheduleDTO.RoomId)"
+                                   ForeignDataSource="roomData"
+                                   ForeignKeyValue="Name" Width="230px">
+                    <EditTemplate>
+                        <SfDropDownList @bind-value="@((context as TVETClassScheduleDTO).RoomId)"
+                                        ID="RoomId"
+                                        DataSource="roomData" TItem="RoomLookup"
+                                        AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        TValue="int">
+                            <DropDownListFieldSettings Text="Name" Value="RoomId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </EditTemplate>
+                </GridForeignColumn>
+                <GridColumn HeaderText="Attendance" Width="130px">
+                    <GridCommandColumns>
+                        <GridCommandColumn ButtonOption="@(
+                        new CommandButtonOptions() { Content = "View", IconCss = "e-icons e-eye", CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+                <GridColumn HeaderText="Actions" Width="110">
+                    <GridCommandColumns>
+                        <GridCommandColumn Type="CommandButtonType.Edit"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-edit",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Delete"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-delete",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Save"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-update",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                        <GridCommandColumn Type="CommandButtonType.Cancel"
+                                           ButtonOption="@(new CommandButtonOptions(){
+                                                IconCss = "e-icons e-cancel-icon",
+                                                CssClass ="e-flat"
+                                            })">
+
+                        </GridCommandColumn>
+                    </GridCommandColumns>
+                </GridColumn>
+
+            </GridColumns>
+
+
+            <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
+        </SfGrid>
+        <NavLink href="tvetclass" class="btn btn-secondary">Back</NavLink>
+    </div>
+
+    <SfDialog @ref="confirmDeleteDialog" Width="250px" Visible="false" ShowCloseIcon="true" IsModal="true">
+        <DialogEvents Closed="ConfirmDeleteDialogClosed"></DialogEvents>
+        <DialogTemplates>
+            <Header> Delete Record</Header>
+            <Content> You are about to Delete a Record @selectedRowData ?</Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton OnClick="@ConfirmDeleteDialogOkClick" Content="OK" IsPrimary="true"></DialogButton>
+            <DialogButton OnClick="@ConfirmDeleteDialogCancelClick" Content="Cancel"></DialogButton>
+        </DialogButtons>
+    </SfDialog>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    public bool IsLoading { get; set; }
+    private string DialogButtonCaption { get; set; }
+
+    private SfGrid<TVETClassScheduleDTO>? SfTableGrid { get; set; }
+    public IEnumerable<TVETClassScheduleDTO> tableData { get; set; }
+    public IEnumerable<RoomLookup> roomData { get; set; }
+    public IEnumerable<TVETStudentDTO> TVETstudentData { get; set; }
+    private TVETClassAttendanceDTO TVETClassAttendance = new TVETClassAttendanceDTO();
+    private TVETClassScheduleDTO TVETClassSchedule = new TVETClassScheduleDTO();
+    private TVETClassDTO TVETClass = new TVETClassDTO();
+    private bool VisibleProp { get; set; }
+    private DateTime ClassStart;
+    private DateTime ClassEnd;
+
+    private List<object> toolbar = new List<object>
+    {
+        "Add", "Update", "Cancel", "Search", "ExcelExport", "PdfExport"
+    };
+
+    private string GetEditDialogHeaderText(TVETClassScheduleDTO obj)
+    {
+        if (obj.Id == 0)
+        {
+            DialogButtonCaption = "Add";
+            return "Add a new timetable:";
+        }
+        else
+        {
+            DialogButtonCaption = "Update";
+            return $"Edit timetable";
+        }
+    }
+
+    private async Task Cancel()
+    {
+        await SfTableGrid.CloseEditAsync();
+    }
+
+    private async Task Save()
+    {
+        await SfTableGrid.EndEditAsync();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        VisibleProp = true;
+        TVETClass = await _TVETClassRepository.Get(Id);
+        roomData = await _roomRepository.GetLookup();
+        await GetCurrentAndAllUsers();
+        await LoadMainData();
+        VisibleProp = false;
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        tableData = await _TVETClassScheduleRepository.GetAllByClassId(Id);
+        TVETstudentData = await _TVETStudentRepository.GetAllByCompanyId(TVETClass.TVETCompanyId);
+    }
+
+    public async void ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    public async void ActionBeginHandler(ActionEventArgs<TVETClassScheduleDTO> args)
+    {
+        /* Handle confirm delete dialog box */
+        if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
+        {
+            args.Cancel = true;  //Cancel default delete action.
+            selectedRowId = args.Data.Id;
+            await confirmDeleteDialog.ShowAsync(); //.Show();
+            enableDeleteConfirmation = false;
+        }
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                // ClassStart = args.Data.ClassStart.Add(ClassTimeStart);
+                // ClassEnd = args.Data.Add(ClassTimeEnd);
+
+                DateTime updatedClassStart = new DateTime(
+                    args.Data.ClassDate.Year,
+                    args.Data.ClassDate.Month,
+                    args.Data.ClassDate.Day,
+                    args.Data.ClassStart.Hour,
+                    args.Data.ClassStart.Minute,
+                    args.Data.ClassStart.Second
+                );
+
+                DateTime updatedClassEnd = new DateTime(
+                    args.Data.ClassDate.Year,
+                    args.Data.ClassDate.Month,
+                    args.Data.ClassDate.Day,
+                    args.Data.ClassEnd.Hour,
+                    args.Data.ClassEnd.Minute,
+                    args.Data.ClassEnd.Second
+                );
+
+                args.Data.ClassStart = updatedClassStart;
+                args.Data.ClassEnd = updatedClassEnd;
+                args.Data.CreatedByUserId = currentUserId;
+                TVETClassSchedule = await _TVETClassScheduleRepository.Create(args.Data);
+                if (TVETClassSchedule.Id != 0)
+                {
+                    foreach (var item in TVETstudentData)
+                    {
+                        TVETClassAttendance.TVETStudentId = item.Id;
+                        TVETClassAttendance.TVETScheduleId = TVETClassSchedule.Id;
+                        TVETClassAttendance.CreatedByUserId = currentUserId;
+                        await _TVETClassAttendanceRepository.Create(TVETClassAttendance);
+                    }
+                }
+
+                // Schedule the email after 1 hour
+                ScheduleEmail(TVETClassSchedule.Id);
+            }
+            else if (args.Action == "Edit")
+            {
+                await _TVETClassScheduleRepository.Update(args.Data);
+            }
+        }
+    }
+
+    private void ScheduleEmail(int classcheduleId)
+    {
+        // Task.Run(async () =>
+        // {
+        //     var now = DateTime.UtcNow.AddHours(8);
+        //     var delayTime = TVETClassSchedule.ClassStart.AddMinutes(2) - now;
+        //     // var delayTime = TVETClassSchedule.ClassStart.AddHours(1) - now;
+        //     if (now.Date <= TVETClassSchedule.ClassDate.Date)
+        //     {
+        //         if (delayTime > TimeSpan.Zero)
+        //         {
+        //             await Task.Delay(delayTime);
+        //             Console.WriteLine("afrer delayyy");
+
+        //         }
+        //         else
+        //         {
+        //              var emailBody = await _TVETClassAttendanceRepository.SendAbsenteeEmail(classcheduleId);
+        //         //await EmailSender.SendEmailAsync("keng-hao.moo@vitrox.edu.my", "[CMS] attendance report", emailBody, "yeow-kiang.tan@vitrox.edu.my");
+        //         //await EmailSender.SendEmailAsync("nurul-auni.azis@vitrox.edu.my", "[CMS] attendance report", emailBody, "");
+        //         Console.WriteLine("Email sent 11");
+        //         }
+
+        //     }
+        //     else
+        //     {
+        //         var emailBody = await _TVETClassAttendanceRepository.SendAbsenteeEmail(classcheduleId);
+        //         //await EmailSender.SendEmailAsync("keng-hao.moo@vitrox.edu.my", "[CMS] attendance report", emailBody, "yeow-kiang.tan@vitrox.edu.my");
+        //         //await EmailSender.SendEmailAsync("nurul-auni.azis@vitrox.edu.my", "[CMS] attendance report", emailBody, "");
+        //         Console.WriteLine("Email sent 22");
+        //     }
+
+        // });
+
+
+
+        Task.Run(async () =>
+        {
+            var now = DateTime.UtcNow.AddHours(8); // Malaysia time
+            var mas = "now";
+
+            DateTime delayUntil;
+
+            if (TVETClassSchedule.CreatedDate.Date <= TVETClassSchedule.ClassDate.Date)
+            {
+                // Rule 1 & 2: Before or during class
+                delayUntil = TVETClassSchedule.ClassStart.AddHours(1);
+                // delayUntil = TVETClassSchedule.ClassStart.AddMinutes(1);
+                mas = "-------- during/before class";
+            }
+            else
+            {
+                // Rule 3: Created after class ended
+                delayUntil = TVETClassSchedule.CreatedDate.AddHours(1);
+                // delayUntil = TVETClassSchedule.CreatedDate.AddMinutes(1);
+                mas = "-------- after class";
+            }
+
+            var delayTime = delayUntil - now;
+
+            Console.WriteLine($"{mas} Now: {now}, DelayUntil: {delayUntil}, DelayTime: {delayTime}");
+
+            if (delayTime > TimeSpan.Zero)
+            {
+                Console.WriteLine(mas);
+
+                await Task.Delay(delayTime);
+            }
+            else
+            {
+                // Force wait a minimal delay to prevent instant send (optional)
+                Console.WriteLine("Past delay time. Waiting 60 minute as fallback.");
+                await Task.Delay(TimeSpan.FromMinutes(60));
+            }
+
+            var emailBody = await _TVETClassAttendanceRepository.SendAbsenteeEmail(classcheduleId);
+
+            await EmailSender.SendEmailAsync("siti-fatimah.sihar@vitrox.com, keng-hao.moo@vitrox.edu.my", "[CMS] Attendance Report", emailBody, "chee-kong.low@vitrox.edu.my");
+            // await EmailSender.SendEmailAsync("nurul-auni.azis@vitrox.edu.my", "[CMS] Attendance Report", emailBody, "");
+            Console.WriteLine("Email sent");
+        });
+
+
+    }
+
+    public async void ActionCompleteHandler(ActionEventArgs<TVETClassScheduleDTO> args)
+    {
+        if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
+        {
+            if (args.Action == "Add")
+            {
+                await LoadMainData();
+                SfTableGrid?.Refresh();
+            }
+        }
+    }
+
+    public async void OnCommandClicked(CommandClickEventArgs<TVETClassScheduleDTO> args)
+    {
+        if (args.CommandColumn.ButtonOption.Content == "View")
+        {
+            _navigationManager.NavigateTo("tvetclassattendance/" + args.RowData.Id);
+        }
+    }
+
+    #region DELETE_CONFIRMATION
+    /* Confirm Delete Dialog box */     // Borrow from https://blazor.syncfusion.com/documentation/datagrid/how-to/custom-delete-confirmation-dialog
+    SfDialog confirmDeleteDialog;
+    public object selectedRowData;
+    public int? selectedRowId;
+    bool enableDeleteConfirmation = true;
+
+    public void ConfirmDeleteDialogClosed()
+    {
+        enableDeleteConfirmation = true;
+    }
+    public void RowSelectHandler(RowSelectEventArgs<TVETCompanyDTO> Args)
+    {
+        selectedRowData = Args.Data.Name;
+    }
+    private async void ConfirmDeleteDialogOkClick()
+    {
+        await _TVETClassScheduleRepository.Delete((int)selectedRowId);
+        await confirmDeleteDialog.HideAsync();
+        await LoadMainData();
+        SfTableGrid?.Refresh();
+    }
+
+    private async void ConfirmDeleteDialogCancelClick()
+    {
+        await confirmDeleteDialog.HideAsync();
+    }
+    #endregion DELETE_CONFIRMATION
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+    public IEnumerable<UserLookup> UserIdEmailLookup { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        UserIdEmailLookup = await _userRepository.GetAllLecturerAsync();
+    }
+
+
+    #endregion USER MANAGEMENT
+}

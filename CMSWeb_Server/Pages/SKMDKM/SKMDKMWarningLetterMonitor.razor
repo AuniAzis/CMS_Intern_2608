@@ -1,0 +1,644 @@
+@page "/skmwarningletter"
+@page "/dkmwarningletter"
+
+@inject IJSRuntime _jsRuntime
+@inject ISKMWarningLetterRepository _SKMWarningLetterRepository
+@inject IDKMWarningLetterRepository _DKMWarningLetterRepository
+@inject ISKMClassRepository _SKMClassRepository
+@inject IDKMClassRepository _DKMClassRepository
+@inject IUserRepository _userRepository
+@inject IExtendedEmailSender _emailSender
+@inject CMS_Business.Services.ISKMWarningLetterPdfService _SKMWarningLetterPdfService
+@inject CMS_Business.Services.IDKMWarningLetterPdfService _DKMWarningLetterPdfService
+@using System.Linq
+@using System.Net
+@using System.Text
+@using CMS_DataAccess
+@using CMS_Business.Repository
+@using CMSWeb_Server.Helper
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor")]
+
+@* SKM and DKM attendance letters in one list, based on Attendance/AttendanceLetterMonitor.razor (CMS warning letters):
+   one row per student, letters sent in order once each, the PDF emailed with CC, then recorded. Each row follows its
+   own programme's policy, checked by that programme's WarningLetterRepository.CannotSendReason:
+   - SKM: R1 / W1 / W2 / FW at 3 / 6 / 8 / 10 days, counting every absence (approved leave too); FW must arrange a meeting.
+   - DKM: W1 / W2 / FW at 2 / 4 / 6 days, counting absences without approved leave; FW warns of expulsion, a meeting is optional.
+   A programme's registry sends its letters; an instructor sees their own classes read-only. *@
+
+<h3 class="card-title text-primary mb-3 ml-3">SKM / DKM Attendance Letters</h3>
+
+<div style="max-width:1400px">
+    <div class="card shadow-sm mb-3">
+        <div class="card-body py-2 small">
+            @if (Access.SeesSKM)
+            {
+                <div>
+                    <b class="me-2">SKM</b>
+                    @foreach (var type in SKMConstants.WarningLetters_All)
+                    {
+                        <span class="badge @LetterBadgeCss(type) me-1">@type</span>
+                        <span class="me-3">@SKMConstants.WarningLetterTitle(type) at @SKMConstants.WarningLetterThresholdDays(type) days</span>
+                    }
+                    <div class="text-muted">
+                        Days of absence = every absence, the same as the student's Absence Days: approved leave plus classes marked Absent
+                        without approved leave (@SKMConstants.AbsenceDaysPerSession day each). The Final Warning arranges a meeting about the student's absenteeism.
+                    </div>
+                </div>
+            }
+            @if (Access.SeesDKM)
+            {
+                <div class="@(Access.SeesSKM ? "mt-2" : "")">
+                    <b class="me-2">DKM</b>
+                    @foreach (var type in DKMConstants.WarningLetters_All)
+                    {
+                        <span class="badge @LetterBadgeCss(type) me-1">@type</span>
+                        <span class="me-3">@DKMConstants.WarningLetterTitle(type) at @DKMConstants.WarningLetterThresholdDays(type) days</span>
+                    }
+                    <div class="text-muted">
+                        Days of absence = classes marked Absent without approved leave, @DKMConstants.AbsenceDaysPerSession day each (SKM Level 4 / DKM policy).
+                        The Final Warning warns that failing to improve may result in expulsion; a meeting can be added to it.
+                    </div>
+                </div>
+            }
+            <div class="text-muted mt-1">
+                Letters are sent once each, in order.
+                @if (!Access.IsRegistry)
+                {
+                    <b>Only the SKM / DKM registry can send letters.</b>
+                }
+            </div>
+        </div>
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="text-center"><img src="/images/loading.gif" /></div>
+    }
+    else
+    {
+        <div class="row g-2 align-items-center mb-2">
+            <div class="col-md-3">
+                <input type="text" class="form-control form-control-sm" placeholder="Student name or number..." @bind="SearchText" @bind:event="oninput" />
+            </div>
+            <div class="col-md-3">
+                <SfDropDownList Placeholder="All classes" ShowClearButton="true"
+                                DataSource="classOptions" TItem="ClassOption" TValue="string"
+                                @bind-Value="@ClassFilter">
+                    <DropDownListFieldSettings Text="Name" Value="Key"></DropDownListFieldSettings>
+                </SfDropDownList>
+            </div>
+            <div class="col-md-3">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="dueOnly" @bind="DueOnly" />
+                    <label class="form-check-label" for="dueOnly">Only students with a letter due</label>
+                </div>
+            </div>
+        </div>
+
+        var rows = FilteredRows;
+        @if (!rows.Any())
+        {
+            <div class="alert alert-info">No students to show.</div>
+        }
+        else
+        {
+            <div class="card shadow-sm">
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead style="background-color:#f0f4f8;">
+                                <tr>
+                                    <th class="text-center" style="width:40px;">#</th>
+                                    <th>Programme</th>
+                                    <th>Student No</th>
+                                    <th>Student Name</th>
+                                    <th>Class</th>
+                                    <th class="text-center">Absent Without Leave</th>
+                                    <th class="text-center">Days of Absence</th>
+                                    <th>Letters Sent</th>
+                                    <th class="text-center">Next Letter</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (var i = 0; i < rows.Count; i++)
+                                {
+                                    var row = rows[i];
+                                    <tr>
+                                        <td class="text-center text-muted">@(i + 1)</td>
+                                        <td><span class="badge @(row.Module == SKMDKMStaffAccess.Module_DKM ? "bg-primary" : "bg-info text-dark")">@row.Module</span></td>
+                                        <td><code>@row.StudentNumber</code></td>
+                                        <td class="fw-semibold">@row.StudentName</td>
+                                        <td><small>@row.ClassName</small></td>
+                                        <td class="text-center" title="Without leave: @row.AbsenceList | Approved leave: @row.LeaveList">
+                                            @row.UnexcusedSessions session(s)
+                                            @if (row.Module == SKMDKMStaffAccess.Module_SKM && row.ApprovedLeaveDays > 0)
+                                            {
+                                                <small class="text-muted">(+@row.ApprovedLeaveDays.ToString("0.#") day(s) approved leave)</small>
+                                            }
+                                            else if (row.Module == SKMDKMStaffAccess.Module_DKM && row.ExcusedSessions > 0)
+                                            {
+                                                <small class="text-muted">(+@row.ExcusedSessions on leave, not counted)</small>
+                                            }
+                                        </td>
+                                        <td class="text-center">
+                                            <span class="badge rounded-pill @AbsenceBadgeCss(row.Module, row.AbsenceDays)" style="font-size:0.85em;">@row.AbsenceDays.ToString("0.#")</span>
+                                        </td>
+                                        <td>
+                                            @foreach (var letter in row.Letters)
+                                            {
+                                                <span class="badge @LetterBadgeCss(letter.LetterType) me-1" title="@letter.LetterTitle at @letter.AbsenceDaysAtSend.ToString("0.#") days">
+                                                    <i class="oi oi-check me-1"></i>@letter.LetterType · @letter.SentDate.ToString("dd MMM yy")
+                                                </span>
+                                            }
+                                        </td>
+                                        <td class="text-center">
+                                            @if (row.NextLetterType == null)
+                                            {
+                                                <small class="text-muted">All letters sent</small>
+                                            }
+                                            else if (row.NextLetterDue && Access.Manages(row.Module))
+                                            {
+                                                var r = row;
+                                                <button class="btn btn-sm btn-outline-danger" disabled="@IsSending" @onclick="() => OpenSendDialog(r)">
+                                                    Send @row.NextLetterType
+                                                </button>
+                                            }
+                                            else if (row.NextLetterDue)
+                                            {
+                                                <span class="badge @LetterBadgeCss(row.NextLetterType)">@row.NextLetterType due</span>
+                                            }
+                                            else
+                                            {
+                                                <small class="text-muted">@row.NextLetterType at @ThresholdDays(row.Module, row.NextLetterType) days</small>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="text-muted small mt-2 mb-3">Showing @rows.Count of @Rows.Count student(s)</div>
+        }
+    }
+</div>
+
+<SfDialog Width="620px" IsModal="true" ShowCloseIcon="true" @bind-Visible="ShowSendDialog">
+    <DialogTemplates>
+        <Header> Send @selectedRow?.Module @LetterTitle(selectedRow?.Module, selectedLetterType) (@selectedLetterType)</Header>
+        <Content>
+            @if (selectedRow != null && selectedLetterType != null)
+            {
+                <table class="table table-sm">
+                    <tr><th style="width:35%">Student</th><td>@selectedRow.StudentName (@selectedRow.StudentNumber)</td></tr>
+                    <tr><th>Programme</th><td>@selectedRow.Module</td></tr>
+                    <tr><th>Class</th><td>@selectedRow.ClassName</td></tr>
+                    @if (selectedRow.Module == SKMDKMStaffAccess.Module_SKM)
+                    {
+                        <tr><th>Days of absence</th><td>@selectedRow.AbsenceDays.ToString("0.#") (@selectedRow.ApprovedLeaveDays.ToString("0.#") on approved leave, @selectedRow.AbsentWithoutLeaveDays.ToString("0.#") without leave)</td></tr>
+                        <tr><th>Approved leave</th><td><small>@selectedRow.LeaveList</small></td></tr>
+                    }
+                    else
+                    {
+                        <tr><th>Days of absence</th><td>@selectedRow.AbsenceDays.ToString("0.#")</td></tr>
+                    }
+                    <tr><th>Absent without leave</th><td><small>@selectedRow.AbsenceList</small></td></tr>
+                    <tr><th>To</th><td>@selectedRow.EduEmail</td></tr>
+                    <tr><th>CC</th><td>@string.Join(", ", CcList)</td></tr>
+                </table>
+
+                @if (selectedLetterType == SKMConstants.WarningLetter_FW)
+                {
+                    @if (MeetingRequired)
+                    {
+                        <h6>Meeting about the student's absenteeism</h6>
+                        <SfTextBox Placeholder="Meeting remark (printed on the letter)*" FloatLabelType="@FloatLabelType.Auto"
+                                   Multiline="true" @bind-Value="@MeetingRemarks"></SfTextBox>
+                    }
+                    else
+                    {
+                        <h6>Meeting about the student's absenteeism <small class="text-muted fw-normal">(optional)</small></h6>
+                        <SfTextBox Placeholder="Meeting remark (printed on the letter if filled in)" FloatLabelType="@FloatLabelType.Auto"
+                                   Multiline="true" @bind-Value="@MeetingRemarks"></SfTextBox>
+                    }
+                    <div class="row mt-2">
+                        <div class="col-md-6">
+                            <SfDateTimePicker TValue="DateTime?" Placeholder="Meeting date and time" FloatLabelType="@FloatLabelType.Auto"
+                                              Format="d/M/yyyy h:mm tt" @bind-Value="@MeetingDate"></SfDateTimePicker>
+                        </div>
+                        <div class="col-md-6">
+                            <SfTextBox Placeholder="Venue" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@MeetingVenue"></SfTextBox>
+                        </div>
+                    </div>
+                }
+
+                <p class="text-muted small mt-3 mb-0">
+                    @if (UsesGoogleTemplate)
+                    {
+                        <span>Using the Google Doc template <code>@TemplateKey</code> from Admin &gt; Document Templates.</span>
+                    }
+                    else
+                    {
+                        <span>Using the built-in ViTrox Technical Academy letter. To use your own wording and letterhead, add a Google Doc template in Admin &gt; Document Templates with the key <code>@TemplateKey</code>.</span>
+                    }
+                    Preview the PDF before sending; a sent letter can't be recalled.
+                </p>
+            }
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="PreviewPdf" Content="Preview PDF" Disabled="@IsSending"></DialogButton>
+        <DialogButton OnClick="SendLetter" Content="Send Letter" IsPrimary="true" Disabled="@IsSending"></DialogButton>
+        <DialogButton OnClick="@(() => ShowSendDialog = false)" Content="Cancel" Disabled="@IsSending"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    // One student of either programme, with what the list and the send dialog need. The programme's own summary is
+    // kept to build that programme's letter.
+    public class LetterRow
+    {
+        public string Module { get; set; } = "";
+        public int StudentId { get; set; }
+        public string? StudentName { get; set; }
+        public string? StudentNumber { get; set; }
+        public string? EduEmail { get; set; }
+        public int? ClassId { get; set; }
+        public string? ClassName { get; set; }
+        public Guid InstructorId { get; set; }
+        public int UnexcusedSessions { get; set; }
+        public string AbsenceList { get; set; } = "None";
+        public int ExcusedSessions { get; set; }               // DKM: absent on approved leave, not counted
+        public double ApprovedLeaveDays { get; set; }          // SKM: counted
+        public double AbsentWithoutLeaveDays { get; set; }     // SKM
+        public string LeaveList { get; set; } = "None";
+        public double AbsenceDays { get; set; }
+        public List<LetterView> Letters { get; set; } = new List<LetterView>();
+        public string? NextLetterType { get; set; }
+        public bool NextLetterDue { get; set; }
+        public SKMAbsenceSummaryDTO? SKMSummary { get; set; }
+        public DKMAbsenceSummaryDTO? DKMSummary { get; set; }
+    }
+
+    public class LetterView
+    {
+        public string LetterType { get; set; } = "";
+        public string? LetterTitle { get; set; }
+        public DateTime SentDate { get; set; }
+        public double AbsenceDaysAtSend { get; set; }
+    }
+
+    public class ClassOption
+    {
+        public string Key { get; set; } = "";     // "SKM-3"
+        public string Name { get; set; } = "";
+    }
+
+    private const string SKMDefaultMeetingRemarks = "A meeting will be conducted with you, your instructor and the SKM registry to discuss your absenteeism and the steps needed to improve your attendance.";
+
+    public bool IsLoading { get; set; } = true;
+    private bool IsSending { get; set; } = false;
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+
+    public List<LetterRow> Rows { get; set; } = new List<LetterRow>();
+    private List<ClassOption> classOptions = new List<ClassOption>();
+    private string SearchText { get; set; } = string.Empty;
+    private string? ClassFilter { get; set; }
+    private bool DueOnly { get; set; } = false;
+
+    private bool ShowSendDialog { get; set; } = false;
+    private LetterRow? selectedRow;
+    private string? selectedLetterType;
+    private bool UsesGoogleTemplate { get; set; }
+    private string? InstructorName { get; set; }
+    private List<string> CcList { get; set; } = new List<string>();
+    private string? MeetingRemarks { get; set; }
+    private DateTime? MeetingDate { get; set; }
+    private string? MeetingVenue { get; set; }
+
+    // An SKM Final Warning must arrange a meeting; for DKM it is optional.
+    private bool MeetingRequired => selectedRow?.Module == SKMDKMStaffAccess.Module_SKM;
+    private bool IsDKM(LetterRow row) => row.Module == SKMDKMStaffAccess.Module_DKM;
+    private string TemplateKey => selectedRow == null || selectedLetterType == null ? ""
+        : IsDKM(selectedRow) ? DKMConstants.WarningLetterTemplateKey(selectedLetterType) : SKMConstants.WarningLetterTemplateKey(selectedLetterType);
+
+    private List<LetterRow> FilteredRows => Rows
+        .Where(r => string.IsNullOrWhiteSpace(SearchText)
+                 || (r.StudentName ?? "").Contains(SearchText, StringComparison.OrdinalIgnoreCase)
+                 || (r.StudentNumber ?? "").Contains(SearchText, StringComparison.OrdinalIgnoreCase))
+        .Where(r => ClassFilter == null || $"{r.Module}-{r.ClassId}" == ClassFilter)
+        .Where(r => !DueOnly || r.NextLetterDue)
+        .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+        await LoadMainData();
+        IsLoading = false;
+    }
+
+    public async Task LoadMainData()
+    {
+        var rows = new List<LetterRow>();
+        var classes = new List<ClassOption>();
+        if (Access.SeesSKM)
+        {
+            var summaries = await _SKMWarningLetterRepository.GetAbsenceSummaries(Access.SKMRegistry ? null : currentUserId);
+            rows.AddRange(summaries.Select(FromSKM));
+            var skmClasses = Access.SKMRegistry
+                ? (await _SKMClassRepository.GetLookup()).Select(c => (Id: c.SKMClassId, c.Name))
+                : (await _SKMClassRepository.GetAllByInstructor(currentUserId)).Select(c => (c.Id, c.Name));
+            classes.AddRange(skmClasses.Select(c => new ClassOption { Key = $"{SKMDKMStaffAccess.Module_SKM}-{c.Id}", Name = $"SKM · {c.Name}" }));
+        }
+        if (Access.SeesDKM)
+        {
+            var summaries = await _DKMWarningLetterRepository.GetAbsenceSummaries(Access.DKMRegistry ? null : currentUserId);
+            rows.AddRange(summaries.Select(FromDKM));
+            var dkmClasses = Access.DKMRegistry
+                ? (await _DKMClassRepository.GetLookup()).Select(c => (Id: c.DKMClassId, c.Name))
+                : (await _DKMClassRepository.GetAllByInstructor(currentUserId)).Select(c => (c.Id, c.Name));
+            classes.AddRange(dkmClasses.Select(c => new ClassOption { Key = $"{SKMDKMStaffAccess.Module_DKM}-{c.Id}", Name = $"DKM · {c.Name}" }));
+        }
+        // As each programme lists them: most absent first.
+        Rows = rows.OrderByDescending(r => r.AbsenceDays).ThenBy(r => r.StudentName).ToList();
+        classOptions = classes;
+    }
+
+    private static LetterRow FromSKM(SKMAbsenceSummaryDTO s) => new LetterRow
+    {
+        Module = SKMDKMStaffAccess.Module_SKM, StudentId = s.SKMStudentId, StudentName = s.StudentName, StudentNumber = s.StudentNumber,
+        EduEmail = s.EduEmail, ClassId = s.SKMClassId, ClassName = s.ClassName, InstructorId = s.InstructorId,
+        UnexcusedSessions = s.UnexcusedAbsences.Count,
+        AbsenceList = s.UnexcusedAbsences.Any() ? string.Join(", ", s.UnexcusedAbsences.Select(a => $"{a.SessionDate:d MMM yyyy} ({a.Session})")) : "None",
+        ExcusedSessions = s.ExcusedSessions, ApprovedLeaveDays = s.ApprovedLeaveDays, AbsentWithoutLeaveDays = s.AbsentWithoutLeaveDays,
+        LeaveList = s.ApprovedLeave.Any() ? string.Join(", ", s.ApprovedLeave.Select(l => $"{l.LeaveDate:d MMM yyyy} ({l.Session})")) : "None",
+        AbsenceDays = s.AbsenceDays,
+        Letters = s.Letters.Select(l => new LetterView { LetterType = l.LetterType, LetterTitle = l.LetterTitle, SentDate = l.SentDate, AbsenceDaysAtSend = l.AbsenceDaysAtSend }).ToList(),
+        NextLetterType = s.NextLetterType, NextLetterDue = s.NextLetterDue, SKMSummary = s
+    };
+
+    private static LetterRow FromDKM(DKMAbsenceSummaryDTO s) => new LetterRow
+    {
+        Module = SKMDKMStaffAccess.Module_DKM, StudentId = s.DKMStudentId, StudentName = s.StudentName, StudentNumber = s.StudentNumber,
+        EduEmail = s.EduEmail, ClassId = s.DKMClassId, ClassName = s.ClassName, InstructorId = s.InstructorId,
+        UnexcusedSessions = s.UnexcusedAbsences.Count,
+        AbsenceList = s.UnexcusedAbsences.Any() ? string.Join(", ", s.UnexcusedAbsences.Select(a => $"{a.SessionDate:d MMM yyyy} ({a.Session})")) : "None",
+        ExcusedSessions = s.ExcusedSessions, AbsenceDays = s.AbsenceDays,
+        Letters = s.Letters.Select(l => new LetterView { LetterType = l.LetterType, LetterTitle = l.LetterTitle, SentDate = l.SentDate, AbsenceDaysAtSend = l.AbsenceDaysAtSend }).ToList(),
+        NextLetterType = s.NextLetterType, NextLetterDue = s.NextLetterDue, DKMSummary = s
+    };
+
+    // Fresh numbers for one student, from their programme.
+    private async Task<LetterRow> Refresh(LetterRow row) => IsDKM(row)
+        ? FromDKM(await _DKMWarningLetterRepository.GetAbsenceSummary(row.StudentId))
+        : FromSKM(await _SKMWarningLetterRepository.GetAbsenceSummary(row.StudentId));
+
+    // The one place each programme's letter rule lives: its WarningLetterRepository.CannotSendReason.
+    private static string? CannotSendReason(LetterRow row, string letterType) => row.Module == SKMDKMStaffAccess.Module_DKM
+        ? DKMWarningLetterRepository.CannotSendReason(letterType, row.AbsenceDays, row.Letters.Select(l => l.LetterType))
+        : SKMWarningLetterRepository.CannotSendReason(letterType, row.AbsenceDays, row.Letters.Select(l => l.LetterType));
+
+    private async Task OpenSendDialog(LetterRow row)
+    {
+        if (!Access.Manages(row.Module)) return;
+
+        // Work from fresh numbers, not the ones loaded with the page.
+        selectedRow = await Refresh(row);
+        selectedLetterType = selectedRow.NextLetterType;
+        var cannotSendReason = selectedLetterType == null
+            ? "Every letter has already been sent to this student."
+            : CannotSendReason(selectedRow, selectedLetterType);
+        if (cannotSendReason != null)
+        {
+            await _jsRuntime.ToastrError(cannotSendReason);
+            await LoadMainData();
+            return;
+        }
+
+        InstructorName = null;
+        CcList = new List<string>();
+        if (selectedRow.InstructorId != Guid.Empty)
+        {
+            InstructorName = await _userRepository.GetDerivedName(selectedRow.InstructorId);
+            var instructorEmail = await _userRepository.GetEmail(selectedRow.InstructorId);
+            if (!string.IsNullOrWhiteSpace(instructorEmail)) CcList.Add(instructorEmail);
+        }
+        if (!string.IsNullOrWhiteSpace(currentUserEmail)) CcList.Add(currentUserEmail);
+        CcList = CcList.Where(e => !string.Equals(e, selectedRow.EduEmail, StringComparison.OrdinalIgnoreCase))
+                       .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        var templateUrl = IsDKM(selectedRow)
+            ? await _DKMWarningLetterPdfService.ResolveTemplateUrlAsync(selectedLetterType!)
+            : await _SKMWarningLetterPdfService.ResolveTemplateUrlAsync(selectedLetterType!);
+        UsesGoogleTemplate = !string.IsNullOrWhiteSpace(templateUrl);
+        // An SKM Final Warning starts with the usual meeting remark; a DKM one only mentions a meeting if the registry adds one.
+        MeetingRemarks = selectedLetterType == SKMConstants.WarningLetter_FW && MeetingRequired ? SKMDefaultMeetingRemarks : null;
+        MeetingDate = null;
+        MeetingVenue = null;
+        ShowSendDialog = true;
+    }
+
+    private string LetterFileName => $"{selectedRow?.StudentNumber ?? selectedRow?.StudentName}_{selectedRow?.Module}_{selectedLetterType}.pdf".Replace(' ', '_');
+
+    private async Task<byte[]> BuildPdf()
+    {
+        var issueDate = DateTime.UtcNow.AddHours(8).Date;
+        if (IsDKM(selectedRow!))
+        {
+            var placeholders = _DKMWarningLetterPdfService.BuildPlaceholders(selectedRow!.DKMSummary!, selectedLetterType!, issueDate,
+                                                                              InstructorName, MeetingRemarks, MeetingDate, MeetingVenue);
+            return await _DKMWarningLetterPdfService.BuildLetterPdfAsync(selectedLetterType!, placeholders);
+        }
+        var skmPlaceholders = _SKMWarningLetterPdfService.BuildPlaceholders(selectedRow!.SKMSummary!, selectedLetterType!, issueDate,
+                                                                             InstructorName, MeetingRemarks, MeetingDate, MeetingVenue);
+        return await _SKMWarningLetterPdfService.BuildLetterPdfAsync(selectedLetterType!, skmPlaceholders);
+    }
+
+    private async Task PreviewPdf()
+    {
+        if (selectedRow == null || selectedLetterType == null) return;
+        IsSending = true;
+        try
+        {
+            var pdf = await BuildPdf();
+            await _jsRuntime.SaveAs(LetterFileName, pdf);
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not build the letter: {ex.Message}");
+        }
+        finally
+        {
+            IsSending = false;
+        }
+    }
+
+    private async Task SendLetter()
+    {
+        if (selectedRow == null || selectedLetterType == null) return;
+        if (selectedLetterType == SKMConstants.WarningLetter_FW && MeetingRequired && string.IsNullOrWhiteSpace(MeetingRemarks))
+        {
+            await _jsRuntime.ToastrError("Please write the meeting remark for the Final Warning.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(selectedRow.EduEmail))
+        {
+            await _jsRuntime.ToastrError("This student has no email address.");
+            return;
+        }
+
+        IsSending = true;
+        try
+        {
+            // Re-check right before sending, in case another letter went out or attendance changed meanwhile.
+            var fresh = await Refresh(selectedRow);
+            var cannotSendReason = CannotSendReason(fresh, selectedLetterType);
+            if (cannotSendReason != null)
+            {
+                await _jsRuntime.ToastrError(cannotSendReason);
+                return;
+            }
+            selectedRow = fresh;
+
+            var pdf = await BuildPdf();
+            var title = LetterTitle(selectedRow.Module, selectedLetterType);
+            var emailResult = await _emailSender.SendAttendanceLetterPdfAsync(
+                new List<string> { selectedRow.EduEmail! },
+                $"{title} - Attendance - {selectedRow.StudentName}",
+                BuildEmailHtml(title),
+                pdf,
+                LetterFileName,
+                CcList);
+
+            if (!emailResult.Success)
+            {
+                var error = emailResult.InvalidEmails.Any()
+                    ? $"Invalid email(s): {string.Join(", ", emailResult.InvalidEmails)}"
+                    : emailResult.ErrorMessage ?? "Failed to send the email.";
+                await _jsRuntime.ToastrError($"The letter was not sent. {error}");
+                return;
+            }
+
+            if (IsDKM(selectedRow))
+            {
+                await _DKMWarningLetterRepository.Create(new DKMWarningLetterDTO
+                {
+                    DKMStudentId = selectedRow.StudentId,
+                    LetterType = selectedLetterType,
+                    MeetingRemarks = MeetingRemarks,
+                    MeetingDate = MeetingDate,
+                    MeetingVenue = MeetingVenue,
+                    SentByUserId = currentUserId,
+                    StudentEmailSnapshot = selectedRow.EduEmail,
+                    CcEmailSnapshot = string.Join(", ", CcList)
+                });
+            }
+            else
+            {
+                await _SKMWarningLetterRepository.Create(new SKMWarningLetterDTO
+                {
+                    SKMStudentId = selectedRow.StudentId,
+                    LetterType = selectedLetterType,
+                    MeetingRemarks = MeetingRemarks,
+                    MeetingDate = MeetingDate,
+                    MeetingVenue = MeetingVenue,
+                    SentByUserId = currentUserId,
+                    StudentEmailSnapshot = selectedRow.EduEmail,
+                    CcEmailSnapshot = string.Join(", ", CcList)
+                });
+            }
+
+            await _jsRuntime.ToastrSuccess($"{title} sent to {selectedRow.StudentName}.");
+            ShowSendDialog = false;
+            await LoadMainData();
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not send the letter: {ex.Message}");
+        }
+        finally
+        {
+            IsSending = false;
+        }
+    }
+
+    private string BuildEmailHtml(string title)
+    {
+        var dkm = IsDKM(selectedRow!);
+        var body = new StringBuilder();
+        body.Append($"<p>Dear {WebUtility.HtmlEncode(selectedRow!.StudentName)},</p>");
+        body.Append($"<p>Please find attached your <b>{WebUtility.HtmlEncode(title)}</b> regarding your class attendance. ");
+        body.Append(dkm
+            ? $"Our records show {selectedRow.AbsenceDays:0.#} day(s) of absence without approved leave.</p>"
+            : $"Our records show {selectedRow.AbsenceDays:0.#} day(s) of absence, including approved leave.</p>");
+        if (dkm && selectedLetterType == SKMConstants.WarningLetter_FW)
+        {
+            body.Append($"<p><b>{WebUtility.HtmlEncode(DKMConstants.FinalWarningConsequence)}</b></p>");
+        }
+        if (selectedLetterType == SKMConstants.WarningLetter_FW && !string.IsNullOrWhiteSpace(MeetingRemarks))
+        {
+            body.Append($"<p><b>Meeting about your absenteeism:</b> {WebUtility.HtmlEncode(MeetingRemarks)}");
+            if (MeetingDate != null) body.Append($"<br/>Date and time: {MeetingDate:dddd, d MMMM yyyy, h:mm tt}");
+            if (!string.IsNullOrWhiteSpace(MeetingVenue)) body.Append($"<br/>Venue: {WebUtility.HtmlEncode(MeetingVenue)}");
+            body.Append("</p>");
+        }
+        body.Append(dkm
+            ? "<p>Please read the letter carefully. If you were absent for a valid reason, you can still apply for leave in CMS for a class up to one month after it. "
+            : "<p>Please read the letter carefully. Approved leave also counts towards your attendance, so please manage your remaining leave responsibly. ");
+        body.Append($"For any questions, please contact your instructor or the {selectedRow.Module} registry.</p>");
+        body.Append("<p><i>This is an automated email from the ViTrox Academy Campus Management System.</i></p>");
+        return body.ToString();
+    }
+
+    private static string LetterTitle(string? module, string? letterType) => letterType == null ? ""
+        : module == SKMDKMStaffAccess.Module_DKM ? DKMConstants.WarningLetterTitle(letterType) : SKMConstants.WarningLetterTitle(letterType);
+
+    private static double ThresholdDays(string module, string letterType) => module == SKMDKMStaffAccess.Module_DKM
+        ? DKMConstants.WarningLetterThresholdDays(letterType)
+        : SKMConstants.WarningLetterThresholdDays(letterType);
+
+    // Coloured by how far the student is along their own programme's letters.
+    private static string AbsenceBadgeCss(string module, double days)
+    {
+        var letters = module == SKMDKMStaffAccess.Module_DKM ? DKMConstants.WarningLetters_All : SKMConstants.WarningLetters_All;
+        var reached = letters.LastOrDefault(t => days >= ThresholdDays(module, t));
+        return reached == null ? "bg-light text-dark" : LetterBadgeCss(reached);
+    }
+
+    private static string LetterBadgeCss(string? letterType) => letterType switch
+    {
+        SKMConstants.WarningLetter_R1 => "bg-secondary",
+        SKMConstants.WarningLetter_W1 => "bg-info text-dark",
+        SKMConstants.WarningLetter_W2 => "bg-warning text-dark",
+        SKMConstants.WarningLetter_FW => "bg-danger",
+        _ => "bg-light text-dark"
+    };
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+        Access = SKMDKMStaffAccess.For(user);
+    }
+    #endregion USER MANAGEMENT
+}

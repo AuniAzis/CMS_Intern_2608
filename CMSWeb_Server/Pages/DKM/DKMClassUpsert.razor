@@ -1,0 +1,571 @@
+@page "/dkmclass/create"
+@page "/dkmclass/edit/{id:int}"
+
+@inject IDKMClassRepository _DKMClassRepository
+@inject IDKMStudentRepository _DKMStudentRepository
+@inject IDKMAttendanceSessionRepository _DKMAttendanceSessionRepository
+@inject ISKMDKMProgrammeRepository _SKMDKMProgrammeRepository
+@inject IUserRepository _userRepository
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@using System.Globalization
+@using CMS_DataAccess
+@using CMS_Business.Repository
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin, DKMRegistry")]
+
+@* Laid out like the main New Class page (Pages/Class/ClassUpsert.razor): the class details, then a Student List to pick
+   the class's students, which opens by itself once a new class is saved. A saved class also shows its timetable and its
+   students. The Programme dropdown lists the active DKM programmes of the SKM / DKM Programme tab. *@
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Edit DKM Class: @DKMClass.Name</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New DKM Class</h3>
+    }
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else if (Id != 0 && DKMClass.Id == 0)
+        {
+            <p class="text-danger">Class not found.</p>
+            <NavLink href="dkmclass" class="btn btn-secondary">Back to class list</NavLink>
+        }
+        else
+        {
+            <EditForm Model="DKMClass" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="ProgrammeChoices" TItem="string" TValue="string"
+                                        @bind-Value="@DKMClass.Programme">
+                        </SfDropDownList>
+                        <ValidationMessage For="() => DKMClass.Programme"></ValidationMessage>
+                        @if (!ProgrammeChoices.Any())
+                        {
+                            <small class="text-muted">No DKM programme has been set up yet. Add one in the Programme tab first.</small>
+                        }
+                    </div>
+
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Class Name*" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@DKMClass.Name">
+                        </SfTextBox>
+                        <ValidationMessage For="() => DKMClass.Name"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfCheckBox Label="Active" @bind-Checked="@DKMClass.IsActive"></SfCheckBox>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Instructor*" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@DKMClass.InstructorId"
+                                        ID="InstructorId" AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="UserIdEmailLookup" TItem="UserLookup"
+                                        TValue="Guid">
+                            <DropDownListFieldSettings Text="DerivedName" Value="InstructorId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                        @if (!UserIdEmailLookup.Any())
+                        {
+                            <small class="text-muted">No users have the DKMInstructor role yet. Ask a SystemAdmin to assign it under Admin &gt; User Roles.</small>
+                        }
+                    </div>
+                </div>
+
+                <div class="row" style="margin-top:12px">
+                    <div class="col-md-6">
+                        <label class="form-label">Students</label>
+                        @if (DKMClass.Id == 0)
+                        {
+                            <p><i>Save the class first. The Student List then opens so you can pick the students of this class.</i></p>
+                        }
+                        else
+                        {
+                            <p class="mb-0">@ClassStudents.Count student@(ClassStudents.Count == 1 ? "" : "s") in this class.</p>
+                            <p><i>Use the Student List to add students to this class or take them out of it.</i></p>
+                        }
+                    </div>
+                    <div class="col-md-6" style="margin-top:24px">
+                        <SfButton Type="button" CssClass="e-primary" Content="Student List" Disabled="@(DKMClass.Id == 0 || LoadError != null)" @onclick="OpenStudentSelectionDialog"></SfButton>
+                    </div>
+                </div>
+
+                <br>
+
+                <div class="form-group py-2">
+                    <button class="btn btn-primary" disabled="@IsSaving">@SaveOrUpdateCaption class</button>
+                    <NavLink href="dkmclass" class="btn btn-secondary">Back to class list</NavLink>
+                </div>
+
+            </EditForm>
+
+            @if (DKMClass.Id != 0 && LoadError != null)
+            {
+                <p class="text-danger">@LoadError</p>
+            }
+            else if (DKMClass.Id != 0)
+            {
+                <br />
+                <SfAccordion>
+                    <AccordionItems>
+                        <AccordionItem Header="Timetable">
+                            <ContentTemplate>
+                                <p style="font-size:80%; color:Dimgrey;">
+                                    The sessions of this class, as students see them on their timetable. Sessions are added, changed and marked on the Attendance page.
+                                </p>
+                                <SfButton Type="button" CssClass="e-primary" IconCss="e-icons e-month" Content="Attendance Sessions"
+                                          @onclick="@(() => _navigationManager.NavigateTo("dkmattendance/" + DKMClass.Id))"></SfButton>
+                                <br />
+                                <br />
+                                <SfGrid DataSource="Sessions" AllowSorting="true" AllowPaging="true">
+                                    <GridPageSettings PageSize="10"></GridPageSettings>
+                                    <GridColumns>
+                                        <GridColumn IsPrimaryKey="true" Visible="false" Field=@nameof(DKMAttendanceSessionDTO.Id)></GridColumn>
+                                        <GridColumn HeaderText="Date" Field="@nameof(DKMAttendanceSessionDTO.SessionDate)" Format="d/M/yyyy" Type="ColumnType.Date" Width="105"></GridColumn>
+                                        <GridColumn HeaderText="Day" Width="105">
+                                            <Template>
+                                                @{
+                                                    var session = context as DKMAttendanceSessionDTO;
+                                                }
+                                                <span>@session?.SessionDate?.DayOfWeek</span>
+                                            </Template>
+                                        </GridColumn>
+                                        <GridColumn HeaderText="Session" Field="@nameof(DKMAttendanceSessionDTO.Session)" Width="100"></GridColumn>
+                                        <GridColumn HeaderText="Time" Width="150">
+                                            <Template>
+                                                @{
+                                                    var session = context as DKMAttendanceSessionDTO;
+                                                }
+                                                <span>@DKMConstants.AttendanceSessionTimeFor(session?.Session ?? "")</span>
+                                            </Template>
+                                        </GridColumn>
+                                        <GridColumn HeaderText="Topic" Field="@nameof(DKMAttendanceSessionDTO.Topic)"></GridColumn>
+                                        <GridColumn HeaderText="Venue" Field="@nameof(DKMAttendanceSessionDTO.Venue)" Width="120"></GridColumn>
+                                        <GridColumn HeaderText="Marked" Width="90" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right">
+                                            <Template>
+                                                @{
+                                                    var session = context as DKMAttendanceSessionDTO;
+                                                }
+                                                <span>@session?.TotalMarked / @session?.TotalStudents</span>
+                                            </Template>
+                                        </GridColumn>
+                                    </GridColumns>
+                                </SfGrid>
+                            </ContentTemplate>
+                        </AccordionItem>
+
+                        <AccordionItem Header="Students">
+                            <ContentTemplate>
+                                <p style="font-size:80%; color:Dimgrey;">Every student in this class. Use the Student List above to change who is in it.</p>
+                                <SfGrid DataSource="ClassStudents" AllowSorting="true" AllowPaging="true" Toolbar="@(new List<object> { "Search" })">
+                                    <GridPageSettings PageSize="15"></GridPageSettings>
+                                    <GridColumns>
+                                        <GridColumn IsPrimaryKey="true" Visible="false" Field=@nameof(ClassStudentRow.Id)></GridColumn>
+                                        <GridColumn HeaderText="Student ID" Field="@nameof(ClassStudentRow.StudentNumber)" Width="120"></GridColumn>
+                                        <GridColumn HeaderText="Student Name" Field="@nameof(ClassStudentRow.Name)" MinWidth="200"></GridColumn>
+                                        <GridColumn HeaderText="Status" Field="@nameof(ClassStudentRow.Status)" Width="100"></GridColumn>
+                                    </GridColumns>
+                                </SfGrid>
+                            </ContentTemplate>
+                        </AccordionItem>
+                    </AccordionItems>
+                </SfAccordion>
+
+                <!-- Student Selection Dialog -->
+                <SfDialog ID="studentSelectionDialog" Width="800px" Height="600px" IsModal="true" ShowCloseIcon="true" @bind-Visible="showStudentSelectDialog">
+                    <DialogTemplates>
+                        <Header>
+                            Select students for this class
+                            @if (SelectedStudentCount > 0)
+                            {
+                                <span class="badge bg-primary ms-2">@SelectedStudentCount selected</span>
+                            }
+                        </Header>
+                        <Content>
+                            @if (IntakeItems.Count > 1)
+                            {
+                                <label class="form-label">Select Intake</label>
+                                <div class="intake-grid intake-offset">
+                                    @foreach (var item in IntakeItems)
+                                    {
+                                        <div class="intake-item form-check">
+                                            <input class="form-check-input" type="checkbox" id="intake_@item.Key" checked="@item.Selected" @onchange="(Microsoft.AspNetCore.Components.ChangeEventArgs e) => OnIntakeCheckboxChanged(item, e)" />
+                                            <label class="form-check-label" for="intake_@item.Key">@item.Label</label>
+                                        </div>
+                                    }
+                                </div>
+                                <p><i>Only students from the ticked intakes are listed. Tick none to list every student.</i></p>
+                            }
+                            <div class="mb-2">
+                                <SfButton Type="button" CssClass="e-small" Content="Tick all listed" @onclick="@(() => TickListed(true))"></SfButton>
+                                <SfButton Type="button" CssClass="e-small" Content="Untick all listed" @onclick="@(() => TickListed(false))"></SfButton>
+                            </div>
+                            <SfGrid DataSource="ListedPicks" AllowPaging="true" AllowSorting="true" AllowFiltering="true" Toolbar="@(new List<object>{"Search"})">
+                                <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+                                <GridPageSettings PageSize="10"></GridPageSettings>
+                                <GridColumns>
+                                    <GridColumn Width="60" AllowFiltering="false" AllowSorting="false" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                                        <Template>
+                                            @{
+                                                var pick = context as StudentPick;
+                                            }
+                                            @if (pick != null)
+                                            {
+                                                <input class="form-check-input" type="checkbox" checked="@pick.Selected" @onchange="(Microsoft.AspNetCore.Components.ChangeEventArgs e) => OnPickChanged(pick, e)" />
+                                            }
+                                        </Template>
+                                    </GridColumn>
+                                    <GridColumn IsPrimaryKey="true" Visible="false" Field="@nameof(StudentPick.Id)"></GridColumn>
+                                    <GridColumn HeaderText="Student ID" Field="@nameof(StudentPick.StudentNumber)" Width="120"></GridColumn>
+                                    <GridColumn HeaderText="Student Name" Field="@nameof(StudentPick.Name)" Width="220"></GridColumn>
+                                    <GridColumn HeaderText="Intake" Field="@nameof(StudentPick.Intake)" Width="120"></GridColumn>
+                                    <GridColumn HeaderText="Current Class" Field="@nameof(StudentPick.CurrentClass)" Width="140"></GridColumn>
+                                    <GridColumn HeaderText="Status" Field="@nameof(StudentPick.Status)" Width="90"></GridColumn>
+                                </GridColumns>
+                            </SfGrid>
+                            <p class="mt-2"><i>Ticking a student who is in another class moves them to this class. Students who have left the programme aren't listed.</i></p>
+                        </Content>
+                    </DialogTemplates>
+                    <DialogButtons>
+                        <DialogButton Content="@($"Enroll Selected ({SelectedStudentCount})")" OnClick="@ConfirmEnrollSelectedStudents" IsPrimary="true" Disabled="@IsSaving"></DialogButton>
+                        <DialogButton Content="Cancel" OnClick="@CloseStudentSelectDialog"></DialogButton>
+                    </DialogButtons>
+                </SfDialog>
+            }
+        }
+    </div>
+</div>
+
+<style>
+    /* Intake checkboxes laid out as on the main New Class page */
+    .intake-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 32px;
+        align-items: center;
+    }
+    .intake-offset { margin-left: 12px; }
+
+    .intake-item {
+        display: flex;
+        align-items: center;
+        padding: 4px 8px;
+        border-radius: 4px;
+        padding-left: 0;
+        margin-bottom: 4px;
+    }
+    .intake-item .form-check-input {
+        margin-left: 0;
+        margin-right: 8px;
+        margin-top: 0;
+    }
+    .intake-item .form-check-label {
+        margin-bottom: 0;
+        line-height: 1.2;
+    }
+</style>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    private bool IsLoading { get; set; } = true;
+    private bool IsSaving { get; set; } = false;
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+
+    private DKMClassDTO DKMClass = new DKMClassDTO();
+
+    // The active DKM programmes (SKM / DKM Programme tab), plus the class's own if it has since been retired.
+    private List<string> ProgrammeChoices { get; set; } = new List<string>();
+
+    // Set when the timetable or students of a saved class can't be loaded; shown instead of them.
+    private string? LoadError { get; set; }
+
+    // Timetable
+    private List<DKMAttendanceSessionDTO> Sessions { get; set; } = new List<DKMAttendanceSessionDTO>();
+
+    // Every student currently in this class (any status).
+    public class ClassStudentRow
+    {
+        public int Id { get; set; }
+        public string? StudentNumber { get; set; }
+        public string? Name { get; set; }
+        public string? Status { get; set; }
+    }
+    private List<ClassStudentRow> ClassStudents { get; set; } = new List<ClassStudentRow>();
+    private List<DKMStudentDTO> AllStudents { get; set; } = new List<DKMStudentDTO>();
+
+    // Student List dialog: every Active or Pending student, ticked when they're in this class.
+    public class StudentPick
+    {
+        public int Id { get; set; }
+        public string? StudentNumber { get; set; }
+        public string? Name { get; set; }
+        public string Intake { get; set; } = "";
+        public string? CurrentClass { get; set; }
+        public string? Status { get; set; }
+        public bool Selected { get; set; }
+    }
+    public class IntakeItem
+    {
+        public int Key { get; set; }
+        public string Label { get; set; } = "";
+        public bool Selected { get; set; }
+    }
+    private bool showStudentSelectDialog = false;
+    private List<StudentPick> AllPicks { get; set; } = new List<StudentPick>();
+    private List<StudentPick> ListedPicks { get; set; } = new List<StudentPick>();
+    private List<IntakeItem> IntakeItems { get; set; } = new List<IntakeItem>();
+    private int SelectedStudentCount => AllPicks.Count(p => p.Selected);
+    private const string NoIntake = "No intake";
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+        await LoadRecord();
+        IsLoading = false;
+    }
+
+    private async Task LoadRecord()
+    {
+        ProgrammeChoices = await _SKMDKMProgrammeRepository.GetActiveNames(SKMDKMConstants.Module_DKM);
+        if (Id != 0) // editing a class record
+        {
+            SaveOrUpdateCaption = "Update";
+            DKMClass = await _DKMClassRepository.Get(Id);
+            if (DKMClass.Id != 0)
+            {
+                if (!string.IsNullOrEmpty(DKMClass.Programme) && !ProgrammeChoices.Contains(DKMClass.Programme))
+                {
+                    ProgrammeChoices.Add(DKMClass.Programme);
+                }
+                await LoadClassDetails();
+            }
+        }
+        else if (string.IsNullOrEmpty(DKMClass.Programme) && ProgrammeChoices.Count == 1)
+        {
+            DKMClass.Programme = ProgrammeChoices[0];
+        }
+    }
+
+    private async Task LoadClassDetails()
+    {
+        try
+        {
+            Sessions = (await _DKMAttendanceSessionRepository.GetAllByClassId(DKMClass.Id))
+                .OrderBy(s => s.SessionDate).ThenByDescending(s => s.Session)   // Morning before Afternoon
+                .ToList();
+            await LoadStudents();
+            LoadError = null;
+        }
+        catch (Exception ex)
+        {
+            LoadError = $"Could not load this class's timetable and students: {ex.Message}";
+        }
+    }
+
+    private async Task LoadStudents()
+    {
+        AllStudents = (await _DKMStudentRepository.GetAll()).ToList();
+        ClassStudents = AllStudents
+            .Where(s => s.DKMClassId == DKMClass.Id)
+            .OrderBy(s => s.Name)
+            .Select(s => new ClassStudentRow { Id = s.Id, StudentNumber = s.StudentNumber, Name = s.Name, Status = s.Status })
+            .ToList();
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (DKMClass.InstructorId == Guid.Empty)
+        {
+            await _jsRuntime.ToastrError("Please select an instructor.");
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            if (DKMClass.Id == 0)
+            {
+                // create new record, then pick its students as on the main New Class page
+                DKMClass.CreatedByUserId = currentUserId;
+                DKMClass = await _DKMClassRepository.Create(DKMClass);
+                Id = DKMClass.Id;
+                SaveOrUpdateCaption = "Update";
+                _navigationManager.NavigateTo("dkmclass/edit/" + DKMClass.Id, replace: true);
+                await LoadClassDetails();
+                if (LoadError == null)
+                {
+                    await _jsRuntime.ToastrSuccess("Class created. Select the students for this class.");
+                    OpenStudentList();
+                }
+                else
+                {
+                    await _jsRuntime.ToastrSuccess("Class created.");
+                }
+            }
+            else
+            {
+                // edit existing record
+                DKMClass.UpdatedByUserId = currentUserId;
+                DKMClass = await _DKMClassRepository.Update(DKMClass);
+                await _jsRuntime.ToastrSuccess("Class updated successfully.");
+            }
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not save the class: {ex.Message}");
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    #region STUDENT LIST
+    private async Task OpenStudentSelectionDialog()
+    {
+        try
+        {
+            await LoadStudents();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not load the students: {ex.Message}");
+            return;
+        }
+        OpenStudentList();
+    }
+
+    private void OpenStudentList()
+    {
+        AllPicks = AllStudents
+            .Where(s => DKMStudentRepository.CanChangeClass(s.Status))
+            .OrderBy(s => s.Name)
+            .Select(s => new StudentPick
+            {
+                Id = s.Id,
+                StudentNumber = s.StudentNumber,
+                Name = s.Name,
+                Intake = IntakeLabel(s.IntakeYear, s.IntakeMonth),
+                CurrentClass = s.ClassName,
+                Status = s.Status,
+                Selected = s.DKMClassId == DKMClass.Id
+            })
+            .ToList();
+
+        // Intakes oldest first, students without one last.
+        var months = CultureInfo.InvariantCulture.DateTimeFormat.MonthNames.ToList();
+        IntakeItems = AllStudents
+            .Where(s => DKMStudentRepository.CanChangeClass(s.Status))
+            .GroupBy(s => IntakeLabel(s.IntakeYear, s.IntakeMonth))
+            .Select(g => new { Label = g.Key, Year = g.First().IntakeYear ?? int.MaxValue, Month = months.IndexOf(g.First().IntakeMonth ?? "") })
+            .OrderBy(x => x.Year).ThenBy(x => x.Month)
+            .Select((x, i) => new IntakeItem { Key = i, Label = x.Label })
+            .ToList();
+
+        ApplyIntakeFilter();
+        showStudentSelectDialog = true;
+    }
+
+    private static string IntakeLabel(int? year, string? month)
+    {
+        var label = $"{month} {year}".Trim();
+        return label == "" ? NoIntake : label;
+    }
+
+    private void OnIntakeCheckboxChanged(IntakeItem item, Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        item.Selected = e.Value is bool isChecked && isChecked;
+        ApplyIntakeFilter();
+    }
+
+    private void ApplyIntakeFilter()
+    {
+        var ticked = IntakeItems.Where(i => i.Selected).Select(i => i.Label).ToHashSet();
+        ListedPicks = AllPicks.Where(p => ticked.Count == 0 || ticked.Contains(p.Intake)).ToList();
+    }
+
+    private void OnPickChanged(StudentPick pick, Microsoft.AspNetCore.Components.ChangeEventArgs e)
+    {
+        pick.Selected = e.Value is bool isChecked && isChecked;
+    }
+
+    private void TickListed(bool selected)
+    {
+        foreach (var pick in ListedPicks)
+        {
+            pick.Selected = selected;
+        }
+        ListedPicks = ListedPicks.ToList();   // a new list so the grid redraws the ticks
+    }
+
+    private async Task ConfirmEnrollSelectedStudents()
+    {
+        IsSaving = true;
+        try
+        {
+            var changed = await _DKMStudentRepository.SetClassStudents(DKMClass.Id,
+                AllPicks.Select(p => p.Id).ToList(),
+                AllPicks.Where(p => p.Selected).Select(p => p.Id).ToList(),
+                currentUserId);
+            await _jsRuntime.ToastrSuccess(changed == 0 ? "No change to the students of this class." : $"Enrollment updated: {changed} student{(changed == 1 ? "" : "s")} changed class.");
+            showStudentSelectDialog = false;
+            await LoadStudents();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not update the students: {ex.Message}");
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private void CloseStudentSelectDialog()
+    {
+        showStudentSelectDialog = false;
+    }
+    #endregion STUDENT LIST
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+    public IEnumerable<UserLookup> UserIdEmailLookup { get; set; } = new List<UserLookup>();
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+
+        UserIdEmailLookup = await _userRepository.GetAllDKMInstructorAsync();
+    }
+    #endregion USER MANAGEMENT
+}

@@ -151,12 +151,38 @@ namespace CMS_DataAccess.Data
         public DbSet<FileStorage> FileStorages { get; set; }
         public DbSet<DocumentTemplate> DocumentTemplates { get; set; }
 
-        //SLDN
-        public DbSet<SLDNStudent> SLDNStudents { get; set; }
-        public DbSet<SLDNClass> SLDNClasses { get; set; }
-        public DbSet<SLDNCompany> SLDNCompanies { get; set; }
-        public DbSet<SLDNClassSchedule> SLDNClassSchedules { get; set; }
-        public DbSet<SLDNClassAttendance> SLDNClassAttendances { get; set; }
+        //TVET
+        public DbSet<TVETStudent> TVETStudents { get; set; }
+        public DbSet<TVETClass> TVETClasses { get; set; }
+        public DbSet<TVETCompany> TVETCompanies { get; set; }
+        public DbSet<TVETClassSchedule> TVETClassSchedules { get; set; }
+        public DbSet<TVETClassAttendance> TVETClassAttendances { get; set; }
+
+        // SKM DKM
+        public DbSet<SKMClass> SKMClasses { get; set; }
+        public DbSet<SKMStudent> SKMStudents { get; set; }
+        public DbSet<SKMLeaveApplication> SKMLeaveApplications { get; set; }
+        public DbSet<SKMAttendanceSession> SKMAttendanceSessions { get; set; }
+        public DbSet<SKMAttendance> SKMAttendances { get; set; }
+        public DbSet<SKMWarningLetter> SKMWarningLetters { get; set; }
+        public DbSet<SKMStudentQualification> SKMStudentQualifications { get; set; }
+        public DbSet<SKMStudentSibling> SKMStudentSiblings { get; set; }
+        public DbSet<SKMStudentCustomFieldValue> SKMStudentCustomFieldValues { get; set; }
+
+        // DKM (a copy of the SKM module with its own tables, see DKMConstants)
+        public DbSet<DKMClass> DKMClasses { get; set; }
+        public DbSet<DKMStudent> DKMStudents { get; set; }
+        public DbSet<DKMLeaveApplication> DKMLeaveApplications { get; set; }
+        public DbSet<DKMAttendanceSession> DKMAttendanceSessions { get; set; }
+        public DbSet<DKMAttendance> DKMAttendances { get; set; }
+        public DbSet<DKMWarningLetter> DKMWarningLetters { get; set; }
+        public DbSet<DKMStudentQualification> DKMStudentQualifications { get; set; }
+        public DbSet<DKMStudentSibling> DKMStudentSiblings { get; set; }
+        public DbSet<DKMStudentCustomFieldValue> DKMStudentCustomFieldValues { get; set; }
+
+        // SKM and DKM share one programme list; each programme says which module it belongs to (SKMDKMConstants)
+        public DbSet<SKMDKMProgramme> SKMDKMProgrammes { get; set; }
+        public DbSet<SKMDKMProgrammeCustomField> SKMDKMProgrammeCustomFields { get; set; }
 
         // Miscellaneous
         public DbSet<Category> Categories { get; set; }
@@ -455,6 +481,182 @@ namespace CMS_DataAccess.Data
                 .HasOne(t => t.RubricCell)
                 .WithMany()
                 .HasForeignKey(t => t.RubricCellId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // SKM DKM: SKMAttendanceSession -> SKMAttendance is the only cascade (a session owns its
+            // rows; the repository only deletes a session nobody has marked yet). Every other FK is
+            // NoAction: classes and students are retired by IsActive/Status rather than deleted, so a
+            // delete must never silently wipe attendance or leave history, and NoAction also avoids a
+            // second cascade path into SKMAttendances (SKMClass -> SKMStudent -> SKMAttendance).
+            builder.Entity<SKMAttendance>()
+                .HasOne<SKMAttendanceSession>()
+                .WithMany(s => s.SKMAttendances)
+                .HasForeignKey(a => a.SKMAttendanceSessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<SKMAttendance>()
+                .HasOne<SKMStudent>()
+                .WithMany()
+                .HasForeignKey(a => a.SKMStudentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<SKMAttendanceSession>()
+                .HasOne<SKMClass>()
+                .WithMany()
+                .HasForeignKey(s => s.SKMClassId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<SKMStudent>()
+                .HasOne<SKMClass>()
+                .WithMany()
+                .HasForeignKey(s => s.SKMClassId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<SKMLeaveApplication>()
+                .HasOne<SKMStudent>()
+                .WithMany()
+                .HasForeignKey(l => l.SKMStudentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<SKMLeaveApplication>()
+                .HasOne<SKMClass>()
+                .WithMany()
+                .HasForeignKey(l => l.SKMClassId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // SKMWarningLetter: a letter that was sent is history, so neither FK may cascade a delete into it.
+            builder.Entity<SKMWarningLetter>()
+                .HasOne<SKMStudent>()
+                .WithMany()
+                .HasForeignKey(w => w.SKMStudentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<SKMWarningLetter>()
+                .HasOne<SKMClass>()
+                .WithMany()
+                .HasForeignKey(w => w.SKMClassId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // NoAction: a session that students have applied for leave against must never be deleted
+            // (SKMAttendanceSessionRepository.Delete refuses it), so a delete can't wipe leave history.
+            builder.Entity<SKMLeaveApplication>()
+                .HasOne<SKMAttendanceSession>()
+                .WithMany()
+                .HasForeignKey(l => l.SKMAttendanceSessionId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // Registration form rows: NoAction like every other FK to a student, since students are never deleted.
+            builder.Entity<SKMStudentQualification>()
+                .HasOne<SKMStudent>()
+                .WithMany()
+                .HasForeignKey(q => q.SKMStudentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<SKMStudentSibling>()
+                .HasOne<SKMStudent>()
+                .WithMany()
+                .HasForeignKey(s => s.SKMStudentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // Programme custom fields and the students' values: NoAction, since programmes and students are never deleted
+            // and a field with values can't be (SKMDKMProgrammeRepository.DeleteField refuses it).
+            builder.Entity<SKMDKMProgrammeCustomField>()
+                .HasOne<SKMDKMProgramme>()
+                .WithMany()
+                .HasForeignKey(f => f.SKMDKMProgrammeId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<SKMStudentCustomFieldValue>()
+                .HasOne<SKMStudent>()
+                .WithMany()
+                .HasForeignKey(v => v.SKMStudentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<SKMStudentCustomFieldValue>()
+                .HasOne<SKMDKMProgrammeCustomField>()
+                .WithMany()
+                .HasForeignKey(v => v.SKMDKMProgrammeCustomFieldId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            // DKM: the same rules as SKM above. DKMAttendanceSession -> DKMAttendance is the only cascade; every other
+            // FK is NoAction so a delete never wipes attendance, leave or letter history, and there is no second
+            // cascade path into DKMAttendances (DKMClass -> DKMStudent -> DKMAttendance).
+            builder.Entity<DKMAttendance>()
+                .HasOne<DKMAttendanceSession>()
+                .WithMany(s => s.DKMAttendances)
+                .HasForeignKey(a => a.DKMAttendanceSessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<DKMAttendance>()
+                .HasOne<DKMStudent>()
+                .WithMany()
+                .HasForeignKey(a => a.DKMStudentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<DKMAttendanceSession>()
+                .HasOne<DKMClass>()
+                .WithMany()
+                .HasForeignKey(s => s.DKMClassId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<DKMStudent>()
+                .HasOne<DKMClass>()
+                .WithMany()
+                .HasForeignKey(s => s.DKMClassId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<DKMLeaveApplication>()
+                .HasOne<DKMStudent>()
+                .WithMany()
+                .HasForeignKey(l => l.DKMStudentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<DKMLeaveApplication>()
+                .HasOne<DKMClass>()
+                .WithMany()
+                .HasForeignKey(l => l.DKMClassId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<DKMWarningLetter>()
+                .HasOne<DKMStudent>()
+                .WithMany()
+                .HasForeignKey(w => w.DKMStudentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<DKMWarningLetter>()
+                .HasOne<DKMClass>()
+                .WithMany()
+                .HasForeignKey(w => w.DKMClassId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<DKMLeaveApplication>()
+                .HasOne<DKMAttendanceSession>()
+                .WithMany()
+                .HasForeignKey(l => l.DKMAttendanceSessionId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<DKMStudentQualification>()
+                .HasOne<DKMStudent>()
+                .WithMany()
+                .HasForeignKey(q => q.DKMStudentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<DKMStudentSibling>()
+                .HasOne<DKMStudent>()
+                .WithMany()
+                .HasForeignKey(s => s.DKMStudentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<DKMStudentCustomFieldValue>()
+                .HasOne<DKMStudent>()
+                .WithMany()
+                .HasForeignKey(v => v.DKMStudentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<DKMStudentCustomFieldValue>()
+                .HasOne<SKMDKMProgrammeCustomField>()
+                .WithMany()
+                .HasForeignKey(v => v.SKMDKMProgrammeCustomFieldId)
                 .OnDelete(DeleteBehavior.NoAction);
         }
     }

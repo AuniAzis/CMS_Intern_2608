@@ -122,7 +122,7 @@ namespace CMS_Business.Repository
             }
         }
 
-        public async Task<IEnumerable<ProgrammeLookup>> GetLookupSLDNActive()
+        public async Task<IEnumerable<ProgrammeLookup>> GetLookupTVETActive()
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {

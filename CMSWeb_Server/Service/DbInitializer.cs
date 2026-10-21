@@ -131,13 +131,13 @@ namespace CMSWeb_Server.Service
                 //{
                 //    _roleManager.CreateAsync(new IdentityRole(SD.Role_ExtFinance)).GetAwaiter().GetResult();
                 //}
-                //if (!_roleManager.RoleExistsAsync(SD.Role_SLDNInstructor).GetAwaiter().GetResult())
+                //if (!_roleManager.RoleExistsAsync(SD.Role_TVETInstructor).GetAwaiter().GetResult())
                 //{
-                //    _roleManager.CreateAsync(new IdentityRole(SD.Role_SLDNInstructor)).GetAwaiter().GetResult();
+                //    _roleManager.CreateAsync(new IdentityRole(SD.Role_TVETInstructor)).GetAwaiter().GetResult();
                 //}
-                //if (!_roleManager.RoleExistsAsync(SD.Role_SLDNRegistry).GetAwaiter().GetResult())
+                //if (!_roleManager.RoleExistsAsync(SD.Role_TVETRegistry).GetAwaiter().GetResult())
                 //{
-                //    _roleManager.CreateAsync(new IdentityRole(SD.Role_SLDNRegistry)).GetAwaiter().GetResult();
+                //    _roleManager.CreateAsync(new IdentityRole(SD.Role_TVETRegistry)).GetAwaiter().GetResult();
                 //}
                 //if (!_roleManager.RoleExistsAsync(SD.Role_HOS).GetAwaiter().GetResult())
                 //{

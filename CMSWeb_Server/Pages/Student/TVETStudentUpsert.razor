@@ -1,0 +1,308 @@
+﻿@page "/tvetstudent/create"
+@page "/tvetstudent/edit/{id:int}"
+@using Microsoft.AspNetCore.Identity
+
+@inject ITVETStudentRepository _TVETStudentRepository
+@inject IProgrammeRepository _programmeRepository
+@inject ITVETCompanyRepository _TVETCompanyRepository
+@inject NavigationManager _navigationManager
+@inject Microsoft.JSInterop.IJSRuntime JS
+@inject IJSRuntime _jsRuntime
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETInstructor")]
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Edit Student : @TVETStudents.Name</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Student</h3>
+    }
+    
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="TVETStudents" OnValidSubmit="UpsertStudent">
+                <DataAnnotationsValidator />
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Formal Name*" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.Name"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="IC Number*" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.NRIC"></SfTextBox>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Mobile*" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.Mobile"></SfTextBox>
+                    </div>
+                    
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Email" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.PersonalEmail"></SfTextBox>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-4">
+                        <SfDropDownList Placeholder="Gender" DataSource="GenderList" TItem="string" TValue="string" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-Value="@TVETStudents.Gender">
+                        </SfDropDownList>
+                    </div>
+
+                    <div class="form-group col-md-4">
+                        <SfDropDownList DataSource="RaceList" TItem="string" TValue="string" AllowFiltering="true"
+                                        Placeholder="Race" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@TVETStudents.Race" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        bind-Value="((context as TVETStudentDTO).Race)">
+                        </SfDropDownList>
+                    </div>
+                    
+                    <div class="form-group col-md-4">
+                        <SfDropDownList DataSource="ReligionList" TItem="string" TValue="string" AllowFiltering="true"
+                                        Placeholder="Religion" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@TVETStudents.Religion" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        bind-Value="((context as TVETStudentDTO).Religion)">
+                        </SfDropDownList>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="form-group col-md-12">
+                        <SfTextBox Placeholder="Address" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.Address"></SfTextBox>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Parent/Guardian Name " FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.EmergencyName"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Relationship " FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.EmergencyRelationship"></SfTextBox>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Contact Number" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.EmergencyMobile"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <SfTextBox Placeholder="Email " FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.EmergencyEmail"></SfTextBox>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    @* <div class="form-group col-md-4">
+                        <SfTextBox Placeholder="Company" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.CompanyName"></SfTextBox>
+                    </div> *@
+                    <div class="form-group col-md-6">
+                        <SfDropDownList Placeholder="Company*" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@TVETStudents.CompanyId"
+                                        ID="CompanyId" AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="companyLookupData" TItem="TVETCompanyLookup"
+                                        TValue="int">
+                            <DropDownListFieldSettings Text="Name" Value="TVETCompanyId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                    
+                    <div class="form-group col-md-6">
+                        <SfDropDownList Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@TVETStudents.ProgrammeId"
+                                        ID="ProgrammeId" AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        PopupWidth="auto"
+                                        DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                                        TValue="int">
+                            <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                    @* <div class="form-group col-md-4">
+                        <SfNumericTextBox Placeholder="Batch Number " FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.Batch"></SfNumericTextBox>
+                    </div> *@
+                </div>
+                
+                <div class="row">
+                    <div class="form-group col-md-4">
+                        <SfTextBox Placeholder="Student ID*" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.StudentId"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-4">
+                        <SfTextBox Placeholder="Badge ID" FloatLabelType="@FloatLabelType.Auto"
+                                   @bind-Value="@TVETStudents.StudentBadge"></SfTextBox>
+                    </div>
+                    <div class="form-group col-md-4">
+                        <SfDropDownList DataSource="StatusList" TItem="string" TValue="string" AllowFiltering="true"
+                                        Placeholder="Status" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@TVETStudents.Status" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        bind-Value="((context as TVETStudentDTO).Status)">
+                        </SfDropDownList>
+                    </div>
+                    
+                </div>
+                <div class="form-group py-2">
+                    <button class="btn btn-primary">@Title</button>
+                    <NavLink href="tvetstudent" class="btn btn-secondary">Back student list</NavLink>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+    private bool IsLoading { get; set; } = true;
+
+    private TVETStudentDTO TVETStudents = new TVETStudentDTO();
+    public IEnumerable<ProgrammeLookup> programmeLookupData { get; set; }
+    public IEnumerable<TVETCompanyLookup> companyLookupData { get; set; }
+
+    private string Title { get; set; } = "Create";
+
+
+    IEnumerable<String> GenderList = new List<String>()
+    {
+        "M",
+        "F"
+    };
+
+    IEnumerable<String> StatusList = new List<String>()
+    {
+        "Active",
+        "Withdraw",
+        "Pending",
+        "Graduated",
+        "Terminate",
+    };
+    
+    IEnumerable<String> RaceList = new List<String>()
+    {
+        "Bajau",
+        "Bidayuh",
+        "Chinese",
+        "Dayak",
+        "Iban",
+        "Indian",
+        "Kadazan-Dusun",
+        "Malay",
+        "Melanau",
+        "Siamese",
+        "Others",
+    };
+    
+    IEnumerable<String> ReligionList = new List<String>()
+    {
+        "Taoism",
+        "Sikhism",
+        "Islam",
+        "Hinduism",
+        "Confucianism",
+        "Christianity",
+        "Catholicism",
+        "Buddhist",
+        "Others",
+    };
+
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await LoadRecord();
+        IsLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadRecord()
+    {
+        programmeLookupData = await _programmeRepository.GetLookupTVETActive();
+        companyLookupData = await _TVETCompanyRepository.GetLookUpCompanyTVET();
+        if(Id != 0)
+        {
+            Title = "Update";
+            TVETStudents = await _TVETStudentRepository.Get(Id);
+        }
+       
+    }
+
+    private async Task UpsertStudent()
+    {
+        var errorMessage = "";
+        if (TVETStudents.Id == 0)
+        {
+            if (TVETStudents.Name == null)
+            {
+                errorMessage += "Please enter name. <br/>";
+            }
+            if (TVETStudents.NRIC == null)
+            {
+                errorMessage += "Please enter NRIC. <br/>";
+            }
+            if (TVETStudents.ProgrammeId == null)
+            {
+                errorMessage += "Please choose Programme. <br/>";
+            }
+           
+            if (!string.IsNullOrEmpty(errorMessage))
+            {
+                await _jsRuntime.ToastrError(errorMessage);
+            }
+            else
+            {
+                //create
+                TVETStudents.CreatedByUserId = currentUserId;
+                TVETStudents = await _TVETStudentRepository.Create(TVETStudents);
+                
+                await _jsRuntime.ToastrSuccess("Student record created successfully.");
+            }
+        }
+        else
+        {
+            TVETStudents.UpdatedByUserId = currentUserId;
+            TVETStudents = await _TVETStudentRepository.Update(TVETStudents);
+
+            await _jsRuntime.ToastrSuccess("Student record updated successfully.");
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+    private string currentUserEmail = String.Empty;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        currentUserEmail = currentUser.Email;
+    }
+    #endregion USER MANAGEMENT
+
+}
