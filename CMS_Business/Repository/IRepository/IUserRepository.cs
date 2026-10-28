@@ -22,6 +22,7 @@ namespace CMS_Business.Repository.IRepository
         public Task<Guid> GetGuidByEmail(string userEmail);
         public List<IdentityUser> GetAllActiveUser();
         public Task<string> GetUserNameById(Guid userId);
+        public Task<List<UserLookup>> GetAllTVETBatchStaffAsync();   // head instructors and buddies of a batch (Intake tab)
         public Task<List<UserLookup>> GetAllTVETLecturerAsync();
         public Task<List<UserLookup>> GetAllHOSAsync();
         public Task<List<UserLookup>> GetAllVisitingFacultyAsync();

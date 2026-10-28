@@ -13,6 +13,7 @@
 @using System.Net
 @using System.Text
 @using CMS_DataAccess
+@using CMS_Business.Services
 @using CMSWeb_Server.Helper
 
 @using Microsoft.AspNetCore.Identity
@@ -110,11 +111,12 @@ else
                     <tr><th>Type</th><td>@selectedLeave.LeaveType</td></tr>
                     <tr><th>Reason</th><td>@selectedLeave.Reason</td></tr>
                     <tr>
-                        <th>MC</th>
+                        <th>Document</th>
                         <td>
                             @if (!string.IsNullOrEmpty(selectedLeave.MCFileName))
                             {
-                                <a href="@_fileUploadRepository.ShowUrl(selectedLeave.MCFileName)" target="_blank">View MC</a>
+                                @* Named after the leave type, its date and the student (StudentFileNames). *@
+                                <a href="@_fileUploadRepository.ShowUrl(selectedLeave.MCFileName)" target="_blank" class="text-break">@StudentFileNames.DisplayName(selectedLeave.MCFileName, StudentFileNames.LeaveDocument(selectedLeave.LeaveType, selectedLeave.LeaveDate == null ? new List<DateTime>() : new List<DateTime> { selectedLeave.LeaveDate.Value }, selectedLeave.StudentName, StudentFileNames.ExtensionOf(selectedLeave.MCFileName)))</a>
                             }
                             else
                             {

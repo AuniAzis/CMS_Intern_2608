@@ -342,6 +342,26 @@ namespace CMS_Business.Repository
             }).OrderBy(x => x.DerivedName).ToList();
         }
 
+        // Who can be a batch's head instructor or buddy (SKM / DKM Intake tab): users holding SKMInstructor, DKMInstructor or
+        // TVETInstructor, each listed once. A head instructor manages their programme's courses in the Course tab.
+        public async Task<List<UserLookup>> GetAllTVETBatchStaffAsync()
+        {
+            using var context = _contextFactory.CreateDbContext();
+
+            var roleNames = new[] { CMS_DataAccess.SKMConstants.Role_SKMInstructor, CMS_DataAccess.DKMConstants.Role_DKMInstructor, "TVETInstructor" };
+            var roleIds = await context.Roles.Where(r => roleNames.Contains(r.Name)).Select(r => r.Id).ToListAsync();
+            var userIds = await context.UserRoles.Where(ur => roleIds.Contains(ur.RoleId)).Select(ur => ur.UserId).Distinct().ToListAsync();
+            var users = await context.Users.Where(u => userIds.Contains(u.Id)).ToListAsync();
+
+            return users.Select(user => new UserLookup
+            {
+                UserId = new Guid(user.Id),
+                InstructorId = new Guid(user.Id),
+                Email = user.Email,
+                DerivedName = ConvertEmailToFullName(user.Email)
+            }).OrderBy(x => x.DerivedName).ToList();
+        }
+
         public async Task<List<UserLookup>> GetAllTVETLecturerAsync()
         {
             using var context = _contextFactory.CreateDbContext();

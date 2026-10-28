@@ -1,6 +1,7 @@
 ﻿@page "/tvetstudent/create"
 @page "/tvetstudent/edit/{id:int}"
 @using Microsoft.AspNetCore.Identity
+@using CMS_DataAccess
 
 @inject ITVETStudentRepository _TVETStudentRepository
 @inject IProgrammeRepository _programmeRepository
@@ -12,6 +13,9 @@
 
 @attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETInstructor")]
 
+@* One person, found by IC number, with one enrollment per programme. A new student is saved with their first
+   enrollment; if the IC number is already in the list, the enrollment is added to that person instead. *@
+
 <div class="row my-2">
     @if (Id != 0)
     {
@@ -21,7 +25,7 @@
     {
         <h3 class="card-title text-primary mb-3 ml-3">New Student</h3>
     }
-    
+
 
     <div class="col-md-12">
         @if (IsLoading)
@@ -50,7 +54,7 @@
                         <SfTextBox Placeholder="Mobile*" FloatLabelType="@FloatLabelType.Auto"
                                    @bind-Value="@TVETStudents.Mobile"></SfTextBox>
                     </div>
-                    
+
                     <div class="form-group col-md-6">
                         <SfTextBox Placeholder="Email" FloatLabelType="@FloatLabelType.Auto"
                                    @bind-Value="@TVETStudents.PersonalEmail"></SfTextBox>
@@ -71,7 +75,7 @@
                                         bind-Value="((context as TVETStudentDTO).Race)">
                         </SfDropDownList>
                     </div>
-                    
+
                     <div class="form-group col-md-4">
                         <SfDropDownList DataSource="ReligionList" TItem="string" TValue="string" AllowFiltering="true"
                                         Placeholder="Religion" FloatLabelType="@FloatLabelType.Auto"
@@ -80,14 +84,14 @@
                         </SfDropDownList>
                     </div>
                 </div>
-                
+
                 <div class="row">
                     <div class="form-group col-md-12">
                         <SfTextBox Placeholder="Address" FloatLabelType="@FloatLabelType.Auto"
                                    @bind-Value="@TVETStudents.Address"></SfTextBox>
                     </div>
                 </div>
-                
+
                 <div class="row">
                     <div class="form-group col-md-6">
                         <SfTextBox Placeholder="Parent/Guardian Name " FloatLabelType="@FloatLabelType.Auto"
@@ -98,7 +102,7 @@
                                    @bind-Value="@TVETStudents.EmergencyRelationship"></SfTextBox>
                     </div>
                 </div>
-                
+
                 <div class="row">
                     <div class="form-group col-md-6">
                         <SfTextBox Placeholder="Contact Number" FloatLabelType="@FloatLabelType.Auto"
@@ -109,65 +113,189 @@
                                    @bind-Value="@TVETStudents.EmergencyEmail"></SfTextBox>
                     </div>
                 </div>
-                
-                <div class="row">
-                    @* <div class="form-group col-md-4">
-                        <SfTextBox Placeholder="Company" FloatLabelType="@FloatLabelType.Auto"
-                                   @bind-Value="@TVETStudents.CompanyName"></SfTextBox>
-                    </div> *@
-                    <div class="form-group col-md-6">
-                        <SfDropDownList Placeholder="Company*" FloatLabelType="@FloatLabelType.Auto"
-                                        @bind-value="@TVETStudents.CompanyId"
-                                        ID="CompanyId" AllowFiltering="true"
-                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
-                                        DataSource="companyLookupData" TItem="TVETCompanyLookup"
-                                        TValue="int">
-                            <DropDownListFieldSettings Text="Name" Value="TVETCompanyId">
-                            </DropDownListFieldSettings>
-                        </SfDropDownList>
+
+                @if (Id == 0)
+                {
+                    @* The first enrollment. Later ones are added in the Enrollments section of the edit page. *@
+                    <div class="row">
+                        <div class="form-group col-md-6">
+                            <SfDropDownList Placeholder="Company*" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-value="@TVETStudents.CompanyId"
+                                            ID="CompanyId" AllowFiltering="true"
+                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            DataSource="companyLookupData" TItem="TVETCompanyLookup"
+                                            TValue="int">
+                                <DropDownListFieldSettings Text="Name" Value="TVETCompanyId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
+
+                        <div class="form-group col-md-6">
+                            <SfDropDownList Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-value="@TVETStudents.ProgrammeId"
+                                            ID="ProgrammeId" AllowFiltering="true"
+                                            FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            PopupWidth="auto"
+                                            DataSource="programmeLookupData" TItem="ProgrammeLookup"
+                                            TValue="int">
+                                <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId">
+                                </DropDownListFieldSettings>
+                            </SfDropDownList>
+                        </div>
                     </div>
-                    
-                    <div class="form-group col-md-6">
-                        <SfDropDownList Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
-                                        @bind-value="@TVETStudents.ProgrammeId"
-                                        ID="ProgrammeId" AllowFiltering="true"
-                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
-                                        PopupWidth="auto"
-                                        DataSource="programmeLookupData" TItem="ProgrammeLookup"
-                                        TValue="int">
-                            <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId">
-                            </DropDownListFieldSettings>
-                        </SfDropDownList>
+
+                    <div class="row">
+                        <div class="form-group col-md-4">
+                            <SfTextBox Placeholder="Student ID*" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@TVETStudents.StudentId"></SfTextBox>
+                        </div>
+                        <div class="form-group col-md-4">
+                            <SfTextBox Placeholder="Badge ID" FloatLabelType="@FloatLabelType.Auto"
+                                       @bind-Value="@TVETStudents.StudentBadge"></SfTextBox>
+                        </div>
+                        <div class="form-group col-md-4">
+                            <SfDropDownList DataSource="StatusList" TItem="string" TValue="string" AllowFiltering="true"
+                                            Placeholder="Status" FloatLabelType="@FloatLabelType.Auto"
+                                            @bind-value="@TVETStudents.Status" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                            bind-Value="((context as TVETStudentDTO).Status)">
+                            </SfDropDownList>
+                        </div>
                     </div>
-                    @* <div class="form-group col-md-4">
-                        <SfNumericTextBox Placeholder="Batch Number " FloatLabelType="@FloatLabelType.Auto"
-                                   @bind-Value="@TVETStudents.Batch"></SfNumericTextBox>
-                    </div> *@
-                </div>
-                
-                <div class="row">
-                    <div class="form-group col-md-4">
-                        <SfTextBox Placeholder="Student ID*" FloatLabelType="@FloatLabelType.Auto"
-                                   @bind-Value="@TVETStudents.StudentId"></SfTextBox>
-                    </div>
-                    <div class="form-group col-md-4">
-                        <SfTextBox Placeholder="Badge ID" FloatLabelType="@FloatLabelType.Auto"
-                                   @bind-Value="@TVETStudents.StudentBadge"></SfTextBox>
-                    </div>
-                    <div class="form-group col-md-4">
-                        <SfDropDownList DataSource="StatusList" TItem="string" TValue="string" AllowFiltering="true"
-                                        Placeholder="Status" FloatLabelType="@FloatLabelType.Auto"
-                                        @bind-value="@TVETStudents.Status" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
-                                        bind-Value="((context as TVETStudentDTO).Status)">
-                        </SfDropDownList>
-                    </div>
-                    
-                </div>
+                }
                 <div class="form-group py-2">
-                    <button class="btn btn-primary">@Title</button>
+                    <button class="btn btn-primary" disabled="@IsSaving">@Title</button>
                     <NavLink href="tvetstudent" class="btn btn-secondary">Back student list</NavLink>
                 </div>
             </EditForm>
+
+            @if (Id != 0)
+            {
+                <hr />
+                <div class="row mb-2">
+                    <div class="col-md-8">
+                        <h5 class="text-primary">Enrollments</h5>
+                        <small class="text-muted">
+                            Every programme the student has taken, lowest level first: K-Youth, then SKM, then DKM. Only one can be
+                            Active: making another one Active sets the current one to Graduated. ADI is SKM (DKM in a DKM cohort).
+                            SKM / DKM enrollments are changed on the SKM / DKM student page; here only their company and badge.
+                        </small>
+                    </div>
+                    <div class="col-md-4 text-right">
+                        <SfButton Content="Add enrollment" CssClass="e-primary" IconCss="e-icons e-plus" @onclick="AddEnrollment"></SfButton>
+                    </div>
+                </div>
+
+                <SfGrid TValue="TVETEnrollmentDTO" DataSource="@Enrollments" AllowSorting="true">
+                    <GridColumns>
+                        <GridColumn Field=@nameof(TVETEnrollmentDTO.Level) HeaderText="Programme" Width="110px"></GridColumn>
+                        <GridColumn HeaderText="Programme name" Width="240px">
+                            <Template>
+                                @{
+                                    var en = (context as TVETEnrollmentDTO);
+                                    <span>@(en.SKMDKMProgrammeName ?? en.ProgrammeName)</span>
+                                    @if (en.SKMDKMProgrammeName != null && en.ProgrammeName != null)
+                                    {
+                                        <small class="text-muted"> (TVET: @en.ProgrammeName)</small>
+                                    }
+                                }
+                            </Template>
+                        </GridColumn>
+                        <GridColumn Field=@nameof(TVETEnrollmentDTO.CompanyName) HeaderText="Company" Width="180px"></GridColumn>
+                        <GridColumn Field=@nameof(TVETEnrollmentDTO.StudentNumber) HeaderText="Student ID" Width="130px"></GridColumn>
+                        <GridColumn Field=@nameof(TVETEnrollmentDTO.StudentBadge) HeaderText="Badge ID" Width="130px"></GridColumn>
+                        <GridColumn Field=@nameof(TVETEnrollmentDTO.Status) HeaderText="Status" Width="110px"></GridColumn>
+                        <GridColumn Field=@nameof(TVETEnrollmentDTO.StatusRemarks) HeaderText="Remarks" Width="180px"></GridColumn>
+                        <GridColumn HeaderText="" Width="90px">
+                            <Template>
+                                @{
+                                    var en = (context as TVETEnrollmentDTO);
+                                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => EditEnrollment(en)">Edit</button>
+                                }
+                            </Template>
+                        </GridColumn>
+                    </GridColumns>
+                </SfGrid>
+
+                @if (EditingEnrollment != null)
+                {
+                    var isSKMDKM = EditingEnrollment.SKMDKMProgrammeId != null;
+                    <div class="card mt-3">
+                        <div class="card-body">
+                            <h6 class="card-title">@(EditingEnrollment.Id == 0 ? "New enrollment" : "Edit enrollment")</h6>
+                            @if (isSKMDKM)
+                            {
+                                <p class="mb-2">
+                                    @EditingEnrollment.Module enrollment: @EditingEnrollment.SKMDKMProgrammeName, student ID @EditingEnrollment.StudentNumber,
+                                    status @EditingEnrollment.Status.
+                                    <a href="@($"{EditingEnrollment.Module?.ToLower()}student/edit/{EditingEnrollment.Id}")">Open it on the @EditingEnrollment.Module student page</a>
+                                    to change anything else.
+                                </p>
+                            }
+                            <EditForm Model="EditingEnrollment" OnValidSubmit="SaveEnrollment">
+                                <DataAnnotationsValidator />
+                                <div class="row">
+                                    <div class="form-group col-md-6">
+                                        <SfDropDownList Placeholder="Company" FloatLabelType="@FloatLabelType.Auto"
+                                                        @bind-value="@EditingEnrollment.CompanyId" ShowClearButton="true"
+                                                        AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                                        DataSource="companyLookupData" TItem="TVETCompanyLookup" TValue="int?">
+                                            <DropDownListFieldSettings Text="Name" Value="TVETCompanyId"></DropDownListFieldSettings>
+                                        </SfDropDownList>
+                                    </div>
+                                    @if (!isSKMDKM)
+                                    {
+                                        <div class="form-group col-md-6">
+                                            <SfDropDownList Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
+                                                            @bind-value="@EditingEnrollment.ProgrammeId"
+                                                            AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains" PopupWidth="auto"
+                                                            DataSource="programmeLookupData" TItem="ProgrammeLookup" TValue="int?">
+                                                <DropDownListFieldSettings Text="NameWithRemark" Value="ProgrammeId"></DropDownListFieldSettings>
+                                            </SfDropDownList>
+                                        </div>
+                                    }
+                                </div>
+                                <div class="row">
+                                    @if (!isSKMDKM)
+                                    {
+                                        <div class="form-group col-md-4">
+                                            <SfTextBox Placeholder="Student ID" FloatLabelType="@FloatLabelType.Auto"
+                                                       @bind-Value="@EditingEnrollment.StudentNumber"></SfTextBox>
+                                            <ValidationMessage For="() => EditingEnrollment.StudentNumber" />
+                                        </div>
+                                    }
+                                    <div class="form-group col-md-4">
+                                        <SfTextBox Placeholder="Badge ID" FloatLabelType="@FloatLabelType.Auto"
+                                                   @bind-Value="@EditingEnrollment.StudentBadge"></SfTextBox>
+                                    </div>
+                                    @if (!isSKMDKM)
+                                    {
+                                        <div class="form-group col-md-4">
+                                            <SfDropDownList DataSource="StatusList" TItem="string" TValue="string"
+                                                            Placeholder="Status*" FloatLabelType="@FloatLabelType.Auto"
+                                                            @bind-Value="@EditingEnrollment.Status">
+                                            </SfDropDownList>
+                                            <ValidationMessage For="() => EditingEnrollment.Status" />
+                                        </div>
+                                    }
+                                </div>
+                                @if (!isSKMDKM)
+                                {
+                                    <div class="row">
+                                        <div class="form-group col-md-12">
+                                            <SfTextBox Placeholder="Remarks" FloatLabelType="@FloatLabelType.Auto"
+                                                       @bind-Value="@EditingEnrollment.StatusRemarks"></SfTextBox>
+                                        </div>
+                                    </div>
+                                }
+                                <div class="form-group py-2">
+                                    <button class="btn btn-primary" disabled="@IsSaving">Save enrollment</button>
+                                    <button type="button" class="btn btn-secondary" @onclick="() => EditingEnrollment = null">Cancel</button>
+                                </div>
+                            </EditForm>
+                        </div>
+                    </div>
+                }
+            }
         }
     </div>
 </div>
@@ -176,29 +304,28 @@
     [Parameter]
     public int Id { get; set; }
     private bool IsLoading { get; set; } = true;
+    private bool IsSaving { get; set; }
 
     private TVETStudentDTO TVETStudents = new TVETStudentDTO();
     public IEnumerable<ProgrammeLookup> programmeLookupData { get; set; }
     public IEnumerable<TVETCompanyLookup> companyLookupData { get; set; }
+    private IEnumerable<TVETEnrollmentDTO> Enrollments { get; set; } = new List<TVETEnrollmentDTO>();
+    private TVETEnrollmentDTO? EditingEnrollment { get; set; }
 
     private string Title { get; set; } = "Create";
 
 
-    IEnumerable<String> GenderList = new List<String>()
-    {
-        "M",
-        "F"
-    };
+    IEnumerable<String> GenderList = TVETConstants.Genders_All;
 
     IEnumerable<String> StatusList = new List<String>()
     {
-        "Active",
-        "Withdraw",
-        "Pending",
-        "Graduated",
-        "Terminate",
+        TVETConstants.EnrollmentStatus_Active,
+        TVETConstants.EnrollmentStatus_Withdraw,
+        TVETConstants.EnrollmentStatus_Pending,
+        TVETConstants.EnrollmentStatus_Graduated,
+        TVETConstants.EnrollmentStatus_Terminate,
     };
-    
+
     IEnumerable<String> RaceList = new List<String>()
     {
         "Bajau",
@@ -213,7 +340,7 @@
         "Siamese",
         "Others",
     };
-    
+
     IEnumerable<String> ReligionList = new List<String>()
     {
         "Taoism",
@@ -228,12 +355,13 @@
     };
 
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnParametersSetAsync()
     {
         IsLoading = true;
+        EditingEnrollment = null;
+        await GetCurrentAndAllUsers();
         await LoadRecord();
         IsLoading = false;
-        StateHasChanged();
     }
 
     private async Task LoadRecord()
@@ -244,49 +372,103 @@
         {
             Title = "Update";
             TVETStudents = await _TVETStudentRepository.Get(Id);
+            Enrollments = await _TVETStudentRepository.GetEnrollments(Id);
         }
-       
+        else
+        {
+            Title = "Create";
+            TVETStudents = new TVETStudentDTO();
+            Enrollments = new List<TVETEnrollmentDTO>();
+        }
     }
 
     private async Task UpsertStudent()
     {
-        var errorMessage = "";
-        if (TVETStudents.Id == 0)
+        IsSaving = true;
+        try
         {
-            if (TVETStudents.Name == null)
+            if (TVETStudents.Id == 0)
             {
-                errorMessage += "Please enter name. <br/>";
-            }
-            if (TVETStudents.NRIC == null)
-            {
-                errorMessage += "Please enter NRIC. <br/>";
-            }
-            if (TVETStudents.ProgrammeId == null)
-            {
-                errorMessage += "Please choose Programme. <br/>";
-            }
-           
-            if (!string.IsNullOrEmpty(errorMessage))
-            {
-                await _jsRuntime.ToastrError(errorMessage);
+                TVETStudents.CreatedByUserId = currentUserId;
+                var created = await _TVETStudentRepository.Create(TVETStudents);
+                await _jsRuntime.ToastrSuccess(WithNotice("Student record created successfully.", created.Notice));
+                _navigationManager.NavigateTo("tvetstudent/edit/" + created.Id);
             }
             else
             {
-                //create
-                TVETStudents.CreatedByUserId = currentUserId;
-                TVETStudents = await _TVETStudentRepository.Create(TVETStudents);
-                
-                await _jsRuntime.ToastrSuccess("Student record created successfully.");
+                TVETStudents.UpdatedByUserId = currentUserId;
+                TVETStudents = await _TVETStudentRepository.UpdatePerson(TVETStudents);
+                await _jsRuntime.ToastrSuccess("Student record updated successfully.");
             }
         }
-        else
+        catch (InvalidOperationException ex)
         {
-            TVETStudents.UpdatedByUserId = currentUserId;
-            TVETStudents = await _TVETStudentRepository.Update(TVETStudents);
-
-            await _jsRuntime.ToastrSuccess("Student record updated successfully.");
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        finally
+        {
+            IsSaving = false;
         }
     }
+
+    private void AddEnrollment()
+    {
+        EditingEnrollment = new TVETEnrollmentDTO { TVETStudentId = Id, Status = TVETConstants.EnrollmentStatus_Active };
+    }
+
+    // A copy, so Cancel leaves the grid row as it was.
+    private void EditEnrollment(TVETEnrollmentDTO en)
+    {
+        EditingEnrollment = new TVETEnrollmentDTO
+        {
+            Id = en.Id,
+            TVETStudentId = en.TVETStudentId,
+            ProgrammeId = en.ProgrammeId,
+            SKMDKMProgrammeId = en.SKMDKMProgrammeId,
+            StudentNumber = en.StudentNumber,
+            StudentBadge = en.StudentBadge,
+            CompanyId = en.CompanyId,
+            Status = en.Status,
+            StatusRemarks = en.StatusRemarks,
+            ProgrammeName = en.ProgrammeName,
+            SKMDKMProgrammeName = en.SKMDKMProgrammeName,
+            Module = en.Module,
+            CompanyName = en.CompanyName,
+        };
+    }
+
+    private async Task SaveEnrollment()
+    {
+        IsSaving = true;
+        try
+        {
+            TVETEnrollmentDTO saved;
+            if (EditingEnrollment!.Id == 0)
+            {
+                EditingEnrollment.CreatedByUserId = currentUserId;
+                saved = await _TVETStudentRepository.CreateEnrollment(EditingEnrollment);
+            }
+            else
+            {
+                EditingEnrollment.UpdatedByUserId = currentUserId;
+                saved = await _TVETStudentRepository.UpdateEnrollment(EditingEnrollment);
+            }
+            await _jsRuntime.ToastrSuccess(WithNotice("Enrollment saved.", saved.Notice));
+            EditingEnrollment = null;
+            Enrollments = await _TVETStudentRepository.GetEnrollments(Id);
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private static string WithNotice(string message, string? notice) =>
+        string.IsNullOrEmpty(notice) ? message : message + " " + notice;
 
     #region USER MANAGEMENT
     [CascadingParameter]

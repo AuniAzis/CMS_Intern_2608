@@ -42,30 +42,74 @@ namespace CMS_UnitTests.RepositoryTests
                 return obj.Id;
             }
 
+            // An intake (a batch: TVETCompanies with a programme) of the SKM programme, unless another is given.
+            protected int AddBatch(string name, int? programmeId = null, bool isActive = true)
+            {
+                using var context = _dbContextFactoryMock.CreateDbContext();
+                var obj = new TVETCompany
+                {
+                    Name = name,
+                    Year = 2026,
+                    SKMDKMProgrammeId = programmeId ?? context.SKMDKMProgrammes.Single(p => p.Name == SKMConstants.Programme_SKM).Id,
+                    IsActive = isActive
+                };
+                context.TVETCompanies.Add(obj);
+                context.SaveChanges();
+                return obj.Id;
+            }
+
             protected int SKMProgrammeId()
             {
                 using var context = _dbContextFactoryMock.CreateDbContext();
                 return context.SKMDKMProgrammes.Single(p => p.Name == SKMConstants.Programme_SKM).Id;
             }
 
+            // A new person (TVETStudents, with an IC number of their own) with an SKM enrollment, in the class if one is given
+            // (SKMClassStudents); returns the enrollment's id, which is what SKMStudentId holds.
             protected int AddStudent(int? classId, string status = SKMConstants.StudentStatus_Active, string? eduEmail = null, double leaveQuota = SKMConstants.DefaultLeaveQuota)
             {
                 using var context = _dbContextFactoryMock.CreateDbContext();
-                var obj = new SKMStudent
+                var obj = new TVETEnrollment
                 {
-                    Name = "Student " + Guid.NewGuid().ToString("N")[..6],
-                    NRIC = "000101-07-0001",
-                    Mobile = "0123456789",
+                    SKMDKMProgrammeId = context.SKMDKMProgrammes.Single(p => p.Name == SKMConstants.Programme_SKM).Id,
                     EduEmail = eduEmail ?? $"{Guid.NewGuid():N}@vitrox.edu.my",
-                    Programme = SKMConstants.Programme_SKM,
-                    SKMClassId = classId,
                     Status = status,
                     LeaveQuota = leaveQuota
                 };
-                context.SKMStudents.Add(obj);
+                var person = new TVETStudent { Name = "Student " + Guid.NewGuid().ToString("N")[..6], NRIC = NewNric(), Mobile = "0123456789" };
+                person.Enrollments.Add(obj);
+                context.TVETStudents.Add(person);
                 context.SaveChanges();
+                if (classId != null)
+                {
+                    AddToClass(classId.Value, obj.Id);
+                }
                 return obj.Id;
             }
+
+            protected void AddToClass(int classId, int studentId)
+            {
+                using var context = _dbContextFactoryMock.CreateDbContext();
+                context.SKMClassStudents.Add(new SKMClassStudent { SKMClassId = classId, SKMStudentId = studentId });
+                context.SaveChanges();
+            }
+
+            // The classes the student is in.
+            protected List<int> ClassesOf(int studentId)
+            {
+                using var context = _dbContextFactoryMock.CreateDbContext();
+                return context.SKMClassStudents.Where(cs => cs.SKMStudentId == studentId).Select(cs => cs.SKMClassId).OrderBy(id => id).ToList();
+            }
+
+            private static int _lastNric;
+            protected static string NewNric() => $"000101-07-{Interlocked.Increment(ref _lastNric):0000}";
+
+            // The SKM enrollments (what the SKMStudents table held before 2026-10).
+            protected static IQueryable<TVETEnrollment> SKMEnrollments(ApplicationDbContext context) =>
+                context.TVETEnrollments.Where(e => e.SKMDKMProgramme!.Module == SKMDKMConstants.Module_SKM);
+
+            protected static IQueryable<TVETEnrollment> DKMEnrollments(ApplicationDbContext context) =>
+                context.TVETEnrollments.Where(e => e.SKMDKMProgramme!.Module == SKMDKMConstants.Module_DKM);
 
             protected SKMStudentRepository StudentRepository => new SKMStudentRepository(_dbContextFactoryMock, _mapper);
             protected SKMClassRepository ClassRepository => new SKMClassRepository(_dbContextFactoryMock, _mapper);
@@ -102,7 +146,7 @@ namespace CMS_UnitTests.RepositoryTests
             protected static SKMLeaveApplicationDTO NewLeave(int studentId, string type = SKMConstants.LeaveType_Regular, string? mcFileName = null) =>
                 new SKMLeaveApplicationDTO { SKMStudentId = studentId, LeaveType = type, Reason = "Family matter", MCFileName = mcFileName };
 
-            // Applies "as of" a fixed day, so the 5-days-before / 1-month-after window doesn't depend on when the tests run.
+            // Applies "as of" a fixed day, so the 3-days-before / 1-month-after window doesn't depend on when the tests run.
             protected async Task<List<SKMLeaveApplicationDTO>> ApplyOn(DateTime today, SKMLeaveApplicationDTO leave, params int[] sessionIds) =>
                 (await LeaveRepository.Apply(leave, sessionIds, today)).ToList();
 
@@ -193,33 +237,39 @@ namespace CMS_UnitTests.RepositoryTests
             }
 
             // The class page's Student List: ticked students join, unticked students of the class leave, and nobody else changes.
+            // A student is in one class per course, so joining this class keeps them in their other classes.
             [Fact]
-            public async Task SetClassStudents_MovesTickedStudentsInAndUntickedOnesOut_LeavingEveryoneElseAlone()
+            public async Task SetClassStudents_AddsTickedStudentsAndTakesUntickedOnesOut_LeavingEveryoneElseAlone()
             {
                 var myClass = AddClass(_instructorId);
                 var otherClass = AddClass(_otherInstructorId);
                 var staying = AddStudent(myClass);
                 var removed = AddStudent(myClass);
-                var movedIn = AddStudent(otherClass);
+                var alsoInOther = AddStudent(otherClass);
                 var joining = AddStudent(null, status: SKMConstants.StudentStatus_Pending);
                 var notListed = AddStudent(myClass);
                 var withdrawn = AddStudent(myClass, status: SKMConstants.StudentStatus_Withdraw);
 
                 var changed = await StudentRepository.SetClassStudents(myClass,
-                    new[] { staying, removed, movedIn, joining, withdrawn },
-                    new[] { staying, movedIn, joining },
+                    new[] { staying, removed, alsoInOther, joining, withdrawn },
+                    new[] { staying, alsoInOther, joining },
                     _userId);
 
-                var classOf = (await StudentRepository.GetAll()).ToDictionary(s => s.Id, s => s.SKMClassId);
+                var all = (await StudentRepository.GetAll()).ToDictionary(s => s.Id);
                 using (new AssertionScope())
                 {
                     changed.Should().Be(3);
-                    classOf[staying].Should().Be(myClass);
-                    classOf[removed].Should().BeNull();
-                    classOf[movedIn].Should().Be(myClass);
-                    classOf[joining].Should().Be(myClass);
-                    classOf[notListed].Should().Be(myClass);    // not in the Student List, so untouched
-                    classOf[withdrawn].Should().Be(myClass);    // has left the programme, so keeps their class
+                    ClassesOf(staying).Should().Equal(myClass);
+                    ClassesOf(removed).Should().BeEmpty();
+                    ClassesOf(alsoInOther).Should().BeEquivalentTo(new[] { myClass, otherClass });
+                    ClassesOf(joining).Should().Equal(myClass);
+                    ClassesOf(notListed).Should().Equal(myClass);    // not in the Student List, so untouched
+                    ClassesOf(withdrawn).Should().Equal(myClass);    // has left the programme, so stays in their class
+                    all[alsoInOther].ClassIds.Should().BeEquivalentTo(new[] { myClass, otherClass });
+                    (await StudentRepository.GetClassMembers(myClass)).Select(s => s.Id)
+                        .Should().BeEquivalentTo(new[] { staying, alsoInOther, joining, notListed, withdrawn });
+                    (await StudentRepository.GetAllByClassId(myClass)).Select(s => s.Id)     // the Active ones: the attendance roster
+                        .Should().BeEquivalentTo(new[] { staying, alsoInOther, notListed });
                 }
             }
 
@@ -233,7 +283,7 @@ namespace CMS_UnitTests.RepositoryTests
                 var act = () => StudentRepository.SetClassStudents(retired, new[] { leaving, joining }, new[] { joining }, _userId);
 
                 await act.Should().ThrowAsync<InvalidOperationException>();
-                (await StudentRepository.Get(leaving)).SKMClassId.Should().Be(retired);
+                ClassesOf(leaving).Should().Equal(retired);
             }
 
         }
@@ -267,8 +317,16 @@ namespace CMS_UnitTests.RepositoryTests
             public async Task Update_KeepsTheModule_AndOnlyRenamesAProgrammeNobodyTakesYet()
             {
                 var taken = (await ProgrammeRepository.GetAll()).Single(p => p.Name == SKMConstants.Programme_SKM);
-                AddStudent(null);   // takes SKMConstants.Programme_SKM
+                AddClass(_instructorId);   // a class stores SKMConstants.Programme_SKM by name
                 var untaken = await ProgrammeRepository.Create(NewProgramme(SKMDKMConstants.Module_SKM, "SKM Welding"));
+                using (var context = _dbContextFactoryMock.CreateDbContext())
+                {
+                    // a student doesn't stop a rename: their enrollment points at the programme by id
+                    var person = new TVETStudent { Name = "Welder", NRIC = NewNric(), Mobile = "0123456789" };
+                    person.Enrollments.Add(new TVETEnrollment { SKMDKMProgrammeId = untaken.Id, Status = SKMConstants.StudentStatus_Active });
+                    context.TVETStudents.Add(person);
+                    context.SaveChanges();
+                }
 
                 taken.Name = "Renamed";
                 var renameTaken = () => ProgrammeRepository.Update(taken);
@@ -436,14 +494,14 @@ namespace CMS_UnitTests.RepositoryTests
             }
 
             [Fact]
-            public void CannotApplyReason_OpensFiveDaysBeforeTheClassAndClosesOneMonthAfter()
+            public void CannotApplyReason_OpensThreeDaysBeforeTheClassAndClosesOneMonthAfter()
             {
                 string? On(DateTime today) => SKMLeaveApplicationRepository.CannotApplyReason(ClassDay, today, null, null);
 
                 using (new AssertionScope())
                 {
-                    On(ClassDay.AddDays(-6)).Should().NotBeNull();              // too early
-                    On(ClassDay.AddDays(-5)).Should().BeNull();                 // window opens
+                    On(ClassDay.AddDays(-4)).Should().NotBeNull();              // too early
+                    On(ClassDay.AddDays(-3)).Should().BeNull();                 // window opens
                     On(ClassDay).Should().BeNull();
                     On(ClassDay.AddMonths(1)).Should().BeNull();                // last day
                     On(ClassDay.AddMonths(1).AddDays(1)).Should().NotBeNull();  // closed
@@ -457,7 +515,7 @@ namespace CMS_UnitTests.RepositoryTests
                 var studentId = AddStudent(classId);
                 var session = await CreateSession(classId, ClassDay);
 
-                var tooEarly = () => ApplyOn(ClassDay.AddDays(-6), NewLeave(studentId), session.Id);
+                var tooEarly = () => ApplyOn(ClassDay.AddDays(-4), NewLeave(studentId), session.Id);
                 var tooLate = () => ApplyOn(ClassDay.AddMonths(1).AddDays(1), NewLeave(studentId), session.Id);
 
                 await tooEarly.Should().ThrowAsync<InvalidOperationException>();
@@ -612,6 +670,47 @@ namespace CMS_UnitTests.RepositoryTests
             }
 
             [Fact]
+            public void LateDays_IsHalfADayForEveryThreeLateSessions()
+            {
+                using (new AssertionScope())
+                {
+                    SKMConstants.LateDays(0).Should().Be(0);
+                    SKMConstants.LateDays(2).Should().Be(0);
+                    SKMConstants.LateDays(3).Should().Be(0.5);
+                    SKMConstants.LateDays(5).Should().Be(0.5);
+                    SKMConstants.LateDays(6).Should().Be(1);
+                }
+            }
+
+            [Fact]
+            public async Task GetLeaveBalance_TakesHalfADayForEveryThreeLateSessions_EachSessionCounting()
+            {
+                var classId = AddClass(_instructorId);
+                var studentId = AddStudent(classId, leaveQuota: 9);
+                for (var week = 1; week <= 3; week++)                                             // late for both sessions of 3 days: 6 lates
+                {
+                    foreach (var session in SKMConstants.AttendanceSessions_All)
+                    {
+                        MarkAttendance((await CreateSession(classId, ClassDay.AddDays(-7 * week), session)).Id, studentId, SKMConstants.AttendanceStatus_Late);
+                    }
+                }
+                var onLeave = await CreateSession(classId, ClassDay);                             // late for a class on approved leave: counted once, as leave
+                await LeaveRepository.Decide((await ApplyOn(ClassDay, NewLeave(studentId), onLeave.Id)).Single().Id, true, null, _userId);
+                MarkAttendance(onLeave.Id, studentId, SKMConstants.AttendanceStatus_Late);
+
+                var balance = await LeaveRepository.GetLeaveBalance(studentId);
+
+                using (new AssertionScope())
+                {
+                    balance.LateSessions.Should().Be(6);
+                    balance.LateDays.Should().Be(1);
+                    balance.DaysTaken.Should().Be(0.5);
+                    balance.AbsenceDays.Should().Be(1.5);
+                    balance.DaysRemaining.Should().Be(7.5);
+                }
+            }
+
+            [Fact]
             public async Task GetAllByInstructor_ReturnsOnlyApplicationsFromThatInstructorsClasses()
             {
                 var myClass = AddClass(_instructorId);
@@ -632,6 +731,96 @@ namespace CMS_UnitTests.RepositoryTests
         public class SKMAttendance_Repository : SKMTestBase
         {
             public SKMAttendance_Repository() : base("SKMAttendanceRepositoryTests" + Guid.NewGuid()) { }
+
+            // Mondays and Wednesdays, both sessions, 2 to 6 Nov 2026 (4 sessions).
+            private static SKMDKMTimetableTemplateDTO MonWedTemplate() => new SKMDKMTimetableTemplateDTO
+            {
+                Days = new List<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Wednesday },
+                Sessions = SKMConstants.AttendanceSessions_All.ToList(),
+                StartDate = new DateTime(2026, 11, 2),
+                EndDate = new DateTime(2026, 11, 6),
+                Topic = "Technical drawing"
+            };
+
+            // A class of a new batch running from start to end.
+            private int ClassInBatch(DateTime start, DateTime end)
+            {
+                var batchId = AddBatch("ADI SKM B" + Guid.NewGuid().ToString("N")[..4]);
+                using var context = _dbContextFactoryMock.CreateDbContext();
+                var batch = context.TVETCompanies.Single(b => b.Id == batchId);
+                batch.StartDate = start;
+                batch.EndDate = end;
+                var obj = new SKMClass { Name = "CIA-" + Guid.NewGuid().ToString("N")[..6], Programme = SKMConstants.Programme_SKM, InstructorId = _instructorId, IsActive = true, TVETCompanyId = batchId };
+                context.SKMClasses.Add(obj);
+                context.SaveChanges();
+                return obj.Id;
+            }
+
+            [Fact]
+            public async Task CreateFromTimetable_AddsTheNewSessionsWithTheirStudents_AndKeepsTheOnesAlreadyThere()
+            {
+                var classId = AddClass(_instructorId);
+                AddStudent(classId);
+                AddStudent(classId);
+                AddStudent(classId, SKMConstants.StudentStatus_Pending);
+                var existing = await CreateSession(classId, new DateTime(2026, 11, 4), SKMConstants.AttendanceSession_Morning);
+
+                var result = await SessionRepository.CreateFromTimetable(classId, MonWedTemplate(), _userId);
+                var sessions = (await SessionRepository.GetAllByClassId(classId)).ToList();
+                var again = () => SessionRepository.CreateFromTimetable(classId, MonWedTemplate(), _userId);
+
+                using (new AssertionScope())
+                {
+                    result.Created.Should().Be(3);
+                    result.Students.Should().Be(2);
+                    sessions.Should().HaveCount(4);
+                    sessions.Where(s => s.Id != existing.Id).Should().OnlyContain(s => s.TotalStudents == 2 && s.Topic == "Technical drawing");
+                    sessions.Single(s => s.Id == existing.Id).Topic.Should().BeNull();
+                    await again.Should().ThrowAsync<InvalidOperationException>();   // nothing new to add
+                }
+            }
+
+            [Fact]
+            public async Task CreateFromTimetable_SkipsPublicHolidays_AndRefusesAnInactiveClass()
+            {
+                using (var context = _dbContextFactoryMock.CreateDbContext())
+                {
+                    context.PublicHolidays.Add(new PublicHoliday { HolidayName = "Deepavali", Day = "Wednesday", StartDate = new DateTime(2026, 11, 4) });
+                    context.SaveChanges();
+                }
+                var classId = AddClass(_instructorId);
+
+                var result = await SessionRepository.CreateFromTimetable(classId, MonWedTemplate(), _userId);
+                var inactive = () => SessionRepository.CreateFromTimetable(AddClass(_instructorId, isActive: false), MonWedTemplate(), _userId);
+
+                using (new AssertionScope())
+                {
+                    result.Created.Should().Be(2);
+                    result.HolidayCount.Should().Be(2);
+                    (await SessionRepository.GetAllByClassId(classId)).Should().OnlyContain(s => s.SessionDate == new DateTime(2026, 11, 2));
+                    await inactive.Should().ThrowAsync<InvalidOperationException>();
+                }
+            }
+
+            [Fact]
+            public async Task NewTimetableTemplate_RunsFromTheBatchsStartOrToday_UntilTheBatchsEnd()
+            {
+                var future = await SessionRepository.NewTimetableTemplate(ClassInBatch(new DateTime(2027, 1, 4), new DateTime(2027, 6, 30)), ClassDay);
+                var running = await SessionRepository.NewTimetableTemplate(ClassInBatch(new DateTime(2026, 1, 12), new DateTime(2027, 6, 11)), ClassDay);
+                var noBatch = await SessionRepository.NewTimetableTemplate(AddClass(_instructorId), ClassDay);
+
+                using (new AssertionScope())
+                {
+                    future.StartDate.Should().Be(new DateTime(2027, 1, 4));
+                    future.EndDate.Should().Be(new DateTime(2027, 6, 30));
+                    running.StartDate.Should().Be(ClassDay);
+                    running.EndDate.Should().Be(new DateTime(2027, 6, 11));
+                    noBatch.StartDate.Should().Be(ClassDay);
+                    noBatch.EndDate.Should().Be(ClassDay.AddMonths(3));
+                    future.Sessions.Should().Equal(SKMConstants.AttendanceSessions_All);
+                    future.Days.Should().BeEmpty();
+                }
+            }
 
             [Fact]
             public async Task SessionCreate_AddsUnmarkedRowsForActiveStudentsOfThatClassOnly()
@@ -758,6 +947,70 @@ namespace CMS_UnitTests.RepositoryTests
                     (await AttendanceRepository.GetAllBySessionId(session.Id)).Should().HaveCount(2);
                 }
             }
+
+            // A class of the batch taught by the instructor.
+            private int ClassOfBatch(int batchId, Guid instructorId)
+            {
+                using var context = _dbContextFactoryMock.CreateDbContext();
+                var obj = new SKMClass { Name = "CIA-" + Guid.NewGuid().ToString("N")[..6], Programme = SKMConstants.Programme_SKM, InstructorId = instructorId, IsActive = true, TVETCompanyId = batchId };
+                context.SKMClasses.Add(obj);
+                context.SaveChanges();
+                return obj.Id;
+            }
+
+            private int StudentOfBatch(int batchId, int classId, string status = SKMConstants.StudentStatus_Active)
+            {
+                var studentId = AddStudent(classId, status);
+                using var context = _dbContextFactoryMock.CreateDbContext();
+                context.TVETEnrollments.Single(e => e.Id == studentId).CompanyId = batchId;
+                context.SaveChanges();
+                return studentId;
+            }
+
+            // Student Module Attendance: each Active student of the batch in each of their classes, counting only the sessions held
+            // so far. Approved leave stays an absence (also counted as on leave), and an instructor sees only their own classes.
+            [Fact]
+            public async Task GetStudentClassAttendance_CountsEachActiveStudentsHeldSessionsPerClass_AndAnInstructorSeesOnlyTheirClasses()
+            {
+                var batchId = AddBatch("ADI SKM B" + Guid.NewGuid().ToString("N")[..4]);
+                var mine = ClassOfBatch(batchId, _instructorId);
+                var other = ClassOfBatch(batchId, _otherInstructorId);
+                var ali = StudentOfBatch(batchId, mine);
+                AddToClass(other, ali);
+                StudentOfBatch(batchId, mine, SKMConstants.StudentStatus_Withdraw);
+                AddStudent(mine);                                                                 // in the class, not the batch
+
+                var present = await CreateSession(mine, ClassDay.AddDays(-7), SKMConstants.AttendanceSession_Morning);
+                var late = await CreateSession(mine, ClassDay.AddDays(-7), SKMConstants.AttendanceSession_Afternoon);
+                var onLeave = await CreateSession(mine, ClassDay.AddDays(-14));
+                await CreateSession(mine, ClassDay.AddDays(-21));                                 // held, not marked yet
+                await CreateSession(mine, ClassDay.AddDays(7));                                   // not held yet
+                var otherSession = await CreateSession(other, ClassDay.AddDays(-7));
+                MarkAttendance(present.Id, ali, SKMConstants.AttendanceStatus_Present);
+                MarkAttendance(late.Id, ali, SKMConstants.AttendanceStatus_Late);
+                var leave = (await ApplyOn(ClassDay.AddDays(-14), NewLeave(ali), onLeave.Id)).Single();
+                await LeaveRepository.Decide(leave.Id, true, null, _userId);
+                MarkAttendance(onLeave.Id, ali, SKMConstants.AttendanceStatus_Absent);
+                MarkAttendance(otherSession.Id, ali, SKMConstants.AttendanceStatus_Present);
+
+                var registry = (await AttendanceRepository.GetStudentClassAttendance(batchId, null, ClassDay)).ToList();
+                var instructor = (await AttendanceRepository.GetStudentClassAttendance(batchId, _instructorId, ClassDay)).ToList();
+                var inMine = registry.Single(r => r.ClassId == mine);
+
+                using (new AssertionScope())
+                {
+                    registry.Should().OnlyContain(r => r.StudentId == ali && r.Module == SKMDKMConstants.Module_SKM);
+                    registry.Select(r => r.ClassId).Should().BeEquivalentTo(new[] { mine, other });
+                    instructor.Select(r => r.ClassId).Should().Equal(mine);
+                    inMine.Sessions.Should().Be(4);
+                    (inMine.Present, inMine.Late, inMine.Absent, inMine.OnLeave, inMine.Unmarked).Should().Be((1, 1, 1, 1, 1));
+                    inMine.PercentagePresent.Should().Be(66.67);                                  // Present and Late of the 3 marked
+                    inMine.PercentageAbsent.Should().Be(33.33);
+                    registry.Single(r => r.ClassId == other).PercentagePresent.Should().Be(100);
+                    (await AttendanceRepository.GetAllByStudentInClass(ali, other)).Select(a => a.SKMAttendanceSessionId).Should().Equal(otherSession.Id);
+                    (await AttendanceRepository.GetAllByStudent(ali)).Should().HaveCount(6);
+                }
+            }
         }
 
         public class SKMWarningLetter_Repository : SKMTestBase
@@ -821,6 +1074,30 @@ namespace CMS_UnitTests.RepositoryTests
             }
 
             [Fact]
+            public async Task LatenessCountsTowardsTheLetters_TheSameAsTheLeaveBalance()
+            {
+                var classId = AddClass(_instructorId);
+                var studentId = AddStudent(classId);
+                await AddAbsentSessions(classId, studentId, 5);                                   // 2.5 days without leave
+                for (var week = 1; week <= 3; week++)                                             // 3 late sessions: 0.5 day
+                {
+                    MarkAttendance((await CreateSession(classId, ClassDay.AddDays(7 * week))).Id, studentId, SKMConstants.AttendanceStatus_Late);
+                }
+
+                var summary = await WarningLetterRepository.GetAbsenceSummary(studentId);
+                var balance = await LeaveRepository.GetLeaveBalance(studentId);
+
+                using (new AssertionScope())
+                {
+                    summary.LateSessions.Should().Be(3);
+                    summary.LateDays.Should().Be(0.5);
+                    summary.AbsenceDays.Should().Be(3);
+                    summary.AbsenceDays.Should().Be(balance.AbsenceDays);
+                    summary.NextLetterDue.Should().BeTrue();                                     // the First Reminder is due at 3 days
+                }
+            }
+
+            [Fact]
             public async Task ApprovedLeaveCountsTowardsTheLetters()
             {
                 var classId = AddClass(_instructorId);
@@ -863,7 +1140,9 @@ namespace CMS_UnitTests.RepositoryTests
                 var outOfOrder = () => WarningLetterRepository.Create(Letter(studentId, SKMConstants.WarningLetter_W1));
                 await outOfOrder.Should().ThrowAsync<InvalidOperationException>();
 
-                var r1 = await WarningLetterRepository.Create(Letter(studentId, SKMConstants.WarningLetter_R1));
+                var r1Letter = Letter(studentId, SKMConstants.WarningLetter_R1);
+                r1Letter.PdfFileName = "skm_letter/0a1b/First_Reminder_14-11-2026_STUDENT.pdf";
+                var r1 = await WarningLetterRepository.Create(r1Letter);
                 var twice = () => WarningLetterRepository.Create(Letter(studentId, SKMConstants.WarningLetter_R1));
 
                 using (new AssertionScope())
@@ -871,6 +1150,7 @@ namespace CMS_UnitTests.RepositoryTests
                     r1.Id.Should().NotBe(0);
                     r1.AbsenceDaysAtSend.Should().Be(3);
                     r1.SKMClassId.Should().Be(classId);
+                    (await WarningLetterRepository.GetAllByStudent(studentId)).Single().PdfFileName.Should().Be(r1Letter.PdfFileName);   // the dashboard links to it
                 }
                 await twice.Should().ThrowAsync<InvalidOperationException>();
                 (await WarningLetterRepository.GetAbsenceSummary(studentId)).NextLetterType.Should().Be(SKMConstants.WarningLetter_W1);
@@ -1091,15 +1371,15 @@ namespace CMS_UnitTests.RepositoryTests
             }
 
             [Fact]
-            public async Task DecideRegistration_ApprovalMakesTheStudentActive_WithOfficeUseClassAndNumber()
+            public async Task DecideRegistration_ApprovalMakesTheStudentActive_WithOfficeUseIntakeAndNumber()
             {
-                var classId = AddClass(_instructorId);
+                var batchId = AddBatch("ADI SKM B6");
                 var first = await StudentRepository.SubmitRegistration(CompleteForm(), LoginEmail, _userId);
 
                 var approved = await StudentRepository.DecideRegistration(first.Id, true, new SKMStudentDTO
                 {
                     StudentNumber = "SKM2026001",
-                    SKMClassId = classId,
+                    BatchId = batchId,
                     LeaveQuota = 7,
                     CounselledBy = "Encik Rahman",
                     ReceiptNo = "R-100"
@@ -1111,7 +1391,8 @@ namespace CMS_UnitTests.RepositoryTests
                     approved.ApprovedByUserId.Should().Be(_userId);
                     approved.ApprovedDate.Should().NotBeNull();
                     approved.StudentNumber.Should().Be("SKM2026001");
-                    approved.SKMClassId.Should().Be(classId);
+                    approved.BatchId.Should().Be(batchId);
+                    approved.BatchName.Should().Be("ADI SKM B6");
                     approved.LeaveQuota.Should().Be(7);
                     approved.CounselledBy.Should().Be("Encik Rahman");
                     approved.ReceiptNo.Should().Be("R-100");
@@ -1164,7 +1445,17 @@ namespace CMS_UnitTests.RepositoryTests
 
         public class SKMImport_Repository : SKMTestBase
         {
-            public SKMImport_Repository() : base("SKMImportRepositoryTests" + Guid.NewGuid()) { }
+            private const string ImportIntake = "ADI SKM B6";
+            private const string OtherIntake = "ADI SKM B7";
+            private readonly int _importBatchId;
+            private readonly int _otherBatchId;
+
+            // The intakes the rows' Intake column names (a row's intake must be an active batch of its SKM programme).
+            public SKMImport_Repository() : base("SKMImportRepositoryTests" + Guid.NewGuid())
+            {
+                _importBatchId = AddBatch(ImportIntake);
+                _otherBatchId = AddBatch(OtherIntake);
+            }
 
             // Ticked columns for Update Existing.
             private static readonly string[] NoFields = Array.Empty<string>();
@@ -1182,7 +1473,7 @@ namespace CMS_UnitTests.RepositoryTests
                 NRIC = nric,
                 Mobile = "0123456789",
                 EduEmail = eduEmail,
-                Company = "ViTrox",
+                BatchName = ImportIntake,
                 Programme = SKMConstants.Programme_SKM,
                 StudentNumber = studentId
             };
@@ -1190,18 +1481,17 @@ namespace CMS_UnitTests.RepositoryTests
             private int AddImportedStudent(string studentNumber, string eduEmail, string nric, string status = SKMConstants.StudentStatus_Active, DateTime? registrationSubmittedDate = null)
             {
                 using var context = _dbContextFactoryMock.CreateDbContext();
-                var obj = new SKMStudent
+                var obj = new TVETEnrollment
                 {
-                    Name = "Existing " + studentNumber,
-                    NRIC = nric,
-                    Mobile = "0123456789",
+                    SKMDKMProgrammeId = SKMProgrammeId(),
                     EduEmail = eduEmail,
-                    Programme = SKMConstants.Programme_SKM,
                     StudentNumber = studentNumber,
                     Status = status,
                     RegistrationSubmittedDate = registrationSubmittedDate
                 };
-                context.SKMStudents.Add(obj);
+                var person = new TVETStudent { Name = "Existing " + studentNumber, NRIC = nric, Mobile = "0123456789" };
+                person.Enrollments.Add(obj);
+                context.TVETStudents.Add(person);
                 context.SaveChanges();
                 return obj.Id;
             }
@@ -1250,7 +1540,7 @@ namespace CMS_UnitTests.RepositoryTests
                 using (new AssertionScope())
                 {
                     emptyProblems.Should().HaveCount(7);
-                    emptyProblems.Should().Contain(p => p.Contains("Student ID")).And.Contain(p => p.Contains("Emergency Email"));
+                    emptyProblems.Should().Contain(p => p.Contains("Student ID")).And.Contain(p => p.Contains("Login Email")).And.Contain(p => p.Contains("Batch is required"));
                     wrongProblems.Should().HaveCount(5);
                     wrongProblems.Should().Contain(p => p.Contains("@vitrox.edu.my"))
                         .And.Contain(p => p.Contains("Programme must be"))
@@ -1323,7 +1613,8 @@ namespace CMS_UnitTests.RepositoryTests
                     all["A200"].StudentBadge.Should().Be("0975060996");
                     all["A200"].Gender.Should().Be(SKMConstants.Gender_Female);
                     all["A200"].EduEmail.Should().Be("skm_a@vitrox.edu.my");
-                    all["A200"].Company.Should().Be("ViTrox");
+                    all["A200"].BatchId.Should().Be(_importBatchId);
+                    all["A200"].BatchName.Should().Be(ImportIntake);
                     all["A200"].LeaveQuota.Should().Be(SKMConstants.DefaultLeaveQuota);
                     all["A200"].CreatedByUserId.Should().Be(_userId);
                     all["A201"].Status.Should().Be(SKMConstants.StudentStatus_Pending);
@@ -1354,7 +1645,7 @@ namespace CMS_UnitTests.RepositoryTests
                 var second = AddImportedStudent("A401", "skm_e@vitrox.edu.my", "050101070401");
                 using (var context = _dbContextFactoryMock.CreateDbContext())
                 {
-                    context.SKMStudents.Single(s => s.Id == second).StudentBadge = "1111111111";
+                    context.TVETEnrollments.Single(s => s.Id == second).StudentBadge = "1111111111";
                     context.SaveChanges();
                 }
                 var rows = new List<SKMStudentImportRowDTO>
@@ -1445,7 +1736,14 @@ namespace CMS_UnitTests.RepositoryTests
                     EmergencyRelationship = "Mother",
                     EmergencyMobile = "0122222222",
                     EduEmail = "skm_k2@vitrox.edu.my",
-                    Company = "New Company",
+                    BatchName = OtherIntake,
+                    DateOfBirth = "5/1/2005",
+                    Nationality = "Malaysian",
+                    Postcode = "11900",
+                    State = "Pulau Pinang",
+                    Sponsorship = "Self Pay",
+                    IntakeYear = "2026",
+                    IntakeMonth = "apr",
                     Programme = SKMConstants.Programme_SKM,
                     StudentBadge = "0975060999",
                     Status = SKMConstants.StudentStatus_Active
@@ -1469,7 +1767,14 @@ namespace CMS_UnitTests.RepositoryTests
                     s.EmergencyRelationship.Should().Be("Mother");
                     s.EmergencyMobile.Should().Be("0122222222");
                     s.EduEmail.Should().Be("skm_k2@vitrox.edu.my");
-                    s.Company.Should().Be("New Company");
+                    s.BatchId.Should().Be(_otherBatchId);
+                    s.DateOfBirth.Should().Be(new DateTime(2005, 1, 5));
+                    s.Nationality.Should().Be("Malaysian");
+                    s.Postcode.Should().Be("11900");
+                    s.State.Should().Be("Pulau Pinang");
+                    s.Sponsorship.Should().Be(SKMConstants.Sponsorship_SelfPay);
+                    s.IntakeYear.Should().Be(2026);
+                    s.IntakeMonth.Should().Be("April");
                     s.StudentBadge.Should().Be("0975060999");
                     s.Status.Should().Be(SKMConstants.StudentStatus_Active);
                     s.ApprovedByUserId.Should().Be(_userId);
@@ -1481,14 +1786,14 @@ namespace CMS_UnitTests.RepositoryTests
             {
                 var id = AddImportedStudent("A800", "skm_l@vitrox.edu.my", "050101070800");
                 var row = Row(2, "A800", "skm_l2@vitrox.edu.my", "050101070899");
-                row.Company = "New Company";
+                row.BatchName = OtherIntake;
 
-                await StudentRepository.ImportUpdate(new List<SKMStudentImportRowDTO> { row }, new[] { nameof(SKMStudentImportRowDTO.Company) }, _userId);
+                await StudentRepository.ImportUpdate(new List<SKMStudentImportRowDTO> { row }, new[] { nameof(SKMStudentImportRowDTO.BatchName) }, _userId);
 
                 var s = await StudentRepository.Get(id);
                 using (new AssertionScope())
                 {
-                    s.Company.Should().Be("New Company");
+                    s.BatchId.Should().Be(_otherBatchId);
                     s.Name.Should().Be("Existing A800");
                     s.EduEmail.Should().Be("skm_l@vitrox.edu.my");
                     s.NRIC.Should().Be("050101070800");
@@ -1533,6 +1838,303 @@ namespace CMS_UnitTests.RepositoryTests
         }
 
         // The one New Student form: the programme picked decides whether the student is created as SKM or DKM.
+        public class SKMImport_IntakeAndPending : SKMTestBase
+        {
+            public SKMImport_IntakeAndPending() : base("SKMImportIntakeTests" + Guid.NewGuid()) { }
+
+            private static SKMStudentImportRowDTO Row(int rowNumber, string? studentId, string eduEmail, string nric, string intake, string? status = null) => new SKMStudentImportRowDTO
+            {
+                RowNumber = rowNumber, Name = "Student " + nric, NRIC = nric, Mobile = "0123456789", EduEmail = eduEmail,
+                BatchName = intake, Programme = SKMConstants.Programme_SKM, StudentNumber = studentId, Status = status
+            };
+
+            // A row's Intake is the student's batch. Classes (one per course) are filled on the class page, never by the import.
+            [Fact]
+            public async Task ImportNew_PutsTheStudentInTheIntake_AndInNoClass()
+            {
+                var batchId = AddBatch("ADI SKM B6");
+                AddClass(_instructorId);
+
+                await StudentRepository.ImportNew(new List<SKMStudentImportRowDTO> { Row(2, "A1", "skm_a1@vitrox.edu.my", "050101071001", "adi skm b6") }, _userId);
+
+                using var check = _dbContextFactoryMock.CreateDbContext();
+                var enrollment = check.TVETEnrollments.Single();
+                using (new AssertionScope())
+                {
+                    enrollment.CompanyId.Should().Be(batchId);
+                    check.SKMClassStudents.Should().BeEmpty();
+                }
+            }
+
+            [Fact]
+            public async Task CheckImport_RefusesAnIntakeThatIsntAnActiveBatchOfTheProgramme_AndAStudentIdOnlyAPendingStudentMayLack()
+            {
+                AddBatch("ADI SKM B7");
+                AddBatch("ADI SKM B8", isActive: false);
+                using (var context = _dbContextFactoryMock.CreateDbContext())
+                {
+                    // A batch of the DKM programme: not one of an SKM row's intakes.
+                    context.TVETCompanies.Add(new TVETCompany { Name = "ADI DKM B1", Year = 2026, SKMDKMProgrammeId = context.SKMDKMProgrammes.Single(p => p.Name == DKMConstants.Programme_DKM).Id });
+                    context.SaveChanges();
+                }
+                var rows = new List<SKMStudentImportRowDTO>
+                {
+                    Row(2, "A1", "skm_a1@vitrox.edu.my", "050101071001", "ADI SKM B9"),                                  // no such intake
+                    Row(3, null, "skm_a2@vitrox.edu.my", "050101071002", "ADI SKM B7"),                                  // Active without ID
+                    Row(4, null, "skm_a3@vitrox.edu.my", "050101071003", "ADI SKM B7", SKMConstants.StudentStatus_Pending), // an applicant
+                    Row(5, "A4", "skm_a4@vitrox.edu.my", "050101071004", "ADI SKM B8"),                                  // retired intake
+                    Row(6, "A5", "skm_a5@vitrox.edu.my", "050101071005", "ADI DKM B1"),                                  // a DKM intake
+                };
+
+                var result = await StudentRepository.CheckImport(rows, false, new string[0]);
+
+                using (new AssertionScope())
+                {
+                    result[0].Problems.Should().ContainSingle().Which.Should().Contain("\"ADI SKM B9\" is not an active SKM batch");
+                    result[1].Problems.Should().ContainSingle().Which.Should().Contain("only be blank for a Pending student");
+                    result[2].Problems.Should().BeEmpty();
+                    result[3].Problems.Should().ContainSingle().Which.Should().Contain("\"ADI SKM B8\" is not an active SKM batch");
+                    result[4].Problems.Should().ContainSingle().Which.Should().Contain("\"ADI DKM B1\" is not an active SKM batch");
+                }
+                (await StudentRepository.ImportNew(new List<SKMStudentImportRowDTO> { rows[2] }, _userId)).Should().Be(1);
+            }
+
+            // A second SKM programme's batch isn't an intake of the first programme's students.
+            [Fact]
+            public async Task CheckImport_RefusesABatchOfAnotherSKMProgramme()
+            {
+                int otherProgrammeId;
+                using (var context = _dbContextFactoryMock.CreateDbContext())
+                {
+                    var other = new SKMDKMProgramme { Module = SKMDKMConstants.Module_SKM, Code = "MEC", Name = "SKM Mechatronics" };
+                    context.SKMDKMProgrammes.Add(other);
+                    context.SaveChanges();
+                    otherProgrammeId = other.Id;
+                }
+                AddBatch("ADI SKM M1", otherProgrammeId);
+
+                var result = await StudentRepository.CheckImport(new List<SKMStudentImportRowDTO> { Row(2, "A1", "skm_a1@vitrox.edu.my", "050101071001", "ADI SKM M1") }, false, new string[0]);
+
+                result[0].Problems.Should().ContainSingle().Which.Should().Contain("is a batch of SKM Mechatronics, not of " + SKMConstants.Programme_SKM);
+            }
+        }
+
+        // Delete only removes records that carry no history yet; anything with attendance, leave or letters is refused.
+        public class SKMDelete_Repository : SKMTestBase
+        {
+            public SKMDelete_Repository() : base("SKMDeleteRepositoryTests" + Guid.NewGuid()) { }
+
+            [Fact]
+            public async Task ClassDelete_RemovesAClassWithoutSessions_WithItsStudentList_ButRefusesOneWithSessions()
+            {
+                var unused = AddClass(_instructorId);
+                var used = AddClass(_instructorId);
+                var student = AddStudent(unused);
+                AddToClass(used, student);
+                await CreateSession(used, ClassDay);
+
+                var deleted = await ClassRepository.Delete(unused);
+                var refused = () => ClassRepository.Delete(used);
+
+                using (new AssertionScope())
+                {
+                    deleted.Should().BeGreaterThan(0);
+                    (await ClassRepository.Get(unused)).Id.Should().Be(0);
+                    ClassesOf(student).Should().Equal(used);
+                    await refused.Should().ThrowAsync<InvalidOperationException>().WithMessage("*attendance sessions*");
+                    (await ClassRepository.Get(used)).Id.Should().Be(used);
+                    (await ClassRepository.Delete(999)).Should().Be(0);
+                }
+            }
+
+            [Fact]
+            public async Task StudentDelete_RemovesAStudentWithoutHistory_AndTheirPersonWhenNothingElseIsLeft()
+            {
+                var classId = AddClass(_instructorId);
+                var student = AddStudent(classId);
+                int personId;
+                using (var context = _dbContextFactoryMock.CreateDbContext())
+                {
+                    var field = new SKMDKMProgrammeCustomField { SKMDKMProgrammeId = SKMProgrammeId(), FieldName = "Shirt size" };
+                    context.SKMDKMProgrammeCustomFields.Add(field);
+                    context.SaveChanges();
+                    context.SKMStudentCustomFieldValues.Add(new SKMStudentCustomFieldValue { SKMStudentId = student, SKMDKMProgrammeCustomFieldId = field.Id, Value = "M" });
+                    context.TVETStudentQualifications.Add(new TVETStudentQualification { TVETStudentId = context.TVETEnrollments.Single(e => e.Id == student).TVETStudentId, SchoolName = "SMK" });
+                    context.SaveChanges();
+                    personId = context.TVETEnrollments.Single(e => e.Id == student).TVETStudentId;
+                }
+
+                await StudentRepository.Delete(student);
+
+                using var check = _dbContextFactoryMock.CreateDbContext();
+                using (new AssertionScope())
+                {
+                    check.TVETEnrollments.Any(e => e.Id == student).Should().BeFalse();
+                    check.TVETStudents.Any(p => p.Id == personId).Should().BeFalse();
+                    check.SKMClassStudents.Any(cs => cs.SKMStudentId == student).Should().BeFalse();
+                    check.SKMStudentCustomFieldValues.Any(v => v.SKMStudentId == student).Should().BeFalse();
+                    check.TVETStudentQualifications.Any(q => q.TVETStudentId == personId).Should().BeFalse();
+                }
+            }
+
+            [Fact]
+            public async Task StudentDelete_KeepsAPersonWithAnotherEnrollment_AndRefusesAStudentWithAttendance()
+            {
+                var classId = AddClass(_instructorId);
+                var withKYouth = AddStudent(null);
+                var attended = AddStudent(classId);
+                int personId;
+                using (var context = _dbContextFactoryMock.CreateDbContext())
+                {
+                    personId = context.TVETEnrollments.Single(e => e.Id == withKYouth).TVETStudentId;
+                    context.TVETEnrollments.Add(new TVETEnrollment { TVETStudentId = personId, Status = TVETConstants.EnrollmentStatus_Graduated });
+                    context.SaveChanges();
+                }
+                var session = await CreateSession(classId, ClassDay);
+                MarkAttendance(session.Id, attended, SKMConstants.AttendanceStatus_Present);
+
+                await StudentRepository.Delete(withKYouth);
+                var refused = () => StudentRepository.Delete(attended);
+
+                using (new AssertionScope())
+                {
+                    using (var check = _dbContextFactoryMock.CreateDbContext())
+                    {
+                        check.TVETEnrollments.Any(e => e.Id == withKYouth).Should().BeFalse();
+                        check.TVETStudents.Any(p => p.Id == personId).Should().BeTrue();
+                    }
+                    await refused.Should().ThrowAsync<InvalidOperationException>().WithMessage("*attendance*Change their status*");
+                    (await StudentRepository.Get(attended)).Id.Should().Be(attended);
+                }
+            }
+        }
+
+        // A programme's leave quota and attendance-letter days (Programme page): students without a quota of their own and
+        // every student's letters follow them; a blank value follows the module's default.
+        public class SKMProgrammePolicy_Repository : SKMTestBase
+        {
+            public SKMProgrammePolicy_Repository() : base("SKMProgrammePolicyTests" + Guid.NewGuid()) { }
+
+            private SKMDKMProgrammePolicyDTO Policy(double? leaveQuota, params (string Type, double Days)[] letters)
+            {
+                var policy = new SKMDKMProgrammePolicyDTO { SKMDKMProgrammeId = SKMProgrammeId(), LeaveQuota = leaveQuota, UpdatedByUserId = _userId };
+                policy.Letters = SKMConstants.WarningLetters_All.Select(t => new SKMDKMLetterThresholdDTO
+                {
+                    LetterType = t,
+                    Days = letters.Where(l => l.Type == t).Select(l => (double?)l.Days).FirstOrDefault()
+                }).ToList();
+                return policy;
+            }
+
+            // A student who follows the programme's quota (no quota of their own).
+            private int StudentFollowingTheProgramme(int? classId = null)
+            {
+                var id = AddStudent(classId);
+                using var context = _dbContextFactoryMock.CreateDbContext();
+                context.TVETEnrollments.Single(e => e.Id == id).LeaveQuota = null;
+                context.SaveChanges();
+                return id;
+            }
+
+            [Fact]
+            public async Task SavePolicy_KeepsTheProgrammesValues_AndABlankFollowsTheDefault()
+            {
+                var saved = await ProgrammeRepository.SavePolicy(Policy(12, (SKMConstants.WarningLetter_W1, 5)));
+
+                using (new AssertionScope())
+                {
+                    saved!.LeaveQuota.Should().Be(12);
+                    saved.DefaultLeaveQuota.Should().Be(SKMConstants.DefaultLeaveQuota);
+                    saved.Letters.Select(l => l.LetterType).Should().Equal(SKMConstants.WarningLetters_All);
+                    saved.Letters.Single(l => l.LetterType == SKMConstants.WarningLetter_W1).EffectiveDays.Should().Be(5);
+                    saved.Letters.Single(l => l.LetterType == SKMConstants.WarningLetter_R1).Days.Should().BeNull();
+                    saved.Letters.Single(l => l.LetterType == SKMConstants.WarningLetter_R1).EffectiveDays.Should().Be(3);
+                    (await ProgrammeRepository.SavePolicy(Policy(null)))!.Letters.Should().OnlyContain(l => l.Days == null);
+                }
+            }
+
+            [Fact]
+            public async Task SavePolicy_RefusesLettersOutOfOrder_AndDaysThatArentHalfDays()
+            {
+                using (new AssertionScope())
+                {
+                    await ((Func<Task>)(() => ProgrammeRepository.SavePolicy(Policy(null, (SKMConstants.WarningLetter_W1, 2)))))
+                        .Should().ThrowAsync<InvalidOperationException>().WithMessage("*First Warning (2 days) must be due later than the First Reminder (3 days)*");
+                    await ((Func<Task>)(() => ProgrammeRepository.SavePolicy(Policy(9.3))))
+                        .Should().ThrowAsync<InvalidOperationException>().WithMessage("*whole or half days*");
+                    await ((Func<Task>)(() => ProgrammeRepository.SavePolicy(Policy(null, (SKMConstants.WarningLetter_R1, 0)))))
+                        .Should().ThrowAsync<InvalidOperationException>().WithMessage("*above 0*");
+                    (await ProgrammeRepository.GetPolicy(SKMProgrammeId()))!.LeaveQuota.Should().BeNull();
+                }
+            }
+
+            [Fact]
+            public async Task LeaveQuota_StudentsFollowTheProgramme_UnlessTheyHaveTheirOwn()
+            {
+                var follower = StudentFollowingTheProgramme();
+                var ownQuota = AddStudent(null, leaveQuota: 5);
+                await ProgrammeRepository.SavePolicy(Policy(12));
+
+                using (new AssertionScope())
+                {
+                    (await LeaveRepository.GetLeaveBalance(follower)).LeaveQuota.Should().Be(12);
+                    (await LeaveRepository.GetLeaveBalance(ownQuota)).LeaveQuota.Should().Be(5);
+                    (await StudentRepository.Get(follower)).LeaveQuota.Should().Be(12);
+                    (await StudentRepository.Get(follower)).ProgrammeLeaveQuota.Should().Be(12);
+                }
+            }
+
+            // Saving a student with the programme's quota keeps them following it; a different number is their own.
+            [Fact]
+            public async Task Update_StoresAQuotaOnlyWhenItDiffersFromTheProgrammes()
+            {
+                await ProgrammeRepository.SavePolicy(Policy(12));
+                var id = AddStudent(null, leaveQuota: 5);
+
+                var student = await StudentRepository.Get(id);
+                student.LeaveQuota = 12;
+                student.StudentBadge = "B000000001";
+                await StudentRepository.Update(student);
+                double? followingNow;
+                using (var context = _dbContextFactoryMock.CreateDbContext())
+                {
+                    followingNow = context.TVETEnrollments.Single(e => e.Id == id).LeaveQuota;
+                }
+
+                student.LeaveQuota = 7;
+                await StudentRepository.Update(student);
+                using var check = _dbContextFactoryMock.CreateDbContext();
+                using (new AssertionScope())
+                {
+                    followingNow.Should().BeNull();
+                    check.TVETEnrollments.Single(e => e.Id == id).LeaveQuota.Should().Be(7);
+                }
+            }
+
+            [Fact]
+            public async Task Letters_AreDueAtTheProgrammesDays()
+            {
+                var classId = AddClass(_instructorId);
+                var studentId = AddStudent(classId);
+                await AddAbsentSessions(classId, studentId, 2);                                   // 1 day of absence
+                var letter = new SKMWarningLetterDTO { SKMStudentId = studentId, LetterType = SKMConstants.WarningLetter_R1, SentByUserId = _userId };
+                var tooEarly = () => WarningLetterRepository.Create(letter);
+                await tooEarly.Should().ThrowAsync<InvalidOperationException>();                  // the default R1 is at 3 days
+
+                await ProgrammeRepository.SavePolicy(Policy(null, (SKMConstants.WarningLetter_R1, 1)));
+                var summary = await WarningLetterRepository.GetAbsenceSummary(studentId);
+                var sent = await WarningLetterRepository.Create(letter);
+
+                using (new AssertionScope())
+                {
+                    summary.LetterThresholds[SKMConstants.WarningLetter_R1].Should().Be(1);
+                    summary.LetterThresholds[SKMConstants.WarningLetter_W1].Should().Be(6);
+                    summary.NextLetterDue.Should().BeTrue();
+                    sent.LetterType.Should().Be(SKMConstants.WarningLetter_R1);
+                }
+            }
+        }
+
         public class SKMDKMStudent_Service : SKMTestBase
         {
             public SKMDKMStudent_Service() : base("SKMDKMStudentServiceTests" + Guid.NewGuid()) { }
@@ -1542,55 +2144,53 @@ namespace CMS_UnitTests.RepositoryTests
 
             private static Dictionary<int, string?> NoValues() => new Dictionary<int, string?>();
 
-            private static SKMStudentDTO NewForm(string programme, int? classId = null) => new SKMStudentDTO
+            private static SKMStudentDTO NewForm(string programme, int? batchId = null) => new SKMStudentDTO
             {
                 Name = "Aina", NRIC = "010101-07-0101", Mobile = "0123456789", EduEmail = " aina@vitrox.edu.my ",
-                Programme = programme, SKMClassId = classId, StudentBadge = "B000000001", Company = "ViTrox", IntakeYear = 2026
+                Programme = programme, BatchId = batchId, StudentBadge = "B000000001", Company = "ViTrox", IntakeYear = 2026
             };
 
             [Fact]
-            public async Task Create_PutsADKMProgrammesStudentInTheDKMModule_WithItsClass()
+            public async Task Create_PutsADKMProgrammesStudentInTheDKMModule_WithItsIntake()
             {
-                int dkmClassId;
+                int dkmProgrammeId;
                 using (var context = _dbContextFactoryMock.CreateDbContext())
                 {
-                    var dkmClass = new DKMClass { Name = "DKM-A", Programme = DKMConstants.Programme_DKM, InstructorId = _instructorId };
-                    context.DKMClasses.Add(dkmClass);
-                    context.SaveChanges();
-                    dkmClassId = dkmClass.Id;
+                    dkmProgrammeId = context.SKMDKMProgrammes.Single(p => p.Name == DKMConstants.Programme_DKM).Id;
                 }
+                var dkmBatchId = AddBatch("ADI DKM B3", dkmProgrammeId);
 
-                var id = await Service.Create(NewForm(DKMConstants.Programme_DKM, dkmClassId), NoValues());
+                var (id, _) = await Service.Create(NewForm(DKMConstants.Programme_DKM, dkmBatchId), NoValues());
 
                 using var check = _dbContextFactoryMock.CreateDbContext();
-                var student = check.DKMStudents.Single();
+                var student = DKMEnrollments(check).Include(e => e.TVETStudent).Include(e => e.SKMDKMProgramme).Single();
                 using (new AssertionScope())
                 {
                     student.Id.Should().Be(id);
-                    student.Name.Should().Be("Aina");
+                    student.TVETStudent!.Name.Should().Be("Aina");
                     student.EduEmail.Should().Be("aina@vitrox.edu.my");
-                    student.Programme.Should().Be(DKMConstants.Programme_DKM);
-                    student.DKMClassId.Should().Be(dkmClassId);
+                    student.SKMDKMProgramme!.Name.Should().Be(DKMConstants.Programme_DKM);
+                    student.CompanyId.Should().Be(dkmBatchId);
                     student.StudentBadge.Should().Be("B000000001");
                     student.Company.Should().Be("ViTrox");
                     student.IntakeYear.Should().Be(2026);
-                    check.SKMStudents.Should().BeEmpty();
+                    SKMEnrollments(check).Should().BeEmpty();
                 }
             }
 
             [Fact]
             public async Task Create_PutsAnSKMProgrammesStudentInTheSKMModule()
             {
-                var classId = AddClass(_instructorId);
+                var batchId = AddBatch("ADI SKM B6");
 
-                var id = await Service.Create(NewForm(SKMConstants.Programme_SKM, classId), NoValues());
+                var (id, _) = await Service.Create(NewForm(SKMConstants.Programme_SKM, batchId), NoValues());
 
                 using var check = _dbContextFactoryMock.CreateDbContext();
                 using (new AssertionScope())
                 {
-                    check.SKMStudents.Single().Id.Should().Be(id);
-                    check.SKMStudents.Single().SKMClassId.Should().Be(classId);
-                    check.DKMStudents.Should().BeEmpty();
+                    SKMEnrollments(check).Single().Id.Should().Be(id);
+                    SKMEnrollments(check).Single().CompanyId.Should().Be(batchId);
+                    DKMEnrollments(check).Should().BeEmpty();
                 }
             }
 
@@ -1601,8 +2201,8 @@ namespace CMS_UnitTests.RepositoryTests
 
                 await act.Should().ThrowAsync<InvalidOperationException>();
                 using var check = _dbContextFactoryMock.CreateDbContext();
-                check.SKMStudents.Should().BeEmpty();
-                check.DKMStudents.Should().BeEmpty();
+                SKMEnrollments(check).Should().BeEmpty();
+                DKMEnrollments(check).Should().BeEmpty();
             }
 
             // The programme's custom fields are filled in on the form too; a bad value stops the student being created.
@@ -1617,10 +2217,10 @@ namespace CMS_UnitTests.RepositoryTests
                 await badValue.Should().ThrowAsync<InvalidOperationException>();
                 using (var check = _dbContextFactoryMock.CreateDbContext())
                 {
-                    check.DKMStudents.Should().BeEmpty();
+                    DKMEnrollments(check).Should().BeEmpty();
                 }
 
-                var id = await Service.Create(NewForm(DKMConstants.Programme_DKM), new Dictionary<int, string?> { [siteNo.Id] = "7" });
+                var (id, _) = await Service.Create(NewForm(DKMConstants.Programme_DKM), new Dictionary<int, string?> { [siteNo.Id] = "7" });
 
                 var values = await new DKMStudentRepository(_dbContextFactoryMock, _mapper).GetCustomFieldValues(new[] { id });
                 values.Single().Value.Should().Be("7");

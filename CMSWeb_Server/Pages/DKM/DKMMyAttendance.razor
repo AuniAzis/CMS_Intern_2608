@@ -53,7 +53,7 @@
                 </div></div>
             </div>
         </div>
-        <small class="text-muted">Attendance % counts Present and Late out of all marked sessions.</small>
+        <small class="text-muted">Attendance % counts Present and Late out of all marked sessions. Every @DKMConstants.LateSessionsPerDeduction late sessions take @DKMConstants.LateDeductionDays day from your leave.</small>
 
         <div class="card mt-3">
             <div class="card-body">
@@ -62,7 +62,7 @@
                     Each absent class without approved leave counts as half a day.
                     @if (AbsenceSummary.NextLetterType != null)
                     {
-                        <span>A @DKMConstants.WarningLetterTitle(AbsenceSummary.NextLetterType) is issued at @DKMConstants.WarningLetterThresholdDays(AbsenceSummary.NextLetterType) days.</span>
+                        <span>A @DKMConstants.WarningLetterTitle(AbsenceSummary.NextLetterType) is issued at @(AbsenceSummary.LetterThresholds.TryGetValue(AbsenceSummary.NextLetterType, out var due) ? due : DKMConstants.WarningLetterThresholdDays(AbsenceSummary.NextLetterType)) days.</span>
                     }
                     If you were absent for a valid reason, apply for leave from your dashboard within one month of the class.
                 </small>

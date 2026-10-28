@@ -10,7 +10,8 @@ namespace CMS_Models
     {
         public int Id { get; set; }
         public int TVETScheduleId { get; set; }
-        public int TVETStudentId { get; set; }
+        public int TVETStudentId { get; set; }              // the person
+        public int? TVETEnrollmentId { get; set; }          // the enrollment (cohort / programme) the row was taken under; set once, when created
         public string Status { get; set; } = "Absent";
         public string? Reasons { get; set; }
         public string? Remarks { get; set; }

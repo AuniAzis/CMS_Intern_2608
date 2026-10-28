@@ -109,7 +109,7 @@
     private bool IsSaving { get; set; } = false;
     private bool VisibleProp { get; set; } = false;
 
-    // SystemAdmin / DKMRegistry can mark any class; a DKMInstructor only their own.
+    // SystemAdmin / DKMRegistry can mark any class; a DKMInstructor only the classes assigned to them (they teach it, or head or are a buddy of its batch).
     private bool CanAccessClass { get; set; } = false;
 
     private DKMAttendanceSessionDTO DKMAttendanceSession = new DKMAttendanceSessionDTO();
@@ -129,7 +129,7 @@
         if (DKMAttendanceSession.Id != 0)
         {
             DKMClass = await _DKMClassRepository.Get(DKMAttendanceSession.DKMClassId);
-            CanAccessClass = DKMClass.Id != 0 && (IsRegistry || DKMClass.InstructorId == currentUserId);
+            CanAccessClass = DKMClass.Id != 0 && (IsRegistry || await _DKMClassRepository.IsAssignedTo(DKMClass.Id, currentUserId));
         }
         if (CanAccessClass)
         {

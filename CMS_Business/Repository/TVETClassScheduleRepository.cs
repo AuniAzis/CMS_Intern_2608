@@ -69,7 +69,23 @@ namespace CMS_Business.Repository
             return _mapper.Map<IEnumerable<TVETClassSchedule>, IEnumerable<TVETClassScheduleDTO>>(data);
         }
 
-        public async Task<IEnumerable<TVETClassScheduleDTO>> GetAllReport(int month, int year) => await _sql.LoadDataSQL<TVETClassScheduleDTO>("SELECT c.TVETCompanyId AS Class, c.Name AS ClassName, s.Id As ClassId, s.ClassDate, COUNT(a.Id) AS TotalRecords, SUM(CASE WHEN a.Status != 'Absent' THEN 1 ELSE 0 END) AS TotalPresent, SUM(CASE WHEN a.Status = 'Absent' OR a.Status IS NULL THEN 1 ELSE 0 END) AS TotalAbsent, CAST(100.0 * SUM(CASE WHEN a.Status != 'Absent' THEN 1 ELSE 0 END) / NULLIF(COUNT(a.Id), 0) AS decimal(5, 2)) AS PercentagePresent, CAST(100.0 * SUM(CASE WHEN a.Status = 'Absent' OR a.Status IS NULL THEN 1 ELSE 0 END) / NULLIF(COUNT(a.Id), 0) AS decimal(5, 2)) AS PercentageAbsent FROM TVETClassSchedules s INNER JOIN TVETClasses c ON s.ClassId = c.Id LEFT JOIN TVETClassAttendances a ON a.TVETScheduleId = s.Id LEFT JOIN TVETStudents stu ON a.TVETStudentId = stu.Id INNER JOIN TVETCompanies com ON c.TVETCompanyId = com.Id WHERE MONTH(s.ClassDate) = " + month + " AND YEAR(s.ClassDate) = " + year + " AND com.Name LIKE '%K-Youth%' AND stu.Status = 'Active' GROUP BY s.ClassDate, c.TVETCompanyId, c.Name, s.Id ORDER BY s.ClassDate ASC, c.TVETCompanyId, c.Name");
+        // The K-Youth cohorts' attendance per class date. A row counts under the enrollment it was taken with while that
+        // enrollment is Active or Graduated, so a K-Youth graduate's past classes still count after they start another
+        // programme. Rows of withdrawn or terminated enrollments, and rows without an enrollment, don't count.
+        public async Task<IEnumerable<TVETClassScheduleDTO>> GetAllReport(int month, int year) => await _sql.LoadDataSQLPara<TVETClassScheduleDTO, dynamic>(
+            "SELECT c.TVETCompanyId AS Class, c.Name AS ClassName, s.Id As ClassId, s.ClassDate, COUNT(a.Id) AS TotalRecords, " +
+            "SUM(CASE WHEN a.Status != 'Absent' THEN 1 ELSE 0 END) AS TotalPresent, " +
+            "SUM(CASE WHEN a.Status = 'Absent' OR a.Status IS NULL THEN 1 ELSE 0 END) AS TotalAbsent, " +
+            "CAST(100.0 * SUM(CASE WHEN a.Status != 'Absent' THEN 1 ELSE 0 END) / NULLIF(COUNT(a.Id), 0) AS decimal(5, 2)) AS PercentagePresent, " +
+            "CAST(100.0 * SUM(CASE WHEN a.Status = 'Absent' OR a.Status IS NULL THEN 1 ELSE 0 END) / NULLIF(COUNT(a.Id), 0) AS decimal(5, 2)) AS PercentageAbsent " +
+            "FROM TVETClassSchedules s " +
+            "INNER JOIN TVETClasses c ON s.ClassId = c.Id " +
+            "LEFT JOIN TVETClassAttendances a ON a.TVETScheduleId = s.Id " +
+            "LEFT JOIN TVETEnrollments e ON a.TVETEnrollmentId = e.Id " +
+            "INNER JOIN TVETCompanies com ON c.TVETCompanyId = com.Id " +
+            "WHERE MONTH(s.ClassDate) = @Month AND YEAR(s.ClassDate) = @Year AND com.Name LIKE '%K-Youth%' AND e.Status IN @CountedStatuses " +
+            "GROUP BY s.ClassDate, c.TVETCompanyId, c.Name, s.Id ORDER BY s.ClassDate ASC, c.TVETCompanyId, c.Name",
+            new { Month = month, Year = year, CountedStatuses = new[] { TVETConstants.EnrollmentStatus_Active, TVETConstants.EnrollmentStatus_Graduated } });
 
         //public async Task<IEnumerable<TVETClassScheduleDTO>> GetAllReport(int month, int year) => await _sql.LoadDataSQL<TVETClassScheduleDTO>("SELECT c.TVETCompanyId AS Class, c.Name AS ClassName, s.ClassDate, COUNT(a.Id) AS TotalRecords, SUM(CASE WHEN a.Status != 'Absent' THEN 1 ELSE 0 END) AS TotalPresent, SUM(CASE WHEN a.Status = 'Absent' OR a.Status IS NULL THEN 1 ELSE 0 END) AS TotalAbsent, CAST(100.0 * SUM(CASE WHEN a.Status != 'Absent' THEN 1 ELSE 0 END) / NULLIF(COUNT(a.Id), 0) AS decimal(5, 2)) AS PercentagePresent, CAST(100.0 * SUM(CASE WHEN a.Status = 'Absent' OR a.Status IS NULL THEN 1 ELSE 0 END) / NULLIF(COUNT(a.Id), 0) AS decimal(5, 2)) AS PercentageAbsent FROM TVETClassSchedules s INNER JOIN TVETClasses c ON s.ClassId = c.Id LEFT JOIN TVETClassAttendances a ON a.TVETScheduleId = s.Id LEFT JOIN TVETStudents stu ON a.TVETStudentId = stu.Id INNER JOIN TVETCompanies com ON c.TVETCompanyId = com.Id WHERE MONTH(s.ClassDate) = "+month+" AND YEAR(s.ClassDate) = "+year+" AND com.Name LIKE '%vitrox%' AND stu.Status = 'Active' GROUP BY s.ClassDate, c.TVETCompanyId,     c.Name ORDER BY s.ClassDate ASC, c.TVETCompanyId, c.Name");
 

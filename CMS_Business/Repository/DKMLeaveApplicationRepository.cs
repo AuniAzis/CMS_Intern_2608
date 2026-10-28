@@ -45,7 +45,7 @@ namespace CMS_Business.Repository
                     throw new InvalidOperationException("Please select at least one class session.");
                 }
 
-                var student = await _db.DKMStudents.FirstOrDefaultAsync(s => s.Id == objDTO.DKMStudentId);
+                var student = await DKMStudentQuery.Enrollments(_db).FirstOrDefaultAsync(e => e.Id == objDTO.DKMStudentId);
                 if (student == null || student.Status != DKMConstants.StudentStatus_Active)
                 {
                     throw new InvalidOperationException("Only active DKM students can apply for leave.");
@@ -75,11 +75,12 @@ namespace CMS_Business.Repository
                 var existing = await _db.DKMLeaveApplications
                     .Where(l => l.DKMStudentId == student.Id && l.DKMAttendanceSessionId != null && sessionIds.Contains(l.DKMAttendanceSessionId.Value))
                     .ToListAsync();
+                var myClassIds = await _db.DKMClassStudents.Where(cs => cs.DKMStudentId == student.Id).Select(cs => cs.DKMClassId).ToListAsync();
 
                 foreach (var session in sessions)
                 {
                     var attendanceRow = attendance.FirstOrDefault(a => a.DKMAttendanceSessionId == session.Id);
-                    if (session.DKMClassId != student.DKMClassId && attendanceRow == null)
+                    if (!myClassIds.Contains(session.DKMClassId) && attendanceRow == null)
                     {
                         throw new InvalidOperationException($"The {session.Session} class on {session.SessionDate:d MMM yyyy} is not one of your classes.");
                     }
@@ -119,7 +120,7 @@ namespace CMS_Business.Repository
 
         /// <summary>
         /// The one place the leave rule lives: why a student may NOT apply for leave for a class session,
-        /// or null when they may. Leave opens 5 days before the class and closes one month after it.
+        /// or null when they may. Leave opens 3 days before the class and closes one month after it.
         /// Used by Apply and by the student's timetable (DKMAttendanceSessionRepository.GetAllForStudent).
         /// </summary>
         public static string? CannotApplyReason(DateTime sessionDate, DateTime today, string? attendanceStatus, string? existingLeaveStatus)
@@ -168,12 +169,13 @@ namespace CMS_Business.Repository
             }
         }
 
-        // Applications routed to the classes this instructor teaches.
+        // Applications routed to the classes assigned to this instructor (DKMStudentQuery.ClassIdsTaughtBy): the ones they teach
+        // and the classes of the batches they head or are a buddy of.
         public async Task<IEnumerable<DKMLeaveApplicationDTO>> GetAllByInstructor(Guid instructorId, string? status)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var classIds = await _db.DKMClasses.Where(c => c.InstructorId == instructorId).Select(c => c.Id).ToListAsync();
+                var classIds = await DKMStudentQuery.ClassIdsTaughtBy(_db, instructorId).ToListAsync();
                 var query = _db.DKMLeaveApplications.Where(l => l.DKMClassId != null && classIds.Contains(l.DKMClassId.Value));
                 if (!string.IsNullOrEmpty(status))
                 {
@@ -218,7 +220,7 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var student = await _db.DKMStudents.FirstOrDefaultAsync(s => s.Id == dkmStudentId);
+                var student = await DKMStudentQuery.Enrollments(_db).FirstOrDefaultAsync(e => e.Id == dkmStudentId);
                 if (student == null)
                 {
                     return new DKMLeaveBalanceDTO();
@@ -227,28 +229,38 @@ namespace CMS_Business.Repository
                 var approvedLeave = await _db.DKMLeaveApplications
                     .Where(l => l.DKMStudentId == dkmStudentId && l.Status == DKMConstants.LeaveStatus_Approved)
                     .ToListAsync();
-                var absences = await (from a in _db.DKMAttendances
-                                      join ses in _db.DKMAttendanceSessions on a.DKMAttendanceSessionId equals ses.Id
-                                      where a.DKMStudentId == dkmStudentId && a.Status == DKMConstants.AttendanceStatus_Absent
-                                      select new { a.DKMAttendanceSessionId, ses.SessionDate, ses.Session })
-                                     .ToListAsync();
+                var marked = await (from a in _db.DKMAttendances
+                                    join ses in _db.DKMAttendanceSessions on a.DKMAttendanceSessionId equals ses.Id
+                                    where a.DKMStudentId == dkmStudentId
+                                       && (a.Status == DKMConstants.AttendanceStatus_Absent || a.Status == DKMConstants.AttendanceStatus_Late)
+                                    select new { a.DKMAttendanceSessionId, a.Status, ses.SessionDate, ses.Session })
+                                   .ToListAsync();
+                var uncovered = marked
+                    .Where(a => !approvedLeave.Any(l => LeaveCoversSession(l, a.DKMAttendanceSessionId, a.SessionDate, a.Session)))
+                    .ToList();
 
                 // Every absence uses up leave, applied for or not. An absence covered by approved leave is already
-                // in daysTaken, so only the uncovered ones are added.
+                // in daysTaken, so only the uncovered ones are added. Lateness uses up leave too: half a day for every
+                // 3 Late sessions (DKMConstants.LateDays); a late class on approved leave is counted once, as leave.
                 var daysTaken = approvedLeave.Sum(l => l.Days);
-                var absentWithoutLeaveDays = absences
-                    .Count(a => !approvedLeave.Any(l => LeaveCoversSession(l, a.DKMAttendanceSessionId, a.SessionDate, a.Session)))
-                    * DKMConstants.AbsenceDaysPerSession;
-                var absenceDays = daysTaken + absentWithoutLeaveDays;
+                var absentWithoutLeaveDays = uncovered.Count(a => a.Status == DKMConstants.AttendanceStatus_Absent) * DKMConstants.AbsenceDaysPerSession;
+                var lateSessions = uncovered.Count(a => a.Status == DKMConstants.AttendanceStatus_Late);
+                var lateDays = DKMConstants.LateDays(lateSessions);
+                var absenceDays = daysTaken + absentWithoutLeaveDays + lateDays;
+                // The student's own quota, or else their programme's (Programme page), or else the module's default.
+                var programmeQuota = await _db.SKMDKMProgrammes.Where(p => p.Id == student.SKMDKMProgrammeId).Select(p => p.LeaveQuota).FirstOrDefaultAsync();
+                var leaveQuota = Services.SKMDKMAttendancePolicy.LeaveQuota(student.LeaveQuota, programmeQuota, SKMDKMConstants.Module_DKM);
 
                 return new DKMLeaveBalanceDTO
                 {
                     DKMStudentId = dkmStudentId,
-                    LeaveQuota = student.LeaveQuota,
+                    LeaveQuota = leaveQuota,
                     DaysTaken = daysTaken,
                     AbsentWithoutLeaveDays = absentWithoutLeaveDays,
+                    LateSessions = lateSessions,
+                    LateDays = lateDays,
                     AbsenceDays = absenceDays,
-                    DaysRemaining = student.LeaveQuota - absenceDays
+                    DaysRemaining = leaveQuota - absenceDays
                 };
             }
         }
@@ -265,7 +277,8 @@ namespace CMS_Business.Repository
         private async Task<List<DKMLeaveApplicationDTO>> QueryWithNames(ApplicationDbContext _db, IQueryable<DKMLeaveApplication> applications)
         {
             var data = await (from l in applications
-                              join s in _db.DKMStudents on l.DKMStudentId equals s.Id
+                              join s in _db.TVETEnrollments on l.DKMStudentId equals s.Id
+                              join p in _db.TVETStudents on s.TVETStudentId equals p.Id
                               join c in _db.DKMClasses on l.DKMClassId equals (int?)c.Id into lc
                               from c in lc.DefaultIfEmpty()
                               join ses in _db.DKMAttendanceSessions on l.DKMAttendanceSessionId equals (int?)ses.Id into ls
@@ -274,7 +287,7 @@ namespace CMS_Business.Repository
                               select new
                               {
                                   Leave = l,
-                                  StudentName = s.Name,
+                                  StudentName = p.Name,
                                   s.StudentNumber,
                                   s.EduEmail,                                  ClassName = c != null ? c.Name : null,
                                   AttendanceSession = ses != null ? ses.Session : null

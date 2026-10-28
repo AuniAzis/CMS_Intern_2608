@@ -13,13 +13,16 @@ namespace CMS_Business.Repository.IRepository
         public Task<SKMStudentDTO> Create(SKMStudentDTO objDTO);
         public Task<SKMStudentDTO> Update(SKMStudentDTO objDTO);
         public Task<SKMStudentDTO> Get(int id);
+        public Task<int> Delete(int id);                    // only a student with no history yet; throws a reason otherwise
         public Task<IEnumerable<SKMStudentDTO>> GetAll();
-        public Task<IEnumerable<SKMStudentDTO>> GetAllByClassId(int skmClassId);
+        public Task<IEnumerable<SKMStudentDTO>> GetAllByClassId(int skmClassId);       // the Active students (attendance roster)
+        public Task<IEnumerable<SKMStudentDTO>> GetClassMembers(int skmClassId);       // every student in the class, any status
         public Task<IEnumerable<SKMStudentDTO>> GetAllByInstructor(Guid instructorId);
+        public Task<IEnumerable<SKMStudentDTO>> GetAllByBatchId(int batchId);
         public Task<SKMStudentDTO> GetByEduEmail(string eduEmail);
 
         // The class page's Student List: ticked students join the class and unticked students of the class leave it.
-        // Only listed students who are still Active or Pending change. Returns how many students changed class.
+        // Only listed students who are still Active or Pending change. Returns how many students joined or left the class.
         public Task<int> SetClassStudents(int skmClassId, IReadOnlyCollection<int> listedStudentIds, IReadOnlyCollection<int> selectedStudentIds, Guid userId);
 
         // Values for the custom fields of each student's programme (the shared SKMDKMProgrammeCustomFields), filled in on

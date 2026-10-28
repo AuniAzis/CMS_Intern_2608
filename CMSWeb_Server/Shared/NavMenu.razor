@@ -468,6 +468,9 @@
                                 </Authorized>
                             </AuthorizeView>
 
+                            <!-- ==================== SKM / DKM ==================== -->
+                            @SKMDKMNavGroup
+
                             <!-- ==================== Finance ==================== -->
                             <!-- Finance Related -->
                             <AuthorizeView Roles="SystemAdmin, Finance, Registry">
@@ -1559,125 +1562,11 @@
                         }
 
                         <!-- ==================== SKM / DKM ==================== -->
-                        @* One group for both programmes. The staff pages (Pages/SKMDKM) show SKM and DKM together, each row only for
-                           the programmes the user holds a role for; students get their own programme's pages. *@
-                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, SKMInstructor, SKMStudent, DKMRegistry, DKMInstructor, DKMStudent">
-                            <Authorized Context="SKMDKMParentItem">
-                                <div class="nav-item px-2">
-                                    <a class="nav-link" @onclick="() => expand_SKMDKM_Nav = !expand_SKMDKM_Nav" @onclick:stopPropagation="true">
-                                        <span class="oi oi-wrench" aria-hidden="true"></span> SKM / DKM
-                                        <span class="menu-arrow @(expand_SKMDKM_Nav ? "expanded" : "")">
-                                            <span class="oi oi-chevron-right"></span>
-                                        </span>
-                                    </a>
-                                    @if (expand_SKMDKM_Nav)
-                                    {
-                                        <div class="nav-submenu">
-                                            <div class="nav-item px-2">
-                                                <NavLink class="nav-link" href="@skmDkmHomePath" Match="NavLinkMatch.All">
-                                                    <span class="oi oi-home" aria-hidden="true"></span> Home
-                                                </NavLink>
-                                            </div>
-
-                                            <AuthorizeView Roles="SystemAdmin, SKMRegistry, DKMRegistry">
-                                                <Authorized>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/skmprogramme">
-                                                            <span class="oi oi-signal" aria-hidden="true"></span> Programme
-                                                        </NavLink>
-                                                    </div>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/skmregistrations">
-                                                            <span class="oi oi-clipboard" aria-hidden="true"></span> Registration Forms
-                                                        </NavLink>
-                                                    </div>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/skmstudentimport">
-                                                            <span class="oi oi-data-transfer-upload" aria-hidden="true"></span> Import Students
-                                                        </NavLink>
-                                                    </div>
-                                                </Authorized>
-                                            </AuthorizeView>
-
-                                            <AuthorizeView Roles="SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor">
-                                                <Authorized>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/skmstudent">
-                                                            <span class="oi oi-people" aria-hidden="true"></span> Students
-                                                        </NavLink>
-                                                    </div>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/skmclass">
-                                                            <span class="oi oi-badge" aria-hidden="true"></span> Classes
-                                                        </NavLink>
-                                                    </div>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/skmleave">
-                                                            <span class="oi oi-envelope-closed" aria-hidden="true"></span> Leave Applications
-                                                        </NavLink>
-                                                    </div>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/skmwarningletter">
-                                                            <span class="oi oi-warning" aria-hidden="true"></span> Attendance Letters
-                                                        </NavLink>
-                                                    </div>
-                                                </Authorized>
-                                            </AuthorizeView>
-
-                                            <AuthorizeView Roles="SKMStudent">
-                                                <Authorized>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/skmregistration">
-                                                            <span class="oi oi-document" aria-hidden="true"></span> My Registration
-                                                        </NavLink>
-                                                    </div>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/skmmyprofile">
-                                                            <span class="oi oi-person" aria-hidden="true"></span> My Profile
-                                                        </NavLink>
-                                                    </div>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/skmmyleave">
-                                                            <span class="oi oi-envelope-closed" aria-hidden="true"></span> My Leave
-                                                        </NavLink>
-                                                    </div>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/skmmyattendance">
-                                                            <span class="oi oi-calendar" aria-hidden="true"></span> My Attendance
-                                                        </NavLink>
-                                                    </div>
-                                                </Authorized>
-                                            </AuthorizeView>
-
-                                            <AuthorizeView Roles="DKMStudent">
-                                                <Authorized>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/dkmregistration">
-                                                            <span class="oi oi-document" aria-hidden="true"></span> My Registration
-                                                        </NavLink>
-                                                    </div>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/dkmmyprofile">
-                                                            <span class="oi oi-person" aria-hidden="true"></span> My Profile
-                                                        </NavLink>
-                                                    </div>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/dkmmyleave">
-                                                            <span class="oi oi-envelope-closed" aria-hidden="true"></span> My Leave
-                                                        </NavLink>
-                                                    </div>
-                                                    <div class="nav-item px-2">
-                                                        <NavLink class="nav-link" href="/dkmmyattendance">
-                                                            <span class="oi oi-calendar" aria-hidden="true"></span> My Attendance
-                                                        </NavLink>
-                                                    </div>
-                                                </Authorized>
-                                            </AuthorizeView>
-                                        </div>
-                                    }
-                                </div>
-                            </Authorized>
-                        </AuthorizeView>
+                        @* Staff get the group under TVET Related; SKM-only users and students, who don't see that part, get it here. *@
+                        @if (isSKMOnlyUser || !not_Student)
+                        {
+                            @SKMDKMNavGroup
+                        }
 
                         <!-- Logout Button -->
                         <AuthorizeView>
@@ -1922,6 +1811,166 @@
 
     // True for users whose every role is an SKM role; they only see the SKM / DKM group (SKMAccessHelper).
     private bool isSKMOnlyUser = false;
+
+    // The SKM / DKM menu group: under TVET Related for staff, and further down for SKM-only users and students.
+    // One group for both programmes. The staff pages (Pages/SKMDKM) show SKM and DKM together, each row only for the
+    // programmes the user holds a role for; students get their own programme's pages. The registry manages everything;
+    // instructors get their batches (read only), the competency units and their classes. The TVET registry and TVET
+    // instructors also see the Programme, Batch and Competency Unit (CU) tabs, which cover K-Youth too.
+    private RenderFragment SKMDKMNavGroup => @<AuthorizeView Roles="SystemAdmin, SKMRegistry, SKMInstructor, SKMStudent, DKMRegistry, DKMInstructor, DKMStudent, TVETRegistry, TVETInstructor">
+        <Authorized Context="SKMDKMParentItem">
+            <div class="nav-item px-2">
+                <a class="nav-link" @onclick="() => expand_SKMDKM_Nav = !expand_SKMDKM_Nav" @onclick:stopPropagation="true">
+                    <span class="oi oi-wrench" aria-hidden="true"></span> SKM / DKM
+                    <span class="menu-arrow @(expand_SKMDKM_Nav ? "expanded" : "")">
+                        <span class="oi oi-chevron-right"></span>
+                    </span>
+                </a>
+                @if (expand_SKMDKM_Nav)
+                {
+                    <div class="nav-submenu">
+                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, SKMInstructor, SKMStudent, DKMRegistry, DKMInstructor, DKMStudent" Context="SKMDKMHomeItem">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="@skmDkmHomePath" Match="NavLinkMatch.All">
+                                        <span class="oi oi-home" aria-hidden="true"></span> Home
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+
+                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry" Context="TVETProgrammeItem">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmprogramme">
+                                        <span class="oi oi-signal" aria-hidden="true"></span> Programme
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+                        @* Instructors see the batches they head or are a buddy of (read only); the registry manages them. *@
+                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry, SKMInstructor, DKMInstructor, TVETInstructor" Context="TVETBatchItem">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmbatch">
+                                        <span class="oi oi-calendar" aria-hidden="true"></span> Batch
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry, SKMInstructor, DKMInstructor, TVETInstructor" Context="TVETCourseItem">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmcu">
+                                        <span class="oi oi-book" aria-hidden="true"></span> Competency Unit (CU)
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor" Context="SKMDKMClassItem">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmclass">
+                                        <span class="oi oi-badge" aria-hidden="true"></span> Classes
+                                    </NavLink>
+                                </div>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmmoduleattendance">
+                                        <span class="oi oi-list-rich" aria-hidden="true"></span> Student Module Attendance
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+
+                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, DKMRegistry">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmregistrations">
+                                        <span class="oi oi-clipboard" aria-hidden="true"></span> Registration Forms
+                                    </NavLink>
+                                </div>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmstudentimport">
+                                        <span class="oi oi-data-transfer-upload" aria-hidden="true"></span> Import Students
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+
+                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmstudent">
+                                        <span class="oi oi-people" aria-hidden="true"></span> Students
+                                    </NavLink>
+                                </div>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmleave">
+                                        <span class="oi oi-envelope-closed" aria-hidden="true"></span> Leave Applications
+                                    </NavLink>
+                                </div>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmwarningletter">
+                                        <span class="oi oi-warning" aria-hidden="true"></span> Attendance Letters
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+
+                        <AuthorizeView Roles="SKMStudent">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmregistration">
+                                        <span class="oi oi-document" aria-hidden="true"></span> My Registration
+                                    </NavLink>
+                                </div>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmmyprofile">
+                                        <span class="oi oi-person" aria-hidden="true"></span> My Profile
+                                    </NavLink>
+                                </div>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmmyleave">
+                                        <span class="oi oi-envelope-closed" aria-hidden="true"></span> My Leave
+                                    </NavLink>
+                                </div>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/skmmyattendance">
+                                        <span class="oi oi-calendar" aria-hidden="true"></span> My Attendance
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+
+                        <AuthorizeView Roles="DKMStudent">
+                            <Authorized>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/dkmregistration">
+                                        <span class="oi oi-document" aria-hidden="true"></span> My Registration
+                                    </NavLink>
+                                </div>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/dkmmyprofile">
+                                        <span class="oi oi-person" aria-hidden="true"></span> My Profile
+                                    </NavLink>
+                                </div>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/dkmmyleave">
+                                        <span class="oi oi-envelope-closed" aria-hidden="true"></span> My Leave
+                                    </NavLink>
+                                </div>
+                                <div class="nav-item px-2">
+                                    <NavLink class="nav-link" href="/dkmmyattendance">
+                                        <span class="oi oi-calendar" aria-hidden="true"></span> My Attendance
+                                    </NavLink>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+                    </div>
+                }
+            </div>
+        </Authorized>
+    </AuthorizeView>;
 
     // SSI Survey submission status
     private bool _hasSurveySubmitted = false; // Default to locked; only unlocked once submission is confirmed

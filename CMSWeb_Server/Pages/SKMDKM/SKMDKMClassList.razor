@@ -6,6 +6,7 @@
 @inject IDKMClassRepository _DKMClassRepository
 @inject IUserRepository _userRepository
 @inject NavigationManager _navigationManager
+@inject ITVETBatchRepository _TVETBatchRepository
 @using System.Linq
 @using CMSWeb_Server.Helper
 
@@ -14,11 +15,12 @@
 
 @attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor")]
 
-@* SKM and DKM classes in one list. The two programmes keep their own classes; each row's Attendance, Students and
-   Edit buttons open that programme's page. The registry of a programme manages its classes; an instructor only sees
-   their own classes, read-only. *@
+@* SKM and DKM classes in one list, each one competency unit (CU) of one batch. The two programmes keep their own classes;
+   each row's Attendance, Students and Edit buttons open that programme's page. The registry of a programme manages
+   its classes. An instructor sees and edits the classes assigned to them (they teach it, or head or are a buddy of its
+   batch), and adds classes to their batches; only the registry deletes. *@
 
-<h3 class="card-title text-primary mb-3 ml-3">@(Access.IsRegistry ? "SKM / DKM Class List" : "My SKM / DKM Classes")</h3>
+<h3 class="card-title text-primary mb-3 ml-3 skmdkm-title">@(Access.IsRegistry ? "SKM / DKM Class List" : "My SKM / DKM Classes")</h3>
 
 @if (IsLoading)
 {
@@ -28,23 +30,24 @@
 }
 else
 {
-    <div style="max-width:1200px">
-        @if (Access.IsRegistry)
+    <div>
+        @* The registry, or an instructor who heads or is a buddy of a batch, adds classes. *@
+        @if (Access.IsRegistry || HasAssignedBatch)
         {
             <div class="row">
                 <div class="col-md-6">
-                    @foreach (var module in Access.Modules.Where(Access.Manages))
-                    {
-                        var m = module;
-                        <SfButton Content="@($"New {m} class")" CssClass="e-primary me-1" IconCss="e-icons e-plus" @onclick="@(() => _navigationManager.NavigateTo(ModuleRoute(m, "class/create")))"></SfButton>
-                    }
+                    @* One button for both modules: the batch picked on New Class decides SKM or DKM (SKMDKMClassCreate). *@
+                    <SfButton Content="New class" CssClass="e-primary me-1" IconCss="e-icons e-plus"
+                              @onclick="@(() => _navigationManager.NavigateTo(ModuleRoute(Access.IsRegistry ? Access.ManagedModules.First() : Access.Modules.First(), "class/create")))"></SfButton>
                 </div>
             </div>
             <br />
         }
 
-        <SfGrid @ref="SfTableGrid" TValue="ClassRow" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
-                DataSource="tableData" Toolbar="@toolbar">
+        @* Fits the page width: long names wrap instead of widening the row, and Edit and Delete share one column. *@
+        <SfGrid @ref="SfTableGrid" CssClass="skmdkm-grid" TValue="ClassRow" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                DataSource="tableData" Toolbar="@toolbar" Width="100%" AllowTextWrap="true">
+            <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Both"></GridTextWrapSettings>
 
             <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
 
@@ -55,32 +58,70 @@ else
 
             <GridColumns>
                 <GridColumn IsPrimaryKey="true" Field=@nameof(ClassRow.Key) Visible="false"></GridColumn>
-                <GridColumn AllowFiltering="false" Field=@nameof(ClassRow.Id) HeaderText="ID" Width="60"></GridColumn>
-                <GridColumn HeaderText="Name" Field="@nameof(ClassRow.Name)"></GridColumn>
-                <GridColumn HeaderText="Programme" Field="@nameof(ClassRow.Programme)"></GridColumn>
-                <GridColumn HeaderText="Instructor" Field="@nameof(ClassRow.InstructorName)"></GridColumn>
-                <GridColumn HeaderText="Active Students" Field="@nameof(ClassRow.StudentCount)" Width="130" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Right"></GridColumn>
-                <GridColumn HeaderText="Active" Field="@nameof(ClassRow.IsActive)" DisplayAsCheckBox="true" Width="90"></GridColumn>
+                @* Mobile friendly: the columns after Name show as the screen widens (GridMedia), and below Desktop the
+                   labelled buttons become one column of icons. *@
+                <GridColumn AllowFiltering="false" Field=@nameof(ClassRow.Id) HeaderText="ID" Width="55" HideAtMedia="@GridMedia.Widest"></GridColumn>
+                <GridColumn HeaderText="Name" Field="@nameof(ClassRow.Name)" MinWidth="120"></GridColumn>
+                <GridColumn HeaderText="Programme" Field="@nameof(ClassRow.Programme)" Width="135" HideAtMedia="@GridMedia.Widest"></GridColumn>
+                <GridColumn HeaderText="Batch" Field="@nameof(ClassRow.Intake)" Width="115" HideAtMedia="@GridMedia.Laptop"></GridColumn>
+                <GridColumn HeaderText="Competency Unit (CU)" Field="@nameof(ClassRow.Course)" Width="145" HideAtMedia="@GridMedia.Laptop"></GridColumn>
+                <GridColumn HeaderText="Instructor" Field="@nameof(ClassRow.InstructorName)" MinWidth="130" HideAtMedia="@GridMedia.Wide"></GridColumn>
+                <GridColumn HeaderText="Active Students" Field="@nameof(ClassRow.StudentCount)" Width="115" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Wide"></GridColumn>
+                <GridColumn HeaderText="Active" Field="@nameof(ClassRow.IsActive)" DisplayAsCheckBox="true" Width="80" AllowFiltering="false" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Tablet"></GridColumn>
 
-                <GridColumn Width="130px">
+                <GridColumn Width="125px" HideAtMedia="@GridMedia.Desktop">
                     <GridCommandColumns>
-                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Attendance", IconCss = "e-icons e-month", CssClass = "e-flat" })">
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Attendance", IconCss = AttendanceIcon, CssClass = "e-flat" })">
                         </GridCommandColumn>
                     </GridCommandColumns>
                 </GridColumn>
 
-                <GridColumn Width="120px">
+                <GridColumn Width="115px" HideAtMedia="@GridMedia.Desktop">
                     <GridCommandColumns>
-                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Students", IconCss = "e-icons e-people", CssClass = "e-flat" })">
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "Students", IconCss = StudentsIcon, CssClass = "e-flat" })">
                         </GridCommandColumn>
                     </GridCommandColumns>
                 </GridColumn>
 
                 @if (Access.IsRegistry)
                 {
-                    <GridColumn HeaderText="Edit" Width="80">
+                    <GridColumn HeaderText="Actions" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Desktop">
                         <GridCommandColumns>
-                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = EditIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = DeleteIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                    <GridColumn HeaderText="Actions" Width="130" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.BelowDesktop">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = AttendanceIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = StudentsIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = EditIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = DeleteIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                }
+                else
+                {
+                    @* An instructor edits the classes assigned to them (the class page checks it); only the registry deletes. *@
+                    <GridColumn HeaderText="Edit" Width="70" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Desktop">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = EditIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                    <GridColumn HeaderText="Open" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.BelowDesktop">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = AttendanceIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = StudentsIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = EditIcon, CssClass = "e-flat" })">
                             </GridCommandColumn>
                         </GridCommandColumns>
                     </GridColumn>
@@ -89,6 +130,17 @@ else
             <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
         </SfGrid>
     </div>
+
+    <SfDialog @bind-Visible="@ShowDeleteDialog" Width="420px" CssClass="skmdkm-dialog" IsModal="true" ShowCloseIcon="true">
+        <DialogTemplates>
+            <Header>Delete class</Header>
+            <Content>Delete @ToDelete?.Module class @ToDelete?.Name? Its student list goes with it. This can't be undone. A class with attendance sessions, leave or letters can't be deleted: untick Active to retire it instead.</Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Delete" IsPrimary="true" OnClick="DeleteClass" />
+            <DialogButton Content="Cancel" OnClick="() => ShowDeleteDialog = false" />
+        </DialogButtons>
+    </SfDialog>
 }
 
 @code {
@@ -100,7 +152,9 @@ else
         public int Id { get; set; }
         public string? Name { get; set; }
         public string? Programme { get; set; }
-        public string? InstructorName { get; set; }
+        public string? Intake { get; set; }
+        public string? Course { get; set; }               // its code; none for a class made before courses
+        public string? InstructorName { get; set; }      // and the second instructor, if any
         public int StudentCount { get; set; }
         public bool IsActive { get; set; }
     }
@@ -127,8 +181,14 @@ else
         IsLoading = false;
     }
 
+    // An instructor who heads or is a buddy of an active SKM / DKM batch can add classes to it (New Class).
+    private bool HasAssignedBatch { get; set; }
+
     public async Task LoadMainData()
     {
+        HasAssignedBatch = (await _TVETBatchRepository.GetAllAssignedTo(currentUserId))
+            .Any(b => b.IsActive && b.ProgrammeType != null && Access.Sees(b.ProgrammeType));
+
         // Instructor names from both programmes' instructor roles.
         var instructorNames = new Dictionary<Guid, string>();
         foreach (var u in (await _userRepository.GetAllSKMInstructorAsync()).Concat(await _userRepository.GetAllDKMInstructorAsync()))
@@ -136,6 +196,7 @@ else
             instructorNames[u.InstructorId] = u.DerivedName;
         }
         string? NameOf(Guid id) => instructorNames.TryGetValue(id, out var name) ? name : null;
+        string? Names(Guid id, Guid? second) => second == null ? NameOf(id) : string.Join(", ", new[] { NameOf(id), NameOf(second.Value) }.Where(n => n != null));
 
         var rows = new List<ClassRow>();
         if (Access.SeesSKM)
@@ -143,8 +204,8 @@ else
             var classes = Access.SKMRegistry ? await _SKMClassRepository.GetAll() : await _SKMClassRepository.GetAllByInstructor(currentUserId);
             rows.AddRange(classes.Select(c => new ClassRow
             {
-                Module = SKMDKMStaffAccess.Module_SKM, Id = c.Id, Name = c.Name, Programme = c.Programme,
-                InstructorName = NameOf(c.InstructorId), StudentCount = c.StudentCount, IsActive = c.IsActive
+                Module = SKMDKMStaffAccess.Module_SKM, Id = c.Id, Name = c.Name, Programme = c.Programme, Intake = c.IntakeName, Course = c.CourseCode,
+                InstructorName = Names(c.InstructorId, c.SecondInstructorId), StudentCount = c.StudentCount, IsActive = c.IsActive
             }));
         }
         if (Access.SeesDKM)
@@ -152,8 +213,8 @@ else
             var classes = Access.DKMRegistry ? await _DKMClassRepository.GetAll() : await _DKMClassRepository.GetAllByInstructor(currentUserId);
             rows.AddRange(classes.Select(c => new ClassRow
             {
-                Module = SKMDKMStaffAccess.Module_DKM, Id = c.Id, Name = c.Name, Programme = c.Programme,
-                InstructorName = NameOf(c.InstructorId), StudentCount = c.StudentCount, IsActive = c.IsActive
+                Module = SKMDKMStaffAccess.Module_DKM, Id = c.Id, Name = c.Name, Programme = c.Programme, Intake = c.IntakeName, Course = c.CourseCode,
+                InstructorName = Names(c.InstructorId, c.SecondInstructorId), StudentCount = c.StudentCount, IsActive = c.IsActive
             }));
         }
         tableData = rows;
@@ -179,23 +240,60 @@ else
     public async Task OnCommandClicked(CommandClickEventArgs<ClassRow> args)
     {
         var row = args.RowData;
-        var content = args.CommandColumn.ButtonOption.Content;
-        if (content == "...")
+        var icon = args.CommandColumn.ButtonOption.IconCss;
+        if (icon == EditIcon)
         {
-            if (!Access.Manages(row.Module))
-            {
-                await _jsRuntime.ToastrError($"Only the {row.Module} registry can change {row.Module} classes.");
-                return;
-            }
+            // Every row a non-registry user sees is assigned to them; the class page checks it again.
             _navigationManager.NavigateTo(ModuleRoute(row.Module, "class/edit/" + row.Id));
         }
-        else if (content == "Attendance")
+        else if (icon == AttendanceIcon)
         {
             _navigationManager.NavigateTo(ModuleRoute(row.Module, "attendance/" + row.Id));
         }
-        else if (content == "Students")
+        else if (icon == StudentsIcon)
         {
             _navigationManager.NavigateTo(ModuleRoute(row.Module, "student?classid=" + row.Id));
+        }
+        else if (icon == DeleteIcon)
+        {
+            if (!Access.Manages(row.Module))
+            {
+                await _jsRuntime.ToastrError($"Only the {row.Module} registry can delete {row.Module} classes.");
+                return;
+            }
+            ToDelete = row;
+            ShowDeleteDialog = true;
+        }
+    }
+
+    private const string AttendanceIcon = "e-icons e-month";
+    private const string StudentsIcon = "e-icons e-people";
+    private const string EditIcon = "e-icons e-edit";
+    private const string DeleteIcon = "e-icons e-delete";
+    private bool ShowDeleteDialog { get; set; }
+    private ClassRow? ToDelete { get; set; }
+
+    // Each programme's own repository decides; a class with history is never deleted.
+    private async Task DeleteClass()
+    {
+        ShowDeleteDialog = false;
+        if (ToDelete == null || !Access.Manages(ToDelete.Module)) return;
+        try
+        {
+            if (ToDelete.Module == SKMDKMStaffAccess.Module_DKM)
+            {
+                await _DKMClassRepository.Delete(ToDelete.Id);
+            }
+            else
+            {
+                await _SKMClassRepository.Delete(ToDelete.Id);
+            }
+            await _jsRuntime.ToastrSuccess($"{ToDelete.Name} deleted.");
+            await LoadMainData();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not delete the class: {ex.Message}");
         }
     }
 

@@ -1,0 +1,301 @@
+@* Timetable template of a DKM class, on the class page (Timetable) and on the Attendance Sessions page.
+   The instructor picks the days and sessions (Morning / Afternoon) the class meets, how often it repeats (every N weeks),
+   and from when until a date or a number of sessions. Generate lists every session the template gives
+   (DKMAttendanceSessionRepository.PlanTimetable) and Add creates the new ones (CreateFromTimetable). Sessions already in
+   the timetable are kept, and public holidays can be skipped. The pages show it only to users who can open the class. *@
+
+@inject IJSRuntime _jsRuntime
+@inject IDKMAttendanceSessionRepository _DKMAttendanceSessionRepository
+@using CMS_DataAccess
+@using CMS_Business.Services
+
+@if (!IsOpen)
+{
+    <SfButton Type="button" CssClass="e-outline e-primary" IconCss="e-icons e-month" Content="Timetable template"
+              Disabled="@IsBusy" @onclick="Open"></SfButton>
+}
+else
+{
+    <div class="card w-100 mb-2">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-start">
+                <h6 class="card-title mb-1">Timetable template</h6>
+                <button type="button" class="btn-close" aria-label="Close" @onclick="@(() => IsOpen = false)"></button>
+            </div>
+            <p class="small text-muted mb-3">
+                Pick the days and sessions the class meets and how often it repeats. Generate lists every session before
+                anything is added. Sessions already in the timetable are kept.
+            </p>
+
+            <div class="mb-3">
+                <div class="small fw-semibold mb-1">Days*</div>
+                <div class="d-flex flex-wrap gap-1">
+                    @foreach (var day in WeekDays)
+                    {
+                        var picked = Template.Days.Contains(day);
+                        <button type="button" class="btn btn-sm @(picked ? "btn-primary" : "btn-outline-primary")" style="min-width:3.2rem"
+                                aria-pressed="@(picked ? "true" : "false")" @onclick="@(() => ToggleDay(day))">@day.ToString()[..3]</button>
+                    }
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <div class="small fw-semibold mb-1">Sessions*</div>
+                @foreach (var session in DKMConstants.AttendanceSessions_All)
+                {
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="checkbox" id="@($"dkm-tt-{session}")" checked="@Template.Sessions.Contains(session)"
+                               @onchange="@(e => ToggleSession(session, e.Value is bool on && on))" />
+                        <label class="form-check-label" for="@($"dkm-tt-{session}")">
+                            @session <small class="text-muted">(@DKMConstants.AttendanceSessionTimeFor(session))</small>
+                        </label>
+                    </div>
+                }
+            </div>
+
+            <div class="row">
+                <div class="form-group col-6 col-md-3">
+                    <SfNumericTextBox TValue="int" Placeholder="Repeat every (weeks)*" FloatLabelType="@FloatLabelType.Always"
+                                      Min="1" Max="@SKMDKMTimetablePlanner.MaxRepeatEveryWeeks" Format="n0" Decimals="0" ValidateDecimalOnType="true"
+                                      @bind-Value="@Template.RepeatEveryWeeks"></SfNumericTextBox>
+                </div>
+                <div class="form-group col-6 col-md-3">
+                    <SfDatePicker TValue="DateTime?" Placeholder="Starts on*" FloatLabelType="@FloatLabelType.Always" Format="d/M/yyyy"
+                                  @bind-Value="@Template.StartDate"></SfDatePicker>
+                </div>
+            </div>
+
+            <div class="mb-2">
+                <div class="small fw-semibold mb-1">Ends*</div>
+                <div class="row">
+                    <div class="col-12 col-md-6 d-flex align-items-center gap-2 mb-2">
+                        <SfRadioButton Label="On" Name="dkm-tt-ends" Value="@SKMDKMTimetableTemplateDTO.Ends_OnDate" @bind-Checked="@Template.Ends"></SfRadioButton>
+                        <div style="width:10rem">
+                            <SfDatePicker TValue="DateTime?" Placeholder="Last day" Format="d/M/yyyy"
+                                          Enabled="@(Template.Ends == SKMDKMTimetableTemplateDTO.Ends_OnDate)" @bind-Value="@Template.EndDate"></SfDatePicker>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-6 d-flex align-items-center gap-2 mb-2">
+                        <SfRadioButton Label="After" Name="dkm-tt-ends" Value="@SKMDKMTimetableTemplateDTO.Ends_AfterSessions" @bind-Checked="@Template.Ends"></SfRadioButton>
+                        <div style="width:6.5rem">
+                            <SfNumericTextBox TValue="int?" Placeholder="Number" Min="1" Max="@SKMDKMTimetablePlanner.MaxSessions" Format="n0" Decimals="0"
+                                              ValidateDecimalOnType="true" Enabled="@(Template.Ends == SKMDKMTimetableTemplateDTO.Ends_AfterSessions)"
+                                              @bind-Value="@Template.SessionCount"></SfNumericTextBox>
+                        </div>
+                        <span>sessions</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <SfCheckBox Label="Skip public holidays" @bind-Checked="@Template.SkipPublicHolidays"></SfCheckBox>
+            </div>
+
+            <div class="row">
+                <div class="form-group col-12 col-md-4">
+                    <SfTextBox Placeholder="Topic" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Template.Topic"></SfTextBox>
+                </div>
+                <div class="form-group col-12 col-md-4">
+                    <SfTextBox Placeholder="Venue" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Template.Venue"></SfTextBox>
+                </div>
+                <div class="form-group col-12 col-md-4">
+                    <SfTextBox Placeholder="Remarks" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Template.Remarks"></SfTextBox>
+                </div>
+            </div>
+
+            <p class="small text-muted mb-2">@Summary</p>
+            <SfButton Type="button" CssClass="e-primary" IconCss="e-icons e-month" Content="Generate timetable" Disabled="@IsBusy" @onclick="Generate"></SfButton>
+        </div>
+    </div>
+}
+
+<SfDialog @bind-Visible="@ShowPreview" Width="560px" CssClass="skmdkm-dialog" IsModal="true" ShowCloseIcon="true">
+    <DialogTemplates>
+        <Header>Timetable preview</Header>
+        <Content>
+            <p class="mb-2">
+                <b>@Plan.NewCount</b> new session(s)
+                @if (Plan.ExistingCount > 0)
+                {
+                    <span> · @Plan.ExistingCount already in the timetable</span>
+                }
+                @if (Plan.HolidayCount > 0)
+                {
+                    <span> · @Plan.HolidayCount on public holidays, skipped</span>
+                }
+            </p>
+            <div style="max-height:50vh; overflow-y:auto;">
+                <table class="table table-sm small mb-0">
+                    <thead>
+                        <tr><th>Date</th><th>Day</th><th>Session</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var slot in Plan.Slots)
+                        {
+                            <tr class="@(slot.IsNew ? "" : "text-muted")">
+                                <td>@slot.Date.ToString("d/M/yyyy")</td>
+                                <td>@slot.Date.ToString("ddd")</td>
+                                <td>@slot.Session</td>
+                                <td>
+                                    @if (slot.Exists)
+                                    {
+                                        <span class="badge bg-secondary">Already there</span>
+                                    }
+                                    else if (slot.Holiday != null)
+                                    {
+                                        <span class="badge bg-warning text-dark">@slot.Holiday</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-success">New</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </Content>
+    </DialogTemplates>
+    <DialogButtons>
+        <DialogButton OnClick="@AddSessions" Content="@($"Add {Plan.NewCount} session(s)")" IsPrimary="true" Disabled="@(IsBusy || Plan.NewCount == 0)"></DialogButton>
+        <DialogButton OnClick="@(() => ShowPreview = false)" Content="Cancel"></DialogButton>
+    </DialogButtons>
+</SfDialog>
+
+@code {
+    [Parameter]
+    public int ClassId { get; set; }
+
+    [Parameter]
+    public Guid UserId { get; set; }
+
+    // Called after sessions are added, so the page reloads its timetable.
+    [Parameter]
+    public EventCallback OnCreated { get; set; }
+
+    private static readonly DayOfWeek[] WeekDays =
+    {
+        DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday
+    };
+
+    private bool IsOpen { get; set; } = false;
+    private bool IsBusy { get; set; } = false;
+    private bool ShowPreview { get; set; } = false;
+    private SKMDKMTimetableTemplateDTO Template { get; set; } = new SKMDKMTimetableTemplateDTO();
+    private SKMDKMTimetablePlanDTO Plan { get; set; } = new SKMDKMTimetablePlanDTO();
+
+    // The template in words, e.g. "Every week on Mon, Wed, both sessions, from 3 Nov 2026 until 26 Feb 2027."
+    private string Summary
+    {
+        get
+        {
+            if (!Template.Days.Any())
+            {
+                return "Pick the days the class meets.";
+            }
+            var days = string.Join(", ", WeekDays.Where(Template.Days.Contains).Select(d => d.ToString()[..3]));
+            var every = Template.RepeatEveryWeeks <= 1 ? "Every week" : $"Every {Template.RepeatEveryWeeks} weeks";
+            var sessions = Template.Sessions.Count switch
+            {
+                0 => "no session picked",
+                1 => $"{Template.Sessions[0]} only",
+                _ => "both sessions"
+            };
+            var from = Template.StartDate?.ToString("d MMM yyyy") ?? "…";
+            var ends = Template.Ends == SKMDKMTimetableTemplateDTO.Ends_OnDate
+                ? $"until {Template.EndDate?.ToString("d MMM yyyy") ?? "…"}"
+                : $"for {Template.SessionCount ?? 0} session(s)";
+            return $"{every} on {days}, {sessions}, from {from} {ends}.";
+        }
+    }
+
+    private async Task Open()
+    {
+        IsBusy = true;
+        try
+        {
+            Template = await _DKMAttendanceSessionRepository.NewTimetableTemplate(ClassId);
+            IsOpen = true;
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not open the timetable template: {ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void ToggleDay(DayOfWeek day)
+    {
+        if (!Template.Days.Remove(day))
+        {
+            Template.Days.Add(day);
+        }
+    }
+
+    private void ToggleSession(string session, bool picked)
+    {
+        Template.Sessions.Remove(session);
+        if (picked)
+        {
+            Template.Sessions.Add(session);
+        }
+    }
+
+    private async Task Generate()
+    {
+        IsBusy = true;
+        try
+        {
+            Plan = await _DKMAttendanceSessionRepository.PlanTimetable(ClassId, Template);
+            if (Plan.Problems.Any())
+            {
+                await _jsRuntime.ToastrError(string.Join(" ", Plan.Problems));
+            }
+            else if (!Plan.Slots.Any())
+            {
+                await _jsRuntime.ToastrError("None of the days picked fall between those dates.");
+            }
+            else
+            {
+                ShowPreview = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not generate the timetable: {ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task AddSessions()
+    {
+        IsBusy = true;
+        try
+        {
+            var result = await _DKMAttendanceSessionRepository.CreateFromTimetable(ClassId, Template, UserId);
+            ShowPreview = false;
+            IsOpen = false;
+            await _jsRuntime.ToastrSuccess($"{result.Created} session(s) added to the timetable, each with {result.Students} student(s).");
+            await OnCreated.InvokeAsync();
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not add the sessions: {ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+}

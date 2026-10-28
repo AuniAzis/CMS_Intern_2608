@@ -145,5 +145,47 @@ namespace CMS_Business.Repository
             await blobClient.SetHttpHeadersAsync(new BlobHttpHeaders { ContentType = file.ContentType });
             return customFileName;
         }
+
+        // The blob name must be unique (uploads overwrite); downloadFileName is only the name the file opens and saves as.
+        public async Task<string> Upload(IBrowserFile file, string customFileName, string downloadFileName)
+        {
+            var container = new BlobContainerClient(azureConnectionString, "vacmsdb");
+
+            BlobClient blobClient = container.GetBlobClient(customFileName);
+
+            var maxAllowedSize = 5 * 1024 * 1024; // 5 MB
+            using (var fileStream = file.OpenReadStream(maxAllowedSize))
+            {
+                await blobClient.UploadAsync(fileStream, overwrite: true);
+            }
+            var safeName = downloadFileName.Replace("\"", "");
+            await blobClient.SetHttpHeadersAsync(new BlobHttpHeaders
+            {
+                ContentType = file.ContentType,
+                ContentDisposition = $"inline; filename=\"{safeName}\""
+            });
+            return customFileName;
+        }
+
+        // A file made in code, such as an attendance letter PDF. As above: the blob name must be unique (uploads overwrite),
+        // and downloadFileName is only the name the file opens and saves as.
+        public async Task<string> Upload(byte[] content, string contentType, string blobName, string downloadFileName)
+        {
+            var container = new BlobContainerClient(azureConnectionString, "vacmsdb");
+
+            BlobClient blobClient = container.GetBlobClient(blobName);
+
+            using (var stream = new MemoryStream(content))
+            {
+                await blobClient.UploadAsync(stream, overwrite: true);
+            }
+            var safeName = downloadFileName.Replace("\"", "");
+            await blobClient.SetHttpHeadersAsync(new BlobHttpHeaders
+            {
+                ContentType = contentType,
+                ContentDisposition = $"inline; filename=\"{safeName}\""
+            });
+            return blobName;
+        }
     }
 }

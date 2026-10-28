@@ -77,12 +77,21 @@ namespace CMSWeb_Server.Helper
         public bool SKMInstructor { get; private init; }   // only their own SKM classes, read-only
         public bool DKMInstructor { get; private init; }
 
+        public bool TVETRegistry { get; private init; }    // SystemAdmin or TVETRegistry: K-Youth programmes, batches and courses
+
         public bool SeesSKM => SKMRegistry || SKMInstructor;
         public bool SeesDKM => DKMRegistry || DKMInstructor;
         public bool IsRegistry => SKMRegistry || DKMRegistry;
 
-        public bool Sees(string module) => module == Module_DKM ? SeesDKM : SeesSKM;
-        public bool Manages(string module) => module == Module_DKM ? DKMRegistry : SKMRegistry;
+        // SKM and DKM only: the modules with their own student pages. A K-Youth programme is in neither.
+        public bool Sees(string module) => module == Module_DKM ? SeesDKM : module == Module_SKM && SeesSKM;
+        public bool Manages(string module) => module == Module_DKM ? DKMRegistry : module == Module_SKM && SKMRegistry;
+
+        // The Programme, Intake and Course tabs: each registry looks after its own programme type (SKMRegistry SKM,
+        // DKMRegistry DKM, TVETRegistry K-Youth; SystemAdmin all three).
+        public bool ManagesProgrammeType(string? programmeType) =>
+            programmeType == SKMDKMConstants.Module_KYouth ? TVETRegistry : Manages(programmeType ?? string.Empty);
+        public List<string> ManagedProgrammeTypes => SKMDKMConstants.ProgrammeTypes_All.Where(ManagesProgrammeType).ToList();
 
         // The programmes this user sees, in the order the pages list them.
         public List<string> Modules => Modules_All.Where(Sees).ToList();
@@ -103,6 +112,7 @@ namespace CMSWeb_Server.Helper
                 DKMRegistry = admin || user.IsInRole(DKMConstants.Role_DKMRegistry),
                 SKMInstructor = user.IsInRole(SKMConstants.Role_SKMInstructor),
                 DKMInstructor = user.IsInRole(DKMConstants.Role_DKMInstructor),
+                TVETRegistry = admin || user.IsInRole("TVETRegistry"),
             };
         }
     }

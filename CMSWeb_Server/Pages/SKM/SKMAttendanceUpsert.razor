@@ -109,7 +109,7 @@
     private bool IsSaving { get; set; } = false;
     private bool VisibleProp { get; set; } = false;
 
-    // SystemAdmin / SKMRegistry can mark any class; an SKMInstructor only their own.
+    // SystemAdmin / SKMRegistry can mark any class; an SKMInstructor only the classes assigned to them (they teach it, or head or are a buddy of its batch).
     private bool CanAccessClass { get; set; } = false;
 
     private SKMAttendanceSessionDTO SKMAttendanceSession = new SKMAttendanceSessionDTO();
@@ -129,7 +129,7 @@
         if (SKMAttendanceSession.Id != 0)
         {
             SKMClass = await _SKMClassRepository.Get(SKMAttendanceSession.SKMClassId);
-            CanAccessClass = SKMClass.Id != 0 && (IsRegistry || SKMClass.InstructorId == currentUserId);
+            CanAccessClass = SKMClass.Id != 0 && (IsRegistry || await _SKMClassRepository.IsAssignedTo(SKMClass.Id, currentUserId));
         }
         if (CanAccessClass)
         {

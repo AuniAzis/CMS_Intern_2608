@@ -8,14 +8,20 @@ using System.Threading.Tasks;
 namespace CMS_Business.Repository.IRepository
 {
     // The SKM / DKM programme list and each programme's custom fields (like a CMS programme's custom enrollment fields).
-    // A programme is never deleted (untick IsActive). Its module never changes, and its name only while no student or
-    // class uses it, because they store the name. A field that students have values for can't be deleted or change type.
+    // A programme in use is never deleted (untick IsActive); only one nothing uses yet can be. Its module never changes,
+    // and its name only while no class uses it, because classes store the name (enrollments point at the programme by
+    // id). A field that students have values for can't be deleted or change type.
     public interface ISKMDKMProgrammeRepository
     {
         public Task<SKMDKMProgrammeDTO> Create(SKMDKMProgrammeDTO objDTO);
         public Task<SKMDKMProgrammeDTO> Update(SKMDKMProgrammeDTO objDTO);
         public Task<SKMDKMProgrammeDTO> Get(int id);
         public Task<IEnumerable<SKMDKMProgrammeDTO>> GetAll();
+        public Task<int> Delete(int id);                    // only a programme nothing uses yet; throws a reason otherwise
+
+        // The leave quota and attendance-letter days of an SKM or DKM programme (null for K-Youth), and saving them.
+        public Task<SKMDKMProgrammePolicyDTO?> GetPolicy(int skmdkmProgrammeId);
+        public Task<SKMDKMProgrammePolicyDTO?> SavePolicy(SKMDKMProgrammePolicyDTO policy);
         // Names of one module's active programmes (SKMDKMConstants.Module_*), for its programme dropdowns.
         public Task<List<string>> GetActiveNames(string module);
 

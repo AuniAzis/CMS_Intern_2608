@@ -47,12 +47,15 @@ namespace CMS_Models
 
         public int? IntakeYear { get; set; }
         public string? IntakeMonth { get; set; }
-        public int? SKMClassId { get; set; }
+        public int? BatchId { get; set; }                   // the intake (batch, TVETCompanies.Id) the student joined
         public string Status { get; set; } = SKMConstants.StudentStatus_Pending;
         public string? StatusRemarks { get; set; }
 
+        // The student's leave quota: their programme's (ProgrammeLeaveQuota) unless the registry gives them their own.
         [Range(0, 60, ErrorMessage = "Leave quota must be between 0 and 60 days")]
         public double LeaveQuota { get; set; } = SKMConstants.DefaultLeaveQuota;
+        public double ProgrammeLeaveQuota { get; set; } = SKMConstants.DefaultLeaveQuota;   // display only: the programme's quota
+        public int? SKMDKMProgrammeId { get; set; }                                         // display only
 
         public string? Company { get; set; }
         public string? Position { get; set; }
@@ -135,6 +138,16 @@ namespace CMS_Models
         public Guid? UpdatedByUserId { get; set; }
 
         // display only, filled by queries
-        public string? ClassName { get; set; }
+        public string? BatchName { get; set; }
+        public string? ClassNames { get; set; }             // the classes (one per course) the student is in, comma separated
+        public List<int> ClassIds { get; set; } = new List<int>();
+
+        // Since 2026-10 an SKM student is an SKM enrollment (Id = TVETEnrollments.Id) of a person in the TVET student
+        // list (TVETStudentId = TVETStudents.Id).
+        public int TVETStudentId { get; set; }
+
+        // Something else a save changed that the page should tell the user, e.g. that the student's K-Youth enrollment
+        // was graduated because this one became Active. Display only.
+        public string? Notice { get; set; }
     }
 }

@@ -26,6 +26,7 @@ namespace CMS_Models
         public Guid SentByUserId { get; set; }
         public string? StudentEmailSnapshot { get; set; }
         public string? CcEmailSnapshot { get; set; }
+        public string? PdfFileName { get; set; }             // the letter as sent (blob); null for letters sent before 2026-10-27
 
         // display only
         public string LetterTitle => SKMConstants.WarningLetterTitle(LetterType);

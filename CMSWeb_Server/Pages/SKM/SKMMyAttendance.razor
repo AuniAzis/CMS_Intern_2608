@@ -53,17 +53,17 @@
                 </div></div>
             </div>
         </div>
-        <small class="text-muted">Attendance % counts Present and Late out of all marked sessions.</small>
+        <small class="text-muted">Attendance % counts Present and Late out of all marked sessions. Every @SKMConstants.LateSessionsPerDeduction late sessions take @SKMConstants.LateDeductionDays day from your leave.</small>
 
         <div class="card mt-3">
             <div class="card-body">
                 <h6 class="card-title mb-1">Absence: <b>@AbsenceSummary.AbsenceDays.ToString("0.#") day(s)</b>
-                    <small class="text-muted fw-normal">(@AbsenceSummary.ApprovedLeaveDays.ToString("0.#") on approved leave, @AbsenceSummary.AbsentWithoutLeaveDays.ToString("0.#") without leave)</small></h6>
+                    <small class="text-muted fw-normal">(@AbsenceSummary.ApprovedLeaveDays.ToString("0.#") on approved leave, @AbsenceSummary.AbsentWithoutLeaveDays.ToString("0.#") without leave@(AbsenceSummary.LateSessions > 0 ? $", {AbsenceSummary.LateDays:0.#} for {AbsenceSummary.LateSessions} late" : ""))</small></h6>
                 <small class="text-muted">
-                    Every absence counts towards attendance letters, including approved leave, half a day per class.
+                    Every absence counts towards attendance letters, including approved leave, half a day per class, and every @SKMConstants.LateSessionsPerDeduction late classes count as @SKMConstants.LateDeductionDays day.
                     @if (AbsenceSummary.NextLetterType != null)
                     {
-                        <span>A @SKMConstants.WarningLetterTitle(AbsenceSummary.NextLetterType) is issued at @SKMConstants.WarningLetterThresholdDays(AbsenceSummary.NextLetterType) days.</span>
+                        <span>A @SKMConstants.WarningLetterTitle(AbsenceSummary.NextLetterType) is issued at @(AbsenceSummary.LetterThresholds.TryGetValue(AbsenceSummary.NextLetterType, out var due) ? due : SKMConstants.WarningLetterThresholdDays(AbsenceSummary.NextLetterType)) days.</span>
                     }
                     If you are absent for a valid reason, still apply for leave from your dashboard within one month of the class.
                 </small>

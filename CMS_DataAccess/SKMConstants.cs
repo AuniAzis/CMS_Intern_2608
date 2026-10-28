@@ -26,8 +26,9 @@ namespace CMS_DataAccess
         }
 
         // Programmes are rows of the shared SKMDKMProgrammes table (Module = SKM), set up in the SKM / DKM Programme tab.
-        // This is the name of the first one, added by SKMDKM_SeedProgrammes.sql; nothing decides anything by it.
-        public const string Programme_SKM = "[SKM] CIA-Certificate in Industrial Automation";
+        // This is the name of the first one (added by SKMDKM_SeedProgrammes.sql as "[SKM] CIA-Certificate in Industrial
+        // Automation", renamed by SKMDKM_ProgrammesAndBatches.sql); nothing decides anything by it.
+        public const string Programme_SKM = "SKM II & III";
 
         // SKMStudents.Status
         public const string StudentStatus_Pending = "Pending";
@@ -107,8 +108,8 @@ namespace CMS_DataAccess
         // Leave quota given to a student on approval (GAS DEFAULT_LEAVE_QUOTA)
         public const double DefaultLeaveQuota = 9;
 
-        // Leave is applied per class session, from 5 days before the class until 1 month after it (both inclusive).
-        public const int LeaveApply_DaysBeforeClass = 5;
+        // Leave is applied per class session, from 3 days before the class until 1 month after it (both inclusive).
+        public const int LeaveApply_DaysBeforeClass = 3;
         public const int LeaveApply_MonthsAfterClass = 1;
 
         // SKMAttendanceSessions.Session
@@ -131,6 +132,14 @@ namespace CMS_DataAccess
 
         // Each class session marked Absent without approved leave counts as half a day of absence (the same unit as leave).
         public const double AbsenceDaysPerSession = 0.5;
+
+        // Lateness uses up leave too: every 3 sessions marked Late take half a day from the leave quota. Each Morning and
+        // Afternoon session counts on its own, so one day can add two. 2 lates take nothing, 3 to 5 take 0.5 day, 6 take 1.
+        public const int LateSessionsPerDeduction = 3;
+        public const double LateDeductionDays = 0.5;
+
+        /// <summary>Days of leave this many Late sessions use up: 0.5 day for every full 3.</summary>
+        public static double LateDays(int lateSessions) => lateSessions / LateSessionsPerDeduction * LateDeductionDays;
 
         /// <summary>Days of absence (without approved leave) at which a letter becomes due.</summary>
         public static double WarningLetterThresholdDays(string letterType)

@@ -27,14 +27,14 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var student = await _db.SKMStudents.FirstOrDefaultAsync(s => s.Id == objDTO.SKMStudentId);
+                var student = (await SKMStudentQuery.ToDtos(_db, SKMStudentQuery.Enrollments(_db).Where(e => e.Id == objDTO.SKMStudentId))).FirstOrDefault();
                 if (student == null)
                 {
                     throw new InvalidOperationException("Student not found.");
                 }
 
-                var summary = (await BuildSummaries(_db, new List<SKMStudent> { student })).Single();
-                var cannotSendReason = CannotSendReason(objDTO.LetterType, summary.AbsenceDays, summary.Letters.Select(l => l.LetterType));
+                var summary = (await BuildSummaries(_db, new List<SKMStudentDTO> { student })).Single();
+                var cannotSendReason = CannotSendReason(objDTO.LetterType, summary.AbsenceDays, summary.Letters.Select(l => l.LetterType), summary.LetterThresholds);
                 if (cannotSendReason != null)
                 {
                     throw new InvalidOperationException(cannotSendReason);
@@ -46,7 +46,7 @@ namespace CMS_Business.Repository
 
                 var obj = _mapper.Map<SKMWarningLetterDTO, SKMWarningLetter>(objDTO);
                 obj.Id = 0;
-                obj.SKMClassId = student.SKMClassId;
+                obj.SKMClassId = summary.LatestClassId;
                 obj.AbsenceDaysAtSend = summary.AbsenceDays;
                 obj.SentDate = DateTime.UtcNow.AddHours(8);
                 if (obj.LetterType != SKMConstants.WarningLetter_FW)
@@ -78,14 +78,13 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var students = _db.SKMStudents.Where(s => s.Status == SKMConstants.StudentStatus_Active);
+                var students = SKMStudentQuery.Enrollments(_db).Where(s => s.Status == SKMConstants.StudentStatus_Active);
                 if (instructorId != null)
                 {
-                    var classIds = await _db.SKMClasses.Where(c => c.InstructorId == instructorId.Value).Select(c => c.Id).ToListAsync();
-                    students = students.Where(s => s.SKMClassId != null && classIds.Contains(s.SKMClassId.Value));
+                    students = SKMStudentQuery.TaughtBy(_db, instructorId.Value).Where(s => s.Status == SKMConstants.StudentStatus_Active);
                 }
 
-                var result = await BuildSummaries(_db, await students.ToListAsync());
+                var result = await BuildSummaries(_db, await SKMStudentQuery.ToDtos(_db, students));
                 return result.OrderByDescending(s => s.AbsenceDays).ThenBy(s => s.StudentName).ToList();
             }
         }
@@ -94,22 +93,25 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var student = await _db.SKMStudents.FirstOrDefaultAsync(s => s.Id == skmStudentId);
+                var student = (await SKMStudentQuery.ToDtos(_db, SKMStudentQuery.Enrollments(_db).Where(e => e.Id == skmStudentId))).FirstOrDefault();
                 if (student == null)
                 {
                     return new SKMAbsenceSummaryDTO();
                 }
-                return (await BuildSummaries(_db, new List<SKMStudent> { student })).Single();
+                return (await BuildSummaries(_db, new List<SKMStudentDTO> { student })).Single();
             }
         }
 
         /// <summary>
         /// The one place the letter rule lives: why this letter can NOT be sent now, or null when it can.
         /// Letters go out once each, in order R1 -> W1 -> W2 -> FW, and only once the student's absence reaches the
-        /// letter's threshold: R1 3 days, W1 6, W2 8, FW 10. Absence counts every absence, the same as the leave balance:
-        /// approved leave plus sessions marked Absent without approved leave (0.5 day each), see BuildSummaries.
+        /// letter's threshold: the student's programme's (thresholds, from the Programme page), or else the module's default of
+        /// R1 3 days, W1 6, W2 8, FW 10. Absence counts every absence, the same as the leave balance:
+        /// approved leave plus sessions marked Absent without approved leave (0.5 day each) plus 0.5 day for every 3 Late
+        /// sessions, see BuildSummaries.
         /// </summary>
-        public static string? CannotSendReason(string letterType, double absenceDays, IEnumerable<string> sentLetterTypes)
+        public static string? CannotSendReason(string letterType, double absenceDays, IEnumerable<string> sentLetterTypes,
+                                               IReadOnlyDictionary<string, double>? thresholds = null)
         {
             var order = SKMConstants.WarningLetters_All.ToList();
             var index = order.IndexOf(letterType);
@@ -129,7 +131,8 @@ namespace CMS_Business.Repository
                 return $"The {SKMConstants.WarningLetterTitle(order[index - 1])} must be sent first.";
             }
 
-            var threshold = SKMConstants.WarningLetterThresholdDays(letterType);
+            // The student's programme's day for the letter (Programme page), or else the module's default.
+            var threshold = thresholds != null && thresholds.TryGetValue(letterType, out var days) ? days : SKMConstants.WarningLetterThresholdDays(letterType);
             if (absenceDays < threshold)
             {
                 return $"The {title} is sent from {threshold} days of absence; the student has {absenceDays} day(s).";
@@ -145,21 +148,33 @@ namespace CMS_Business.Repository
         }
 
         // Absence for each student, counted exactly as SKMLeaveApplicationRepository.GetLeaveBalance counts Absence Days:
-        // every approved leave application, plus each session marked Absent that no approved leave covers (0.5 day).
-        // Unmarked and Late sessions are not absences.
-        private async Task<List<SKMAbsenceSummaryDTO>> BuildSummaries(ApplicationDbContext _db, List<SKMStudent> students)
+        // every approved leave application, plus each session marked Absent that no approved leave covers (0.5 day), plus
+        // 0.5 day for every 3 sessions marked Late that no approved leave covers (SKMConstants.LateDays). Unmarked sessions
+        // are not absences.
+        private async Task<List<SKMAbsenceSummaryDTO>> BuildSummaries(ApplicationDbContext _db, List<SKMStudentDTO> students)
         {
             var studentIds = students.Select(s => s.Id).ToList();
-            var classIds = students.Where(s => s.SKMClassId != null).Select(s => s.SKMClassId!.Value).Distinct().ToList();
-
-            var classes = await _db.SKMClasses.Where(c => classIds.Contains(c.Id)).ToListAsync();
+            var memberships = await _db.SKMClassStudents.Where(cs => studentIds.Contains(cs.SKMStudentId)).ToListAsync();
+            // When each letter is due for each student's programme (Programme page; blank = the module's default)
+            var programmeIds = students.Where(s => s.SKMDKMProgrammeId != null).Select(s => s.SKMDKMProgrammeId!.Value).Distinct().ToList();
+            var thresholdRows = await _db.SKMDKMProgrammeLetterThresholds.Where(t => programmeIds.Contains(t.SKMDKMProgrammeId)).ToListAsync();
+            var batchIds = students.Where(s => s.BatchId != null).Select(s => s.BatchId!.Value).Distinct().ToList();
+            var headInstructors = await _db.TVETCompanies.Where(b => batchIds.Contains(b.Id) && b.HeadInstructorId != null)
+                .ToDictionaryAsync(b => b.Id, b => b.HeadInstructorId!.Value);
             var absences = await (from a in _db.SKMAttendances
                                   join ses in _db.SKMAttendanceSessions on a.SKMAttendanceSessionId equals ses.Id
                                   join c in _db.SKMClasses on ses.SKMClassId equals c.Id
                                   where studentIds.Contains(a.SKMStudentId) && a.Status == SKMConstants.AttendanceStatus_Absent
                                   orderby ses.SessionDate, ses.Session descending
-                                  select new { Attendance = a, ses.SessionDate, ses.Session, ClassName = c.Name })
+                                  select new { Attendance = a, ses.SessionDate, ses.Session, ses.SKMClassId, ClassName = c.Name })
                                  .ToListAsync();
+            var lates = await (from a in _db.SKMAttendances
+                               join ses in _db.SKMAttendanceSessions on a.SKMAttendanceSessionId equals ses.Id
+                               where studentIds.Contains(a.SKMStudentId) && a.Status == SKMConstants.AttendanceStatus_Late
+                               select new { a.SKMStudentId, a.SKMAttendanceSessionId, ses.SessionDate, ses.Session })
+                              .ToListAsync();
+            var classIds = memberships.Select(m => m.SKMClassId).Concat(absences.Select(a => a.SKMClassId)).Distinct().ToList();
+            var classes = await _db.SKMClasses.Where(c => classIds.Contains(c.Id)).ToListAsync();
             var approvedLeave = await _db.SKMLeaveApplications
                 .Where(l => studentIds.Contains(l.SKMStudentId) && l.Status == SKMConstants.LeaveStatus_Approved)
                 .ToListAsync();
@@ -170,9 +185,17 @@ namespace CMS_Business.Repository
 
             return students.Select(student =>
             {
-                var skmClass = classes.FirstOrDefault(c => c.Id == student.SKMClassId);
                 var myLeave = approvedLeave.Where(l => l.SKMStudentId == student.Id).ToList();
                 var myAbsences = absences.Where(a => a.Attendance.SKMStudentId == student.Id).ToList();
+                // A student is in one class per course: the letters name their intake and go to its head instructor,
+                // or else to the instructor of the class of their latest absence (or the class they joined last).
+                var myMemberships = memberships.Where(m => m.SKMStudentId == student.Id).ToList();
+                var latestClassId = myAbsences.LastOrDefault()?.SKMClassId
+                                    ?? myMemberships.OrderByDescending(m => m.CreatedDate).Select(m => (int?)m.SKMClassId).FirstOrDefault();
+                var latestClass = classes.FirstOrDefault(c => c.Id == latestClassId);
+                var instructorId = student.BatchId != null && headInstructors.TryGetValue(student.BatchId.Value, out var head)
+                    ? head
+                    : latestClass?.InstructorId ?? Guid.Empty;
 
                 var unexcused = myAbsences
                     .Where(a => !myLeave.Any(l => SKMLeaveApplicationRepository.LeaveCoversSession(l, a.Attendance.SKMAttendanceSessionId, a.SessionDate, a.Session)))
@@ -190,8 +213,12 @@ namespace CMS_Business.Repository
                     letters.Where(w => w.SKMStudentId == student.Id)).ToList();
                 var approvedLeaveDays = myLeave.Sum(l => l.Days);
                 var absentWithoutLeaveDays = unexcused.Count * SKMConstants.AbsenceDaysPerSession;
-                var absenceDays = approvedLeaveDays + absentWithoutLeaveDays;
+                var lateSessions = lates.Count(a => a.SKMStudentId == student.Id
+                    && !myLeave.Any(l => SKMLeaveApplicationRepository.LeaveCoversSession(l, a.SKMAttendanceSessionId, a.SessionDate, a.Session)));
+                var lateDays = SKMConstants.LateDays(lateSessions);
+                var absenceDays = approvedLeaveDays + absentWithoutLeaveDays + lateDays;
                 var next = NextLetterType(myLetters.Select(l => l.LetterType));
+                var thresholds = Services.SKMDKMAttendancePolicy.Thresholds(SKMDKMConstants.Module_SKM, thresholdRows.Where(r => r.SKMDKMProgrammeId == student.SKMDKMProgrammeId));
 
                 return new SKMAbsenceSummaryDTO
                 {
@@ -201,19 +228,24 @@ namespace CMS_Business.Repository
                     EduEmail = student.EduEmail,
                     Programme = student.Programme,
                     StudentStatus = student.Status,
-                    SKMClassId = student.SKMClassId,
-                    ClassName = skmClass?.Name,
-                    InstructorId = skmClass?.InstructorId ?? Guid.Empty,
+                    SKMClassIds = myMemberships.Select(m => m.SKMClassId).ToList(),
+                    ClassName = student.BatchName ?? student.ClassNames,
+                    InstructorId = instructorId,
+                    LatestClassId = latestClassId,
+                    BatchId = student.BatchId,
                     UnexcusedAbsences = unexcused,
                     ExcusedSessions = myAbsences.Count - unexcused.Count,
                     ApprovedLeave = _mapper.Map<List<SKMLeaveApplication>, List<SKMLeaveApplicationDTO>>(
                         myLeave.OrderBy(l => l.LeaveDate).ThenBy(l => l.Session).ToList()),
                     ApprovedLeaveDays = approvedLeaveDays,
                     AbsentWithoutLeaveDays = absentWithoutLeaveDays,
+                    LateSessions = lateSessions,
+                    LateDays = lateDays,
                     AbsenceDays = absenceDays,
                     Letters = myLetters,
                     NextLetterType = next,
-                    NextLetterDue = next != null && CannotSendReason(next, absenceDays, myLetters.Select(l => l.LetterType)) == null
+                    LetterThresholds = thresholds.ToDictionary(t => t.Key, t => t.Value),
+                    NextLetterDue = next != null && CannotSendReason(next, absenceDays, myLetters.Select(l => l.LetterType), thresholds) == null
                 };
             }).ToList();
         }

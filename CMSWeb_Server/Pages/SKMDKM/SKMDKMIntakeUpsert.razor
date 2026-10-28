@@ -1,0 +1,267 @@
+@page "/skmbatch/create"
+@page "/skmbatch/edit/{id:int}"
+@page "/dkmbatch/create"
+@page "/dkmbatch/edit/{id:int}"
+@page "/skmintake/create"
+@page "/skmintake/edit/{id:int}"
+@page "/dkmintake/create"
+@page "/dkmintake/edit/{id:int}"
+@inject ITVETBatchRepository _TVETBatchRepository
+@inject ISKMDKMProgrammeRepository _SKMDKMProgrammeRepository
+@inject IUserRepository _userRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@using CMS_DataAccess
+@using CMSWeb_Server.Helper
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry")]
+
+@* A batch (called an intake until 2026-10-26) of a TVET programme: the CMS Intake and Semester pages in one, with only what ADI uses (no exam,
+   semester-break, result or close dates). Its name comes from the programme type and the batch number: ADI SKM B(x),
+   ADI DKM B(x), K-Youth B(x). It has a head instructor and at most two buddies. The batch is the cohort its students are
+   enrolled in, so its programme is fixed once students are enrolled. The rules live in TVETBatchRepository. *@
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Edit Batch: @Batch.Name</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Batch</h3>
+    }
+
+    <div class="col-md-12" style="max-width:1100px">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else if (Id != 0 && Batch.Id == 0)
+        {
+            <p class="text-danger">Batch not found.</p>
+            <NavLink href="@(RoutePrefix + "batch")" class="btn btn-secondary">Back to Batch list</NavLink>
+        }
+        else if (Batch.Id != 0 && !Access.ManagesProgrammeType(Batch.ProgrammeType))
+        {
+            <p class="text-danger">Only the @Batch.ProgrammeType registry can change @Batch.ProgrammeType batches.</p>
+            <NavLink href="@(RoutePrefix + "batch")" class="btn btn-secondary">Back to Batch list</NavLink>
+        }
+        else
+        {
+            <EditForm Model="Batch" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+
+                <h5 class="mt-2">Batch</h5>
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList TValue="int?" TItem="SKMDKMProgrammeDTO" Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="ProgrammeChoices" @bind-Value="@Batch.SKMDKMProgrammeId" Enabled="@(Batch.StudentCount == 0)">
+                            <DropDownListFieldSettings Value="Id" Text="Name"></DropDownListFieldSettings>
+                            <DropDownListEvents TValue="int?" TItem="SKMDKMProgrammeDTO" ValueChange="OnProgrammeChanged"></DropDownListEvents>
+                        </SfDropDownList>
+                        <ValidationMessage For="() => Batch.SKMDKMProgrammeId"></ValidationMessage>
+                        @if (Batch.StudentCount > 0)
+                        {
+                            <small class="text-muted">Students are enrolled in this batch, so its programme can't change.</small>
+                        }
+                    </div>
+                    <div class="col-md-3">
+                        <SfNumericTextBox TValue="int?" Placeholder="Batch number*" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-Value="@Batch.Batch" Min="1" Max="999" Format="n0"></SfNumericTextBox>
+                        <ValidationMessage For="() => Batch.Batch"></ValidationMessage>
+                    </div>
+                    <div class="col-md-3">
+                        <SfTextBox Placeholder="Batch name" FloatLabelType="@FloatLabelType.Always" Value="@NamePreview" Readonly="true"></SfTextBox>
+                        <small class="text-muted">Made from the programme type and the batch number.</small>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-3">
+                        <SfNumericTextBox TValue="int" Placeholder="Year*" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-Value="@Batch.Year" Min="2000" Max="2100" Format="####"></SfNumericTextBox>
+                        <ValidationMessage For="() => Batch.Year"></ValidationMessage>
+                    </div>
+                    <div class="col-md-3">
+                        <SfTextBox Placeholder="Shift" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Batch.Shift"></SfTextBox>
+                    </div>
+                    <div class="col-md-6">
+                        <br />
+                        <SfCheckBox Label="Active" @bind-Checked="@Batch.IsActive"></SfCheckBox>
+                        <br />
+                        <small class="text-muted">Untick to retire a batch that has finished; it stays on its students' records.</small>
+                    </div>
+                </div>
+
+                <h5 class="mt-4">Dates</h5>
+                <div class="row">
+                    <div class="col-md-4">
+                        <SfDatePicker TValue="DateTime?" Placeholder="Orientation Date" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="dd/MM/yyyy" @bind-Value="@Batch.OrientationDate"></SfDatePicker>
+                    </div>
+                    <div class="col-md-4">
+                        <SfDatePicker TValue="DateTime?" Placeholder="Start Date*" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="dd/MM/yyyy" @bind-Value="@Batch.StartDate"></SfDatePicker>
+                        <ValidationMessage For="() => Batch.StartDate"></ValidationMessage>
+                    </div>
+                    <div class="col-md-4">
+                        <SfDatePicker TValue="DateTime?" Placeholder="End Date*" FloatLabelType="@FloatLabelType.Auto"
+                                      Format="dd/MM/yyyy" @bind-Value="@Batch.EndDate"></SfDatePicker>
+                        <ValidationMessage For="() => Batch.EndDate"></ValidationMessage>
+                    </div>
+                </div>
+
+                <h5 class="mt-4">Instructors</h5>
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList TValue="Guid?" TItem="UserLookup" Placeholder="Head instructor*" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="Staff" @bind-Value="@Batch.HeadInstructorId" AllowFiltering="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                            <DropDownListFieldSettings Value="UserId" Text="DerivedName"></DropDownListFieldSettings>
+                        </SfDropDownList>
+                        <ValidationMessage For="() => Batch.HeadInstructorId"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <SfMultiSelect TValue="Guid[]" TItem="UserLookup" Placeholder="Buddies (at most 2)" FloatLabelType="@FloatLabelType.Auto"
+                                       DataSource="Staff" @bind-Value="@SelectedBuddies" AllowFiltering="true"
+                                       MaximumSelectionLength="SKMDKMConstants.BatchBuddiesMax"
+                                       FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains">
+                            <MultiSelectFieldSettings Value="UserId" Text="DerivedName"></MultiSelectFieldSettings>
+                        </SfMultiSelect>
+                        <small class="text-muted">The head instructor's buddies, other than the head instructor.</small>
+                    </div>
+                </div>
+                @if (!Staff.Any())
+                {
+                    <small class="text-muted">No users have an instructor role (SKMInstructor, DKMInstructor or TVETInstructor) yet. Ask a SystemAdmin to assign one under Admin &gt; User Roles.</small>
+                }
+
+                <div class="form-group py-3">
+                    <button class="btn btn-primary" disabled="@IsSaving">@SaveOrUpdateCaption batch</button>
+                    <NavLink href="@(RoutePrefix + "batch")" class="btn btn-secondary">Back to Batch list</NavLink>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private TVETBatchDTO Batch = new TVETBatchDTO();
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+    private List<SKMDKMProgrammeDTO> ProgrammeChoices = new List<SKMDKMProgrammeDTO>();
+    private List<UserLookup> Staff = new List<UserLookup>();
+    private Guid[] SelectedBuddies = Array.Empty<Guid>();
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+    private bool IsSaving { get; set; }
+
+    private string RoutePrefix => Access.SKMRegistry || !Access.DKMRegistry ? "skm" : "dkm";
+
+    private string NamePreview
+    {
+        get
+        {
+            var type = ProgrammeChoices.FirstOrDefault(p => p.Id == Batch.SKMDKMProgrammeId)?.Module;
+            return type == null || Batch.Batch == null ? "" : CMS_Business.Repository.TVETBatchRepository.BatchName(type, Batch.Batch.Value);
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+        Staff = await _userRepository.GetAllTVETBatchStaffAsync();
+        var programmes = (await _SKMDKMProgrammeRepository.GetAll()).ToList();
+
+        if (Id != 0)
+        {
+            SaveOrUpdateCaption = "Update";
+            Batch = await _TVETBatchRepository.Get(Id);
+            SelectedBuddies = Batch.BuddyIds.ToArray();
+            ProgrammeChoices = programmes.Where(p => p.Id == Batch.SKMDKMProgrammeId || (p.IsActive && Access.ManagesProgrammeType(p.Module))).ToList();
+        }
+        else
+        {
+            SaveOrUpdateCaption = "Save";
+            Batch = new TVETBatchDTO();
+            SelectedBuddies = Array.Empty<Guid>();
+            ProgrammeChoices = programmes.Where(p => p.IsActive && Access.ManagesProgrammeType(p.Module)).ToList();
+            if (ProgrammeChoices.Count == 1)
+            {
+                Batch.SKMDKMProgrammeId = ProgrammeChoices[0].Id;
+                Batch.Batch = await _TVETBatchRepository.NextBatchNumber(ProgrammeChoices[0].Id);
+            }
+        }
+        IsLoading = false;
+    }
+
+    // A new batch of a programme gets that programme's next batch number.
+    private async Task OnProgrammeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, SKMDKMProgrammeDTO> args)
+    {
+        if (Batch.Id == 0 && args.Value != null)
+        {
+            Batch.Batch = await _TVETBatchRepository.NextBatchNumber(args.Value.Value);
+        }
+    }
+
+    private async Task UpsertRecord()
+    {
+        var programme = ProgrammeChoices.FirstOrDefault(p => p.Id == Batch.SKMDKMProgrammeId);
+        if (programme == null || !Access.ManagesProgrammeType(programme.Module))
+        {
+            await _jsRuntime.ToastrError("Please choose a programme you are the registry of.");
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            Batch.BuddyIds = SelectedBuddies.ToList();
+            if (Batch.Id == 0)
+            {
+                Batch.CreatedByUserId = currentUserId;
+                Batch = await _TVETBatchRepository.Create(Batch);
+                await _jsRuntime.ToastrSuccess($"{Batch.Name} created.");
+                _navigationManager.NavigateTo(RoutePrefix + "batch/edit/" + Batch.Id, replace: true);
+            }
+            else
+            {
+                Batch.UpdatedByUserId = currentUserId;
+                Batch = await _TVETBatchRepository.Update(Batch);
+                SelectedBuddies = Batch.BuddyIds.ToArray();
+                await _jsRuntime.ToastrSuccess($"{Batch.Name} updated.");
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        Access = SKMDKMStaffAccess.For(user);
+    }
+    #endregion USER MANAGEMENT
+}

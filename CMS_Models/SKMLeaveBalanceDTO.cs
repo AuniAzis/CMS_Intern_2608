@@ -7,14 +7,16 @@ using System.Threading.Tasks;
 namespace CMS_Models
 {
     // Filled by SKMLeaveApplicationRepository.GetLeaveBalance. Every absence uses up leave, whether or not
-    // leave was applied for: DaysRemaining = LeaveQuota - AbsenceDays.
+    // leave was applied for, and so does lateness: DaysRemaining = LeaveQuota - AbsenceDays.
     public class SKMLeaveBalanceDTO
     {
         public int SKMStudentId { get; set; }
         public double LeaveQuota { get; set; }
         public double DaysTaken { get; set; }                // approved leave
         public double AbsentWithoutLeaveDays { get; set; }   // marked Absent with no approved leave, 0.5 day per session
-        public double AbsenceDays { get; set; }              // DaysTaken + AbsentWithoutLeaveDays
+        public int LateSessions { get; set; }                // marked Late with no approved leave
+        public double LateDays { get; set; }                 // 0.5 day for every 3 LateSessions (SKMConstants.LateDays)
+        public double AbsenceDays { get; set; }              // DaysTaken + AbsentWithoutLeaveDays + LateDays
         public double DaysRemaining { get; set; }
     }
 }

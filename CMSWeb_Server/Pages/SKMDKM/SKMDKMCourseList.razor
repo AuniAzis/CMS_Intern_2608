@@ -1,0 +1,204 @@
+@page "/skmcu"
+@page "/dkmcu"
+@page "/skmcourse"
+@page "/dkmcourse"
+@inject ISKMDKMCourseRepository _SKMDKMCourseRepository
+@inject ITVETBatchRepository _TVETBatchRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@using CMSWeb_Server.Helper
+@using CMS_DataAccess
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry, SKMInstructor, DKMInstructor, TVETInstructor")]
+
+@* The competency units (CUs, stored as courses) of the TVET programmes, laid out like the CMS Course list (Course/CourseList.razor).
+   A competency unit is added or changed by its programme type's registry (TVET registry: K-Youth) or by the head instructor of an
+   active batch of its programme; other instructors see the list. *@
+
+<h3 class="card-title text-primary mb-3 ml-3">Competency Unit (CU) List</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div style="max-width:1200px">
+        <div class="row">
+            @if (CanAddAny)
+            {
+                <div class="col-md-2">
+                    <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="CreateCourse"></SfButton>
+                </div>
+            }
+            <div class="col-md-3">
+                <SfDropDownList Placeholder="Programme" FloatLabelType="@FloatLabelType.Always"
+                                DataSource="ProgrammeFilterList" TItem="string" TValue="string" @bind-Value="@SelectedProgramme">
+                    <DropDownListEvents TValue="string" TItem="string" ValueChange="OnProgrammeFilterChanged"></DropDownListEvents>
+                </SfDropDownList>
+            </div>
+        </div>
+        <br />
+
+        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true" AllowPaging="true"
+                DataSource="tableData" Toolbar="@toolbar">
+            <GridPageSettings PageSize="25"></GridPageSettings>
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler" TValue="SKMDKMCourseDTO"></GridEvents>
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" Field=@nameof(SKMDKMCourseDTO.Id) HeaderText="ID" Width="70" AllowFiltering="false"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMCourseDTO.ProgrammeName) HeaderText="Programme" Width="140"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMCourseDTO.Level) HeaderText="Level" Width="80"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMCourseDTO.Code) HeaderText="Code" Width="180"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMCourseDTO.Name) HeaderText="Name"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMCourseDTO.DurationMonths) HeaderText="Months" Width="90" AllowFiltering="false"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMCourseDTO.IsActive) HeaderText="Active" DisplayAsCheckBox="true" Width="80"></GridColumn>
+                <GridColumn HeaderText="Edit" Width="80">
+                    <Template>
+                        @{
+                            var course = context as SKMDKMCourseDTO;
+                            if (course != null && CanManage(course.SKMDKMProgrammeId, course.ProgrammeType))
+                            {
+                                <button class="btn btn-sm btn-outline-primary" @onclick="() => EditCourse(course)"><span class="e-icons e-edit"></span></button>
+                            }
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Delete" Width="80">
+                    <Template>
+                        @{
+                            var course = context as SKMDKMCourseDTO;
+                            if (course != null && CanManage(course.SKMDKMProgrammeId, course.ProgrammeType))
+                            {
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => AskDelete(course)"><span class="e-icons e-delete"></span></button>
+                            }
+                        }
+                    </Template>
+                </GridColumn>
+            </GridColumns>
+        </SfGrid>
+    </div>
+
+    <SfDialog @bind-Visible="@ShowDeleteDialog" Width="420px" IsModal="true" ShowCloseIcon="true">
+        <DialogTemplates>
+            <Header>Delete competency unit</Header>
+            <Content>Delete @ToDelete?.Code @ToDelete?.Name? This can't be undone.</Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Delete" IsPrimary="true" OnClick="DeleteCourse" />
+            <DialogButton Content="Cancel" OnClick="() => ShowDeleteDialog = false" />
+        </DialogButtons>
+    </SfDialog>
+}
+
+@code {
+    public bool IsLoading { get; set; }
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+    private List<int> HeadedProgrammeIds = new List<int>();
+
+    private SfGrid<SKMDKMCourseDTO>? SfTableGrid { get; set; }
+    private List<SKMDKMCourseDTO> allCourses = new List<SKMDKMCourseDTO>();
+    private List<SKMDKMCourseDTO> tableData = new List<SKMDKMCourseDTO>();
+
+    private const string AllProgrammes = "All";
+    private string SelectedProgramme { get; set; } = AllProgrammes;
+    private List<string> ProgrammeFilterList = new List<string>();
+
+    private bool ShowDeleteDialog { get; set; }
+    private SKMDKMCourseDTO? ToDelete { get; set; }
+
+    private List<object> toolbar = new List<object> { "Search", "ExcelExport", "PdfExport" };
+
+    // The registry of the programme's type, or the head instructor of an active batch of the programme.
+    private bool CanManage(int? programmeId, string? programmeType) =>
+        Access.ManagesProgrammeType(programmeType) || (programmeId != null && HeadedProgrammeIds.Contains(programmeId.Value));
+    private bool CanAddAny => Access.ManagedProgrammeTypes.Any() || HeadedProgrammeIds.Any();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+        HeadedProgrammeIds = await _TVETBatchRepository.GetHeadedProgrammeIds(currentUserId);
+        await LoadRecords();
+        IsLoading = false;
+    }
+
+    private async Task LoadRecords()
+    {
+        allCourses = (await _SKMDKMCourseRepository.GetAll()).ToList();
+        ProgrammeFilterList = new List<string> { AllProgrammes }
+            .Concat(allCourses.Select(c => c.ProgrammeName ?? "").Where(n => n != "").Distinct().OrderBy(n => n))
+            .ToList();
+        ApplyFilters();
+    }
+
+    private void ApplyFilters()
+    {
+        tableData = SelectedProgramme == AllProgrammes ? allCourses.ToList() : allCourses.Where(c => c.ProgrammeName == SelectedProgramme).ToList();
+    }
+
+    private void OnProgrammeFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, string> args)
+    {
+        SelectedProgramme = args.Value ?? AllProgrammes;
+        ApplyFilters();
+    }
+
+    private string RoutePrefix => Access.SKMRegistry || Access.SKMInstructor || !(Access.DKMRegistry || Access.DKMInstructor) ? "skm" : "dkm";
+
+    private void CreateCourse() => _navigationManager.NavigateTo(RoutePrefix + "cu/create");
+
+    private void EditCourse(SKMDKMCourseDTO course) => _navigationManager.NavigateTo(RoutePrefix + "cu/edit/" + course.Id);
+
+    private void AskDelete(SKMDKMCourseDTO course)
+    {
+        ToDelete = course;
+        ShowDeleteDialog = true;
+    }
+
+    private async Task DeleteCourse()
+    {
+        ShowDeleteDialog = false;
+        if (ToDelete == null || !CanManage(ToDelete.SKMDKMProgrammeId, ToDelete.ProgrammeType)) return;
+        try
+        {
+            await _SKMDKMCourseRepository.Delete(ToDelete.Id);
+            await _jsRuntime.ToastrSuccess($"{ToDelete.Code} deleted.");
+            await LoadRecords();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not delete the competency unit: {ex.Message}");
+        }
+    }
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (SfTableGrid == null) return;
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        Access = SKMDKMStaffAccess.For(user);
+    }
+    #endregion USER MANAGEMENT
+}

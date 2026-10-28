@@ -2,6 +2,7 @@
    Used by the registry's review page (SKMRegistrationReview) and by the student once the form can no longer be edited. *@
 @inject IFileUploadRepository _fileUploadRepository
 @using CMS_DataAccess
+@using CMS_Business.Services
 
 <div class="skm-reg-view">
     <div class="d-flex flex-wrap gap-3 mb-3">
@@ -25,11 +26,11 @@
 
     <h6 class="skm-reg-heading">Documents</h6>
     <table class="table table-sm skm-reg-table">
-        @DocumentRow("Passport-size photo", R.PhotoFileName)
-        @DocumentRow("Copy of IC / passport", R.ICCopyFileName)
-        @DocumentRow("Certified academic result sheet", R.ResultSheetFileName)
-        @DocumentRow("School Leaving Certification (Sijil Berhenti Sekolah)", R.SchoolLeavingCertFileName)
-        @DocumentRow(string.IsNullOrWhiteSpace(R.OtherDocumentDescription) ? "Others" : $"Others: {R.OtherDocumentDescription}", R.OtherDocumentFileName)
+        @DocumentRow("Passport-size photo", R.PhotoFileName, StudentFileNames.Prefix_Photo)
+        @DocumentRow("Copy of IC / passport", R.ICCopyFileName, StudentFileNames.Prefix_IC)
+        @DocumentRow("Certified academic result sheet", R.ResultSheetFileName, StudentFileNames.Prefix_ResultSheet)
+        @DocumentRow("School Leaving Certification (Sijil Berhenti Sekolah)", R.SchoolLeavingCertFileName, StudentFileNames.Prefix_SchoolLeavingCert)
+        @DocumentRow(string.IsNullOrWhiteSpace(R.OtherDocumentDescription) ? "Others" : $"Others: {R.OtherDocumentDescription}", R.OtherDocumentFileName, StudentFileNames.Prefix_OtherDocument)
     </table>
 
     <h6 class="skm-reg-heading">Section 1 | Personal Information</h6>
@@ -89,7 +90,7 @@
     @if (R.HasHealthCondition == true)
     {
         <p class="small mb-1">Details: @R.HealthConditionDetails</p>
-        <table class="table table-sm skm-reg-table">@DocumentRow("Supporting document", R.HealthDocumentFileName)</table>
+        <table class="table table-sm skm-reg-table">@DocumentRow("Supporting document", R.HealthDocumentFileName, StudentFileNames.Prefix_HealthDocument)</table>
     }
 
     <h6 class="skm-reg-heading mt-3">Section 6 | Details of Siblings</h6>
@@ -165,7 +166,9 @@
     [Parameter]
     public string? ApprovedByName { get; set; }
 
-    private RenderFragment DocumentRow(string label, string? fileName) => __builder =>
+    // Each document shows under its name, e.g. IC_ABU_BIN_BAKAR.pdf (StudentFileNames); one uploaded before files were
+    // named shows the name it would have now.
+    private RenderFragment DocumentRow(string label, string? fileName, string prefix) => __builder =>
     {
         <tr>
             <th>@label</th>
@@ -176,7 +179,7 @@
                 }
                 else
                 {
-                    <a href="@_fileUploadRepository.ShowUrl(fileName)" target="_blank">View</a>
+                    <a href="@_fileUploadRepository.ShowUrl(fileName)" target="_blank" class="text-break">@StudentFileNames.DisplayName(fileName, StudentFileNames.RegistrationDocument(prefix, R.Name, StudentFileNames.ExtensionOf(fileName)))</a>
                 }
             </td>
         </tr>

@@ -8,8 +8,12 @@ using System.Threading.Tasks;
 
 namespace CMS_DataAccess
 {
-    // One SKM class (cohort) taught by one SKM instructor.
+    // One SKM class. Since 2026-10-26 a class is one course (SKMDKMCourseId) taught to the students of one intake
+    // (TVETCompanyId, a batch), the way a CMS class is a course taught in a semester, so a student is in one class per
+    // course. Its students are in SKMClassStudents. Classes made before then have no intake or course.
     [Index(nameof(InstructorId))]
+    [Index(nameof(TVETCompanyId))]
+    [Index(nameof(SKMDKMCourseId))]
     public class SKMClass
     {
         [Key]
@@ -17,6 +21,9 @@ namespace CMS_DataAccess
         public string Name { get; set; }
         public string Programme { get; set; }               // SKMConstants.Programme_*
         public Guid InstructorId { get; set; }              // AspNetUsers.Id of an SKMInstructor
+        public Guid? SecondInstructorId { get; set; }       // AspNetUsers.Id of another SKMInstructor, who also sees and marks the class
+        public int? TVETCompanyId { get; set; }             // TVETCompanies.Id: the intake (batch) whose students take the class
+        public int? SKMDKMCourseId { get; set; }            // SKMDKMCourses.Id: the course taught
         public bool IsActive { get; set; } = true;          // classes are retired, never deleted
         public DateTime CreatedDate { get; set; } = DateTime.UtcNow.AddHours(8);
         public Guid CreatedByUserId { get; set; }

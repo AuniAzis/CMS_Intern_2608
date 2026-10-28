@@ -4,8 +4,6 @@
 @using ClosedXML.Excel;
 @using Microsoft.AspNetCore.Identity;
 @inject ITVETStudentRepository _TVETStudentRepository
-@inject ITVETCompanyRepository _TVETCompanyRepository
-@inject IProgrammeRepository _programmeRepository
 @inject IFileStorageRepository _fileStorageRepository
 
 @inject UserManager<IdentityUser> UserManager
@@ -101,6 +99,32 @@
     </div>
 }
 
+@if (ImportProblems.Any())
+{
+    <div class="alert alert-danger mt-3" style="max-width:1400px">
+        <strong>Problems</strong>
+        <ul class="mb-0">
+            @foreach (var problem in ImportProblems)
+            {
+                <li>@problem</li>
+            }
+        </ul>
+    </div>
+}
+
+@if (ImportNotices.Any())
+{
+    <div class="alert alert-info mt-3" style="max-width:1400px">
+        <strong>Also changed</strong>
+        <ul class="mb-0">
+            @foreach (var notice in ImportNotices)
+            {
+                <li>@notice</li>
+            }
+        </ul>
+    </div>
+}
+
 <style>
 
     .custom-file-upload {
@@ -116,14 +140,9 @@
 
     private List<TVETStudentDTO> importedDataList = new List<TVETStudentDTO>();
     public TVETStudentDTO importedData = new TVETStudentDTO();
-    public TVETCompanyDTO company = new TVETCompanyDTO();
-    public ProgrammeDTO programme = new ProgrammeDTO();
     private bool VisibleProp { get; set; }
-    private bool CheckData { get; set; } = true;
-    private bool CheckCompanyData { get; set; } = true;
-    private bool CheckProgData { get; set; } = true;
-    private bool CheckNRIC { get; set; } = true;
-    HashSet<string> checkedCompany = new HashSet<string>();
+    private List<string> ImportProblems { get; set; } = new List<string>();   // why the last import stopped / skipped rows
+    private List<string> ImportNotices { get; set; } = new List<string>();    // what else the last import changed
     private MemoryStream excelMemoryStream;
 
     private string TVETStudentExcelTemplate { get; set; } = "";
@@ -223,14 +242,19 @@
         return true;
     }
 
+    // Update Existing: each row finds its enrollment by Student ID and changes only the ticked fields. Rows are saved one
+    // by one; a row that can't be saved is reported and skipped.
     private async Task ImportExcelUpdate()
     {
         int updatedCount = 0;
         int notFoundCount = 0;
+        int failedCount = 0;
+        ImportProblems = new List<string>();
+        ImportNotices = new List<string>();
 
         if (!updateStudentBadge && !updateStatus)
         {
-            _jsRuntime.ToastrError("Please select at least one field to update.");
+            await _jsRuntime.ToastrError("Please select at least one field to update.");
             return;
         }
 
@@ -241,7 +265,7 @@
             {
                 if (!string.IsNullOrEmpty(item.StudentBadge) && item.StudentBadge.Length < 10)
                 {
-                    _jsRuntime.ToastrError("Student Badge must have at least 10 characters. Row " + item.RowCount + " has \"" + item.StudentBadge + "\".");
+                    await _jsRuntime.ToastrError("Student Badge must have at least 10 characters. Row " + item.RowCount + " has \"" + item.StudentBadge + "\".");
                     return;
                 }
             }
@@ -252,128 +276,85 @@
             if (string.IsNullOrEmpty(item.StudentId))
             {
                 notFoundCount++;
-                _jsRuntime.ToastrError("Student Id is empty at Row " + item.RowCount + ". Student Id is required for update.");
+                ImportProblems.Add("Row " + item.RowCount + ": the Student Id is empty. Student Id is required for update.");
                 continue;
             }
 
-            // Find existing student by StudentId
-            var existingStudent = await _TVETStudentRepository.GetByStudentId(item.StudentId);
-            if (existingStudent == null || existingStudent.Id == 0)
+            try
             {
-                notFoundCount++;
-                _jsRuntime.ToastrError("Student with Student Id " + item.StudentId + " not found. Row " + item.RowCount);
-                continue;
+                // Find the enrollment by StudentId (an error when several enrollments share it)
+                var existingStudent = await _TVETStudentRepository.GetByStudentId(item.StudentId);
+                if (existingStudent.Id == 0)
+                {
+                    notFoundCount++;
+                    ImportProblems.Add("Row " + item.RowCount + ": no student has the Student Id " + item.StudentId + ".");
+                    continue;
+                }
+
+                // Update only selected fields
+                if (updateStudentBadge) existingStudent.StudentBadge = item.StudentBadge;
+                if (updateStatus && !string.IsNullOrEmpty(item.Status)) existingStudent.Status = item.Status;
+                existingStudent.UpdatedByUserId = currentUserId;
+
+                var saved = await _TVETStudentRepository.Update(existingStudent);
+                updatedCount++;
+                if (!string.IsNullOrEmpty(saved.Notice))
+                {
+                    ImportNotices.Add("Row " + item.RowCount + " (" + saved.Name + "): " + saved.Notice);
+                }
             }
-
-            // Update only selected fields
-            if (updateStudentBadge) existingStudent.StudentBadge = item.StudentBadge;
-            if (updateStatus && !string.IsNullOrEmpty(item.Status)) existingStudent.Status = item.Status;
-
-            existingStudent.UpdatedByUserId = currentUserId;
-            existingStudent.UpdatedDate = DateTime.Now;
-
-            await _TVETStudentRepository.Update(existingStudent);
-            updatedCount++;
+            catch (InvalidOperationException ex)
+            {
+                failedCount++;
+                ImportProblems.Add("Row " + item.RowCount + ": " + ex.Message);
+            }
         }
 
-        await _jsRuntime.ToastrSuccess(updatedCount + " record(s) updated successfully." +
-            (notFoundCount > 0 ? " " + notFoundCount + " record(s) not found." : ""));
+        var summary = updatedCount + " record(s) updated successfully." +
+            (notFoundCount > 0 ? " " + notFoundCount + " record(s) not found." : "") +
+            (failedCount > 0 ? " " + failedCount + " record(s) not saved." : "");
+        if (ImportProblems.Any())
+        {
+            await _jsRuntime.ToastrError(summary + " See the list below.");
+        }
+        else
+        {
+            await _jsRuntime.ToastrSuccess(summary);
+        }
 
-        await ClearList();
+        ClearRows();
     }
 
+    // Create New: every row is checked first and nothing is saved while any row has a problem. A row whose IC number is
+    // already in the list adds the enrollment to that person instead of adding them again.
     private async Task ImportExcel()
     {
-        var groupedCompanyData = importedDataList.GroupBy(item => item.CompanyName);
-
-        foreach (var item in groupedCompanyData)
+        ImportProblems = new List<string>();
+        ImportNotices = new List<string>();
+        VisibleProp = true;
+        try
         {
-            if (item.Key != null)
+            var problems = await _TVETStudentRepository.CheckImport(importedDataList);
+            if (problems.Any())
             {
-                company = await _TVETCompanyRepository.GetIdByName(item.Key);
-                if (company.Id == 0)
-                {
-                    _jsRuntime.ToastrError(item.Key + " not in list, please add in Company list");
-                    CheckCompanyData = false;
-                }
+                ImportProblems = problems;
+                await _jsRuntime.ToastrError("Nothing was imported: the file has " + problems.Count + " problem(s), listed below. Correct them and import the file again.");
+                return;
             }
+
+            var count = importedDataList.Count;
+            ImportNotices = await _TVETStudentRepository.ImportNew(importedDataList, currentUserId);
+            await _jsRuntime.ToastrSuccess(count + " record(s) created successfully.");
+            ClearRows();
         }
-
-        var groupedPrgData = importedDataList.GroupBy(item => item.ProgrammeName);
-
-        foreach (var item in groupedPrgData)
+        catch (InvalidOperationException ex)
         {
-            if (item.Key != null)
-            {
-                programme = await _programmeRepository.GetIdByName(item.Key);
-                if (programme.Id == 0)
-                {
-                    _jsRuntime.ToastrError(item.Key + " not in list, please add in Programme list");
-                    CheckProgData = false;
-                }
-            }
+            await _jsRuntime.ToastrError(ex.Message);
         }
-
-
-        if (CheckData == true && CheckCompanyData == true && CheckProgData == true)
+        finally
         {
-            foreach (var item in importedDataList)
-            {
-                if (item.CompanyName != null)
-                {
-                    company = await _TVETCompanyRepository.GetIdByName(item.CompanyName);
-                }
-
-                if (item.Gender != null)
-                {
-                    if (item.Gender.ToLower() == "female" || item.Gender.ToLower() == "p" || item.Gender.ToLower() == "perempuan")
-                    {
-                        item.Gender = "F";
-                    }
-                    if (item.Gender.ToLower() == "male" || item.Gender.ToLower() == "l" || item.Gender.ToLower() == "lelaki")
-                    {
-                        item.Gender = "M";
-                    }
-                }
-                if (item.Mobile != null)
-                {
-                    if (!item.Mobile.StartsWith("0"))
-                    {
-                        item.Mobile = 0 + item.Mobile;
-                    }
-                }
-                if (item.NRIC != null)
-                {
-                    if (char.IsLetter(item.NRIC[0]))
-                    {
-                        item.NRIC = null;
-                    }
-                }
-                 if(company.Id == 0)
-                {
-                    item.CompanyId = 0;
-                }
-                else
-                {
-                    item.CompanyId = company.Id;
-                }
-
-                if (programme.Id == 0)
-                {
-                    item.ProgrammeId = 0;
-                }
-                else
-                {
-                    item.ProgrammeId = programme.Id;
-                }
-
-                item.CreatedByUserId = currentUserId;
-                importedData = item;
-                await _TVETStudentRepository.Create(item);
-            }
-            await _jsRuntime.ToastrSuccess("Record created successfully.");
+            VisibleProp = false;
         }
-        await ClearList();
     }
 
     private void GenerateExcelTemplate()
@@ -384,6 +365,14 @@
     }
 
     private async Task ClearList()
+    {
+        ImportProblems = new List<string>();
+        ImportNotices = new List<string>();
+        ClearRows();
+    }
+
+    // Clears the file but keeps the list of problems / changes of the last import, for the user to read.
+    private void ClearRows()
     {
         importedDataList.Clear();
         selectedFileName = "No Selected file";

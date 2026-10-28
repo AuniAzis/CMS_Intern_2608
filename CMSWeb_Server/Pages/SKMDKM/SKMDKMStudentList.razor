@@ -23,7 +23,7 @@
    picked decides SKM or DKM. There is no Delete: students carry attendance and leave history, so the registry sets
    their Status (Withdraw / Terminate) instead. *@
 
-<h3 class="card-title text-primary mb-3 ml-3">@(Access.IsRegistry ? "SKM / DKM Student List" : "My SKM / DKM Students")</h3>
+<h3 class="card-title text-primary mb-3 ml-3 skmdkm-title">@(Access.IsRegistry ? "SKM / DKM Student List" : "My SKM / DKM Students")</h3>
 
 @if (IsLoading)
 {
@@ -77,8 +77,13 @@ else
     }
 
     <div class="mt-2">
-        <SfGrid @ref="studentGrid" TValue="StudentRow" DataSource="@tableData" AllowPaging="true" AllowFiltering="true" AllowSorting="true"
-                AllowExcelExport="true" AllowPdfExport="true" Toolbar="@toolbar">
+        @* Mobile friendly: names wrap, the columns after Name show as the screen widens (GridMedia), and below Desktop
+           the labelled buttons become one column of icons. *@
+        <SfGrid @ref="studentGrid" CssClass="skmdkm-grid" TValue="StudentRow" DataSource="@tableData" AllowPaging="true" AllowFiltering="true" AllowSorting="true"
+                AllowExcelExport="true" AllowPdfExport="true" Toolbar="@toolbar" Width="100%" AllowTextWrap="true">
+            <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Both"></GridTextWrapSettings>
+
+            <GridPageSettings PageSize="30"></GridPageSettings>
 
             <GridEvents CommandClicked="OnCommandClicked"
                         OnToolbarClick="ToolbarBtnClickHandler"
@@ -89,39 +94,28 @@ else
 
             <GridTemplates>
                 <DetailTemplate>
+                    @* Three columns on wide screens, one on a phone. It also holds the columns a phone hides. *@
                     @{
                         var student = (StudentRow)context;
-                        <table class="detailtable" width="100%">
-                            <colgroup>
-                                <col width="35%">
-                                <col width="35%">
-                                <col width="30%">
-                            </colgroup>
-                            <tbody>
-                                <tr>
-                                    <td><span style="font-weight: 500;">NRIC: </span> @student.NRIC</td>
-                                    <td><span style="font-weight: 500;">Mobile: </span> @student.Mobile</td>
-                                    <td><span style="font-weight: 500;">Status: </span> @student.Status</td>
-                                </tr>
-                                <tr>
-                                    <td><span style="font-weight: 500;">Edu Email: </span> @student.EduEmail</td>
-                                    <td><span style="font-weight: 500;">Programme: </span> @student.Programme</td>
-                                    <td><span style="font-weight: 500;">Class: </span> @student.ClassName</td>
-                                </tr>
-                                <tr>
-                                    <td><span style="font-weight: 500;">Student Badge: </span> @student.StudentBadge</td>
-                                    <td><span style="font-weight: 500;">Company: </span> @student.Company</td>
-                                    <td></td>
-                                </tr>
-                            </tbody>
-                        </table>
+                        <div class="detailtable row g-1 small" style="overflow-wrap:anywhere">
+                            <div class="col-12 col-md-4"><span style="font-weight: 500;">Student ID: </span> @student.StudentNumber</div>
+                            <div class="col-12 col-md-4"><span style="font-weight: 500;">NRIC: </span> @student.NRIC</div>
+                            <div class="col-12 col-md-4"><span style="font-weight: 500;">Mobile: </span> @student.Mobile</div>
+                            <div class="col-12 col-md-4"><span style="font-weight: 500;">Status: </span> @student.Status</div>
+                            <div class="col-12 col-md-4"><span style="font-weight: 500;">Edu Email: </span> @student.EduEmail</div>
+                            <div class="col-12 col-md-4"><span style="font-weight: 500;">Programme: </span> @student.Programme</div>
+                            <div class="col-12 col-md-4"><span style="font-weight: 500;">Batch: </span> @student.Intake</div>
+                            <div class="col-12 col-md-4"><span style="font-weight: 500;">Student Badge: </span> @student.StudentBadge</div>
+                            <div class="col-12 col-md-4"><span style="font-weight: 500;">Company: </span> @student.Company</div>
+                            <div class="col-12"><span style="font-weight: 500;">Classes: </span> @student.ClassNames</div>
+                        </div>
                     }
                 </DetailTemplate>
             </GridTemplates>
             <GridColumns>
                 <GridColumn IsPrimaryKey="true" Field=@nameof(StudentRow.Key) Visible="false"></GridColumn>
-                <GridColumn Field=@nameof(StudentRow.Id) HeaderText="ID" Width="80px"></GridColumn>
-                <GridColumn Field=@nameof(StudentRow.Module) HeaderText="Programme" Width="110px">
+                <GridColumn Field=@nameof(StudentRow.Id) HeaderText="ID" Width="70" HideAtMedia="@GridMedia.Wide"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.Module) HeaderText="Programme" Width="125" HideAtMedia="@GridMedia.Laptop">
                     <Template>
                         @{
                             var row = (StudentRow)context;
@@ -129,8 +123,16 @@ else
                         <span class="badge @(row.Module == SKMDKMStaffAccess.Module_DKM ? "bg-primary" : "bg-info text-dark")">@row.Module</span>
                     </Template>
                 </GridColumn>
-                <GridColumn Field=@nameof(StudentRow.Name) HeaderText="Name" Width="300px"></GridColumn>
-                <GridColumn Field=@nameof(StudentRow.StudentNumber) HeaderText="Student ID" Width="130px"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.Name) HeaderText="Name" MinWidth="110"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.StudentNumber) HeaderText="Student ID" Width="120" HideAtMedia="@GridMedia.Laptop"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.Status) HeaderText="Status" Width="100" HideAtMedia="@GridMedia.Tablet">
+                    <Template>
+                        @{
+                            var row = (StudentRow)context;
+                        }
+                        <span class="badge @StatusBadge(row.Status)">@row.Status</span>
+                    </Template>
+                </GridColumn>
 
                 @* Hidden on screen (they are in the expandable row) but included in the Excel / PDF export. *@
                 <GridColumn Field=@nameof(StudentRow.NRIC) HeaderText="NRIC" Visible="false"></GridColumn>
@@ -139,31 +141,53 @@ else
                 <GridColumn Field=@nameof(StudentRow.StudentBadge) HeaderText="Student Badge" Visible="false"></GridColumn>
                 <GridColumn Field=@nameof(StudentRow.Company) HeaderText="Company" Visible="false"></GridColumn>
                 <GridColumn Field=@nameof(StudentRow.Programme) HeaderText="Programme Name" Visible="false"></GridColumn>
-                <GridColumn Field=@nameof(StudentRow.ClassName) HeaderText="Class" Visible="false"></GridColumn>
-                <GridColumn Field=@nameof(StudentRow.Status) HeaderText="Status" Visible="false"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.Intake) HeaderText="Batch" Visible="false"></GridColumn>
+                <GridColumn Field=@nameof(StudentRow.ClassNames) HeaderText="Classes" Visible="false"></GridColumn>
 
-                <GridColumn HeaderText="Report" Width="80">
+                <GridColumn HeaderText="Report" Width="125" HideAtMedia="@GridMedia.Desktop">
                     <GridCommandColumns>
                         <GridCommandColumn ButtonOption="@(
-                            new CommandButtonOptions() { Content = "Attendance", CssClass = "e-flat" })">
+                            new CommandButtonOptions() { Content = "Attendance", IconCss = AttendanceIcon, CssClass = "e-flat" })">
                         </GridCommandColumn>
                     </GridCommandColumns>
                 </GridColumn>
 
                 @if (Access.IsRegistry)
                 {
-                    <GridColumn HeaderText="Registration" Width="110">
+                    <GridColumn HeaderText="Registration" Width="130" HideAtMedia="@GridMedia.Desktop">
                         <GridCommandColumns>
                             <GridCommandColumn ButtonOption="@(
-                                new CommandButtonOptions() { Content = "Registration", CssClass = "e-flat" })">
+                                new CommandButtonOptions() { Content = "Registration", IconCss = RegistrationIcon, CssClass = "e-flat" })">
                             </GridCommandColumn>
                         </GridCommandColumns>
                     </GridColumn>
 
-                    <GridColumn HeaderText="Edit" Width="80">
+                    <GridColumn HeaderText="Actions" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Desktop">
                         <GridCommandColumns>
-                            <GridCommandColumn ButtonOption="@(
-                                new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = EditIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = DeleteIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                    <GridColumn HeaderText="Actions" Width="130" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.BelowDesktop">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = AttendanceIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = RegistrationIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = EditIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = DeleteIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                }
+                else
+                {
+                    <GridColumn HeaderText="Report" Width="50" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.BelowDesktop">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = AttendanceIcon, CssClass = "e-flat" })">
                             </GridCommandColumn>
                         </GridCommandColumns>
                     </GridColumn>
@@ -171,6 +195,20 @@ else
             </GridColumns>
         </SfGrid>
     </div>
+
+    <SfDialog @bind-Visible="@ShowDeleteDialog" Width="440px" CssClass="skmdkm-dialog" IsModal="true" ShowCloseIcon="true">
+        <DialogTemplates>
+            <Header>Delete student</Header>
+            <Content>
+                Delete @ToDelete?.Module student @ToDelete?.Name? This can't be undone. A student with attendance, leave or
+                letters can't be deleted: change their status (e.g. Withdraw) instead. Their login account isn't touched.
+            </Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Delete" IsPrimary="true" OnClick="DeleteStudent" />
+            <DialogButton Content="Cancel" OnClick="() => ShowDeleteDialog = false" />
+        </DialogButtons>
+    </SfDialog>
 }
 
 @code {
@@ -181,6 +219,15 @@ else
     public int? ClassId { get; set; }
 
     // One student of either programme. Key is unique across both (the SKM and DKM ids overlap).
+    // The colour of a status label: green Active, yellow Pending, grey Graduated, red Rejected / Withdraw / Terminate.
+    private static string StatusBadge(string? status) => status switch
+    {
+        SKMConstants.StudentStatus_Active => "bg-success",
+        SKMConstants.StudentStatus_Pending => "bg-warning text-dark",
+        SKMConstants.StudentStatus_Graduated => "bg-secondary",
+        _ => "bg-danger",
+    };
+
     public class StudentRow
     {
         public string Key => $"{Module}-{Id}";
@@ -192,8 +239,9 @@ else
         public string? Mobile { get; set; }
         public string? EduEmail { get; set; }
         public string? Programme { get; set; }
-        public int? ClassId { get; set; }
-        public string? ClassName { get; set; }
+        public List<int> ClassIds { get; set; } = new List<int>();   // one class per course
+        public string? Intake { get; set; }
+        public string? ClassNames { get; set; }
         public string? Status { get; set; }
         public string? StudentBadge { get; set; }
         public string? Company { get; set; }
@@ -261,7 +309,7 @@ else
             rows.AddRange(students.Select(s => new StudentRow
             {
                 Module = SKMDKMStaffAccess.Module_SKM, Id = s.Id, Name = s.Name, StudentNumber = s.StudentNumber, NRIC = s.NRIC,
-                Mobile = s.Mobile, EduEmail = s.EduEmail, Programme = s.Programme, ClassId = s.SKMClassId, ClassName = s.ClassName,
+                Mobile = s.Mobile, EduEmail = s.EduEmail, Programme = s.Programme, ClassIds = s.ClassIds, Intake = s.BatchName, ClassNames = s.ClassNames,
                 Status = s.Status, StudentBadge = s.StudentBadge, Company = s.Company
             }));
             var skmClasses = Access.SKMRegistry
@@ -281,7 +329,7 @@ else
             rows.AddRange(students.Select(s => new StudentRow
             {
                 Module = SKMDKMStaffAccess.Module_DKM, Id = s.Id, Name = s.Name, StudentNumber = s.StudentNumber, NRIC = s.NRIC,
-                Mobile = s.Mobile, EduEmail = s.EduEmail, Programme = s.Programme, ClassId = s.DKMClassId, ClassName = s.ClassName,
+                Mobile = s.Mobile, EduEmail = s.EduEmail, Programme = s.Programme, ClassIds = s.ClassIds, Intake = s.BatchName, ClassNames = s.ClassNames,
                 Status = s.Status, StudentBadge = s.StudentBadge, Company = s.Company
             }));
             var dkmClasses = Access.DKMRegistry
@@ -313,7 +361,7 @@ else
         }
         if (!string.IsNullOrEmpty(SelectedClass))
         {
-            data = data.Where(s => $"{s.Module}-{s.ClassId}" == SelectedClass);
+            data = data.Where(s => s.ClassIds.Any(id => $"{s.Module}-{id}" == SelectedClass));
         }
         tableData = data.ToList();
     }
@@ -355,8 +403,9 @@ else
     public async Task OnCommandClicked(CommandClickEventArgs<StudentRow> args)
     {
         var row = args.RowData;
-        var content = args.CommandColumn.ButtonOption.Content;
-        if (content == "Attendance")
+        // The labelled buttons and the phone's icon buttons share their icons.
+        var icon = args.CommandColumn.ButtonOption.IconCss;
+        if (icon == AttendanceIcon)
         {
             _navigationManager.NavigateTo(ModuleRoute(row.Module, "studentattendance/" + row.Id));
             return;
@@ -366,13 +415,49 @@ else
             await _jsRuntime.ToastrError($"Only the {row.Module} registry can change {row.Module} students.");
             return;
         }
-        if (content == "...")
+        if (icon == EditIcon)
         {
             _navigationManager.NavigateTo(ModuleRoute(row.Module, "student/edit/" + row.Id));
         }
-        else if (content == "Registration")
+        else if (icon == RegistrationIcon)
         {
             _navigationManager.NavigateTo(ModuleRoute(row.Module, "registration/review/" + row.Id));
+        }
+        else if (icon == DeleteIcon)
+        {
+            ToDelete = row;
+            ShowDeleteDialog = true;
+        }
+    }
+
+    private const string AttendanceIcon = "e-icons e-month";
+    private const string RegistrationIcon = "e-icons e-file-document";
+    private const string EditIcon = "e-icons e-edit";
+    private const string DeleteIcon = "e-icons e-delete";
+    private bool ShowDeleteDialog { get; set; }
+    private StudentRow? ToDelete { get; set; }
+
+    // Each programme's own repository decides; a student with history is never deleted.
+    private async Task DeleteStudent()
+    {
+        ShowDeleteDialog = false;
+        if (ToDelete == null || !Access.Manages(ToDelete.Module)) return;
+        try
+        {
+            if (ToDelete.Module == SKMDKMStaffAccess.Module_DKM)
+            {
+                await _DKMStudentRepository.Delete(ToDelete.Id);
+            }
+            else
+            {
+                await _SKMStudentRepository.Delete(ToDelete.Id);
+            }
+            await _jsRuntime.ToastrSuccess($"{ToDelete.Name} deleted.");
+            await LoadRecord();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not delete the student: {ex.Message}");
         }
     }
 

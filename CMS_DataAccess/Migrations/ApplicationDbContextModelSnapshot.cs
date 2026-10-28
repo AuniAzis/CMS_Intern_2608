@@ -1505,6 +1505,15 @@ namespace CMS_DataAccess.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("SKMDKMCourseId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("SecondInstructorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("TVETCompanyId")
+                        .HasColumnType("int");
+
                     b.Property<Guid?>("UpdatedByUserId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1515,7 +1524,41 @@ namespace CMS_DataAccess.Migrations
 
                     b.HasIndex("InstructorId");
 
+                    b.HasIndex("SKMDKMCourseId");
+
+                    b.HasIndex("TVETCompanyId");
+
                     b.ToTable("DKMClasses");
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.DKMClassStudent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DKMClassId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DKMStudentId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DKMStudentId");
+
+                    b.HasIndex("DKMClassId", "DKMStudentId")
+                        .IsUnique();
+
+                    b.ToTable("DKMClassStudents");
                 });
 
             modelBuilder.Entity("CMS_DataAccess.DKMLeaveApplication", b =>
@@ -1597,273 +1640,6 @@ namespace CMS_DataAccess.Migrations
                     b.ToTable("DKMLeaveApplications");
                 });
 
-            modelBuilder.Entity("CMS_DataAccess.DKMStudent", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
-
-                    b.Property<string>("Address")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<Guid?>("ApprovedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime?>("ApprovedDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<int?>("ChineseReading")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("ChineseSpeaking")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("ChineseWriting")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Company")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("CounselledBy")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime?>("CounselledDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("Country")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<Guid>("CreatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("CreatedDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<int?>("DKMClassId")
-                        .HasColumnType("int");
-
-                    b.Property<DateTime?>("DateOfBirth")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("DeclarationDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("Department")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EduEmail")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(450)");
-
-                    b.Property<string>("EmergencyAddress")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyCountry")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyEmail")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyMobile")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyNRIC")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyOccupation")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyPostcode")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyRelationship")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyState")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyTitle")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<int?>("EnglishReading")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("EnglishSpeaking")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("EnglishWriting")
-                        .HasColumnType("int");
-
-                    b.Property<string>("EnrolledBy")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Gender")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("GuardianContact")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("GuardianNRIC")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("GuardianName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<bool?>("HasHealthCondition")
-                        .HasColumnType("bit");
-
-                    b.Property<string>("HealthConditionDetails")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("HealthDocumentFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("HomeNo")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("HouseholdIncome")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("ICCopyFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("IntakeMonth")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<int?>("IntakeYear")
-                        .HasColumnType("int");
-
-                    b.Property<double>("LeaveQuota")
-                        .HasColumnType("float");
-
-                    b.Property<int?>("MalayReading")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("MalaySpeaking")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("MalayWriting")
-                        .HasColumnType("int");
-
-                    b.Property<string>("MaritalStatus")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Mobile")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("NRIC")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Nationality")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("OfficeRemarks")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("OtherDocumentDescription")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("OtherDocumentFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("PersonalEmail")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("PhotoFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Position")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Postcode")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Programme")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Race")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime?>("ReceiptDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("ReceiptNo")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime?>("RegistrationSubmittedDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("Religion")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("ResultSheetFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("SKML3CertFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("SchoolLeavingCertFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("SponsorDetail")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<decimal?>("SponsoredAmountPerMonth")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
-
-                    b.Property<string>("Sponsorship")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("State")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(450)");
-
-                    b.Property<string>("StatusRemarks")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("StudentBadge")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("StudentNumber")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<Guid?>("UpdatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime?>("UpdatedDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<bool?>("WantsFinancialAssistance")
-                        .HasColumnType("bit");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("DKMClassId");
-
-                    b.HasIndex("EduEmail")
-                        .IsUnique();
-
-                    b.HasIndex("Status");
-
-                    b.ToTable("DKMStudents");
-                });
-
             modelBuilder.Entity("CMS_DataAccess.DKMStudentCustomFieldValue", b =>
                 {
                     b.Property<int>("Id")
@@ -1895,72 +1671,6 @@ namespace CMS_DataAccess.Migrations
                         .IsUnique();
 
                     b.ToTable("DKMStudentCustomFieldValues");
-                });
-
-            modelBuilder.Entity("CMS_DataAccess.DKMStudentQualification", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
-
-                    b.Property<int>("DKMStudentId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Exam")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("SchoolName")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<int?>("Year")
-                        .HasColumnType("int");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("DKMStudentId");
-
-                    b.ToTable("DKMStudentQualifications");
-                });
-
-            modelBuilder.Entity("CMS_DataAccess.DKMStudentSibling", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
-
-                    b.Property<int?>("Age")
-                        .HasColumnType("int");
-
-                    b.Property<int>("DKMStudentId")
-                        .HasColumnType("int");
-
-                    b.Property<decimal?>("MonthlyIncome")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Relationship")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("SchoolOrCompanyName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("SchoolOrOccupation")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("DKMStudentId");
-
-                    b.ToTable("DKMStudentSiblings");
                 });
 
             modelBuilder.Entity("CMS_DataAccess.DKMWarningLetter", b =>
@@ -1998,6 +1708,10 @@ namespace CMS_DataAccess.Migrations
                     b.Property<string>("MeetingVenue")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("PdfFileName")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<Guid>("SentByUserId")
                         .HasColumnType("uniqueidentifier");
@@ -5145,6 +4859,15 @@ namespace CMS_DataAccess.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("SKMDKMCourseId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("SecondInstructorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("TVETCompanyId")
+                        .HasColumnType("int");
+
                     b.Property<Guid?>("UpdatedByUserId")
                         .HasColumnType("uniqueidentifier");
 
@@ -5155,7 +4878,99 @@ namespace CMS_DataAccess.Migrations
 
                     b.HasIndex("InstructorId");
 
+                    b.HasIndex("SKMDKMCourseId");
+
+                    b.HasIndex("TVETCompanyId");
+
                     b.ToTable("SKMClasses");
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.SKMClassStudent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("SKMClassId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SKMStudentId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SKMStudentId");
+
+                    b.HasIndex("SKMClassId", "SKMStudentId")
+                        .IsUnique();
+
+                    b.ToTable("SKMClassStudents");
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.SKMDKMCourse", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("DurationMonths")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("Level")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("SKMDKMProgrammeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UnitCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("SKMDKMProgrammeId");
+
+                    b.ToTable("SKMDKMCourses");
                 });
 
             modelBuilder.Entity("CMS_DataAccess.SKMDKMProgramme", b =>
@@ -5181,6 +4996,15 @@ namespace CMS_DataAccess.Migrations
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
+
+                    b.Property<double?>("LeaveQuota")
+                        .HasColumnType("float");
+
+                    b.Property<int?>("LevelFrom")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("LevelTo")
+                        .HasColumnType("int");
 
                     b.Property<string>("Module")
                         .IsRequired()
@@ -5254,6 +5078,33 @@ namespace CMS_DataAccess.Migrations
                     b.HasIndex("SKMDKMProgrammeId");
 
                     b.ToTable("SKMDKMProgrammeCustomFields");
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.SKMDKMProgrammeLetterThreshold", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+
+                    b.Property<double>("Days")
+                        .HasColumnType("float");
+
+                    b.Property<string>("LetterType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<int>("SKMDKMProgrammeId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SKMDKMProgrammeId", "LetterType")
+                        .IsUnique();
+
+                    b.ToTable("SKMDKMProgrammeLetterThresholds");
                 });
 
             modelBuilder.Entity("CMS_DataAccess.SKMLeaveApplication", b =>
@@ -5335,270 +5186,6 @@ namespace CMS_DataAccess.Migrations
                     b.ToTable("SKMLeaveApplications");
                 });
 
-            modelBuilder.Entity("CMS_DataAccess.SKMStudent", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
-
-                    b.Property<string>("Address")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<Guid?>("ApprovedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime?>("ApprovedDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<int?>("ChineseReading")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("ChineseSpeaking")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("ChineseWriting")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Company")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("CounselledBy")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime?>("CounselledDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("Country")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<Guid>("CreatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("CreatedDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("DateOfBirth")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("DeclarationDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("Department")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EduEmail")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(450)");
-
-                    b.Property<string>("EmergencyAddress")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyCountry")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyEmail")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyMobile")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyNRIC")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyOccupation")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyPostcode")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyRelationship")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyState")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("EmergencyTitle")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<int?>("EnglishReading")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("EnglishSpeaking")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("EnglishWriting")
-                        .HasColumnType("int");
-
-                    b.Property<string>("EnrolledBy")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Gender")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("GuardianContact")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("GuardianNRIC")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("GuardianName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<bool?>("HasHealthCondition")
-                        .HasColumnType("bit");
-
-                    b.Property<string>("HealthConditionDetails")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("HealthDocumentFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("HomeNo")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("HouseholdIncome")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("ICCopyFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("IntakeMonth")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<int?>("IntakeYear")
-                        .HasColumnType("int");
-
-                    b.Property<double>("LeaveQuota")
-                        .HasColumnType("float");
-
-                    b.Property<int?>("MalayReading")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("MalaySpeaking")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("MalayWriting")
-                        .HasColumnType("int");
-
-                    b.Property<string>("MaritalStatus")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Mobile")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("NRIC")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Nationality")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("OfficeRemarks")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("OtherDocumentDescription")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("OtherDocumentFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("PersonalEmail")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("PhotoFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Position")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Postcode")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Programme")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Race")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime?>("ReceiptDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("ReceiptNo")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime?>("RegistrationSubmittedDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("Religion")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("ResultSheetFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<int?>("SKMClassId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("SchoolLeavingCertFileName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("SponsorDetail")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<decimal?>("SponsoredAmountPerMonth")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
-
-                    b.Property<string>("Sponsorship")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("State")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(450)");
-
-                    b.Property<string>("StatusRemarks")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("StudentBadge")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("StudentNumber")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<Guid?>("UpdatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime?>("UpdatedDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<bool?>("WantsFinancialAssistance")
-                        .HasColumnType("bit");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("EduEmail")
-                        .IsUnique();
-
-                    b.HasIndex("SKMClassId");
-
-                    b.HasIndex("Status");
-
-                    b.ToTable("SKMStudents");
-                });
-
             modelBuilder.Entity("CMS_DataAccess.SKMStudentCustomFieldValue", b =>
                 {
                     b.Property<int>("Id")
@@ -5632,72 +5219,6 @@ namespace CMS_DataAccess.Migrations
                     b.ToTable("SKMStudentCustomFieldValues");
                 });
 
-            modelBuilder.Entity("CMS_DataAccess.SKMStudentQualification", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
-
-                    b.Property<string>("Exam")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<int>("SKMStudentId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("SchoolName")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<int?>("Year")
-                        .HasColumnType("int");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("SKMStudentId");
-
-                    b.ToTable("SKMStudentQualifications");
-                });
-
-            modelBuilder.Entity("CMS_DataAccess.SKMStudentSibling", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
-
-                    b.Property<int?>("Age")
-                        .HasColumnType("int");
-
-                    b.Property<decimal?>("MonthlyIncome")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Relationship")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<int>("SKMStudentId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("SchoolOrCompanyName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("SchoolOrOccupation")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("SKMStudentId");
-
-                    b.ToTable("SKMStudentSiblings");
-                });
-
             modelBuilder.Entity("CMS_DataAccess.SKMWarningLetter", b =>
                 {
                     b.Property<int>("Id")
@@ -5727,6 +5248,10 @@ namespace CMS_DataAccess.Migrations
                     b.Property<string>("MeetingVenue")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("PdfFileName")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<int?>("SKMClassId")
                         .HasColumnType("int");
@@ -7477,6 +7002,9 @@ namespace CMS_DataAccess.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("TVETEnrollmentId")
+                        .HasColumnType("int");
+
                     b.Property<int>("TVETScheduleId")
                         .HasColumnType("int");
 
@@ -7490,6 +7018,8 @@ namespace CMS_DataAccess.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TVETEnrollmentId");
 
                     b.ToTable("TVETClassAttendances");
                 });
@@ -7554,12 +7084,32 @@ namespace CMS_DataAccess.Migrations
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("EndDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("HeadInstructorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime?>("OrientationDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("SKMDKMProgrammeId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Shift")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("StartDate")
+                        .HasColumnType("datetime2");
 
                     b.Property<Guid?>("UpdatedByUserId")
                         .HasColumnType("uniqueidentifier");
@@ -7572,7 +7122,200 @@ namespace CMS_DataAccess.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("SKMDKMProgrammeId");
+
                     b.ToTable("TVETCompanies");
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.TVETCompanyBuddy", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("TVETCompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TVETCompanyId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("TVETCompanyBuddies");
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.TVETEnrollment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ApprovedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Company")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("CompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CounselledBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("CounselledDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("DKMClassId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("DeclarationDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Department")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("EduEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("EnrolledBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("IntakeMonth")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("IntakeYear")
+                        .HasColumnType("int");
+
+                    b.Property<double?>("LeaveQuota")
+                        .HasColumnType("float");
+
+                    b.Property<int?>("LegacyDKMStudentId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("LegacySKMStudentId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("LegacyTVETStudentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OfficeRemarks")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Position")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("ProgrammeId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ReceiptDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ReceiptNo")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("RegistrationData")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("RegistrationSubmittedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("SKMClassId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SKMDKMProgrammeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SponsorDetail")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<decimal?>("SponsoredAmountPerMonth")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Sponsorship")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("StatusRemarks")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("StudentBadge")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("StudentNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("TVETStudentId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool?>("WantsFinancialAssistance")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.HasIndex("DKMClassId");
+
+                    b.HasIndex("EduEmail")
+                        .IsUnique()
+                        .HasFilter("[EduEmail] IS NOT NULL");
+
+                    b.HasIndex("LegacyDKMStudentId");
+
+                    b.HasIndex("LegacySKMStudentId");
+
+                    b.HasIndex("LegacyTVETStudentId");
+
+                    b.HasIndex("ProgrammeId");
+
+                    b.HasIndex("SKMClassId");
+
+                    b.HasIndex("SKMDKMProgrammeId");
+
+                    b.HasIndex("StudentNumber");
+
+                    b.HasIndex("TVETStudentId");
+
+                    b.HasIndex(new[] { "TVETStudentId" }, "IX_TVETEnrollments_TVETStudentId_Active")
+                        .IsUnique()
+                        .HasFilter("[Status] = N'Active'");
+
+                    b.ToTable("TVETEnrollments");
                 });
 
             modelBuilder.Entity("CMS_DataAccess.TVETStudent", b =>
@@ -7586,8 +7329,17 @@ namespace CMS_DataAccess.Migrations
                     b.Property<string>("Address")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<int>("CompanyId")
+                    b.Property<int?>("ChineseReading")
                         .HasColumnType("int");
+
+                    b.Property<int?>("ChineseSpeaking")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ChineseWriting")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Country")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<Guid>("CreatedByUserId")
                         .HasColumnType("uniqueidentifier");
@@ -7595,19 +7347,91 @@ namespace CMS_DataAccess.Migrations
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("DateOfBirth")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EmergencyAddress")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("EmergencyCountry")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("EmergencyEmail")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("EmergencyMobile")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("EmergencyNRIC")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("EmergencyName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("EmergencyOccupation")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("EmergencyPostcode")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("EmergencyRelationship")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("EmergencyState")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("EmergencyTitle")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("EnglishReading")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("EnglishSpeaking")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("EnglishWriting")
+                        .HasColumnType("int");
+
                     b.Property<string>("Gender")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("GuardianContact")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("GuardianNRIC")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("GuardianName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool?>("HasHealthCondition")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("HealthConditionDetails")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("HealthDocumentFileName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("HomeNo")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("HouseholdIncome")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ICCopyFileName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("MalayReading")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("MalaySpeaking")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("MalayWriting")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MaritalStatus")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Mobile")
@@ -7622,11 +7446,23 @@ namespace CMS_DataAccess.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("Nationality")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("OtherDocumentDescription")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("OtherDocumentFileName")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("PersonalEmail")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<int>("ProgrammeId")
-                        .HasColumnType("int");
+                    b.Property<string>("PhotoFileName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Postcode")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Race")
                         .HasColumnType("nvarchar(max)");
@@ -7634,15 +7470,16 @@ namespace CMS_DataAccess.Migrations
                     b.Property<string>("Religion")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<string>("Status")
-                        .IsRequired()
+                    b.Property<string>("ResultSheetFileName")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<string>("StudentBadge")
+                    b.Property<string>("SKML3CertFileName")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<string>("StudentId")
-                        .IsRequired()
+                    b.Property<string>("SchoolLeavingCertFileName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("State")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<Guid?>("UpdatedByUserId")
@@ -7654,6 +7491,104 @@ namespace CMS_DataAccess.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("TVETStudents");
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.TVETStudentMerge", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("OldValues")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("SourceId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("TargetId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kind", "SourceId");
+
+                    b.ToTable("TVETStudentMerges");
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.TVETStudentQualification", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+
+                    b.Property<string>("Exam")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("SchoolName")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("TVETStudentId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("Year")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TVETStudentId");
+
+                    b.ToTable("TVETStudentQualifications");
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.TVETStudentSibling", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+
+                    b.Property<int?>("Age")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("MonthlyIncome")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Relationship")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("SchoolOrCompanyName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("SchoolOrOccupation")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("TVETStudentId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TVETStudentId");
+
+                    b.ToTable("TVETStudentSiblings");
                 });
 
             modelBuilder.Entity("CMS_DataAccess.VehicleBooking", b =>
@@ -8348,7 +8283,7 @@ namespace CMS_DataAccess.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("CMS_DataAccess.DKMStudent", null)
+                    b.HasOne("CMS_DataAccess.TVETEnrollment", null)
                         .WithMany()
                         .HasForeignKey("DKMStudentId")
                         .OnDelete(DeleteBehavior.NoAction)
@@ -8360,6 +8295,34 @@ namespace CMS_DataAccess.Migrations
                     b.HasOne("CMS_DataAccess.DKMClass", null)
                         .WithMany()
                         .HasForeignKey("DKMClassId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.DKMClass", b =>
+                {
+                    b.HasOne("CMS_DataAccess.SKMDKMCourse", null)
+                        .WithMany()
+                        .HasForeignKey("SKMDKMCourseId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CMS_DataAccess.TVETCompany", null)
+                        .WithMany()
+                        .HasForeignKey("TVETCompanyId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.DKMClassStudent", b =>
+                {
+                    b.HasOne("CMS_DataAccess.DKMClass", null)
+                        .WithMany()
+                        .HasForeignKey("DKMClassId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("CMS_DataAccess.TVETEnrollment", null)
+                        .WithMany()
+                        .HasForeignKey("DKMStudentId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
@@ -8376,24 +8339,16 @@ namespace CMS_DataAccess.Migrations
                         .HasForeignKey("DKMClassId")
                         .OnDelete(DeleteBehavior.NoAction);
 
-                    b.HasOne("CMS_DataAccess.DKMStudent", null)
+                    b.HasOne("CMS_DataAccess.TVETEnrollment", null)
                         .WithMany()
                         .HasForeignKey("DKMStudentId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("CMS_DataAccess.DKMStudent", b =>
-                {
-                    b.HasOne("CMS_DataAccess.DKMClass", null)
-                        .WithMany()
-                        .HasForeignKey("DKMClassId")
-                        .OnDelete(DeleteBehavior.NoAction);
-                });
-
             modelBuilder.Entity("CMS_DataAccess.DKMStudentCustomFieldValue", b =>
                 {
-                    b.HasOne("CMS_DataAccess.DKMStudent", null)
+                    b.HasOne("CMS_DataAccess.TVETEnrollment", null)
                         .WithMany()
                         .HasForeignKey("DKMStudentId")
                         .OnDelete(DeleteBehavior.NoAction)
@@ -8406,24 +8361,6 @@ namespace CMS_DataAccess.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("CMS_DataAccess.DKMStudentQualification", b =>
-                {
-                    b.HasOne("CMS_DataAccess.DKMStudent", null)
-                        .WithMany()
-                        .HasForeignKey("DKMStudentId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("CMS_DataAccess.DKMStudentSibling", b =>
-                {
-                    b.HasOne("CMS_DataAccess.DKMStudent", null)
-                        .WithMany()
-                        .HasForeignKey("DKMStudentId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("CMS_DataAccess.DKMWarningLetter", b =>
                 {
                     b.HasOne("CMS_DataAccess.DKMClass", null)
@@ -8431,7 +8368,7 @@ namespace CMS_DataAccess.Migrations
                         .HasForeignKey("DKMClassId")
                         .OnDelete(DeleteBehavior.NoAction);
 
-                    b.HasOne("CMS_DataAccess.DKMStudent", null)
+                    b.HasOne("CMS_DataAccess.TVETEnrollment", null)
                         .WithMany()
                         .HasForeignKey("DKMStudentId")
                         .OnDelete(DeleteBehavior.NoAction)
@@ -9017,7 +8954,7 @@ namespace CMS_DataAccess.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("CMS_DataAccess.SKMStudent", null)
+                    b.HasOne("CMS_DataAccess.TVETEnrollment", null)
                         .WithMany()
                         .HasForeignKey("SKMStudentId")
                         .OnDelete(DeleteBehavior.NoAction)
@@ -9033,7 +8970,53 @@ namespace CMS_DataAccess.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CMS_DataAccess.SKMClass", b =>
+                {
+                    b.HasOne("CMS_DataAccess.SKMDKMCourse", null)
+                        .WithMany()
+                        .HasForeignKey("SKMDKMCourseId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CMS_DataAccess.TVETCompany", null)
+                        .WithMany()
+                        .HasForeignKey("TVETCompanyId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.SKMClassStudent", b =>
+                {
+                    b.HasOne("CMS_DataAccess.SKMClass", null)
+                        .WithMany()
+                        .HasForeignKey("SKMClassId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("CMS_DataAccess.TVETEnrollment", null)
+                        .WithMany()
+                        .HasForeignKey("SKMStudentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.SKMDKMCourse", b =>
+                {
+                    b.HasOne("CMS_DataAccess.SKMDKMProgramme", null)
+                        .WithMany()
+                        .HasForeignKey("SKMDKMProgrammeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CMS_DataAccess.SKMDKMProgrammeCustomField", b =>
+                {
+                    b.HasOne("CMS_DataAccess.SKMDKMProgramme", null)
+                        .WithMany()
+                        .HasForeignKey("SKMDKMProgrammeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.SKMDKMProgrammeLetterThreshold", b =>
                 {
                     b.HasOne("CMS_DataAccess.SKMDKMProgramme", null)
                         .WithMany()
@@ -9054,19 +9037,11 @@ namespace CMS_DataAccess.Migrations
                         .HasForeignKey("SKMClassId")
                         .OnDelete(DeleteBehavior.NoAction);
 
-                    b.HasOne("CMS_DataAccess.SKMStudent", null)
+                    b.HasOne("CMS_DataAccess.TVETEnrollment", null)
                         .WithMany()
                         .HasForeignKey("SKMStudentId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
-                });
-
-            modelBuilder.Entity("CMS_DataAccess.SKMStudent", b =>
-                {
-                    b.HasOne("CMS_DataAccess.SKMClass", null)
-                        .WithMany()
-                        .HasForeignKey("SKMClassId")
-                        .OnDelete(DeleteBehavior.NoAction);
                 });
 
             modelBuilder.Entity("CMS_DataAccess.SKMStudentCustomFieldValue", b =>
@@ -9077,25 +9052,7 @@ namespace CMS_DataAccess.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
-                    b.HasOne("CMS_DataAccess.SKMStudent", null)
-                        .WithMany()
-                        .HasForeignKey("SKMStudentId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("CMS_DataAccess.SKMStudentQualification", b =>
-                {
-                    b.HasOne("CMS_DataAccess.SKMStudent", null)
-                        .WithMany()
-                        .HasForeignKey("SKMStudentId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("CMS_DataAccess.SKMStudentSibling", b =>
-                {
-                    b.HasOne("CMS_DataAccess.SKMStudent", null)
+                    b.HasOne("CMS_DataAccess.TVETEnrollment", null)
                         .WithMany()
                         .HasForeignKey("SKMStudentId")
                         .OnDelete(DeleteBehavior.NoAction)
@@ -9109,7 +9066,7 @@ namespace CMS_DataAccess.Migrations
                         .HasForeignKey("SKMClassId")
                         .OnDelete(DeleteBehavior.NoAction);
 
-                    b.HasOne("CMS_DataAccess.SKMStudent", null)
+                    b.HasOne("CMS_DataAccess.TVETEnrollment", null)
                         .WithMany()
                         .HasForeignKey("SKMStudentId")
                         .OnDelete(DeleteBehavior.NoAction)
@@ -9376,6 +9333,87 @@ namespace CMS_DataAccess.Migrations
                     b.Navigation("TuitionFee");
                 });
 
+            modelBuilder.Entity("CMS_DataAccess.TVETClassAttendance", b =>
+                {
+                    b.HasOne("CMS_DataAccess.TVETEnrollment", null)
+                        .WithMany()
+                        .HasForeignKey("TVETEnrollmentId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.TVETCompany", b =>
+                {
+                    b.HasOne("CMS_DataAccess.SKMDKMProgramme", null)
+                        .WithMany()
+                        .HasForeignKey("SKMDKMProgrammeId")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.TVETCompanyBuddy", b =>
+                {
+                    b.HasOne("CMS_DataAccess.TVETCompany", null)
+                        .WithMany()
+                        .HasForeignKey("TVETCompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.TVETEnrollment", b =>
+                {
+                    b.HasOne("CMS_DataAccess.TVETCompany", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CMS_DataAccess.DKMClass", null)
+                        .WithMany()
+                        .HasForeignKey("DKMClassId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CMS_DataAccess.Programme", null)
+                        .WithMany()
+                        .HasForeignKey("ProgrammeId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CMS_DataAccess.SKMClass", null)
+                        .WithMany()
+                        .HasForeignKey("SKMClassId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CMS_DataAccess.SKMDKMProgramme", "SKMDKMProgramme")
+                        .WithMany()
+                        .HasForeignKey("SKMDKMProgrammeId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CMS_DataAccess.TVETStudent", "TVETStudent")
+                        .WithMany("Enrollments")
+                        .HasForeignKey("TVETStudentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("SKMDKMProgramme");
+
+                    b.Navigation("TVETStudent");
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.TVETStudentQualification", b =>
+                {
+                    b.HasOne("CMS_DataAccess.TVETStudent", null)
+                        .WithMany()
+                        .HasForeignKey("TVETStudentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.TVETStudentSibling", b =>
+                {
+                    b.HasOne("CMS_DataAccess.TVETStudent", null)
+                        .WithMany()
+                        .HasForeignKey("TVETStudentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
@@ -9513,6 +9551,11 @@ namespace CMS_DataAccess.Migrations
             modelBuilder.Entity("CMS_DataAccess.TktTicket", b =>
                 {
                     b.Navigation("TktTicketUpdate");
+                });
+
+            modelBuilder.Entity("CMS_DataAccess.TVETStudent", b =>
+                {
+                    b.Navigation("Enrollments");
                 });
 #pragma warning restore 612, 618
         }

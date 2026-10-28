@@ -94,7 +94,7 @@ namespace CMS_Business.Services
 
         // Placeholder names available to a Google Doc template, e.g. {{StudentName}}. Dates are written the way the SKM
         // templates write them ("24th July 2026"). AbsenceDays and AbsenceDates cover every absence the letters count:
-        // approved leave and sessions marked Absent without approved leave.
+        // approved leave, sessions marked Absent without approved leave, and lateness (0.5 day for every 3 Late sessions).
         public Dictionary<string, string> BuildPlaceholders(SKMAbsenceSummaryDTO summary, string letterType, DateTime issueDate, string? instructorName, string? meetingRemarks, DateTime? meetingDate, string? meetingVenue)
         {
             string SentDate(string type)
@@ -112,7 +112,7 @@ namespace CMS_Business.Services
                 { "ClassName", summary.ClassName ?? "" },
                 { "InstructorName", instructorName ?? "" },
                 { "AbsenceDays", summary.AbsenceDays.ToString("0.#") },
-                { "AbsenceDates", FormatAbsenceDates(summary.UnexcusedAbsences, summary.ApprovedLeave) },
+                { "AbsenceDates", WithLateness(FormatAbsenceDates(summary.UnexcusedAbsences, summary.ApprovedLeave), summary.LateSessions, summary.LateDays) },
                 { "GenerateDate", OrdinalDate(issueDate) },
                 { "ReminderDate", SentDate(SKMConstants.WarningLetter_R1) },
                 { "FirstWarningDate", SentDate(SKMConstants.WarningLetter_W1) },
@@ -131,6 +131,16 @@ namespace CMS_Business.Services
                 ? "th"
                 : (day % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" };
             return $"{day}{suffix} {date:MMMM yyyy}";
+        }
+
+        // The absence dates followed by the lateness the letter counts (0.5 day for every 3 Late sessions):
+        // "3rd October 2026 and 8th October 2026; late for 3 class sessions (0.5 day)". Lateness that uses up no leave yet
+        // (fewer than 3 sessions) is left out.
+        private static string WithLateness(string absenceDates, int lateSessions, double lateDays)
+        {
+            if (lateDays <= 0) return absenceDates;
+            var lateness = $"late for {lateSessions} class session{(lateSessions == 1 ? "" : "s")} ({lateDays:0.#} day{(lateDays == 1 ? "" : "s")})";
+            return string.IsNullOrEmpty(absenceDates) ? lateness : $"{absenceDates}; {lateness}";
         }
 
         // Every absence the letter counts, by date: "3rd October 2026, 5th October 2026 (morning) and 8th October 2026".

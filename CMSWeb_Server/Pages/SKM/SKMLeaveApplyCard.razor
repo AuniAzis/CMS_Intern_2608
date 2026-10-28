@@ -1,5 +1,5 @@
 @* Apply for Leave card, used on the SKM student dashboard and on My Leave.
-   Lists the student's class sessions that are open for leave right now (5 days before a class until one
+   Lists the student's class sessions that are open for leave right now (3 days before a class until one
    month after it, see SKMLeaveApplicationRepository.CannotApplyReason), lets them tick one or more, and
    submits one application per session. The rules are enforced again by the repository on submit. *@
 
@@ -14,6 +14,7 @@
 @using System.Net
 @using System.Text
 @using CMS_DataAccess
+@using CMS_Business.Services
 
 <div class="skm-card" id="skm-apply-leave">
     <div class="skm-card-header">
@@ -23,6 +24,7 @@
     <p class="text-muted small mb-2">
         You can apply for leave for a class from @SKMConstants.LeaveApply_DaysBeforeClass days before it until one month after it.
         Each class session (Morning or Afternoon) counts as half a day. Tick both sessions of a day for a full day.
+        Every @SKMConstants.LateSessionsPerDeduction late sessions also take @SKMConstants.LateDeductionDays day from your leave.
     </p>
 
     @if (IsLoading)
@@ -131,7 +133,7 @@
                             }
                             @if (selectedFile != null)
                             {
-                                <span class="ms-2 text-success"><i class="oi oi-check"></i> @selectedFile.Name</span>
+                                <span class="ms-2 text-success text-break"><i class="oi oi-check"></i> Will be saved as @LeaveFileName(selectedFile.Name)</span>
                                 <button type="button" class="btn btn-link btn-sm" @onclick="RemoveFile">Remove</button>
                             }
                         </div>
@@ -249,6 +251,12 @@
         selectedFile = file;
     }
 
+    // The supporting document's name: the leave type, the date(s) of the ticked classes and the student (StudentFileNames).
+    private string LeaveFileName(string uploadedName) =>
+        StudentFileNames.LeaveDocument(NewLeave.LeaveType,
+            Sessions.Where(s => SelectedSessionIds.Contains(s.SKMAttendanceSessionId)).Select(s => s.SessionDate),
+            Student.Name, Path.GetExtension(uploadedName));
+
     private void RemoveFile()
     {
         selectedFile = null;
@@ -276,9 +284,11 @@
             NewLeave.MCFileName = null;
             if (selectedFile != null)
             {
-                // Unique blob name: the container is flat and uploads overwrite anything with the same name.
-                var blobName = $"skm_leave_{Student.Id}_{Guid.NewGuid():N}{Path.GetExtension(selectedFile.Name).ToLower()}";
-                NewLeave.MCFileName = await _fileUploadRepository.Upload(selectedFile, blobName);
+                // Named after the leave type, its date and the student (RL_31-10-2026_ABU_BIN_BAKAR.pdf), and stored under
+                // a unique folder: the container is flat and uploads overwrite anything with the same name.
+                var fileName = LeaveFileName(selectedFile.Name);
+                var blobName = StudentFileNames.BlobName($"skm_leave/{Student.Id}", fileName);
+                NewLeave.MCFileName = await _fileUploadRepository.Upload(selectedFile, blobName, fileName);
             }
 
             NewLeave.SKMStudentId = Student.Id;
@@ -329,7 +339,7 @@
                 body.Append("</ul>");
                 body.Append($"<p><b>Type:</b> {WebUtility.HtmlEncode(classGroup.First().LeaveType)}<br/>");
                 body.Append($"<b>Reason:</b> {WebUtility.HtmlEncode(reason ?? "-")}<br/>");
-                body.Append($"<b>Supporting document:</b> {(string.IsNullOrEmpty(classGroup.First().MCFileName) ? "No" : "Yes")}</p>");
+                body.Append($"<b>Supporting document:</b> {(string.IsNullOrEmpty(classGroup.First().MCFileName) ? "No" : WebUtility.HtmlEncode(StudentFileNames.DisplayName(classGroup.First().MCFileName)))}</p>");
                 body.Append($"<p>Please review it in CMS under <a href=\"{_navigationManager.BaseUri}skmleave\">SKM &gt; Leave Applications</a>. This is an automated email.</p>");
 
                 await _emailSender.SendEmailAsync(instructorEmail, $"[CMS] SKM Leave Application - {Student.Name} - {skmClass.Name}", body.ToString(), "");

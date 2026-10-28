@@ -1,0 +1,279 @@
+@page "/skmclass/create"
+@page "/dkmclass/create"
+
+@inject ISKMDKMClassService _SKMDKMClassService
+@inject ITVETBatchRepository _TVETBatchRepository
+@inject ISKMDKMCourseRepository _SKMDKMCourseRepository
+@inject IUserRepository _userRepository
+@inject NavigationManager _navigationManager
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@using CMS_DataAccess
+@using CMS_Business.Services
+@using CMS_Business.Repository
+@using CMSWeb_Server.Helper
+@inject IJSRuntime _jsRuntime
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, SKMInstructor, DKMInstructor")]
+
+@* One New Class form for both modules, opened by the class list's New class button and laid out like the main New Class
+   page (Pages/Class/ClassUpsert.razor), with the batch in place of the semester: a class is one competency unit (CU)
+   taught to the students of one batch. The batch's programme decides whether it is an SKM or a DKM class
+   (SKMDKMClassService), and with it the competency units and instructors offered. The registry picks any batch of its
+   programmes; an instructor only a batch they head or are a buddy of. Saving puts every Active or Pending student of the
+   batch in the class and opens it on its module's page (SKMClassUpsert / DKMClassUpsert) with the Student List, to take
+   out anyone not taking the competency unit. *@
+
+<div class="row my-2">
+    <h3 class="card-title text-primary mb-3 ml-3">New Class</h3>
+
+    <div class="col-md-12">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else
+        {
+            <EditForm Model="NewClass" OnValidSubmit="CreateClass">
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Batch*" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="IntakeChoices" TItem="TVETBatchDTO" TValue="int?"
+                                        AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        @bind-Value="@NewClass.TVETCompanyId">
+                            <DropDownListFieldSettings Text="Name" Value="Id"></DropDownListFieldSettings>
+                            <DropDownListEvents TValue="int?" TItem="TVETBatchDTO" ValueChange="OnIntakeChanged"></DropDownListEvents>
+                        </SfDropDownList>
+                        @if (!IntakeChoices.Any())
+                        {
+                            <small class="text-muted">@(Access.IsRegistry ? "No active SKM or DKM batch has been set up yet. Add one in the Batch tab first." : "You aren't the head instructor or a buddy of any active batch yet.")</small>
+                        }
+                        else if (Intake != null)
+                        {
+                            <small class="text-muted">@Intake.ProgrammeName: this will be @(Module == SKMDKMConstants.Module_SKM ? "an" : "a") @Module class.</small>
+                        }
+                    </div>
+
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Competency Unit (CU)*" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="CourseChoices" TItem="CourseOption" TValue="int?" Enabled="@(Intake != null)"
+                                        AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        @bind-Value="@NewClass.SKMDKMCourseId">
+                            <DropDownListFieldSettings Text="Text" Value="Id"></DropDownListFieldSettings>
+                        </SfDropDownList>
+                        @if (Intake == null)
+                        {
+                            <small class="text-muted">Choose the batch first.</small>
+                        }
+                        else if (!CourseChoices.Any())
+                        {
+                            <small class="text-muted">@Intake.ProgrammeName has no active competency units yet. Add them in the Competency Unit (CU) tab first.</small>
+                        }
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="form-group col-md-6">
+                        <SfCheckBox Label="Active" @bind-Checked="@NewClass.IsActive"></SfCheckBox>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Instructor*" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@NewClass.InstructorId"
+                                        ID="InstructorId" AllowFiltering="true" Enabled="@(Module != null)"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="InstructorChoices" TItem="UserLookup"
+                                        TValue="Guid">
+                            <DropDownListFieldSettings Text="DerivedName" Value="InstructorId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                        @if (Module == null)
+                        {
+                            <small class="text-muted">Choose the batch first.</small>
+                        }
+                        else if (!InstructorChoices.Any())
+                        {
+                            <small class="text-muted">No users have the @(Module)Instructor role yet. Ask a SystemAdmin to assign it under Admin &gt; User Roles.</small>
+                        }
+                    </div>
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Second Instructor" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@NewClass.SecondInstructorId"
+                                        ID="SecondInstructorId" AllowFiltering="true" ShowClearButton="true" Enabled="@(Module != null)"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="InstructorChoices" TItem="UserLookup"
+                                        TValue="Guid?">
+                            <DropDownListFieldSettings Text="DerivedName" Value="InstructorId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
+                </div>
+
+                <div class="row" style="margin-top:12px">
+                    <div class="col-md-12">
+                        <label class="form-label">Students</label>
+                        @if (Intake != null && Course != null)
+                        {
+                            <p class="mb-0">This class will be named <b>@SKMDKMClassService.ClassName(Intake.Name, Course.Code, Course.Name)</b>.</p>
+                        }
+                        <p><i>All Active and Pending students of the selected batch will be added. The Student List then opens: please remove students who don't take this competency unit.</i></p>
+                    </div>
+                </div>
+
+                <br>
+
+                <div class="form-group py-2">
+                    <button class="btn btn-primary" disabled="@IsSaving">Save class</button>
+                    <NavLink href="@(RoutePrefix + "class")" class="btn btn-secondary">Back to class list</NavLink>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    private bool IsLoading { get; set; } = true;
+    private bool IsSaving { get; set; }
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+
+    private SKMClassDTO NewClass = new SKMClassDTO();
+    private List<TVETBatchDTO> IntakeChoices = new List<TVETBatchDTO>();
+    private List<SKMDKMCourseDTO> Courses = new List<SKMDKMCourseDTO>();
+    private List<UserLookup> SKMInstructors = new List<UserLookup>();
+    private List<UserLookup> DKMInstructors = new List<UserLookup>();
+
+    public class CourseOption
+    {
+        public int Id { get; set; }
+        public string Text { get; set; } = "";
+    }
+
+    // The chosen batch and its module (SKM or DKM); null until one is chosen.
+    private TVETBatchDTO? Intake => IntakeChoices.FirstOrDefault(b => b.Id == NewClass.TVETCompanyId);
+    private string? Module => Intake?.ProgrammeType;
+    private SKMDKMCourseDTO? Course => Courses.FirstOrDefault(c => c.Id == NewClass.SKMDKMCourseId);
+
+    // The active competency units (courses) of the batch's programme.
+    private List<CourseOption> CourseChoices => Intake == null
+        ? new List<CourseOption>()
+        : Courses.Where(c => c.IsActive && c.SKMDKMProgrammeId == Intake.SKMDKMProgrammeId)
+                 .OrderBy(c => c.Code)
+                 .Select(c => new CourseOption { Id = c.Id, Text = $"{c.Code} {c.Name}" })
+                 .ToList();
+
+    private List<UserLookup> InstructorChoices => Module == SKMDKMConstants.Module_DKM ? DKMInstructors
+                                                : Module == SKMDKMConstants.Module_SKM ? SKMInstructors
+                                                : new List<UserLookup>();
+
+    // The pages answer both /skm... and /dkm... routes; a DKM-only user stays on /dkm... ones.
+    private string RoutePrefix => Access.SeesSKM ? "skm" : "dkm";
+
+    // The batches the user heads or is a buddy of: an instructor adds classes to these only.
+    private HashSet<int> AssignedBatchIds = new HashSet<int>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+        // The active batches of the modules this user is the registry of, and an instructor's own batches; with just one,
+        // it is already chosen.
+        AssignedBatchIds = (await _TVETBatchRepository.GetAllAssignedTo(currentUserId)).Select(b => b.Id).ToHashSet();
+        IntakeChoices = (await _TVETBatchRepository.GetAll())
+            .Where(b => b.IsActive && b.ProgrammeType != null && SKMDKMConstants.Modules_All.Contains(b.ProgrammeType)
+                     && (Access.Manages(b.ProgrammeType) || (Access.Sees(b.ProgrammeType) && AssignedBatchIds.Contains(b.Id))))
+            .OrderBy(b => b.Name)
+            .ToList();
+        if (IntakeChoices.Count == 1)
+        {
+            NewClass.TVETCompanyId = IntakeChoices[0].Id;
+        }
+        Courses = (await _SKMDKMCourseRepository.GetAll()).ToList();
+        if (Access.SeesSKM)
+        {
+            SKMInstructors = await _userRepository.GetAllSKMInstructorAsync();
+        }
+        if (Access.SeesDKM)
+        {
+            DKMInstructors = await _userRepository.GetAllDKMInstructorAsync();
+        }
+        IsLoading = false;
+    }
+
+    // A competency unit of another programme, or an instructor of the other module, no longer fits.
+    private void OnIntakeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, TVETBatchDTO> args)
+    {
+        if (CourseChoices.All(c => c.Id != NewClass.SKMDKMCourseId))
+        {
+            NewClass.SKMDKMCourseId = null;
+        }
+        if (InstructorChoices.All(i => i.InstructorId != NewClass.InstructorId))
+        {
+            NewClass.InstructorId = Guid.Empty;
+        }
+        if (InstructorChoices.All(i => i.InstructorId != NewClass.SecondInstructorId))
+        {
+            NewClass.SecondInstructorId = null;
+        }
+    }
+
+    private async Task CreateClass()
+    {
+        var module = Module;
+        var byRegistry = module != null && Access.Manages(module);
+        if (module == null || (!byRegistry && !AssignedBatchIds.Contains(NewClass.TVETCompanyId ?? 0)))
+        {
+            await _jsRuntime.ToastrError("Please select a batch of a programme you are the registry of, or a batch you head or are a buddy of.");
+            return;
+        }
+        if (NewClass.SKMDKMCourseId == null)
+        {
+            await _jsRuntime.ToastrError("Please select a competency unit (CU).");
+            return;
+        }
+        if (NewClass.InstructorId == Guid.Empty)
+        {
+            await _jsRuntime.ToastrError("Please select an instructor.");
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            NewClass.CreatedByUserId = currentUserId;
+            var (createdModule, id, students) = await _SKMDKMClassService.Create(NewClass, byRegistry);
+            await _jsRuntime.ToastrSuccess($"{createdModule} class created with {students} student{(students == 1 ? "" : "s")} of the batch. Remove anyone who doesn't take this competency unit.");
+            _navigationManager.NavigateTo($"{createdModule.ToLowerInvariant()}class/edit/{id}?students=open");
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not save the class: {ex.Message}");
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        Access = SKMDKMStaffAccess.For(user);
+    }
+    #endregion USER MANAGEMENT
+}

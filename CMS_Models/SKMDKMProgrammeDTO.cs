@@ -12,7 +12,7 @@ namespace CMS_Models
     {
         public int Id { get; set; }
 
-        [Required(ErrorMessage = "Please choose whether the programme is SKM or DKM")]
+        [Required(ErrorMessage = "Please choose the programme type (K-Youth, SKM or DKM)")]
         public string Module { get; set; }
 
         [Required(ErrorMessage = "Please enter the programme code")]
@@ -25,7 +25,12 @@ namespace CMS_Models
         public string? Remark { get; set; }
         public decimal? StudyDuration { get; set; }
         public string? Description { get; set; }
+        [Range(SKMDKMConstants.LevelMin, SKMDKMConstants.LevelMax, ErrorMessage = "A level is a number from 1 to 8")]
+        public int? LevelFrom { get; set; }
+        [Range(SKMDKMConstants.LevelMin, SKMDKMConstants.LevelMax, ErrorMessage = "A level is a number from 1 to 8")]
+        public int? LevelTo { get; set; }
         public bool IsActive { get; set; } = true;
+        public double? LeaveQuota { get; set; }             // read only here: set with the leave and letter rules (SavePolicy)
         public DateTime CreatedDate { get; set; } = DateTime.UtcNow.AddHours(8);
         public Guid CreatedByUserId { get; set; }
         public DateTime? UpdatedDate { get; set; }

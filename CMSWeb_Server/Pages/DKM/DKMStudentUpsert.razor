@@ -1,7 +1,7 @@
 @page "/dkmstudent/edit/{id:int}"
 
 @inject IDKMStudentRepository _DKMStudentRepository
-@inject IDKMClassRepository _DKMClassRepository
+@inject ITVETBatchRepository _TVETBatchRepository
 @inject ISKMDKMProgrammeRepository _SKMDKMProgrammeRepository
 @inject NavigationManager _navigationManager
 @inject UserManager<IdentityUser> UserManager
@@ -129,12 +129,13 @@
                         <ValidationMessage For="() => DKMStudent.Programme"></ValidationMessage>
                     </div>
                     <div class="form-group col-md-6">
-                        <SfDropDownList Placeholder="Class" FloatLabelType="@FloatLabelType.Auto" ShowClearButton="true"
+                        <SfDropDownList Placeholder="Batch" FloatLabelType="@FloatLabelType.Auto" ShowClearButton="true"
                                         AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
-                                        DataSource="ClassesForProgramme" TItem="DKMClassLookup" TValue="int?"
-                                        @bind-Value="@DKMStudent.DKMClassId">
-                            <DropDownListFieldSettings Text="Name" Value="DKMClassId"></DropDownListFieldSettings>
+                                        DataSource="BatchesForProgramme" TItem="TVETBatchDTO" TValue="int?"
+                                        @bind-Value="@DKMStudent.BatchId">
+                            <DropDownListFieldSettings Text="Name" Value="Id"></DropDownListFieldSettings>
                         </SfDropDownList>
+                        <small class="text-muted">Classes: @(DKMStudent.ClassNames ?? "none yet. Students join classes on the class page's Student List.")</small>
                     </div>
                 </div>
 
@@ -163,6 +164,7 @@
                     <div class="form-group col-md-3">
                         <SfNumericTextBox TValue="double" Placeholder="Leave Quota (days)" FloatLabelType="@FloatLabelType.Auto"
                                           Min="0" Max="60" Step="0.5" @bind-Value="@DKMStudent.LeaveQuota"></SfNumericTextBox>
+                        <small class="text-muted">The programme gives @DKMStudent.ProgrammeLeaveQuota.ToString("0.#") days. Change it only for this student.</small>
                         <ValidationMessage For="() => DKMStudent.LeaveQuota"></ValidationMessage>
                     </div>
                     <div class="form-group col-md-6">
@@ -232,7 +234,7 @@
     private bool IsSaving { get; set; } = false;
 
     private DKMStudentDTO DKMStudent = new DKMStudentDTO();
-    public IEnumerable<DKMClassLookup> classLookupData { get; set; } = new List<DKMClassLookup>();
+    private List<TVETBatchDTO> Batches { get; set; } = new List<TVETBatchDTO>();
 
     // The active DKM programmes (SKM / DKM Programme tab), plus the student's own if it has since been retired.
     private List<string> ProgrammeChoices { get; set; } = new List<string>();
@@ -241,11 +243,9 @@
     private List<SKMDKMCustomFieldInput> CustomFieldInputs { get; set; } = new List<SKMDKMCustomFieldInput>();
     private Dictionary<int, string?> StoredValues { get; set; } = new Dictionary<int, string?>();
 
-    // Only offer classes of the student's programme (all classes until a programme is picked).
-    private IEnumerable<DKMClassLookup> ClassesForProgramme =>
-        string.IsNullOrEmpty(DKMStudent.Programme)
-            ? classLookupData
-            : classLookupData.Where(c => c.Programme == DKMStudent.Programme || c.DKMClassId == DKMStudent.DKMClassId);
+    // Only offer the active intakes (batches) of the student's programme, plus the one they already have.
+    private IEnumerable<TVETBatchDTO> BatchesForProgramme =>
+        Batches.Where(b => (b.IsActive && b.ProgrammeName == DKMStudent.Programme) || b.Id == DKMStudent.BatchId);
 
     // Dropdown values copied from the SKM DKM portal's registration form
     IEnumerable<String> GenderList = new List<String>() { "Male", "Female" };
@@ -280,7 +280,7 @@
 
     private async Task LoadRecord()
     {
-        classLookupData = await _DKMClassRepository.GetLookup();
+        Batches = (await _TVETBatchRepository.GetAll()).ToList();
         DKMStudent = await _DKMStudentRepository.Get(Id);
         if (DKMStudent.Id == 0)
         {
@@ -314,9 +314,9 @@
         try
         {
             DKMStudent.UpdatedByUserId = currentUserId;
-            await _DKMStudentRepository.Update(DKMStudent);
+            var saved = await _DKMStudentRepository.Update(DKMStudent);
             await _DKMStudentRepository.SaveCustomFieldValues(DKMStudent.Id, SKMDKMCustomFieldInput.ToValues(CustomFieldInputs), currentUserId);
-            await _jsRuntime.ToastrSuccess("Student updated successfully.");
+            await _jsRuntime.ToastrSuccess(string.IsNullOrEmpty(saved.Notice) ? "Student updated successfully." : "Student updated successfully. " + saved.Notice);
             _navigationManager.NavigateTo("dkmstudent");
         }
         catch (Exception ex)

@@ -5,17 +5,19 @@
 @inject NavigationManager _navigationManager
 @using System.Linq
 @using CMSWeb_Server.Helper
+@using CMS_DataAccess
 
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<IdentityUser> UserManager
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry")]
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry")]
 
-@* The SKM / DKM programmes, laid out like the CMS Programme list (Programme/ProgrammeList.razor). Each programme is an
-   SKM or a DKM programme: that decides which module's students and classes take it. A registry sees and changes only
-   its own module's programmes. Programmes are never deleted; untick Active to retire one. *@
+@* The TVET programmes (K-Youth, SKM II & III, DKM), laid out like the CMS Programme list (Programme/ProgrammeList.razor).
+   Each programme's type (K-Youth, SKM or DKM) decides which students, classes, batches and courses take it. A registry
+   sees and changes only its own type's programmes (TVET registry: K-Youth). Only a programme nothing uses yet can be
+   deleted (SKMDKMProgrammeRepository.Delete); untick Active to retire one that is in use. *@
 
-<h3 class="card-title text-primary mb-3 ml-3">SKM / DKM Programme List</h3>
+<h3 class="card-title text-primary mb-3 ml-3 skmdkm-title">Programme List</h3>
 @if (IsLoading)
 {
     <div class="text-center">
@@ -24,7 +26,7 @@
 }
 else
 {
-    <div style="max-width:1100px">
+    <div>
         <div class="row">
             <div class="col-md-2">
                 <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
@@ -32,8 +34,11 @@ else
         </div>
         <br />
 
-        <SfGrid @ref="SfTableGrid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
-                DataSource="tableData" Toolbar="@toolbar">
+        @* Mobile friendly: names wrap instead of widening the row, and the columns other than Name, Active and Actions
+           show as the screen widens (GridMedia). *@
+        <SfGrid @ref="SfTableGrid" CssClass="skmdkm-grid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
+                DataSource="tableData" Toolbar="@toolbar" Width="100%" AllowTextWrap="true">
+            <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Both"></GridTextWrapSettings>
 
             <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
 
@@ -43,22 +48,32 @@ else
             </GridEvents>
 
             <GridColumns>
-                <GridColumn IsPrimaryKey="true" AllowFiltering="false" Field=@nameof(SKMDKMProgrammeDTO.Id) HeaderText="ID" Width="80"></GridColumn>
-                <GridColumn HeaderText="Programme Type" Field="@nameof(SKMDKMProgrammeDTO.Module)" Width="140">
+                <GridColumn IsPrimaryKey="true" AllowFiltering="false" Field=@nameof(SKMDKMProgrammeDTO.Id) HeaderText="ID" Width="60" HideAtMedia="@GridMedia.Desktop"></GridColumn>
+                <GridColumn HeaderText="Programme Type" Field="@nameof(SKMDKMProgrammeDTO.Module)" Width="160" HideAtMedia="@GridMedia.Tablet">
                     <Template>
                         @{
                             var row = context as SKMDKMProgrammeDTO;
                         }
-                        <span class="badge @(row?.Module == SKMDKMStaffAccess.Module_DKM ? "bg-primary" : "bg-info text-dark")">@row?.Module</span>
+                        <span class="badge @(row?.Module == SKMDKMStaffAccess.Module_DKM ? "bg-primary" : row?.Module == SKMDKMConstants.Module_KYouth ? "bg-success" : "bg-info text-dark")">@row?.Module</span>
                     </Template>
                 </GridColumn>
-                <GridColumn HeaderText="Name" Field="@nameof(SKMDKMProgrammeDTO.Name)" AllowFiltering="false"></GridColumn>
-                <GridColumn HeaderText="Code" Field="@nameof(SKMDKMProgrammeDTO.Code)" AllowFiltering="false" Width="150px"></GridColumn>
-                <GridColumn HeaderText="Remark" Field="@nameof(SKMDKMProgrammeDTO.Remark)" AllowFiltering="false"></GridColumn>
-                <GridColumn HeaderText="Active" Field="@nameof(SKMDKMProgrammeDTO.IsActive)" DisplayAsCheckBox="true" Width="90"></GridColumn>
-                <GridColumn HeaderText="Edit" Width="80">
+                <GridColumn HeaderText="Name" Field="@nameof(SKMDKMProgrammeDTO.Name)" AllowFiltering="false" MinWidth="120"></GridColumn>
+                <GridColumn HeaderText="Code" Field="@nameof(SKMDKMProgrammeDTO.Code)" AllowFiltering="false" Width="100" HideAtMedia="@GridMedia.Laptop"></GridColumn>
+                <GridColumn HeaderText="Levels" AllowFiltering="false" Width="90" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Laptop">
+                    <Template>
+                        @{
+                            var row = context as SKMDKMProgrammeDTO;
+                        }
+                        @(row?.LevelFrom == null ? "" : row.LevelFrom == row.LevelTo ? row.LevelFrom.ToString() : $"{row.LevelFrom} to {row.LevelTo}")
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Remark" Field="@nameof(SKMDKMProgrammeDTO.Remark)" AllowFiltering="false" MinWidth="150" HideAtMedia="@GridMedia.Desktop"></GridColumn>
+                <GridColumn HeaderText="Active" Field="@nameof(SKMDKMProgrammeDTO.IsActive)" DisplayAsCheckBox="true" Width="80" AllowFiltering="false" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                <GridColumn HeaderText="Actions" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
                     <GridCommandColumns>
-                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { Content = "...", IconCss = "e-icons e-edit", CssClass = "e-flat" })">
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = EditIcon, CssClass = "e-flat" })">
+                        </GridCommandColumn>
+                        <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = DeleteIcon, CssClass = "e-flat" })">
                         </GridCommandColumn>
                     </GridCommandColumns>
                 </GridColumn>
@@ -66,6 +81,17 @@ else
             <SfSpinner @bind-Visible="@VisibleProp"></SfSpinner>
         </SfGrid>
     </div>
+
+    <SfDialog @bind-Visible="@ShowDeleteDialog" Width="420px" CssClass="skmdkm-dialog" IsModal="true" ShowCloseIcon="true">
+        <DialogTemplates>
+            <Header>Delete programme</Header>
+            <Content>Delete @ToDelete?.Name? This can't be undone. A programme with students, batches, competency units or classes can't be deleted: untick Active to retire it instead.</Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Delete" IsPrimary="true" OnClick="DeleteProgramme" />
+            <DialogButton Content="Cancel" OnClick="() => ShowDeleteDialog = false" />
+        </DialogButtons>
+    </SfDialog>
 }
 
 @code {
@@ -93,8 +119,11 @@ else
 
     public async Task LoadMainData()
     {
-        // Only the programmes of the modules this user is the registry of (SystemAdmin: both).
-        tableData = (await _SKMDKMProgrammeRepository.GetAll()).Where(p => Access.Manages(p.Module)).ToList();
+        // Only the programmes of the types this user is the registry of (SystemAdmin: all three), lowest level first.
+        tableData = (await _SKMDKMProgrammeRepository.GetAll())
+            .Where(p => Access.ManagesProgrammeType(p.Module))
+            .OrderBy(p => SKMDKMConstants.ProgrammeTypes_All.ToList().IndexOf(p.Module)).ThenByDescending(p => p.IsActive).ThenBy(p => p.Name)
+            .ToList();
     }
 
     public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
@@ -114,11 +143,37 @@ else
     // The pages answer both /skm... and /dkm... routes; a DKM-only registry stays on /dkm... ones.
     private string RoutePrefix => Access.SKMRegistry ? "skm" : "dkm";
 
+    private const string EditIcon = "e-icons e-edit";
+    private const string DeleteIcon = "e-icons e-delete";
+    private bool ShowDeleteDialog { get; set; }
+    private SKMDKMProgrammeDTO? ToDelete { get; set; }
+
     public void OnCommandClicked(CommandClickEventArgs<SKMDKMProgrammeDTO> args)
     {
-        if (args.CommandColumn.ButtonOption.Content == "...")
+        if (args.CommandColumn.ButtonOption.IconCss == EditIcon)
         {
             _navigationManager.NavigateTo(RoutePrefix + "programme/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.IconCss == DeleteIcon)
+        {
+            ToDelete = args.RowData;
+            ShowDeleteDialog = true;
+        }
+    }
+
+    private async Task DeleteProgramme()
+    {
+        ShowDeleteDialog = false;
+        if (ToDelete == null || !Access.ManagesProgrammeType(ToDelete.Module)) return;
+        try
+        {
+            await _SKMDKMProgrammeRepository.Delete(ToDelete.Id);
+            await _jsRuntime.ToastrSuccess($"{ToDelete.Name} deleted.");
+            await LoadMainData();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not delete the programme: {ex.Message}");
         }
     }
 

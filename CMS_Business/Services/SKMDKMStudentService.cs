@@ -17,8 +17,9 @@ namespace CMS_Business.Services
     public interface ISKMDKMStudentService
     {
         // Creates the student, then saves their values for the programme's custom fields (field id -> stored value).
-        // The values are checked first, so a bad value never leaves a student created without them. Returns the new id.
-        Task<int> Create(SKMStudentDTO form, Dictionary<int, string?> customFieldValues);
+        // The values are checked first, so a bad value never leaves a student created without them. Returns the new
+        // enrollment id, and what else the save changed for the page to tell the user (e.g. a K-Youth enrollment graduated).
+        Task<(int Id, string? Notice)> Create(SKMStudentDTO form, Dictionary<int, string?> customFieldValues);
     }
 
     public class SKMDKMStudentService : ISKMDKMStudentService
@@ -37,7 +38,7 @@ namespace CMS_Business.Services
             _mapper = mapper;
         }
 
-        public async Task<int> Create(SKMStudentDTO form, Dictionary<int, string?> customFieldValues)
+        public async Task<(int Id, string? Notice)> Create(SKMStudentDTO form, Dictionary<int, string?> customFieldValues)
         {
             var programme = (await _SKMDKMProgrammeRepository.GetAll())
                 .FirstOrDefault(p => p.IsActive && string.Equals(p.Name, form.Programme?.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -66,13 +67,13 @@ namespace CMS_Business.Services
             {
                 var created = await _DKMStudentRepository.Create(_mapper.Map<SKMStudentDTO, DKMStudentDTO>(form));
                 await _DKMStudentRepository.SaveCustomFieldValues(created.Id, customFieldValues, form.CreatedByUserId);
-                return created.Id;
+                return (created.Id, created.Notice);
             }
             else
             {
                 var created = await _SKMStudentRepository.Create(form);
                 await _SKMStudentRepository.SaveCustomFieldValues(created.Id, customFieldValues, form.CreatedByUserId);
-                return created.Id;
+                return (created.Id, created.Notice);
             }
         }
     }

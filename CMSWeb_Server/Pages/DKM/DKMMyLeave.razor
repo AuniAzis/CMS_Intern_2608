@@ -36,8 +36,8 @@
             <div class="col-md-3">
                 <div class="card text-center"><div class="card-body">
                     <div class="text-muted">Absence Days</div>
-                    <h3 class="@(LeaveBalance.AbsentWithoutLeaveDays > 0 ? "text-danger" : "")">@LeaveBalance.AbsenceDays</h3>
-                    <small class="text-muted">@LeaveBalance.DaysTaken on leave · @LeaveBalance.AbsentWithoutLeaveDays without leave</small>
+                    <h3 class="@(LeaveBalance.AbsentWithoutLeaveDays + LeaveBalance.LateDays > 0 ? "text-danger" : "")">@LeaveBalance.AbsenceDays</h3>
+                    <small class="text-muted">@LeaveBalance.DaysTaken on leave · @LeaveBalance.AbsentWithoutLeaveDays without leave@(LeaveBalance.LateSessions > 0 ? $" · {LeaveBalance.LateDays} for {LeaveBalance.LateSessions} late" : "")</small>
                 </div></div>
             </div>
             <div class="col-md-3">

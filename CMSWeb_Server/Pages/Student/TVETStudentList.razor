@@ -3,6 +3,7 @@
 @inject ITVETStudentRepository _TVETStudentRepository
 @inject IProgrammeRepository _programmeRepository
 @inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
 
 @attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETInstructor")]
 
@@ -20,9 +21,17 @@ else
         <div class="col-md-2">
             <SfButton Content="Create..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="onAddInFormClick"></SfButton>
         </div>
+        @* Current programme = the student's Active enrollment, else their latest; earlier ones are in Previous. *@
+        <div class="col-md-2">
+            <SfDropDownList Placeholder="Current programme" FloatLabelType="@FloatLabelType.Always"
+                            DataSource="ProgrammeFilterList" TItem="string" TValue="string"
+                            @bind-Value="@SelectedProgramme">
+                <DropDownListEvents TValue="string" TItem="string" ValueChange="OnProgrammeFilterChanged"></DropDownListEvents>
+            </SfDropDownList>
+        </div>
     </div>
 
-    <SfGrid @ref="tvetstudentGrid" TValue="TVETStudentDTO" DataSource="@TVETStudents" AllowPaging="true" AllowFiltering="true" AllowSorting="true"
+    <SfGrid @ref="tvetstudentGrid" TValue="TVETStudentDTO" DataSource="@FilteredStudents" AllowPaging="true" AllowFiltering="true" AllowSorting="true"
             AllowExcelExport="true" AllowPdfExport="true" Toolbar="@toolbar">
 
         <GridEditSettings AllowAdding="true" AllowEditing="false" ShowDeleteConfirmDialog="true" AllowDeleting="true"></GridEditSettings>
@@ -54,6 +63,10 @@ else
                                 <td>
                                     <span style="font-weight: 500;">Mobile: </span> @student.Mobile
                                 </td>
+                                <td>
+                                    <span style="font-weight: 500;">Enrollments: </span> @student.EnrollmentCount
+                                    (@student.ProgrammeName)
+                                </td>
                             </tr>
                         </tbody>
                     </table>
@@ -64,6 +77,10 @@ else
             <GridColumn IsPrimaryKey="true" AllowAdding="false" Field=@nameof(TVETStudentDTO.Id) HeaderText="ID" Width="80px"></GridColumn>
             <GridColumn Field=@nameof(TVETStudentDTO.Name) HeaderText="Name" Width="300px"></GridColumn>
             <GridColumn Field=@nameof(TVETStudentDTO.StudentId) HeaderText="Student ID" Width="130px"></GridColumn>
+            <GridColumn Field=@nameof(TVETStudentDTO.CurrentProgramme) HeaderText="Programme" Width="120px"></GridColumn>
+            <GridColumn Field=@nameof(TVETStudentDTO.CompanyName) HeaderText="Company" Width="180px"></GridColumn>
+            <GridColumn Field=@nameof(TVETStudentDTO.Status) HeaderText="Status" Width="110px"></GridColumn>
+            <GridColumn Field=@nameof(TVETStudentDTO.PreviousProgrammes) HeaderText="Previous" Width="140px"></GridColumn>
             @* <GridForeignColumn HeaderText="Programme" TValue="ProgrammeLookup"
                                Field="@nameof(TVETStudentDTO.ProgrammeId)"
                                ForeignDataSource="programmeData"
@@ -99,6 +116,11 @@ else
     private bool IsLoading { get; set; } = true;
     public SfGrid<TVETStudentDTO> tvetstudentGrid;
     private IEnumerable<TVETStudentDTO> TVETStudents { get; set; } = new List<TVETStudentDTO>();
+    private IEnumerable<TVETStudentDTO> FilteredStudents { get; set; } = new List<TVETStudentDTO>();
+
+    private const string AllProgrammes = "All";
+    private string SelectedProgramme { get; set; } = AllProgrammes;
+    private List<string> ProgrammeFilterList = new List<string> { AllProgrammes }.Concat(CMS_DataAccess.TVETConstants.Programmes_InOrder).ToList();
 
     // Define toolbar items
     private List<object> toolbar = new List<object> {
@@ -114,8 +136,22 @@ else
     {
         IsLoading = true;
         TVETStudents = await _TVETStudentRepository.GetAll();
+        ApplyFilters();
         IsLoading = false;
         StateHasChanged();
+    }
+
+    private void ApplyFilters()
+    {
+        FilteredStudents = SelectedProgramme == AllProgrammes
+            ? TVETStudents.ToList()
+            : TVETStudents.Where(s => s.CurrentProgramme == SelectedProgramme).ToList();
+    }
+
+    private void OnProgrammeFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, string> args)
+    {
+        SelectedProgramme = args.Value ?? AllProgrammes;
+        ApplyFilters();
     }
 
     private void onAddInFormClick(Microsoft.AspNetCore.Components.Web.MouseEventArgs args)
@@ -123,21 +159,23 @@ else
         _navigationManager.NavigateTo("tvetstudent/create");
     }
 
-    public async void ActionBeginHandler(ActionEventArgs<TVETStudentDTO> args)
+    // Students are added and edited on tvetstudent/create and tvetstudent/edit. Only someone added by mistake (no
+    // enrollments, no attendance) can be deleted; the repository says why otherwise.
+    public async Task ActionBeginHandler(ActionEventArgs<TVETStudentDTO> args)
     {
-        if (args.Action == "Add")
-        {
-            // Insert the changes into your database here.
-            await _TVETStudentRepository.Create(args.Data);
-        }
-        if (args.Action == "Edit")
-        {
-            await _TVETStudentRepository.Update(args.Data);
-        }
         if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Delete))
         {
-            //Remove the record from your database
-            await _TVETStudentRepository.Delete(args.Data.Id);
+            try
+            {
+                await _TVETStudentRepository.Delete(args.Data.Id);
+                await _jsRuntime.ToastrSuccess("Student deleted.");
+            }
+            catch (InvalidOperationException ex)
+            {
+                args.Cancel = true;
+                await _jsRuntime.ToastrError(ex.Message);
+                await LoadRecord();
+            }
         }
     }
 

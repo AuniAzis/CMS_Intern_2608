@@ -17,5 +17,10 @@ namespace CMS_Business.Repository.IRepository
         public Task<IEnumerable<DKMStudentSessionDTO>> GetAllForStudent(int dkmStudentId, DateTime fromDate, DateTime toDate, DateTime? today = null);
         public Task<int> Delete(int id);
         public Task<int> SyncStudents(int id, Guid userId);
+        // The class's timetable template (SKMDKMTimetablePlanner): a blank one starting from its batch's dates, what a template
+        // gives, and creating its new sessions.
+        public Task<SKMDKMTimetableTemplateDTO> NewTimetableTemplate(int dkmClassId, DateTime? today = null);
+        public Task<SKMDKMTimetablePlanDTO> PlanTimetable(int dkmClassId, SKMDKMTimetableTemplateDTO template);
+        public Task<SKMDKMTimetablePlanDTO> CreateFromTimetable(int dkmClassId, SKMDKMTimetableTemplateDTO template, Guid userId);
     }
 }

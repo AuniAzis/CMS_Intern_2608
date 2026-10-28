@@ -1,4 +1,3 @@
-@page "/skmclass/create"
 @page "/skmclass/edit/{id:int}"
 
 @inject ISKMClassRepository _SKMClassRepository
@@ -9,26 +8,22 @@
 @inject NavigationManager _navigationManager
 @inject UserManager<IdentityUser> UserManager
 @using Microsoft.AspNetCore.Identity
-@using System.Globalization
 @using CMS_DataAccess
 @using CMS_Business.Repository
 @inject IJSRuntime _jsRuntime
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry")]
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor")]
 
-@* Laid out like the main New Class page (Pages/Class/ClassUpsert.razor): the class details, then a Student List to pick
-   the class's students, which opens by itself once a new class is saved. A saved class also shows its timetable and its
-   students. The Programme dropdown lists the active SKM programmes of the SKM / DKM Programme tab. *@
+@* Laid out like the main class page (Pages/Class/ClassUpsert.razor), with the batch in place of the semester: a class is
+   one competency unit (CU) taught to the students of one batch, and a student is in one class per competency unit. New
+   classes are created on New Class (Pages/SKMDKM/SKMDKMClassCreate, one form for SKM and DKM), which puts the batch's
+   students in the class and opens this page with the Student List, to take out anyone not taking the competency unit. The
+   batch and competency unit are fixed once the class is created. A class made before competency units has neither; its
+   programme can still be changed here. The SKM registry opens every class; an SKM instructor only the classes assigned to
+   them (they teach it, or head or are a buddy of its batch: ISKMClassRepository.IsAssignedTo). *@
 
 <div class="row my-2">
-    @if (Id != 0)
-    {
-        <h3 class="card-title text-primary mb-3 ml-3">Edit SKM Class: @SKMClass.Name</h3>
-    }
-    else
-    {
-        <h3 class="card-title text-primary mb-3 ml-3">New SKM Class</h3>
-    }
+    <h3 class="card-title text-primary mb-3 ml-3">Edit SKM Class: @SKMClass.Name</h3>
 
     <div class="col-md-12">
         @if (IsLoading)
@@ -37,9 +32,14 @@
                 <img src="/images/loading.gif">
             </div>
         }
-        else if (Id != 0 && SKMClass.Id == 0)
+        else if (SKMClass.Id == 0)
         {
             <p class="text-danger">Class not found.</p>
+            <NavLink href="skmclass" class="btn btn-secondary">Back to class list</NavLink>
+        }
+        else if (!CanAccessClass)
+        {
+            <p class="text-danger">You can only open the classes assigned to you: the ones you teach, and the classes of the batches you head or are a buddy of.</p>
             <NavLink href="skmclass" class="btn btn-secondary">Back to class list</NavLink>
         }
         else
@@ -49,27 +49,35 @@
 
                 <div class="row">
                     <div class="col-md-6">
-                        <SfDropDownList Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
-                                        DataSource="ProgrammeChoices" TItem="string" TValue="string"
-                                        @bind-Value="@SKMClass.Programme">
-                        </SfDropDownList>
-                        <ValidationMessage For="() => SKMClass.Programme"></ValidationMessage>
-                        @if (!ProgrammeChoices.Any())
+                        @if (SKMClass.TVETCompanyId != null)
                         {
-                            <small class="text-muted">No SKM programme has been set up yet. Add one in the Programme tab first.</small>
+                            <SfTextBox Placeholder="Batch" FloatLabelType="@FloatLabelType.Always" Value="@SKMClass.IntakeName" Enabled="false"></SfTextBox>
+                        }
+                        else
+                        {
+                            <SfDropDownList Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
+                                            DataSource="ProgrammeChoices" TItem="string" TValue="string"
+                                            @bind-Value="@SKMClass.Programme">
+                            </SfDropDownList>
+                            <ValidationMessage For="() => SKMClass.Programme"></ValidationMessage>
+                            <small class="text-muted">Made before competency units, so this class has no batch.</small>
                         }
                     </div>
 
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="Competency Unit (CU)" FloatLabelType="@FloatLabelType.Always" Enabled="false"
+                                   Value="@(SKMClass.SKMDKMCourseId != null ? $"{SKMClass.CourseCode} {SKMClass.CourseName}" : "No competency unit")"></SfTextBox>
+                    </div>
+                </div>
+
+                <div class="row">
                     <div class="col-md-6">
                         <SfTextBox Placeholder="Class Name*" FloatLabelType="@FloatLabelType.Auto"
                                    @bind-Value="@SKMClass.Name">
                         </SfTextBox>
                         <ValidationMessage For="() => SKMClass.Name"></ValidationMessage>
                     </div>
-                </div>
-
-                <div class="row">
-                    <div class="form-group col-md-6">
+                    <div class="form-group col-md-6" style="margin-top:24px">
                         <SfCheckBox Label="Active" @bind-Checked="@SKMClass.IsActive"></SfCheckBox>
                     </div>
                 </div>
@@ -90,40 +98,44 @@
                             <small class="text-muted">No users have the SKMInstructor role yet. Ask a SystemAdmin to assign it under Admin &gt; User Roles.</small>
                         }
                     </div>
+                    <div class="col-md-6">
+                        <SfDropDownList Placeholder="Second Instructor" FloatLabelType="@FloatLabelType.Auto"
+                                        @bind-value="@SKMClass.SecondInstructorId"
+                                        ID="SecondInstructorId" AllowFiltering="true" ShowClearButton="true"
+                                        FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                                        DataSource="UserIdEmailLookup" TItem="UserLookup"
+                                        TValue="Guid?">
+                            <DropDownListFieldSettings Text="DerivedName" Value="InstructorId">
+                            </DropDownListFieldSettings>
+                        </SfDropDownList>
+                    </div>
                 </div>
 
                 <div class="row" style="margin-top:12px">
                     <div class="col-md-6">
                         <label class="form-label">Students</label>
-                        @if (SKMClass.Id == 0)
-                        {
-                            <p><i>Save the class first. The Student List then opens so you can pick the students of this class.</i></p>
-                        }
-                        else
-                        {
-                            <p class="mb-0">@ClassStudents.Count student@(ClassStudents.Count == 1 ? "" : "s") in this class.</p>
-                            <p><i>Use the Student List to add students to this class or take them out of it.</i></p>
-                        }
+                        <p class="mb-0">@ClassStudents.Count student@(ClassStudents.Count == 1 ? "" : "s") in this class.</p>
+                        <p><i>Use the Student List to add students to this class or take them out of it.</i></p>
                     </div>
                     <div class="col-md-6" style="margin-top:24px">
-                        <SfButton Type="button" CssClass="e-primary" Content="Student List" Disabled="@(SKMClass.Id == 0 || LoadError != null)" @onclick="OpenStudentSelectionDialog"></SfButton>
+                        <SfButton Type="button" CssClass="e-primary" Content="Student List" Disabled="@(LoadError != null)" @onclick="OpenStudentSelectionDialog"></SfButton>
                     </div>
                 </div>
 
                 <br>
 
                 <div class="form-group py-2">
-                    <button class="btn btn-primary" disabled="@IsSaving">@SaveOrUpdateCaption class</button>
+                    <button class="btn btn-primary" disabled="@IsSaving">Update class</button>
                     <NavLink href="skmclass" class="btn btn-secondary">Back to class list</NavLink>
                 </div>
 
             </EditForm>
 
-            @if (SKMClass.Id != 0 && LoadError != null)
+            @if (LoadError != null)
             {
                 <p class="text-danger">@LoadError</p>
             }
-            else if (SKMClass.Id != 0)
+            else
             {
                 <br />
                 <SfAccordion>
@@ -131,12 +143,17 @@
                         <AccordionItem Header="Timetable">
                             <ContentTemplate>
                                 <p style="font-size:80%; color:Dimgrey;">
-                                    The sessions of this class, as students see them on their timetable. Sessions are added, changed and marked on the Attendance page.
+                                    The sessions of this class, as students see them on their timetable. Fill in the timetable template to add them by
+                                    day, session and how often they repeat. Sessions are changed and marked on the Attendance page.
                                 </p>
-                                <SfButton Type="button" CssClass="e-primary" IconCss="e-icons e-month" Content="Attendance Sessions"
-                                          @onclick="@(() => _navigationManager.NavigateTo("skmattendance/" + SKMClass.Id))"></SfButton>
-                                <br />
-                                <br />
+                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                    <SfButton Type="button" CssClass="e-primary" IconCss="e-icons e-month" Content="Attendance Sessions"
+                                              @onclick="@(() => _navigationManager.NavigateTo("skmattendance/" + SKMClass.Id))"></SfButton>
+                                    @if (SKMClass.IsActive)
+                                    {
+                                        <SKMTimetableTemplate ClassId="SKMClass.Id" UserId="currentUserId" OnCreated="LoadClassDetails" />
+                                    }
+                                </div>
                                 <SfGrid DataSource="Sessions" AllowSorting="true" AllowPaging="true">
                                     <GridPageSettings PageSize="10"></GridPageSettings>
                                     <GridColumns>
@@ -183,6 +200,7 @@
                                         <GridColumn IsPrimaryKey="true" Visible="false" Field=@nameof(ClassStudentRow.Id)></GridColumn>
                                         <GridColumn HeaderText="Student ID" Field="@nameof(ClassStudentRow.StudentNumber)" Width="120"></GridColumn>
                                         <GridColumn HeaderText="Student Name" Field="@nameof(ClassStudentRow.Name)" MinWidth="200"></GridColumn>
+                                        <GridColumn HeaderText="Batch" Field="@nameof(ClassStudentRow.Intake)" Width="130"></GridColumn>
                                         <GridColumn HeaderText="Status" Field="@nameof(ClassStudentRow.Status)" Width="100"></GridColumn>
                                     </GridColumns>
                                 </SfGrid>
@@ -204,7 +222,7 @@
                         <Content>
                             @if (IntakeItems.Count > 1)
                             {
-                                <label class="form-label">Select Intake</label>
+                                <label class="form-label">Select Batch</label>
                                 <div class="intake-grid intake-offset">
                                     @foreach (var item in IntakeItems)
                                     {
@@ -214,7 +232,7 @@
                                         </div>
                                     }
                                 </div>
-                                <p><i>Only students from the ticked intakes are listed. Tick none to list every student.</i></p>
+                                <p><i>Only students from the ticked batches are listed. Tick none to list every student.</i></p>
                             }
                             <div class="mb-2">
                                 <SfButton Type="button" CssClass="e-small" Content="Tick all listed" @onclick="@(() => TickListed(true))"></SfButton>
@@ -238,12 +256,16 @@
                                     <GridColumn IsPrimaryKey="true" Visible="false" Field="@nameof(StudentPick.Id)"></GridColumn>
                                     <GridColumn HeaderText="Student ID" Field="@nameof(StudentPick.StudentNumber)" Width="120"></GridColumn>
                                     <GridColumn HeaderText="Student Name" Field="@nameof(StudentPick.Name)" Width="220"></GridColumn>
-                                    <GridColumn HeaderText="Intake" Field="@nameof(StudentPick.Intake)" Width="120"></GridColumn>
-                                    <GridColumn HeaderText="Current Class" Field="@nameof(StudentPick.CurrentClass)" Width="140"></GridColumn>
+                                    <GridColumn HeaderText="Batch" Field="@nameof(StudentPick.Intake)" Width="120"></GridColumn>
                                     <GridColumn HeaderText="Status" Field="@nameof(StudentPick.Status)" Width="90"></GridColumn>
                                 </GridColumns>
                             </SfGrid>
-                            <p class="mt-2"><i>Ticking a student who is in another class moves them to this class. Students who have left the programme aren't listed.</i></p>
+                            <p class="mt-2">
+                                <i>
+                                    @(SKMClass.TVETCompanyId != null ? $"The students of {SKMClass.IntakeName} are listed. " : "")A student is in one class per competency unit, so
+                                    joining this class doesn't take them out of their other classes. Students who have left the programme aren't listed.
+                                </i>
+                            </p>
                         </Content>
                     </DialogTemplates>
                     <DialogButtons>
@@ -257,7 +279,7 @@
 </div>
 
 <style>
-    /* Intake checkboxes laid out as on the main New Class page */
+    /* Batch checkboxes laid out as on the main New Class page */
     .intake-grid {
         display: flex;
         flex-wrap: wrap;
@@ -288,16 +310,21 @@
 @code {
     [Parameter]
     public int Id { get; set; }
+
+    // "open" when New Class (SKMDKMClassCreate) has just created this class, to check its students straight away.
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "students")]
+    public string? OpenStudentsQuery { get; set; }
     private bool IsLoading { get; set; } = true;
     private bool IsSaving { get; set; } = false;
-    private string SaveOrUpdateCaption { get; set; } = "Save";
 
     private SKMClassDTO SKMClass = new SKMClassDTO();
 
-    // The active SKM programmes (SKM / DKM Programme tab), plus the class's own if it has since been retired.
+    // The active SKM programmes (SKM / DKM Programme tab), plus the class's own if it has since been retired. Only a class
+    // made before courses (no intake) picks its programme here.
     private List<string> ProgrammeChoices { get; set; } = new List<string>();
 
-    // Set when the timetable or students of a saved class can't be loaded; shown instead of them.
+    // Set when the timetable or students of the class can't be loaded; shown instead of them.
     private string? LoadError { get; set; }
 
     // Timetable
@@ -309,19 +336,21 @@
         public int Id { get; set; }
         public string? StudentNumber { get; set; }
         public string? Name { get; set; }
+        public string? Intake { get; set; }
         public string? Status { get; set; }
     }
     private List<ClassStudentRow> ClassStudents { get; set; } = new List<ClassStudentRow>();
+    private HashSet<int> MemberIds { get; set; } = new HashSet<int>();
     private List<SKMStudentDTO> AllStudents { get; set; } = new List<SKMStudentDTO>();
 
-    // Student List dialog: every Active or Pending student, ticked when they're in this class.
+    // Student List dialog: the Active or Pending students of the class's intake (every one, for a class without an
+    // intake) and anyone already in the class, ticked when they're in it.
     public class StudentPick
     {
         public int Id { get; set; }
         public string? StudentNumber { get; set; }
         public string? Name { get; set; }
         public string Intake { get; set; } = "";
-        public string? CurrentClass { get; set; }
         public string? Status { get; set; }
         public bool Selected { get; set; }
     }
@@ -336,36 +365,35 @@
     private List<StudentPick> ListedPicks { get; set; } = new List<StudentPick>();
     private List<IntakeItem> IntakeItems { get; set; } = new List<IntakeItem>();
     private int SelectedStudentCount => AllPicks.Count(p => p.Selected);
-    private const string NoIntake = "No intake";
+    private const string NoIntake = "No batch";
 
     protected override async Task OnInitializedAsync()
     {
         IsLoading = true;
         await GetCurrentAndAllUsers();
         await LoadRecord();
+        // Opened from New Class (SKMDKMClassCreate) right after the class was saved: check its students.
+        if (OpenStudentsQuery == "open" && SKMClass.Id != 0 && LoadError == null)
+        {
+            OpenStudentList();
+        }
         IsLoading = false;
     }
 
     private async Task LoadRecord()
     {
+        SKMClass = await _SKMClassRepository.Get(Id);
+        CanAccessClass = SKMClass.Id != 0 && (IsRegistry || await _SKMClassRepository.IsAssignedTo(SKMClass.Id, currentUserId));
+        if (!CanAccessClass)
+        {
+            return;
+        }
         ProgrammeChoices = await _SKMDKMProgrammeRepository.GetActiveNames(SKMDKMConstants.Module_SKM);
-        if (Id != 0) // editing a class record
+        if (!string.IsNullOrEmpty(SKMClass.Programme) && !ProgrammeChoices.Contains(SKMClass.Programme))
         {
-            SaveOrUpdateCaption = "Update";
-            SKMClass = await _SKMClassRepository.Get(Id);
-            if (SKMClass.Id != 0)
-            {
-                if (!string.IsNullOrEmpty(SKMClass.Programme) && !ProgrammeChoices.Contains(SKMClass.Programme))
-                {
-                    ProgrammeChoices.Add(SKMClass.Programme);
-                }
-                await LoadClassDetails();
-            }
+            ProgrammeChoices.Add(SKMClass.Programme);
         }
-        else if (string.IsNullOrEmpty(SKMClass.Programme) && ProgrammeChoices.Count == 1)
-        {
-            SKMClass.Programme = ProgrammeChoices[0];
-        }
+        await LoadClassDetails();
     }
 
     private async Task LoadClassDetails()
@@ -387,15 +415,17 @@
     private async Task LoadStudents()
     {
         AllStudents = (await _SKMStudentRepository.GetAll()).ToList();
-        ClassStudents = AllStudents
-            .Where(s => s.SKMClassId == SKMClass.Id)
+        var members = (await _SKMStudentRepository.GetClassMembers(SKMClass.Id)).ToList();
+        MemberIds = members.Select(s => s.Id).ToHashSet();
+        ClassStudents = members
             .OrderBy(s => s.Name)
-            .Select(s => new ClassStudentRow { Id = s.Id, StudentNumber = s.StudentNumber, Name = s.Name, Status = s.Status })
+            .Select(s => new ClassStudentRow { Id = s.Id, StudentNumber = s.StudentNumber, Name = s.Name, Intake = s.BatchName, Status = s.Status })
             .ToList();
     }
 
     private async Task UpsertRecord()
     {
+        if (!CanAccessClass) return;
         if (SKMClass.InstructorId == Guid.Empty)
         {
             await _jsRuntime.ToastrError("Please select an instructor.");
@@ -405,32 +435,9 @@
         IsSaving = true;
         try
         {
-            if (SKMClass.Id == 0)
-            {
-                // create new record, then pick its students as on the main New Class page
-                SKMClass.CreatedByUserId = currentUserId;
-                SKMClass = await _SKMClassRepository.Create(SKMClass);
-                Id = SKMClass.Id;
-                SaveOrUpdateCaption = "Update";
-                _navigationManager.NavigateTo("skmclass/edit/" + SKMClass.Id, replace: true);
-                await LoadClassDetails();
-                if (LoadError == null)
-                {
-                    await _jsRuntime.ToastrSuccess("Class created. Select the students for this class.");
-                    OpenStudentList();
-                }
-                else
-                {
-                    await _jsRuntime.ToastrSuccess("Class created.");
-                }
-            }
-            else
-            {
-                // edit existing record
-                SKMClass.UpdatedByUserId = currentUserId;
-                SKMClass = await _SKMClassRepository.Update(SKMClass);
-                await _jsRuntime.ToastrSuccess("Class updated successfully.");
-            }
+            SKMClass.UpdatedByUserId = currentUserId;
+            SKMClass = await _SKMClassRepository.Update(SKMClass);
+            await _jsRuntime.ToastrSuccess("Class updated successfully.");
         }
         catch (Exception ex)
         {
@@ -459,39 +466,33 @@
 
     private void OpenStudentList()
     {
-        AllPicks = AllStudents
+        var candidates = AllStudents
             .Where(s => SKMStudentRepository.CanChangeClass(s.Status))
+            .Where(s => SKMClass.TVETCompanyId == null || s.BatchId == SKMClass.TVETCompanyId || MemberIds.Contains(s.Id))
+            .ToList();
+        AllPicks = candidates
             .OrderBy(s => s.Name)
             .Select(s => new StudentPick
             {
                 Id = s.Id,
                 StudentNumber = s.StudentNumber,
                 Name = s.Name,
-                Intake = IntakeLabel(s.IntakeYear, s.IntakeMonth),
-                CurrentClass = s.ClassName,
+                Intake = s.BatchName ?? NoIntake,
                 Status = s.Status,
-                Selected = s.SKMClassId == SKMClass.Id
+                Selected = MemberIds.Contains(s.Id)
             })
             .ToList();
 
-        // Intakes oldest first, students without one last.
-        var months = CultureInfo.InvariantCulture.DateTimeFormat.MonthNames.ToList();
-        IntakeItems = AllStudents
-            .Where(s => SKMStudentRepository.CanChangeClass(s.Status))
-            .GroupBy(s => IntakeLabel(s.IntakeYear, s.IntakeMonth))
-            .Select(g => new { Label = g.Key, Year = g.First().IntakeYear ?? int.MaxValue, Month = months.IndexOf(g.First().IntakeMonth ?? "") })
-            .OrderBy(x => x.Year).ThenBy(x => x.Month)
-            .Select((x, i) => new IntakeItem { Key = i, Label = x.Label })
+        // Intakes by name, students without one last.
+        IntakeItems = AllPicks
+            .Select(p => p.Intake)
+            .Distinct()
+            .OrderBy(label => label == NoIntake).ThenBy(label => label)
+            .Select((label, i) => new IntakeItem { Key = i, Label = label })
             .ToList();
 
         ApplyIntakeFilter();
         showStudentSelectDialog = true;
-    }
-
-    private static string IntakeLabel(int? year, string? month)
-    {
-        var label = $"{month} {year}".Trim();
-        return label == "" ? NoIntake : label;
     }
 
     private void OnIntakeCheckboxChanged(IntakeItem item, Microsoft.AspNetCore.Components.ChangeEventArgs e)
@@ -522,6 +523,7 @@
 
     private async Task ConfirmEnrollSelectedStudents()
     {
+        if (!CanAccessClass) return;
         IsSaving = true;
         try
         {
@@ -529,7 +531,7 @@
                 AllPicks.Select(p => p.Id).ToList(),
                 AllPicks.Where(p => p.Selected).Select(p => p.Id).ToList(),
                 currentUserId);
-            await _jsRuntime.ToastrSuccess(changed == 0 ? "No change to the students of this class." : $"Enrollment updated: {changed} student{(changed == 1 ? "" : "s")} changed class.");
+            await _jsRuntime.ToastrSuccess(changed == 0 ? "No change to the students of this class." : $"Enrollment updated: {changed} student{(changed == 1 ? "" : "s")} joined or left the class.");
             showStudentSelectDialog = false;
             await LoadStudents();
         }
@@ -557,6 +559,10 @@
     private Guid currentUserId;
     private string currentUserEmail = String.Empty;
 
+    // SystemAdmin / SKMRegistry open every class; an SKMInstructor only the classes assigned to them.
+    private bool IsRegistry { get; set; }
+    private bool CanAccessClass { get; set; }
+
     private async Task GetCurrentAndAllUsers()
     {
         // Get current user
@@ -564,6 +570,7 @@
         var currentUser = await UserManager.GetUserAsync(user);
         currentUserId = new Guid(currentUser.Id);
         currentUserEmail = currentUser.Email;
+        IsRegistry = user.IsInRole("SystemAdmin") || user.IsInRole("SKMRegistry");
 
         UserIdEmailLookup = await _userRepository.GetAllSKMInstructorAsync();
     }

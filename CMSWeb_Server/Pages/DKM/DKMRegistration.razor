@@ -131,6 +131,10 @@
                     {
                         <small class="text-primary">Uploading...</small>
                     }
+                    else if (!string.IsNullOrEmpty(Registration.PhotoFileName))
+                    {
+                        <small class="text-break text-center">@ShownName(DocPhoto, Registration.PhotoFileName)</small>
+                    }
                 </div>
             </div>
 
@@ -613,12 +617,20 @@
             return;
         }
 
+        // The file is named after the document and the student, e.g. IC_ABU_BIN_BAKAR.pdf.
+        if (string.IsNullOrWhiteSpace(Registration.Name))
+        {
+            await _jsRuntime.ToastrError("Please fill in your full name (as per IC) in Section 1 first: your files are named after you.");
+            return;
+        }
+
         UploadingDocument = document;
         try
         {
-            // Unique blob name: the container is flat and uploads overwrite anything with the same name.
-            var blobName = $"dkm_reg_{currentUserId:N}_{document}_{Guid.NewGuid():N}{extension}";
-            var saved = await _fileUploadRepository.Upload(file, blobName);
+            // Stored under a unique folder (the container is flat and uploads overwrite), shown and downloaded by its name.
+            var fileName = StudentFileNames.RegistrationDocument(DocumentPrefix(document), Registration.Name, extension);
+            var blobName = StudentFileNames.BlobName($"dkm_reg/{currentUserId:N}", fileName);
+            var saved = await _fileUploadRepository.Upload(file, blobName, fileName);
             switch (document)
             {
                 case DocPhoto: Registration.PhotoFileName = saved; break;
@@ -629,7 +641,7 @@
                 case DocOther: Registration.OtherDocumentFileName = saved; break;
                 case DocHealth: Registration.HealthDocumentFileName = saved; break;
             }
-            await _jsRuntime.ToastrSuccess("File uploaded.");
+            await _jsRuntime.ToastrSuccess($"File uploaded as {fileName}.");
         }
         catch (Exception ex)
         {
@@ -653,6 +665,23 @@
         _ => null
     };
 
+    // The file-name prefix of each document (StudentFileNames).
+    private static string DocumentPrefix(string document) => document switch
+    {
+        DocPhoto => StudentFileNames.Prefix_Photo,
+        DocIC => StudentFileNames.Prefix_IC,
+        DocResult => StudentFileNames.Prefix_SPMResultSheet,
+        DocLeaving => StudentFileNames.Prefix_SchoolLeavingCert,
+        DocSKML3 => StudentFileNames.Prefix_SKML3Cert,
+        DocHealth => StudentFileNames.Prefix_HealthDocument,
+        _ => StudentFileNames.Prefix_OtherDocument
+    };
+
+    // The uploaded file's name, e.g. IC_ABU_BIN_BAKAR.pdf; a file uploaded before files were named shows that name too.
+    private string ShownName(string document, string fileName) =>
+        StudentFileNames.DisplayName(fileName,
+            StudentFileNames.RegistrationDocument(DocumentPrefix(document), Registration.Name, StudentFileNames.ExtensionOf(fileName)));
+
     private RenderFragment DocumentUpload(string label, string document, string accept) => __builder =>
     {
         var fileName = DocumentFileName(document);
@@ -662,15 +691,13 @@
             </td>
             <td style="width:45%">
                 <InputFile class="form-control form-control-sm" OnChange="@(e => UploadDocument(e, document))" accept="@accept" />
-            </td>
-            <td style="width:90px" class="text-end">
                 @if (UploadingDocument == document)
                 {
                     <small class="text-primary">Uploading...</small>
                 }
                 else if (!string.IsNullOrEmpty(fileName))
                 {
-                    <a href="@_fileUploadRepository.ShowUrl(fileName)" target="_blank" class="small">View</a>
+                    <small class="text-break"><a href="@_fileUploadRepository.ShowUrl(fileName)" target="_blank">@ShownName(document, fileName)</a></small>
                 }
             </td>
         </tr>

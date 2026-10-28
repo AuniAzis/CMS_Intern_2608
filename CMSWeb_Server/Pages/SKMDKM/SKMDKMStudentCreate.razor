@@ -3,8 +3,7 @@
 
 @inject ISKMDKMStudentService _SKMDKMStudentService
 @inject ISKMDKMProgrammeRepository _SKMDKMProgrammeRepository
-@inject ISKMClassRepository _SKMClassRepository
-@inject IDKMClassRepository _DKMClassRepository
+@inject ITVETBatchRepository _TVETBatchRepository
 @inject NavigationManager _navigationManager
 @inject UserManager<IdentityUser> UserManager
 @using Microsoft.AspNetCore.Identity
@@ -132,15 +131,15 @@
                         <small class="text-muted">Decides whether this is an SKM or a DKM student.</small>
                     </div>
                     <div class="form-group col-md-6">
-                        <SfDropDownList Placeholder="Class" FloatLabelType="@FloatLabelType.Auto" ShowClearButton="true"
+                        <SfDropDownList Placeholder="Batch" FloatLabelType="@FloatLabelType.Auto" ShowClearButton="true"
                                         AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
-                                        DataSource="ClassesForProgramme" TItem="ClassOption" TValue="int?"
-                                        @bind-Value="@Student.SKMClassId">
-                            <DropDownListFieldSettings Text="Name" Value="ClassId"></DropDownListFieldSettings>
+                                        DataSource="BatchesForProgramme" TItem="TVETBatchDTO" TValue="int?"
+                                        @bind-Value="@Student.BatchId">
+                            <DropDownListFieldSettings Text="Name" Value="Id"></DropDownListFieldSettings>
                         </SfDropDownList>
                         @if (string.IsNullOrEmpty(Student.Programme))
                         {
-                            <small class="text-muted">Pick the programme first; the classes listed are that programme's.</small>
+                            <small class="text-muted">Pick the programme first; the batches listed are that programme's.</small>
                         }
                     </div>
                 </div>
@@ -170,6 +169,7 @@
                     <div class="form-group col-md-3">
                         <SfNumericTextBox TValue="double" Placeholder="Leave Quota (days)" FloatLabelType="@FloatLabelType.Auto"
                                           Min="0" Max="60" Step="0.5" @bind-Value="@Student.LeaveQuota"></SfNumericTextBox>
+                        <small class="text-muted">The programme gives @ProgrammeLeaveQuota.ToString("0.#") days. Change it only for this student.</small>
                         <ValidationMessage For="() => Student.LeaveQuota"></ValidationMessage>
                     </div>
                     <div class="form-group col-md-6">
@@ -244,15 +244,9 @@
     private List<SKMDKMCustomFieldInput> CustomFieldInputs { get; set; } = new List<SKMDKMCustomFieldInput>();
     private string? ModuleOfStudent => SKMDKMProgrammeRepository.ModuleOf(Programmes, Student.Programme);
 
-    // A class of either programme. The SKM and DKM class ids overlap, so only one programme's classes are ever offered.
-    public class ClassOption
-    {
-        public int ClassId { get; set; }
-        public string Name { get; set; } = "";
-        public string Programme { get; set; } = "";
-    }
-    private List<ClassOption> ClassOptions { get; set; } = new List<ClassOption>();
-    private List<ClassOption> ClassesForProgramme => ClassOptions.Where(c => c.Programme == Student.Programme).ToList();
+    // The active intakes (batches) of the chosen programme. Students join classes on the class page's Student List.
+    private List<TVETBatchDTO> Batches { get; set; } = new List<TVETBatchDTO>();
+    private List<TVETBatchDTO> BatchesForProgramme => Batches.Where(b => b.IsActive && b.ProgrammeName == Student.Programme).ToList();
 
     // Dropdown values copied from the SKM DKM portal's registration form, as on the edit pages
     IEnumerable<String> GenderList = new List<String>() { "Male", "Female" };
@@ -284,16 +278,7 @@
         Programmes = (await _SKMDKMProgrammeRepository.GetAll()).ToList();
         ProgrammeChoices = Access.ManagedProgrammes(Programmes);
 
-        if (Access.SKMRegistry)
-        {
-            ClassOptions.AddRange((await _SKMClassRepository.GetLookup())
-                .Select(c => new ClassOption { ClassId = c.SKMClassId, Name = c.Name, Programme = c.Programme }));
-        }
-        if (Access.DKMRegistry)
-        {
-            ClassOptions.AddRange((await _DKMClassRepository.GetLookup())
-                .Select(c => new ClassOption { ClassId = c.DKMClassId, Name = c.Name, Programme = c.Programme }));
-        }
+        Batches = (await _TVETBatchRepository.GetAll()).ToList();
 
         // Only one programme to choose from: pick it. Otherwise the registry picks it.
         Student.Programme = ProgrammeChoices.Count == 1 ? ProgrammeChoices[0] : null!;
@@ -303,19 +288,21 @@
 
     private async Task OnProgrammeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, string> args)
     {
-        // The class belongs to one programme, and the ids of the other module's classes overlap with its own.
-        Student.SKMClassId = null;
+        // An intake belongs to one programme.
+        Student.BatchId = null;
         await LoadProgrammeDetails();
     }
 
-    // The chosen programme's module sets the leave quota, and its active custom fields become boxes on the form.
+    // The chosen programme sets the leave quota (its own, or else its module's default; SKMDKMAttendancePolicy), and its
+    // active custom fields become boxes on the form.
+    private double ProgrammeLeaveQuota { get; set; } = SKMConstants.DefaultLeaveQuota;
+
     private async Task LoadProgrammeDetails()
     {
-        Student.LeaveQuota = ModuleOfStudent == SKMDKMStaffAccess.Module_DKM
-            ? DKMConstants.DefaultLeaveQuota
-            : SKMConstants.DefaultLeaveQuota;
-
         var programme = Programmes.FirstOrDefault(p => p.Name == Student.Programme);
+        ProgrammeLeaveQuota = SKMDKMAttendancePolicy.ProgrammeLeaveQuota(programme?.LeaveQuota, ModuleOfStudent);
+        Student.LeaveQuota = ProgrammeLeaveQuota;
+
         var fields = programme == null
             ? new List<SKMDKMProgrammeCustomFieldDTO>()
             : (await _SKMDKMProgrammeRepository.GetFields(programme.Id, activeOnly: true)).ToList();
@@ -340,8 +327,8 @@
         try
         {
             Student.CreatedByUserId = currentUserId;
-            await _SKMDKMStudentService.Create(Student, SKMDKMCustomFieldInput.ToValues(CustomFieldInputs));
-            await _jsRuntime.ToastrSuccess($"{module} student created successfully.");
+            var created = await _SKMDKMStudentService.Create(Student, SKMDKMCustomFieldInput.ToValues(CustomFieldInputs));
+            await _jsRuntime.ToastrSuccess(string.IsNullOrEmpty(created.Notice) ? $"{module} student created successfully." : $"{module} student created successfully. {created.Notice}");
             _navigationManager.NavigateTo("skmstudent");
         }
         catch (Exception ex)

@@ -30,5 +30,9 @@ namespace CMS_DataAccess
         public string? StudentEmailSnapshot { get; set; }
         [StringLength(500)]
         public string? CcEmailSnapshot { get; set; }
+        // The letter as it was sent: a blob <folder>/<guid>/<name>.pdf (StudentFileNames.AttendanceLetter), which the student
+        // opens from their dashboard. Null for letters sent before 2026-10-27, which were only emailed.
+        [StringLength(300)]
+        public string? PdfFileName { get; set; }
     }
 }

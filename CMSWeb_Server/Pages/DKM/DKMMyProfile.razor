@@ -1,7 +1,7 @@
 @page "/dkmmyprofile"
 
 @inject IDKMStudentRepository _DKMStudentRepository
-@inject IDKMClassRepository _DKMClassRepository
+@inject ITVETBatchRepository _TVETBatchRepository
 @inject IDKMLeaveApplicationRepository _DKMLeaveApplicationRepository
 @inject IUserRepository _userRepository
 @using CMS_DataAccess
@@ -63,8 +63,8 @@
                 <div class="col-md-3">
                     <div class="card text-center"><div class="card-body">
                         <div class="text-muted">Absence Days</div>
-                        <h3 class="@(LeaveBalance.AbsentWithoutLeaveDays > 0 ? "text-danger" : "")">@LeaveBalance.AbsenceDays</h3>
-                        <small class="text-muted">@LeaveBalance.DaysTaken on leave · @LeaveBalance.AbsentWithoutLeaveDays without leave</small>
+                        <h3 class="@(LeaveBalance.AbsentWithoutLeaveDays + LeaveBalance.LateDays > 0 ? "text-danger" : "")">@LeaveBalance.AbsenceDays</h3>
+                        <small class="text-muted">@LeaveBalance.DaysTaken on leave · @LeaveBalance.AbsentWithoutLeaveDays without leave@(LeaveBalance.LateSessions > 0 ? $" · {LeaveBalance.LateDays} for {LeaveBalance.LateSessions} late" : "")</small>
                     </div></div>
                 </div>
                 <div class="col-md-3">
@@ -89,8 +89,9 @@
                     <tr><th>Student No.</th><td>@DKMStudent.StudentNumber</td></tr>
                     <tr><th>Status</th><td>@DKMStudent.Status</td></tr>
                     <tr><th>Programme</th><td>@DKMStudent.Programme</td></tr>
-                    <tr><th>Class</th><td>@(DKMStudent.ClassName ?? "Not assigned yet")</td></tr>
-                    <tr><th>Instructor</th><td>@InstructorName</td></tr>
+                    <tr><th>Batch</th><td>@(DKMStudent.BatchName ?? "Not assigned yet")</td></tr>
+                    <tr><th>Classes</th><td>@(DKMStudent.ClassNames ?? "Not assigned yet")</td></tr>
+                    <tr><th>Head Instructor</th><td>@InstructorName</td></tr>
                     <tr><th>Intake</th><td>@DKMStudent.IntakeMonth @DKMStudent.IntakeYear</td></tr>
                     <tr><th>Edu Email</th><td>@DKMStudent.EduEmail</td></tr>
                     <tr><th>Personal Email</th><td>@DKMStudent.PersonalEmail</td></tr>
@@ -121,12 +122,12 @@
         if (DKMStudent.Id != 0)
         {
             LeaveBalance = await _DKMLeaveApplicationRepository.GetLeaveBalance(DKMStudent.Id);
-            if (DKMStudent.DKMClassId != null)
+            if (DKMStudent.BatchId != null)
             {
-                var dkmClass = await _DKMClassRepository.Get(DKMStudent.DKMClassId.Value);
-                if (dkmClass.Id != 0 && dkmClass.InstructorId != Guid.Empty)
+                var batch = await _TVETBatchRepository.Get(DKMStudent.BatchId.Value);
+                if (batch.Id != 0 && batch.HeadInstructorId != null && batch.HeadInstructorId != Guid.Empty)
                 {
-                    InstructorName = await _userRepository.GetDerivedName(dkmClass.InstructorId);
+                    InstructorName = await _userRepository.GetDerivedName(batch.HeadInstructorId.Value);
                 }
             }
         }

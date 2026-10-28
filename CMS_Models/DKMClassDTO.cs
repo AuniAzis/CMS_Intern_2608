@@ -18,6 +18,9 @@ namespace CMS_Models
         public string Programme { get; set; }
 
         public Guid InstructorId { get; set; }
+        public Guid? SecondInstructorId { get; set; }
+        public int? TVETCompanyId { get; set; }             // the intake (batch); fixed once the class is created
+        public int? SKMDKMCourseId { get; set; }            // the course; fixed once the class is created
         public bool IsActive { get; set; } = true;
         public DateTime CreatedDate { get; set; } = DateTime.UtcNow.AddHours(8);
         public Guid CreatedByUserId { get; set; }
@@ -26,5 +29,8 @@ namespace CMS_Models
 
         // display only, filled by queries
         public int StudentCount { get; set; }
+        public string? IntakeName { get; set; }
+        public string? CourseCode { get; set; }
+        public string? CourseName { get; set; }
     }
 }

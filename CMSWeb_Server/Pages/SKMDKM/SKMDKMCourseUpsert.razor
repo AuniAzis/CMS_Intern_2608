@@ -1,0 +1,250 @@
+@page "/skmcu/create"
+@page "/skmcu/edit/{id:int}"
+@page "/dkmcu/create"
+@page "/dkmcu/edit/{id:int}"
+@page "/skmcourse/create"
+@page "/skmcourse/edit/{id:int}"
+@page "/dkmcourse/create"
+@page "/dkmcourse/edit/{id:int}"
+@inject ISKMDKMCourseRepository _SKMDKMCourseRepository
+@inject ISKMDKMProgrammeRepository _SKMDKMProgrammeRepository
+@inject ITVETBatchRepository _TVETBatchRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@using CMS_DataAccess
+@using CMSWeb_Server.Helper
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry, SKMInstructor, DKMInstructor, TVETInstructor")]
+
+@* A competency unit (CU, stored as a course) of a TVET programme, laid out like the CMS New Course page (Course/CourseUpsert.razor) with
+   what ADI uses: a level and unit code instead of credit hours, and the duration in months. A programme with levels
+   (SKM II & III: 2 to 3, DKM: 4) gives the competency unit the code MC-091-<level>:2016-<unit code>. Changed by the programme
+   type's registry or the head instructor of an active batch of the programme. The rules live in SKMDKMCourseRepository. *@
+
+<div class="row my-2">
+    @if (Id != 0)
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">Edit Competency Unit (CU): @Course.Code</h3>
+    }
+    else
+    {
+        <h3 class="card-title text-primary mb-3 ml-3">New Competency Unit (CU)</h3>
+    }
+
+    <div class="col-md-12" style="max-width:1000px">
+        @if (IsLoading)
+        {
+            <div class="text-center">
+                <img src="/images/loading.gif">
+            </div>
+        }
+        else if (Id != 0 && Course.Id == 0)
+        {
+            <p class="text-danger">Competency unit not found.</p>
+            <NavLink href="@(RoutePrefix + "cu")" class="btn btn-secondary">Back to CU list</NavLink>
+        }
+        else if (Course.Id != 0 && !CanManage(Course.SKMDKMProgrammeId))
+        {
+            <p class="text-danger">Only the @Course.ProgrammeType registry or a head instructor of a @Course.ProgrammeName batch can change this competency unit.</p>
+            <NavLink href="@(RoutePrefix + "cu")" class="btn btn-secondary">Back to CU list</NavLink>
+        }
+        else if (!ProgrammeChoices.Any())
+        {
+            <p class="text-danger">There is no programme you can add competency units to.</p>
+            <NavLink href="@(RoutePrefix + "cu")" class="btn btn-secondary">Back to CU list</NavLink>
+        }
+        else
+        {
+            <EditForm Model="Course" OnValidSubmit="UpsertRecord">
+                <DataAnnotationsValidator />
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <SfDropDownList TValue="int?" TItem="SKMDKMProgrammeDTO" Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
+                                        DataSource="ProgrammeChoices" @bind-Value="@Course.SKMDKMProgrammeId">
+                            <DropDownListFieldSettings Value="Id" Text="Name"></DropDownListFieldSettings>
+                            <DropDownListEvents TValue="int?" TItem="SKMDKMProgrammeDTO" ValueChange="OnProgrammeChanged"></DropDownListEvents>
+                        </SfDropDownList>
+                        <ValidationMessage For="() => Course.SKMDKMProgrammeId"></ValidationMessage>
+                    </div>
+                    @if (HasLevels)
+                    {
+                        <div class="col-md-3">
+                            <SfDropDownList TValue="int?" TItem="int?" Placeholder="Level*" FloatLabelType="@FloatLabelType.Auto"
+                                            DataSource="LevelChoices" @bind-Value="@Course.Level">
+                            </SfDropDownList>
+                        </div>
+                        <div class="col-md-3">
+                            <SfTextBox Placeholder="Unit code* (e.g. C01)" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Course.UnitCode"></SfTextBox>
+                            <ValidationMessage For="() => Course.UnitCode"></ValidationMessage>
+                        </div>
+                    }
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        @if (HasLevels)
+                        {
+                            <SfTextBox Placeholder="CU Code" FloatLabelType="@FloatLabelType.Always" Value="@CodePreview" Readonly="true"></SfTextBox>
+                            <small class="text-muted">MC-091-&lt;level&gt;:2016-&lt;unit code&gt;, made from the level and unit code.</small>
+                        }
+                        else
+                        {
+                            <SfTextBox Placeholder="CU Code*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Course.Code"></SfTextBox>
+                            <ValidationMessage For="() => Course.Code"></ValidationMessage>
+                            <small class="text-muted">This programme has no levels, so type the CU code.</small>
+                        }
+                    </div>
+                    <div class="col-md-6">
+                        <SfTextBox Placeholder="CU Name*" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Course.Name"></SfTextBox>
+                        <ValidationMessage For="() => Course.Name"></ValidationMessage>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-3">
+                        <SfNumericTextBox TValue="int?" Placeholder="Duration (months)" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-Value="@Course.DurationMonths" Min="0" Max="120" Format="n0"></SfNumericTextBox>
+                        <ValidationMessage For="() => Course.DurationMonths"></ValidationMessage>
+                    </div>
+                    <div class="col-md-3">
+                        <br />
+                        <SfCheckBox Label="Active" @bind-Checked="@Course.IsActive"></SfCheckBox>
+                    </div>
+                </div>
+
+                <br />
+                <div class="row">
+                    <div class="col-md-12">
+                        <SfRichTextEditor Placeholder="Description" FloatLabelType="@FloatLabelType.Auto" @bind-value="@Course.Description"></SfRichTextEditor>
+                    </div>
+                </div>
+
+                <div class="form-group py-3">
+                    <button class="btn btn-primary" disabled="@IsSaving">@SaveOrUpdateCaption competency unit</button>
+                    <NavLink href="@(RoutePrefix + "cu")" class="btn btn-secondary">Back to CU list</NavLink>
+                </div>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private SKMDKMCourseDTO Course = new SKMDKMCourseDTO();
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+    private List<int> HeadedProgrammeIds = new List<int>();
+    private List<SKMDKMProgrammeDTO> AllProgrammes = new List<SKMDKMProgrammeDTO>();
+    private List<SKMDKMProgrammeDTO> ProgrammeChoices = new List<SKMDKMProgrammeDTO>();
+
+    private string SaveOrUpdateCaption { get; set; } = "Save";
+    public bool IsLoading { get; set; }
+    private bool IsSaving { get; set; }
+
+    private string RoutePrefix => Access.SKMRegistry || Access.SKMInstructor || !(Access.DKMRegistry || Access.DKMInstructor) ? "skm" : "dkm";
+
+    private SKMDKMProgrammeDTO? SelectedProgramme => AllProgrammes.FirstOrDefault(p => p.Id == Course.SKMDKMProgrammeId);
+    private bool HasLevels => SelectedProgramme?.LevelFrom != null && SelectedProgramme?.LevelTo != null;
+    private List<int?> LevelChoices => HasLevels
+        ? Enumerable.Range(SelectedProgramme!.LevelFrom!.Value, SelectedProgramme.LevelTo!.Value - SelectedProgramme.LevelFrom.Value + 1).Select(l => (int?)l).ToList()
+        : new List<int?>();
+    private string CodePreview => Course.Level != null && !string.IsNullOrWhiteSpace(Course.UnitCode)
+        ? CMS_Business.Repository.SKMDKMCourseRepository.CourseCode(Course.Level.Value, Course.UnitCode)
+        : "";
+
+    // The registry of the programme's type, or the head instructor of an active batch of the programme.
+    private bool CanManage(int? programmeId)
+    {
+        var programme = AllProgrammes.FirstOrDefault(p => p.Id == programmeId);
+        return programme != null && (Access.ManagesProgrammeType(programme.Module) || HeadedProgrammeIds.Contains(programme.Id));
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        IsLoading = true;
+        await GetCurrentUser();
+        HeadedProgrammeIds = await _TVETBatchRepository.GetHeadedProgrammeIds(currentUserId);
+        AllProgrammes = (await _SKMDKMProgrammeRepository.GetAll()).ToList();
+
+        if (Id != 0)
+        {
+            SaveOrUpdateCaption = "Update";
+            Course = await _SKMDKMCourseRepository.Get(Id);
+            ProgrammeChoices = AllProgrammes.Where(p => p.Id == Course.SKMDKMProgrammeId || (p.IsActive && CanManage(p.Id))).ToList();
+        }
+        else
+        {
+            SaveOrUpdateCaption = "Save";
+            Course = new SKMDKMCourseDTO();
+            ProgrammeChoices = AllProgrammes.Where(p => p.IsActive && CanManage(p.Id)).ToList();
+            if (ProgrammeChoices.Count == 1)
+            {
+                Course.SKMDKMProgrammeId = ProgrammeChoices[0].Id;
+                SetDefaultLevel();
+            }
+        }
+        IsLoading = false;
+    }
+
+    private void OnProgrammeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, SKMDKMProgrammeDTO> args) => SetDefaultLevel();
+
+    // A programme with one level (DKM: 4) has its level already chosen.
+    private void SetDefaultLevel()
+    {
+        Course.Level = LevelChoices.Count == 1 ? LevelChoices[0] : LevelChoices.Contains(Course.Level) ? Course.Level : null;
+    }
+
+    private async Task UpsertRecord()
+    {
+        if (!CanManage(Course.SKMDKMProgrammeId))
+        {
+            await _jsRuntime.ToastrError("Please choose a programme you can add competency units to.");
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            if (Course.Id == 0)
+            {
+                Course.CreatedByUserId = currentUserId;
+                Course = await _SKMDKMCourseRepository.Create(Course);
+                await _jsRuntime.ToastrSuccess($"{Course.Code} {Course.Name} created.");
+                _navigationManager.NavigateTo(RoutePrefix + "cu/edit/" + Course.Id, replace: true);
+            }
+            else
+            {
+                Course.UpdatedByUserId = currentUserId;
+                Course = await _SKMDKMCourseRepository.Update(Course);
+                await _jsRuntime.ToastrSuccess($"{Course.Code} {Course.Name} updated.");
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private async Task GetCurrentUser()
+    {
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        Access = SKMDKMStaffAccess.For(user);
+    }
+    #endregion USER MANAGEMENT
+}

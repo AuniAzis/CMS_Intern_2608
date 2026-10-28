@@ -51,8 +51,8 @@ namespace CMS_Business.Repository
                     throw new InvalidOperationException($"A {objDTO.Session} session on {sessionDate:dd/MM/yyyy} already exists for this class.");
                 }
 
-                var studentIds = await _db.DKMStudents
-                    .Where(s => s.DKMClassId == objDTO.DKMClassId && s.Status == DKMConstants.StudentStatus_Active)
+                var studentIds = await DKMStudentQuery.InClass(_db, objDTO.DKMClassId)
+                    .Where(s => s.Status == DKMConstants.StudentStatus_Active)
                     .Select(s => s.Id)
                     .ToListAsync();
 
@@ -73,6 +73,111 @@ namespace CMS_Business.Repository
                 result.TotalStudents = studentIds.Count;
                 return result;
             }
+        }
+
+        // A blank timetable template for the class: both sessions, every week, from today (or the batch's start, if later)
+        // until the batch's end, or three months on when the batch has no end date. The days are left for the instructor.
+        public async Task<SKMDKMTimetableTemplateDTO> NewTimetableTemplate(int dkmClassId, DateTime? today = null)
+        {
+            using ApplicationDbContext _db = _context.CreateDbContext();
+            {
+                var now = (today ?? DateTime.UtcNow.AddHours(8)).Date;
+                var batch = await (from c in _db.DKMClasses
+                                   join b in _db.TVETCompanies on c.TVETCompanyId equals (int?)b.Id
+                                   where c.Id == dkmClassId
+                                   select new { b.StartDate, b.EndDate })
+                                  .FirstOrDefaultAsync();
+
+                var start = batch?.StartDate != null && batch.StartDate.Value.Date > now ? batch.StartDate.Value.Date : now;
+                var end = batch?.EndDate != null && batch.EndDate.Value.Date >= start ? batch.EndDate.Value.Date : start.AddMonths(3);
+                return new SKMDKMTimetableTemplateDTO
+                {
+                    Sessions = DKMConstants.AttendanceSessions_All.ToList(),
+                    StartDate = start,
+                    EndDate = end
+                };
+            }
+        }
+
+        public async Task<SKMDKMTimetablePlanDTO> PlanTimetable(int dkmClassId, SKMDKMTimetableTemplateDTO template)
+        {
+            using ApplicationDbContext _db = _context.CreateDbContext();
+            {
+                return await PlanTimetable(_db, dkmClassId, template);
+            }
+        }
+
+        // Creates the template's new sessions, each with one unmarked attendance row per Active student of the class, in one
+        // save. Sessions already in the timetable are left as they are, so the same template can be filled in again.
+        public async Task<SKMDKMTimetablePlanDTO> CreateFromTimetable(int dkmClassId, SKMDKMTimetableTemplateDTO template, Guid userId)
+        {
+            using ApplicationDbContext _db = _context.CreateDbContext();
+            {
+                var dkmClass = await _db.DKMClasses.FirstOrDefaultAsync(c => c.Id == dkmClassId);
+                if (dkmClass == null || !dkmClass.IsActive)
+                {
+                    throw new InvalidOperationException("Attendance can only be taken for an active class.");
+                }
+
+                var plan = await PlanTimetable(_db, dkmClassId, template);
+                if (plan.Problems.Any())
+                {
+                    throw new InvalidOperationException(string.Join(" ", plan.Problems));
+                }
+                var newSlots = plan.Slots.Where(s => s.IsNew).ToList();
+                if (!newSlots.Any())
+                {
+                    throw new InvalidOperationException("Every session of this timetable is already there (or on a public holiday), so nothing was added.");
+                }
+
+                var studentIds = await DKMStudentQuery.InClass(_db, dkmClassId)
+                    .Where(s => s.Status == DKMConstants.StudentStatus_Active)
+                    .Select(s => s.Id)
+                    .ToListAsync();
+                var now = DateTime.UtcNow.AddHours(8);
+                _db.DKMAttendanceSessions.AddRange(newSlots.Select(slot => new DKMAttendanceSession
+                {
+                    DKMClassId = dkmClassId,
+                    SessionDate = slot.Date,
+                    Session = slot.Session,
+                    Topic = template.Topic,
+                    Venue = template.Venue,
+                    Remarks = template.Remarks,
+                    CreatedByUserId = userId,
+                    CreatedDate = now,
+                    DKMAttendances = studentIds.Select(studentId => new DKMAttendance
+                    {
+                        DKMStudentId = studentId,
+                        CreatedByUserId = userId,
+                        CreatedDate = now
+                    }).ToList()
+                }));
+                await _db.SaveChangesAsync();
+
+                plan.Created = newSlots.Count;
+                plan.Students = studentIds.Count;
+                return plan;
+            }
+        }
+
+        private static async Task<SKMDKMTimetablePlanDTO> PlanTimetable(ApplicationDbContext _db, int dkmClassId, SKMDKMTimetableTemplateDTO template)
+        {
+            var existing = await _db.DKMAttendanceSessions
+                .Where(s => s.DKMClassId == dkmClassId)
+                .Select(s => new { s.SessionDate, s.Session })
+                .ToListAsync();
+            var holidays = new List<PublicHoliday>();
+            if (template.SkipPublicHolidays && template.StartDate != null)
+            {
+                var firstDay = template.StartDate.Value.Date;
+                var lastDay = Services.SKMDKMTimetablePlanner.LastDay(template);
+                // Most single-day holidays have no end date (0001-01-01), so they are found by their start date.
+                holidays = await _db.PublicHolidays
+                    .Where(h => h.StartDate <= lastDay && (h.StartDate >= firstDay || h.EndDate >= firstDay))
+                    .ToListAsync();
+            }
+            return Services.SKMDKMTimetablePlanner.Plan(template, DKMConstants.AttendanceSessions_All,
+                                                        existing.Select(e => (e.SessionDate, e.Session)), holidays);
         }
 
         // Only the timetable details are editable. The class, date and session never change once created,
@@ -98,8 +203,8 @@ namespace CMS_Business.Repository
             }
         }
 
-        // Sessions of the student's current class, plus any other session they have an attendance row in
-        // (e.g. before a class change), each with that student's attendance, leave and leave eligibility.
+        // Sessions of the classes the student is in, plus any other session they have an attendance row in
+        // (e.g. of a class they have left), each with that student's attendance, leave and leave eligibility.
         public async Task<IEnumerable<DKMStudentSessionDTO>> GetAllForStudent(int dkmStudentId, DateTime fromDate, DateTime toDate, DateTime? today = null)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
@@ -108,7 +213,7 @@ namespace CMS_Business.Repository
                 var firstDay = fromDate.Date;
                 var lastDay = toDate.Date;
 
-                var student = await _db.DKMStudents.FirstOrDefaultAsync(s => s.Id == dkmStudentId);
+                var student = await DKMStudentQuery.Enrollments(_db).FirstOrDefaultAsync(s => s.Id == dkmStudentId);
                 if (student == null)
                 {
                     return new List<DKMStudentSessionDTO>();
@@ -119,11 +224,12 @@ namespace CMS_Business.Repository
                     .Select(a => new { a.DKMAttendanceSessionId, a.Status })
                     .ToListAsync();
                 var attendedSessionIds = myAttendance.Select(a => a.DKMAttendanceSessionId).ToList();
+                var myClassIds = await _db.DKMClassStudents.Where(cs => cs.DKMStudentId == dkmStudentId).Select(cs => cs.DKMClassId).ToListAsync();
 
                 var sessions = await (from s in _db.DKMAttendanceSessions
                                       join c in _db.DKMClasses on s.DKMClassId equals c.Id
                                       where s.SessionDate >= firstDay && s.SessionDate <= lastDay
-                                         && (s.DKMClassId == student.DKMClassId || attendedSessionIds.Contains(s.Id))
+                                         && (myClassIds.Contains(s.DKMClassId) || attendedSessionIds.Contains(s.Id))
                                       orderby s.SessionDate, s.Session descending   // Morning before Afternoon
                                       select new { Session = s, ClassName = c.Name, c.InstructorId })
                                      .ToListAsync();
@@ -262,9 +368,8 @@ namespace CMS_Business.Repository
                     .Select(a => a.DKMStudentId)
                     .ToListAsync();
 
-                var missingStudentIds = await _db.DKMStudents
-                    .Where(s => s.DKMClassId == session.DKMClassId
-                             && s.Status == DKMConstants.StudentStatus_Active
+                var missingStudentIds = await DKMStudentQuery.InClass(_db, session.DKMClassId)
+                    .Where(s => s.Status == DKMConstants.StudentStatus_Active
                              && !existingStudentIds.Contains(s.Id))
                     .Select(s => s.Id)
                     .ToListAsync();

@@ -11,12 +11,14 @@
 @inject ISKMStudentRepository _SKMStudentRepository
 @inject IDKMStudentRepository _DKMStudentRepository
 @inject ISKMDKMProgrammeRepository _SKMDKMProgrammeRepository
+@inject ITVETBatchRepository _TVETBatchRepository
 @inject UserManager<IdentityUser> UserManager
 @inject IJSRuntime _jsRuntime
 
 @* Bulk SKM and DKM student import, laid out like TVET's (Student/TVETStudentImportExcel.razor): pick Create New or
-   Update Existing, choose the Excel file, check the rows in the grid, then import. The file has the TVET student
-   template's columns, in the same order; its "Emergency Email" column is the student's @vitrox.edu.my login email.
+   Update Existing, choose the Excel file, check the rows in the grid, then import. The template's columns are the important
+   fields of the SKM / DKM registration form (SKMStudentImportRowDTO.TemplateColumns); a file is read by its header names, so
+   the old TVET-style template still reads ("Company" is the Class, "Emergency Email" the login email).
    Each row's Programme column says whether it is an SKM or a DKM student, and the row goes to that programme's
    repository (CheckImport / ImportNew / ImportUpdate), where every rule lives. A registry can only import its own
    programme's students. Nothing is saved while any row of either programme has a problem. *@
@@ -56,7 +58,8 @@
                         * Student ID and Programme are required to find each student (Programme says whether it is an SKM or a
                         DKM student), and neither is changed. Only the ticked columns are saved, and a blank cell leaves that
                         field as it is, so the file only needs Student ID, Programme and the columns being changed. Changing
-                        Emergency Email changes which account the student signs in with.
+                        Login Email changes which account the student signs in with. Changing Batch moves the student to that
+                        batch; their classes are changed on each class page.
                     </small>
                 </div>
             </div>
@@ -68,10 +71,10 @@ else
     <div class="row mb-3">
         <div class="col-md-12">
             <small class="text-muted">
-                Adds every row as a new student of the programme in its Programme column (SKM or DKM). Full Name, IC Number,
-                Phone Number, Emergency Email (the student's @SKMConstants.EduEmailDomain login email), Company, Programme
-                and Student ID are required. A blank Status means Active. Assign each student's class afterwards in the
-                Students tab.
+                Adds every row as a new student of the programme in its Programme column (SKM or DKM), in the class of its Class
+                column (and the batch of the same name). Programme, Class, Student ID, Full Name, IC / Passport Number, Phone Number
+                and Login Email (the student's @SKMConstants.EduEmailDomain login) are required; only a Pending student may come
+                without a Student ID. A blank Status means Active.
             </small>
         </div>
     </div>
@@ -119,16 +122,17 @@ else if (importedDataList.Count > 0)
         </div>
     }
 
-    <div style="max-width:1400px">
+    <div>
         @* In Update Existing only the ticked columns are shown (with Student ID and Name to tell the rows apart);
-           a new key rebuilds the grid when they change. *@
+           a new key rebuilds the grid when they change. The grid fills the page and scrolls inside a fixed height, so
+           its sideways scrollbar is always in view; Row, Problems, Student ID and Name stay put while scrolling across. *@
         <SfGrid @key="GridKey" @ref="SfTableGrid" TValue="SKMStudentImportRowDTO" DataSource="importedDataList" AllowSorting="true"
-                AllowPaging="true" AllowTextWrap="true">
+                AllowPaging="true" AllowTextWrap="true" AllowResizing="true" Width="100%" Height="560" FrozenColumns="4">
             <GridPageSettings PageSize="50"></GridPageSettings>
             <GridEvents RowDataBound="OnRowDataBound" TValue="SKMStudentImportRowDTO"></GridEvents>
             <GridColumns>
                 <GridColumn HeaderText="Row" Field="@nameof(SKMStudentImportRowDTO.RowNumber)" Width="70"></GridColumn>
-                <GridColumn HeaderText="Problems" Field="@nameof(SKMStudentImportRowDTO.ProblemsText)" Width="320">
+                <GridColumn HeaderText="Problems" Field="@nameof(SKMStudentImportRowDTO.ProblemsText)" Width="300">
                     <Template>
                         @{
                             var row = (SKMStudentImportRowDTO)context;
@@ -149,8 +153,9 @@ else if (importedDataList.Count > 0)
                     </Template>
                 </GridColumn>
                 <GridColumn HeaderText="Student ID" Field="@nameof(SKMStudentImportRowDTO.StudentNumber)" Width="130"></GridColumn>
-                <GridColumn HeaderText="Programme" Field="@nameof(SKMStudentImportRowDTO.Programme)" Width="260"></GridColumn>
                 <GridColumn HeaderText="Name" Field="@nameof(SKMStudentImportRowDTO.Name)" Width="200"></GridColumn>
+                <GridColumn HeaderText="Programme" Field="@nameof(SKMStudentImportRowDTO.Programme)" Width="140"></GridColumn>
+                <GridColumn HeaderText="Batch" Field="@nameof(SKMStudentImportRowDTO.BatchName)" Width="130" Visible="@Shown(nameof(SKMStudentImportRowDTO.BatchName))"></GridColumn>
                 <GridColumn HeaderText="NRIC" Field="@nameof(SKMStudentImportRowDTO.NRIC)" Width="140" Visible="@Shown(nameof(SKMStudentImportRowDTO.NRIC))"></GridColumn>
                 <GridColumn HeaderText="Mobile" Field="@nameof(SKMStudentImportRowDTO.Mobile)" Width="130" Visible="@Shown(nameof(SKMStudentImportRowDTO.Mobile))"></GridColumn>
                 <GridColumn HeaderText="Personal Email" Field="@nameof(SKMStudentImportRowDTO.PersonalEmail)" Width="200" Visible="@Shown(nameof(SKMStudentImportRowDTO.PersonalEmail))"></GridColumn>
@@ -161,8 +166,18 @@ else if (importedDataList.Count > 0)
                 <GridColumn HeaderText="Emergency Name" Field="@nameof(SKMStudentImportRowDTO.EmergencyName)" Width="180" Visible="@Shown(nameof(SKMStudentImportRowDTO.EmergencyName))"></GridColumn>
                 <GridColumn HeaderText="Relationship" Field="@nameof(SKMStudentImportRowDTO.EmergencyRelationship)" Width="120" Visible="@Shown(nameof(SKMStudentImportRowDTO.EmergencyRelationship))"></GridColumn>
                 <GridColumn HeaderText="Emergency Mobile" Field="@nameof(SKMStudentImportRowDTO.EmergencyMobile)" Width="140" Visible="@Shown(nameof(SKMStudentImportRowDTO.EmergencyMobile))"></GridColumn>
-                <GridColumn HeaderText="Edu Email (login)" Field="@nameof(SKMStudentImportRowDTO.EduEmail)" Width="220" Visible="@Shown(nameof(SKMStudentImportRowDTO.EduEmail))"></GridColumn>
-                <GridColumn HeaderText="Company" Field="@nameof(SKMStudentImportRowDTO.Company)" Width="160" Visible="@Shown(nameof(SKMStudentImportRowDTO.Company))"></GridColumn>
+                <GridColumn HeaderText="Login Email" Field="@nameof(SKMStudentImportRowDTO.EduEmail)" Width="220" Visible="@Shown(nameof(SKMStudentImportRowDTO.EduEmail))"></GridColumn>
+                <GridColumn HeaderText="Date of Birth" Field="@nameof(SKMStudentImportRowDTO.DateOfBirth)" Width="110" Visible="@Shown(nameof(SKMStudentImportRowDTO.DateOfBirth))"></GridColumn>
+                <GridColumn HeaderText="Nationality" Field="@nameof(SKMStudentImportRowDTO.Nationality)" Width="110" Visible="@Shown(nameof(SKMStudentImportRowDTO.Nationality))"></GridColumn>
+                <GridColumn HeaderText="Postcode" Field="@nameof(SKMStudentImportRowDTO.Postcode)" Width="90" Visible="@Shown(nameof(SKMStudentImportRowDTO.Postcode))"></GridColumn>
+                <GridColumn HeaderText="State" Field="@nameof(SKMStudentImportRowDTO.State)" Width="110" Visible="@Shown(nameof(SKMStudentImportRowDTO.State))"></GridColumn>
+                <GridColumn HeaderText="Payable Party" Field="@nameof(SKMStudentImportRowDTO.Sponsorship)" Width="160" Visible="@Shown(nameof(SKMStudentImportRowDTO.Sponsorship))"></GridColumn>
+                <GridColumn HeaderText="Intake month/year" Width="120" Visible="@(Shown(nameof(SKMStudentImportRowDTO.IntakeYear)) || Shown(nameof(SKMStudentImportRowDTO.IntakeMonth)))">
+                    <Template>
+                        @{ var r = (SKMStudentImportRowDTO)context; }
+                        @($"{r.IntakeMonth} {r.IntakeYear}".Trim())
+                    </Template>
+                </GridColumn>
                 <GridColumn HeaderText="Student Badge" Field="@nameof(SKMStudentImportRowDTO.StudentBadge)" Width="130" Visible="@Shown(nameof(SKMStudentImportRowDTO.StudentBadge))"></GridColumn>
                 <GridColumn HeaderText="Status" Field="@nameof(SKMStudentImportRowDTO.Status)" Width="100" Visible="@Shown(nameof(SKMStudentImportRowDTO.Status))"></GridColumn>
             </GridColumns>
@@ -227,17 +242,8 @@ else if (importedDataList.Count > 0)
 
     private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
 
-    // The TVET student template's columns, in order. Its Emergency Email column is the student's login email.
-    private static readonly string[] TemplateHeaders =
-    {
-        "#", "Full Name*", "IC Number*", "Phone Number*", "Personal Email", "Gender", "Race", "Religion", "Address",
-        "Emergency Name", "Emergency Relationship", "Emergency Contact Number", "Emergency Email*", "Company*",
-        "Programme*", "Student ID*", "Student Badge", "Status"
-    };
-    private const int GenderColumn = 6;
-    private const int EmergencyEmailColumn = 13;
-    private const int ProgrammeColumn = 15;
-    private const int StatusColumn = 18;
+    // The template's columns, in order (property, header, old headers): the important registration-form fields.
+    private static readonly IReadOnlyList<(string Field, string Header, string[] OldHeaders)> TemplateColumns = SKMStudentImportRowDTO.TemplateColumns;
     private const int TemplateRows = 500;
     private const long MaxFileSize = 10 * 1024 * 1024;
 
@@ -265,7 +271,9 @@ else if (importedDataList.Count > 0)
             using var workBook = new XLWorkbook(memoryStream);
             var workSheet = workBook.Worksheet(1);
 
-            var headerProblem = HeaderProblem(workSheet.Row(1));
+            // Which column holds which field, from the header row (new template or the old TVET-style one)
+            var columns = ColumnsByHeader(workSheet.Row(1));
+            var headerProblem = HeaderProblem(columns);
             if (headerProblem != null)
             {
                 selectedFileName = "No Selected file";
@@ -276,32 +284,17 @@ else if (importedDataList.Count > 0)
             var rows = new List<SKMStudentImportRowDTO>();
             foreach (IXLRow row in workSheet.RowsUsed().Where(r => r.RowNumber() > 1))
             {
-                if (IsRowEmpty(row))
+                if (IsRowEmpty(row, columns))
                 {
                     continue;
                 }
 
-                rows.Add(new SKMStudentImportRowDTO
+                var imported = new SKMStudentImportRowDTO { RowNumber = row.RowNumber() };
+                foreach (var (field, column) in columns)
                 {
-                    RowNumber = row.RowNumber(),
-                    Name = Cell(row, 2),
-                    NRIC = Cell(row, 3),
-                    Mobile = Cell(row, 4),
-                    PersonalEmail = Cell(row, 5),
-                    Gender = Cell(row, 6),
-                    Race = Cell(row, 7),
-                    Religion = Cell(row, 8),
-                    Address = Cell(row, 9),
-                    EmergencyName = Cell(row, 10),
-                    EmergencyRelationship = Cell(row, 11),
-                    EmergencyMobile = Cell(row, 12),
-                    EduEmail = Cell(row, EmergencyEmailColumn),
-                    Company = Cell(row, 14),
-                    Programme = Cell(row, ProgrammeColumn),
-                    StudentNumber = Cell(row, 16),
-                    StudentBadge = Cell(row, 17),
-                    Status = Cell(row, StatusColumn),
-                });
+                    typeof(SKMStudentImportRowDTO).GetProperty(field)!.SetValue(imported, Cell(row, column));
+                }
+                rows.Add(imported);
             }
 
             if (!rows.Any())
@@ -325,26 +318,47 @@ else if (importedDataList.Count > 0)
         }
     }
 
-    // The "#" column doesn't count: a numbered row with nothing else in it is empty.
-    private static bool IsRowEmpty(IXLRow row)
+    // Which column holds which field (SKMStudentImportRowDTO property), found by the header row: the template's header or
+    // one of its old ones, ignoring "*", case, spaces and a note in brackets. Unknown columns are ignored.
+    private static Dictionary<string, int> ColumnsByHeader(IXLRow header)
     {
-        for (var column = 2; column <= TemplateHeaders.Length; column++)
+        static string Plain(string text)
         {
-            if (Cell(row, column) != null)
+            var cut = text.IndexOf('(');
+            var head = (cut > 0 ? text[..cut] : text).Replace("*", "");
+            return string.Join(" ", head.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+        }
+
+        var columns = new Dictionary<string, int>();
+        foreach (var cell in header.CellsUsed())
+        {
+            var text = Plain(cell.GetString());
+            var match = TemplateColumns.FirstOrDefault(c => c.Field != ""
+                && (Plain(c.Header) == text || c.OldHeaders.Any(o => Plain(o) == text)));
+            if (match.Field != null && !columns.ContainsKey(match.Field))
             {
-                return false;
+                columns[match.Field] = cell.Address.ColumnNumber;
             }
         }
-        return true;
+        return columns;
     }
 
+    // A row with nothing in the template's columns (the row number doesn't count) is empty.
+    private static bool IsRowEmpty(IXLRow row, Dictionary<string, int> columns) =>
+        columns.Values.All(column => Cell(row, column) == null);
+
     // A cell's text. Long numbers (IC, phone, badge) come out in full rather than as 9.50101E+11, and keep the leading
-    // zeros of a format such as 000000000000; the repository puts back the zeros Excel drops from plain numbers.
+    // zeros of a format such as 000000000000; the repository puts back the zeros Excel drops from plain numbers. A date
+    // cell comes out as dd/MM/yyyy.
     private static string? Cell(IXLRow row, int column)
     {
         var cell = row.Cell(column);
         string text;
-        if (cell.Value.IsNumber)
+        if (cell.Value.IsDateTime)
+        {
+            text = cell.Value.GetDateTime().ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+        }
+        else if (cell.Value.IsNumber)
         {
             var formatted = cell.GetFormattedString();
             text = formatted.Length > 0 && formatted.All(char.IsDigit)
@@ -358,19 +372,17 @@ else if (importedDataList.Count > 0)
         return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }
 
-    // The columns are read by position, so check a few telling headers are where the template has them.
-    private static string? HeaderProblem(IXLRow header)
+    // A file needs at least the columns that find a student and say which programme they belong to.
+    private static string? HeaderProblem(Dictionary<string, int> columns)
     {
-        var expected = new (int Column, string Text)[] { (2, "Name"), (3, "IC"), (EmergencyEmailColumn, "Email"), (16, "Student ID") };
-        foreach (var (column, text) in expected)
-        {
-            if (!header.Cell(column).GetString().Contains(text, StringComparison.OrdinalIgnoreCase))
-            {
-                return $"This file doesn't follow the student template: column {column} should be \"{TemplateHeaders[column - 1]}\". " +
-                       "Please download the Excel template and copy the students into it.";
-            }
-        }
-        return null;
+        var needed = new[] { nameof(SKMStudentImportRowDTO.Programme), nameof(SKMStudentImportRowDTO.StudentNumber), nameof(SKMStudentImportRowDTO.Name) };
+        var missing = needed.Where(f => !columns.ContainsKey(f))
+            .Select(f => TemplateColumns.First(c => c.Field == f).Header.TrimEnd('*'))
+            .ToList();
+        return missing.Any()
+            ? $"This file doesn't follow the student template: it has no {string.Join(", ", missing)} column. " +
+              "Please download the Excel template and copy the students into it."
+            : null;
     }
 
     // The problems depend on the import mode and the ticked fields, so the rows are checked again when they change.
@@ -449,29 +461,30 @@ else if (importedDataList.Count > 0)
     // The programmes this user may import, for the template and the messages.
     private List<string> ProgrammeChoices => Access.ManagedProgrammes(Programmes);
 
-    // DKM rows go to the DKM repository as DKM rows, which have the same columns.
-    private static DKMStudentImportRowDTO ToDKM(SKMStudentImportRowDTO r) => new DKMStudentImportRowDTO
+    // DKM rows go to the DKM repository as DKM rows, which have the same columns (copied by name, so none is missed).
+    private static DKMStudentImportRowDTO ToDKM(SKMStudentImportRowDTO r)
     {
-        RowNumber = r.RowNumber, Name = r.Name, NRIC = r.NRIC, Mobile = r.Mobile, PersonalEmail = r.PersonalEmail, Gender = r.Gender,
-        Race = r.Race, Religion = r.Religion, Address = r.Address, EmergencyName = r.EmergencyName,
-        EmergencyRelationship = r.EmergencyRelationship, EmergencyMobile = r.EmergencyMobile, EduEmail = r.EduEmail,
-        Company = r.Company, Programme = r.Programme, StudentNumber = r.StudentNumber, StudentBadge = r.StudentBadge, Status = r.Status
-    };
+        var d = new DKMStudentImportRowDTO { RowNumber = r.RowNumber };
+        foreach (var column in TemplateColumns.Where(c => c.Field != ""))
+        {
+            typeof(DKMStudentImportRowDTO).GetProperty(column.Field)!.SetValue(d, typeof(SKMStudentImportRowDTO).GetProperty(column.Field)!.GetValue(r));
+        }
+        return d;
+    }
 
     // The DKM repository tidies the values and fills Problems; show them on the page's rows.
     private static void CopyBack(List<DKMStudentImportRowDTO> checkedRows, List<SKMStudentImportRowDTO> rows)
     {
         for (var i = 0; i < rows.Count; i++)
         {
-            var d = checkedRows[i];
-            var r = rows[i];
-            r.Name = d.Name; r.NRIC = d.NRIC; r.Mobile = d.Mobile; r.PersonalEmail = d.PersonalEmail; r.Gender = d.Gender;
-            r.Race = d.Race; r.Religion = d.Religion; r.Address = d.Address; r.EmergencyName = d.EmergencyName;
-            r.EmergencyRelationship = d.EmergencyRelationship; r.EmergencyMobile = d.EmergencyMobile; r.EduEmail = d.EduEmail;
-            r.Company = d.Company; r.Programme = d.Programme; r.StudentNumber = d.StudentNumber; r.StudentBadge = d.StudentBadge;
-            r.Status = d.Status; r.Problems = d.Problems;
+            foreach (var column in TemplateColumns.Where(c => c.Field != ""))
+            {
+                typeof(SKMStudentImportRowDTO).GetProperty(column.Field)!.SetValue(rows[i], typeof(DKMStudentImportRowDTO).GetProperty(column.Field)!.GetValue(checkedRows[i]));
+            }
+            rows[i].Problems = checkedRows[i].Problems;
         }
     }
+
 
     private static List<SKMStudentImportRowDTO> ProblemsFirst(IEnumerable<SKMStudentImportRowDTO> rows) =>
         rows.OrderByDescending(r => r.HasProblems).ThenBy(r => r.RowNumber).ToList();
@@ -582,43 +595,63 @@ else if (importedDataList.Count > 0)
         }
     }
 
-    // The TVET student template with SKM / DKM's choices: Gender, Programme (the programmes this user may import) and
-    // Status are dropdowns (listed on the Lists sheet), and the cells are Text so Excel keeps the leading zeros of ICs,
-    // phone numbers and badges.
+    // The template: the important fields of the SKM / DKM registration form (SKMStudentImportRowDTO.TemplateColumns).
+    // Programme, Intake (the active batches of the programmes this user may import), Gender, Payable Party, Intake Month
+    // and Status are dropdowns (listed on the Lists sheet), and the cells are Text so Excel keeps the leading zeros of
+    // ICs, phone numbers and badges.
     private async Task DownloadTemplate()
     {
+        var batchNames = (await _TVETBatchRepository.GetAll())
+            .Where(b => b.IsActive && b.Name != null && b.ProgrammeType != null && SKMDKMConstants.Modules_All.Contains(b.ProgrammeType) && Access.Manages(b.ProgrammeType))
+            .Select(b => b.Name!)
+            .ToList();
+
         using var workbook = new XLWorkbook();
         var sheet = workbook.Worksheets.Add("Students");
         var lists = workbook.Worksheets.Add("Lists");
 
-        for (var i = 0; i < TemplateHeaders.Length; i++)
+        for (var i = 0; i < TemplateColumns.Count; i++)
         {
-            sheet.Cell(1, i + 1).Value = TemplateHeaders[i];
+            sheet.Cell(1, i + 1).Value = TemplateColumns[i].Header;
         }
-        var header = sheet.Range(1, 1, 1, TemplateHeaders.Length);
+        var header = sheet.Range(1, 1, 1, TemplateColumns.Count);
         header.Style.Font.Bold = true;
         header.Style.Fill.BackgroundColor = XLColor.LightGray;
-        sheet.Cell(1, EmergencyEmailColumn).CreateComment()
-            .AddText($"The student's {SKMConstants.EduEmailDomain} login email. The student signs in with this account.");
-        sheet.Range(2, 1, TemplateRows + 1, TemplateHeaders.Length).Style.NumberFormat.Format = "@";
+        sheet.Range(2, 1, TemplateRows + 1, TemplateColumns.Count).Style.NumberFormat.Format = "@";
 
-        AddChoiceList(sheet, lists, 1, GenderColumn, SKMConstants.Genders_All);
-        AddChoiceList(sheet, lists, 2, ProgrammeColumn, ProgrammeChoices);
-        AddChoiceList(sheet, lists, 3, StatusColumn, SKMConstants.StudentStatuses_All);
+        void Note(string field, string text) => sheet.Cell(1, ColumnOf(field)).CreateComment().AddText(text);
+        Note(nameof(SKMStudentImportRowDTO.BatchName), "The batch as in the Batch tab, e.g. ADI SKM B6. Students join their classes on each class page's Student List.");
+        Note(nameof(SKMStudentImportRowDTO.StudentNumber), "Leave blank only for a Pending student (an applicant): they get their Student ID when they are approved.");
+        Note(nameof(SKMStudentImportRowDTO.EduEmail), $"The student's {SKMConstants.EduEmailDomain} login email. The student signs in with this account.");
+        Note(nameof(SKMStudentImportRowDTO.DateOfBirth), "Type it as dd/mm/yyyy, e.g. 05/01/2005.");
 
-        sheet.Columns(1, TemplateHeaders.Length).AdjustToContents();
+        AddChoiceList(sheet, lists, 1, nameof(SKMStudentImportRowDTO.Programme), ProgrammeChoices);
+        AddChoiceList(sheet, lists, 2, nameof(SKMStudentImportRowDTO.BatchName), batchNames.OrderBy(n => n).ToList());
+        AddChoiceList(sheet, lists, 3, nameof(SKMStudentImportRowDTO.Gender), SKMConstants.Genders_All);
+        AddChoiceList(sheet, lists, 4, nameof(SKMStudentImportRowDTO.Sponsorship), SKMConstants.Sponsorships_All);
+        AddChoiceList(sheet, lists, 5, nameof(SKMStudentImportRowDTO.IntakeMonth), SKMStudentImportRowDTO.Months);
+        AddChoiceList(sheet, lists, 6, nameof(SKMStudentImportRowDTO.Status), SKMConstants.StudentStatuses_All);
+
+        sheet.Columns(1, TemplateColumns.Count).AdjustToContents();
         sheet.SheetView.FreezeRows(1);
-        lists.Columns(1, 3).AdjustToContents();
+        lists.Columns(1, 6).AdjustToContents();
 
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         await _jsRuntime.SaveAs("SKM DKM Student Import Template.xlsx", stream.ToArray());
     }
 
-    private static void AddChoiceList(IXLWorksheet sheet, IXLWorksheet lists, int listColumn, int templateColumn, IReadOnlyList<string> values)
+    private static int ColumnOf(string field) => TemplateColumns.Select((c, i) => (c.Field, i)).First(c => c.Field == field).i + 1;
+
+    private static void AddChoiceList(IXLWorksheet sheet, IXLWorksheet lists, int listColumn, string field, IReadOnlyList<string> values)
     {
-        lists.Cell(1, listColumn).Value = TemplateHeaders[templateColumn - 1].TrimEnd('*');
+        var templateColumn = ColumnOf(field);
+        lists.Cell(1, listColumn).Value = TemplateColumns[templateColumn - 1].Header.TrimEnd('*');
         lists.Cell(1, listColumn).Style.Font.Bold = true;
+        if (!values.Any())
+        {
+            return;   // nothing to choose from yet (e.g. no class): the column stays free text
+        }
         for (var i = 0; i < values.Count; i++)
         {
             lists.Cell(i + 2, listColumn).Value = values[i];
@@ -627,6 +660,7 @@ else if (importedDataList.Count > 0)
             .CreateDataValidation()
             .List(lists.Range(2, listColumn, values.Count + 1, listColumn), true);
     }
+
 
     private void ClearList()
     {

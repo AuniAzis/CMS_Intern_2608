@@ -7,14 +7,20 @@ using System.Threading.Tasks;
 
 namespace CMS_Business.Repository.IRepository
 {
-    // No Delete: a class is retired with IsActive = false so its attendance and leave history stays intact.
+    // A class with attendance, leave or letters is retired with IsActive = false so its history stays intact; only a class
+    // with none yet can be deleted.
     public interface IDKMClassRepository
     {
         public Task<DKMClassDTO> Create(DKMClassDTO objDTO);
         public Task<DKMClassDTO> Update(DKMClassDTO objDTO);
         public Task<DKMClassDTO> Get(int id);
+        public Task<int> Delete(int id);                    // only a class with no history yet; throws a reason otherwise
         public Task<IEnumerable<DKMClassDTO>> GetAll();
+        // The classes assigned to an instructor: the ones they teach (instructor or second instructor) and the classes of
+        // the batches they head or are a buddy of.
         public Task<IEnumerable<DKMClassDTO>> GetAllByInstructor(Guid instructorId);
+        public Task<bool> IsAssignedTo(int dkmClassId, Guid instructorId);
         public Task<IEnumerable<DKMClassLookup>> GetLookup();
+        public Task<IEnumerable<DKMClassDTO>> GetAllByStudent(int dkmStudentId);
     }
 }

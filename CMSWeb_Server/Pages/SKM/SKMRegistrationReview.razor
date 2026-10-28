@@ -1,7 +1,7 @@
 @page "/skmregistration/review/{id:int}"
 
 @inject ISKMStudentRepository _SKMStudentRepository
-@inject ISKMClassRepository _SKMClassRepository
+@inject ITVETBatchRepository _TVETBatchRepository
 @inject IUserRepository _userRepository
 @inject IExtendedEmailSender _emailSender
 @inject NavigationManager _navigationManager
@@ -83,15 +83,16 @@
                             <SfTextBox Placeholder="Student No." FloatLabelType="@FloatLabelType.Auto" @bind-Value="@OfficeUse.StudentNumber"></SfTextBox>
                         </div>
                         <div class="form-group col-md-6">
-                            <SfDropDownList Placeholder="Class" FloatLabelType="@FloatLabelType.Auto" ShowClearButton="true"
+                            <SfDropDownList Placeholder="Batch" FloatLabelType="@FloatLabelType.Auto" ShowClearButton="true"
                                             AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
-                                            DataSource="classLookupData" TItem="SKMClassLookup" TValue="int?" @bind-Value="@OfficeUse.SKMClassId">
-                                <DropDownListFieldSettings Text="Name" Value="SKMClassId"></DropDownListFieldSettings>
+                                            DataSource="batchChoices" TItem="TVETBatchDTO" TValue="int?" @bind-Value="@OfficeUse.BatchId">
+                                <DropDownListFieldSettings Text="Name" Value="Id"></DropDownListFieldSettings>
                             </SfDropDownList>
                         </div>
                         <div class="form-group col-md-3">
                             <SfNumericTextBox TValue="double" Placeholder="Leave Quota (days)" FloatLabelType="@FloatLabelType.Auto"
                                               Min="0" Max="60" Step="0.5" @bind-Value="@OfficeUse.LeaveQuota"></SfNumericTextBox>
+                            <small class="text-muted">The programme gives @Registration.ProgrammeLeaveQuota.ToString("0.#") days. Change it only for this student.</small>
                         </div>
                     </div>
                     <div class="form-group">
@@ -124,7 +125,8 @@
 
     private SKMStudentDTO Registration = new SKMStudentDTO();
     private SKMStudentDTO OfficeUse = new SKMStudentDTO();
-    private IEnumerable<SKMClassLookup> classLookupData = new List<SKMClassLookup>();
+    // The active intakes (batches) of the student's programme, plus the one they already have.
+    private IEnumerable<TVETBatchDTO> batchChoices = new List<TVETBatchDTO>();
     private string? ApprovedByName { get; set; }
 
     private bool IsPending => Registration.Status == SKMConstants.StudentStatus_Pending;
@@ -150,7 +152,9 @@
         Registration = await _SKMStudentRepository.GetRegistration(Id);
         if (Registration.Id == 0) return;
 
-        classLookupData = await _SKMClassRepository.GetLookup();
+        batchChoices = (await _TVETBatchRepository.GetAll())
+            .Where(b => (b.IsActive && b.ProgrammeName == Registration.Programme) || b.Id == Registration.BatchId)
+            .ToList();
         ApprovedByName = Registration.ApprovedByUserId == null ? null : await _userRepository.GetDerivedName(Registration.ApprovedByUserId.Value);
         OfficeUse = new SKMStudentDTO
         {
@@ -161,7 +165,7 @@
             ReceiptNo = Registration.ReceiptNo,
             ReceiptDate = Registration.ReceiptDate,
             StudentNumber = Registration.StudentNumber,
-            SKMClassId = Registration.SKMClassId,
+            BatchId = Registration.BatchId,
             LeaveQuota = Registration.LeaveQuota
         };
     }
@@ -178,7 +182,8 @@
         try
         {
             var decided = await _SKMStudentRepository.DecideRegistration(Registration.Id, approve, OfficeUse, currentUserId);
-            await _jsRuntime.ToastrSuccess(approve ? "Registration approved." : "Registration rejected.");
+            var decidedMessage = approve ? "Registration approved." : "Registration rejected.";
+            await _jsRuntime.ToastrSuccess(string.IsNullOrEmpty(decided.Notice) ? decidedMessage : decidedMessage + " " + decided.Notice);
             await SendDecisionEmail(decided, approve);
             _navigationManager.NavigateTo("skmregistrations");
         }

@@ -68,6 +68,9 @@ else
                 </div>
             </EditForm>
             <small class="text-muted">Sessions show on the students' timetable. Students can apply for leave from @CMS_DataAccess.SKMConstants.LeaveApply_DaysBeforeClass days before a session until one month after it.</small>
+            <div class="mt-2">
+                <SKMTimetableTemplate ClassId="ClassId" UserId="currentUserId" OnCreated="LoadMainData" />
+            </div>
         }
         else
         {
@@ -153,7 +156,7 @@ else
     private bool IsSaving { get; set; } = false;
     private bool VisibleProp { get; set; } = false;
 
-    // SystemAdmin / SKMRegistry can open any class; an SKMInstructor only their own.
+    // SystemAdmin / SKMRegistry can open any class; an SKMInstructor only the classes assigned to them (they teach it, or head or are a buddy of its batch).
     private bool CanAccessClass { get; set; } = false;
 
     private SKMClassDTO SKMClass = new SKMClassDTO();
@@ -173,7 +176,7 @@ else
         IsLoading = true;
         await GetCurrentAndAllUsers();
         SKMClass = await _SKMClassRepository.Get(ClassId);
-        CanAccessClass = SKMClass.Id != 0 && (IsRegistry || SKMClass.InstructorId == currentUserId);
+        CanAccessClass = SKMClass.Id != 0 && (IsRegistry || await _SKMClassRepository.IsAssignedTo(SKMClass.Id, currentUserId));
         if (CanAccessClass)
         {
             await LoadMainData();

@@ -10,12 +10,13 @@
 @using CMS_DataAccess
 @using CMSWeb_Server.Helper
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry")]
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry")]
 
-@* An SKM / DKM programme, laid out like the CMS New Programme page (Programme/ProgrammeUpsert.razor). Programme Type
-   (SKM or DKM) is chosen when the programme is created and never changes: it decides which module's students and classes
-   take the programme. Once saved, the programme's Custom Fields are set up here, like a CMS programme's Custom
-   Enrollment Fields, and filled in for each student on the student forms. *@
+@* A TVET programme (K-Youth, SKM II & III, DKM), laid out like the CMS New Programme page (Programme/ProgrammeUpsert.razor).
+   Programme Type (K-Youth, SKM or DKM) is chosen when the programme is created and never changes: it decides which
+   module's students and classes take the programme. Levels (e.g. 2 to 3 for SKM II & III) go into its course codes. Once
+   an SKM or DKM programme is saved, its Custom Fields are set up here, like a CMS programme's Custom Enrollment Fields,
+   and filled in for each student on the SKM / DKM student forms. Each registry changes its own type's programmes. *@
 
 <div class="row my-2">
     @if (Id != 0)
@@ -39,7 +40,7 @@
             <p class="text-danger">Programme not found.</p>
             <NavLink href="skmprogramme" class="btn btn-secondary">Back to Programme list</NavLink>
         }
-        else if (Programme.Id != 0 && !Access.Manages(Programme.Module))
+        else if (Programme.Id != 0 && !Access.ManagesProgrammeType(Programme.Module))
         {
             <p class="text-danger">Only the @Programme.Module registry can change @Programme.Module programmes.</p>
             <NavLink href="skmprogramme" class="btn btn-secondary">Back to Programme list</NavLink>
@@ -62,7 +63,7 @@
                                    @bind-Value="@Programme.Name">
                         </SfTextBox>
                         <ValidationMessage For="() => Programme.Name"></ValidationMessage>
-                        <small class="text-muted">Students and classes store this name, so it can't change once any of them takes the programme.</small>
+                        <small class="text-muted">SKM / DKM classes store this name, so it can't change once a class takes the programme.</small>
                     </div>
                 </div>
 
@@ -77,14 +78,14 @@
 
                 <div class="row">
                     <div class="col-md-6">
-                        <SfDropDownList Placeholder="Programme Type (SKM or DKM)" FloatLabelType="@FloatLabelType.Auto"
+                        <SfDropDownList Placeholder="Programme Type (K-Youth, SKM or DKM)" FloatLabelType="@FloatLabelType.Auto"
                                         DataSource="ModuleChoices" TItem="string" TValue="string"
                                         @bind-Value="@Programme.Module" Enabled="@(Programme.Id == 0)">
                         </SfDropDownList>
                         <ValidationMessage For="() => Programme.Module"></ValidationMessage>
                         <small class="text-muted">
                             @(Programme.Id == 0
-                                ? "SKM or DKM decides which students and classes can take this programme. It can't change later."
+                                ? "K-Youth, SKM or DKM decides which students, classes, batches and competency units take this programme. It can't change later."
                                 : "Set when the programme was created; it can't change.")
                         </small>
                     </div>
@@ -92,6 +93,27 @@
                         <SfNumericTextBox Placeholder="Study Duration (years)" FloatLabelType="@FloatLabelType.Auto"
                                           @bind-Value="@Programme.StudyDuration" Min="0" Format="n1" Step="0.5m">
                         </SfNumericTextBox>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-3">
+                        <SfNumericTextBox TValue="int?" Placeholder="Level from" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-Value="@Programme.LevelFrom" Min="SKMDKMConstants.LevelMin" Max="SKMDKMConstants.LevelMax" Format="n0">
+                        </SfNumericTextBox>
+                        <ValidationMessage For="() => Programme.LevelFrom"></ValidationMessage>
+                    </div>
+                    <div class="col-md-3">
+                        <SfNumericTextBox TValue="int?" Placeholder="Level to" FloatLabelType="@FloatLabelType.Auto"
+                                          @bind-Value="@Programme.LevelTo" Min="SKMDKMConstants.LevelMin" Max="SKMDKMConstants.LevelMax" Format="n0">
+                        </SfNumericTextBox>
+                        <ValidationMessage For="() => Programme.LevelTo"></ValidationMessage>
+                    </div>
+                    <div class="col-md-6">
+                        <small class="text-muted">
+                            The education levels the programme covers, e.g. 2 to 3 for SKM II &amp; III and 4 to 4 for DKM. Its competency units get the
+                            code MC-091-&lt;level&gt;:2016-&lt;unit code&gt;. Leave both empty for a programme without levels; its CU codes are typed in.
+                        </small>
                     </div>
                 </div>
 
@@ -118,7 +140,60 @@
                 </div>
             </EditForm>
 
-            @if (Programme.Id != 0)
+            @* The programme's leave quota and when each attendance letter is due: one value for the whole programme, so
+               changing it here reaches every student (SKMDKMAttendancePolicy). A blank box uses the module's default. *@
+            @if (Policy != null)
+            {
+                <hr />
+                <h5 class="mb-1">Leave &amp; Attendance Letters</h5>
+                <p style="font-size:80%; color:Dimgrey;">
+                    The rules every student of this programme follows. Leave a box blank to use the default.
+                    @(Policy.Module == SKMDKMConstants.Module_DKM
+                        ? "DKM counts only classes marked absent without approved leave, half a day each."
+                        : "SKM counts every day of absence, approved leave included.")
+                </p>
+                <EditForm Model="Policy" OnValidSubmit="SavePolicy">
+                    <DataAnnotationsValidator />
+                    <div class="row" style="max-width:900px">
+                        <div class="col-md-5">
+                            <SfNumericTextBox TValue="double?" Placeholder="Leave quota (days per student)" FloatLabelType="@FloatLabelType.Always"
+                                              @bind-Value="@Policy.LeaveQuota" Min="0" Max="60" Step="0.5" Format="0.#" ShowClearButton="true">
+                            </SfNumericTextBox>
+                            <ValidationMessage For="() => Policy.LeaveQuota"></ValidationMessage>
+                            <small class="text-muted">
+                                Default @Policy.DefaultLeaveQuota.ToString("0.#") days. A student given a different quota on their Edit page keeps it;
+                                everyone else follows this one.
+                            </small>
+                        </div>
+                    </div>
+
+                    <table class="table table-sm align-middle mt-3" style="max-width:640px">
+                        <thead>
+                            <tr><th>Letter</th><th style="width:200px">Sent from (days of absence)</th><th style="width:90px">Default</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var letter in Policy.Letters)
+                            {
+                                <tr>
+                                    <td>@letter.Title</td>
+                                    <td>
+                                        <SfNumericTextBox TValue="double?" @bind-Value="@letter.Days" Placeholder="@letter.DefaultDays.ToString("0.#")"
+                                                          Min="0.5" Max="60" Step="0.5" Format="0.#" ShowClearButton="true">
+                                        </SfNumericTextBox>
+                                    </td>
+                                    <td>@letter.DefaultDays.ToString("0.#")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <small class="text-muted d-block mb-2">
+                        Letters go out in this order, once each, so each must be due later than the one above it. Letters already sent stay sent.
+                    </small>
+                    <button class="btn btn-primary" disabled="@IsSavingPolicy">Save leave &amp; letter rules</button>
+                </EditForm>
+            }
+
+            @if (Programme.Id != 0 && Programme.Module != SKMDKMConstants.Module_KYouth)
             {
                 <hr />
                 <h5 class="mb-3">Custom Fields</h5>
@@ -214,7 +289,7 @@
         {
             SaveOrUpdateCaption = "Update";
             Programme = await _SKMDKMProgrammeRepository.Get(Id);
-            ModuleChoices = SKMDKMConstants.Modules_All.ToList();   // shown, not changeable
+            ModuleChoices = SKMDKMConstants.ProgrammeTypes_All.ToList();   // shown, not changeable
             if (Programme.Id != 0)
             {
                 await LoadCustomFieldList();
@@ -222,8 +297,8 @@
         }
         else
         {
-            // Only the modules this user is the registry of; with just one, it is already chosen.
-            ModuleChoices = Access.ManagedModules;
+            // Only the programme types this user is the registry of; with just one, it is already chosen.
+            ModuleChoices = Access.ManagedProgrammeTypes;
             Programme.Module = ModuleChoices.Count == 1 ? ModuleChoices[0] : null!;
         }
     }
@@ -231,13 +306,42 @@
     private async Task LoadCustomFieldList()
     {
         customFieldData = await _SKMDKMProgrammeRepository.GetFields(Programme.Id);
+        Policy = await _SKMDKMProgrammeRepository.GetPolicy(Programme.Id);
+    }
+
+    // Leave and attendance-letter rules (SKM and DKM programmes only).
+    private SKMDKMProgrammePolicyDTO? Policy { get; set; }
+    private bool IsSavingPolicy { get; set; }
+
+    private async Task SavePolicy()
+    {
+        if (Policy == null || !Access.ManagesProgrammeType(Programme.Module)) return;
+        IsSavingPolicy = true;
+        try
+        {
+            Policy.UpdatedByUserId = currentUserId;
+            Policy = await _SKMDKMProgrammeRepository.SavePolicy(Policy);
+            await _jsRuntime.ToastrSuccess("Leave and letter rules saved. They apply to the programme's students now.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not save the rules: {ex.Message}");
+        }
+        finally
+        {
+            IsSavingPolicy = false;
+        }
     }
 
     private async Task UpsertRecord()
     {
-        if (!Access.Manages(Programme.Module ?? ""))
+        if (!Access.ManagesProgrammeType(Programme.Module))
         {
-            await _jsRuntime.ToastrError("Please choose whether the programme is SKM or DKM.");
+            await _jsRuntime.ToastrError("Please choose the programme type: K-Youth, SKM or DKM.");
             return;
         }
 
@@ -251,10 +355,12 @@
                 Programme = await _SKMDKMProgrammeRepository.Create(Programme);
                 Id = Programme.Id;
                 SaveOrUpdateCaption = "Update";
-                ModuleChoices = SKMDKMConstants.Modules_All.ToList();
-                _navigationManager.NavigateTo(Programme.Module.ToLowerInvariant() + "programme/edit/" + Programme.Id, replace: true);
+                ModuleChoices = SKMDKMConstants.ProgrammeTypes_All.ToList();
+                _navigationManager.NavigateTo((Programme.Module == SKMDKMConstants.Module_DKM ? "dkm" : "skm") + "programme/edit/" + Programme.Id, replace: true);
                 await LoadCustomFieldList();
-                await _jsRuntime.ToastrSuccess("Programme created. You can now add its custom fields.");
+                await _jsRuntime.ToastrSuccess(Programme.Module == SKMDKMConstants.Module_KYouth
+                    ? "Programme created."
+                    : "Programme created. You can now add its custom fields.");
             }
             else // edit existing record
             {

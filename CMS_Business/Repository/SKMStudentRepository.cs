@@ -9,10 +9,14 @@ using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace CMS_Business.Repository
 {
+    // SKM students. Since 2026-10 each is an SKM enrollment (TVETEnrollments) of a person in the TVET student list
+    // (TVETStudents), read and written through SKMStudentQuery. A person is never added twice (found by IC number, see
+    // StudentEnrollmentRules), and making an enrollment Active graduates the person's other Active one.
     public class SKMStudentRepository : ISKMStudentRepository
     {
         private readonly IDbContextFactory<ApplicationDbContext> _context;
@@ -24,25 +28,61 @@ namespace CMS_Business.Repository
             _mapper = mapper;
         }
 
+        // A new SKM student. When the IC number belongs to someone already in the TVET student list (with the same name),
+        // that person gets the SKM enrollment and their blank details are filled from the form, instead of being added
+        // again. Their enrollment with the same student number and no SKM / DKM programme yet becomes the SKM one.
         public async Task<SKMStudentDTO> Create(SKMStudentDTO objDTO)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                objDTO.EduEmail = objDTO.EduEmail.Trim();
+                var now = DateTime.UtcNow.AddHours(8);
+                objDTO.EduEmail = objDTO.EduEmail?.Trim() ?? string.Empty;
                 await EnsureEduEmailIsUnique(_db, objDTO.EduEmail, 0);
                 objDTO.StudentBadge = CheckedStudentBadge(objDTO.StudentBadge);
+                var programmeId = await ProgrammeId(_db, objDTO.Programme);
 
-                var obj = _mapper.Map<SKMStudentDTO, SKMStudent>(objDTO);
-                obj.CreatedDate = DateTime.UtcNow.AddHours(8);
-                if (obj.Status == SKMConstants.StudentStatus_Active)
+                var person = await StudentEnrollmentRules.FindPersonByNric(_db, objDTO.NRIC);
+                if (person == null)
                 {
-                    obj.ApprovedByUserId = obj.CreatedByUserId;
-                    obj.ApprovedDate = DateTime.UtcNow.AddHours(8);
+                    person = new TVETStudent { CreatedByUserId = objDTO.CreatedByUserId, CreatedDate = now, UpdatedDate = now };
+                    SKMStudentQuery.CopyRegistryPersonFields(objDTO, person, onlyIfGiven: false);
+                    _db.TVETStudents.Add(person);
                 }
-                var addedObj = _db.SKMStudents.Add(obj);
-                await _db.SaveChangesAsync();
+                else
+                {
+                    StudentEnrollmentRules.EnsureSamePerson(person, objDTO.Name);
+                    if (await SKMStudentQuery.Enrollments(_db).AnyAsync(e => e.TVETStudentId == person.Id
+                            && (e.Status == SKMConstants.StudentStatus_Active || e.Status == SKMConstants.StudentStatus_Pending)))
+                    {
+                        throw new InvalidOperationException($"{person.Name} already has an SKM enrollment. Edit it in the Students tab instead.");
+                    }
+                    SKMStudentQuery.CopyRegistryPersonFields(objDTO, person, onlyIfGiven: true);
+                    person.UpdatedByUserId = objDTO.CreatedByUserId;
+                    person.UpdatedDate = now;
+                }
 
-                return _mapper.Map<SKMStudent, SKMStudentDTO>(addedObj.Entity);
+                var enrollment = person.Id == 0 ? null : await ReusableEnrollment(_db, person.Id, objDTO.StudentNumber);
+                if (enrollment == null)
+                {
+                    enrollment = new TVETEnrollment { CreatedByUserId = objDTO.CreatedByUserId, CreatedDate = now };
+                    AddEnrollment(_db, person, enrollment);
+                }
+                await EnsureBatchFits(_db, objDTO.BatchId, programmeId, enrollment.CompanyId);
+                SKMStudentQuery.CopyRegistryEnrollmentFields(objDTO, enrollment, await ProgrammeLeaveQuota(_db, programmeId));
+                enrollment.SKMDKMProgrammeId = programmeId;
+                enrollment.UpdatedByUserId = objDTO.CreatedByUserId;
+                enrollment.UpdatedDate = now;
+                if (enrollment.Status == SKMConstants.StudentStatus_Active)
+                {
+                    enrollment.ApprovedByUserId = objDTO.CreatedByUserId;
+                    enrollment.ApprovedDate = now;
+                }
+                var notice = await StudentEnrollmentRules.GraduateOtherActive(_db, enrollment, objDTO.CreatedByUserId);
+                await StudentEnrollmentRules.SaveAsync(_db);
+
+                var result = await Get(enrollment.Id);
+                result.Notice = notice;
+                return result;
             }
         }
 
@@ -50,62 +90,90 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var objFromDb = await _db.SKMStudents.FirstOrDefaultAsync(u => u.Id == objDTO.Id);
-                if (objFromDb != null)
+                var enrollment = await SKMStudentQuery.Enrollments(_db).FirstOrDefaultAsync(e => e.Id == objDTO.Id);
+                if (enrollment == null)
                 {
-                    objDTO.EduEmail = objDTO.EduEmail.Trim();
-                    await EnsureEduEmailIsUnique(_db, objDTO.EduEmail, objDTO.Id);
-                    objDTO.StudentBadge = CheckedStudentBadge(objDTO.StudentBadge);
-
-                    // First time a student becomes Active is their approval.
-                    if (objFromDb.Status != SKMConstants.StudentStatus_Active
-                        && objDTO.Status == SKMConstants.StudentStatus_Active
-                        && objFromDb.ApprovedDate == null)
-                    {
-                        objFromDb.ApprovedByUserId = objDTO.UpdatedByUserId;
-                        objFromDb.ApprovedDate = DateTime.UtcNow.AddHours(8);
-                    }
-
-                    // Copy every editable field. A field missing here is silently never saved.
-                    objFromDb.Name = objDTO.Name;
-                    objFromDb.StudentNumber = objDTO.StudentNumber;
-                    objFromDb.StudentBadge = objDTO.StudentBadge;
-                    objFromDb.NRIC = objDTO.NRIC;
-                    objFromDb.DateOfBirth = objDTO.DateOfBirth;
-                    objFromDb.Mobile = objDTO.Mobile;
-                    objFromDb.Gender = objDTO.Gender;
-                    objFromDb.Nationality = objDTO.Nationality;
-                    objFromDb.Race = objDTO.Race;
-                    objFromDb.Religion = objDTO.Religion;
-                    objFromDb.Address = objDTO.Address;
-                    objFromDb.Postcode = objDTO.Postcode;
-                    objFromDb.State = objDTO.State;
-                    objFromDb.PersonalEmail = objDTO.PersonalEmail;
-                    objFromDb.EduEmail = objDTO.EduEmail;
-                    objFromDb.Programme = objDTO.Programme;
-                    objFromDb.IntakeYear = objDTO.IntakeYear;
-                    objFromDb.IntakeMonth = objDTO.IntakeMonth;
-                    objFromDb.SKMClassId = objDTO.SKMClassId;
-                    objFromDb.Status = objDTO.Status;
-                    objFromDb.StatusRemarks = objDTO.StatusRemarks;
-                    objFromDb.LeaveQuota = objDTO.LeaveQuota;
-                    objFromDb.Company = objDTO.Company;
-                    objFromDb.Position = objDTO.Position;
-                    objFromDb.Department = objDTO.Department;
-                    objFromDb.Sponsorship = objDTO.Sponsorship;
-                    objFromDb.SponsorDetail = objDTO.SponsorDetail;
-                    objFromDb.EmergencyName = objDTO.EmergencyName;
-                    objFromDb.EmergencyRelationship = objDTO.EmergencyRelationship;
-                    objFromDb.EmergencyMobile = objDTO.EmergencyMobile;
-                    objFromDb.EmergencyEmail = objDTO.EmergencyEmail;
-                    objFromDb.UpdatedByUserId = objDTO.UpdatedByUserId;
-                    objFromDb.UpdatedDate = DateTime.UtcNow.AddHours(8);
-
-                    _db.SKMStudents.Update(objFromDb);
-                    await _db.SaveChangesAsync();
-                    return _mapper.Map<SKMStudent, SKMStudentDTO>(objFromDb);
+                    return objDTO;
                 }
-                return objDTO;
+                var person = await _db.TVETStudents.FirstAsync(p => p.Id == enrollment.TVETStudentId);
+                var now = DateTime.UtcNow.AddHours(8);
+
+                objDTO.EduEmail = objDTO.EduEmail?.Trim() ?? string.Empty;
+                await EnsureEduEmailIsUnique(_db, objDTO.EduEmail, objDTO.Id);
+                objDTO.StudentBadge = CheckedStudentBadge(objDTO.StudentBadge);
+                if (StudentEnrollmentRules.NricKey(objDTO.NRIC) != StudentEnrollmentRules.NricKey(person.NRIC))
+                {
+                    var other = await StudentEnrollmentRules.FindPersonByNric(_db, objDTO.NRIC);
+                    if (other != null && other.Id != person.Id)
+                    {
+                        throw new InvalidOperationException($"Another person in the TVET student list has the IC number {objDTO.NRIC}.");
+                    }
+                }
+
+                // First time a student becomes Active is their approval.
+                if (enrollment.Status != SKMConstants.StudentStatus_Active
+                    && objDTO.Status == SKMConstants.StudentStatus_Active
+                    && enrollment.ApprovedDate == null)
+                {
+                    enrollment.ApprovedByUserId = objDTO.UpdatedByUserId;
+                    enrollment.ApprovedDate = now;
+                }
+
+                // Copy every editable field. A field missing here is silently never saved.
+                SKMStudentQuery.CopyRegistryPersonFields(objDTO, person, onlyIfGiven: false);
+                person.UpdatedByUserId = objDTO.UpdatedByUserId;
+                person.UpdatedDate = now;
+                var programmeId = await ProgrammeId(_db, objDTO.Programme);
+                await EnsureBatchFits(_db, objDTO.BatchId, programmeId, enrollment.CompanyId);
+                SKMStudentQuery.CopyRegistryEnrollmentFields(objDTO, enrollment, await ProgrammeLeaveQuota(_db, programmeId));
+                enrollment.SKMDKMProgrammeId = programmeId;
+                enrollment.UpdatedByUserId = objDTO.UpdatedByUserId;
+                enrollment.UpdatedDate = now;
+                var notice = await StudentEnrollmentRules.GraduateOtherActive(_db, enrollment, objDTO.UpdatedByUserId);
+                await StudentEnrollmentRules.SaveAsync(_db);
+
+                var result = await Get(enrollment.Id);
+                result.Notice = notice;
+                return result;
+            }
+        }
+
+        // Only a student with no attendance, leave or letters yet can be deleted (e.g. one added or imported by mistake): their
+        // SKM enrollment goes, with their places in classes and their custom field values. So does the person, unless they
+        // have another enrollment or TVET attendance. A student with history keeps their record: change their status
+        // instead. Their login account and uploaded files are not touched.
+        public async Task<int> Delete(int id)
+        {
+            using ApplicationDbContext _db = _context.CreateDbContext();
+            {
+                var enrollment = await SKMStudentQuery.Enrollments(_db).FirstOrDefaultAsync(e => e.Id == id);
+                if (enrollment == null)
+                {
+                    return 0;
+                }
+                var person = await _db.TVETStudents.FirstAsync(p => p.Id == enrollment.TVETStudentId);
+                var uses = new List<string>();
+                if (await _db.SKMAttendances.AnyAsync(a => a.SKMStudentId == id)) uses.Add("attendance");
+                if (await _db.SKMLeaveApplications.AnyAsync(l => l.SKMStudentId == id)) uses.Add("leave applications");
+                if (await _db.SKMWarningLetters.AnyAsync(w => w.SKMStudentId == id)) uses.Add("attendance letters");
+                if (await _db.TVETClassAttendances.AnyAsync(a => a.TVETEnrollmentId == id)) uses.Add("TVET attendance");
+                if (uses.Any())
+                {
+                    throw new InvalidOperationException($"{person.Name} has {string.Join(", ", uses)}, so they can't be deleted. Change their status (e.g. Withdraw) instead.");
+                }
+
+                _db.SKMClassStudents.RemoveRange(await _db.SKMClassStudents.Where(cs => cs.SKMStudentId == id).ToListAsync());
+                _db.SKMStudentCustomFieldValues.RemoveRange(await _db.SKMStudentCustomFieldValues.Where(v => v.SKMStudentId == id).ToListAsync());
+                _db.TVETEnrollments.Remove(enrollment);
+                var keepPerson = await _db.TVETEnrollments.AnyAsync(e => e.TVETStudentId == person.Id && e.Id != id)
+                                 || await _db.TVETClassAttendances.AnyAsync(a => a.TVETStudentId == person.Id);
+                if (!keepPerson)
+                {
+                    _db.TVETStudentQualifications.RemoveRange(await _db.TVETStudentQualifications.Where(q => q.TVETStudentId == person.Id).ToListAsync());
+                    _db.TVETStudentSiblings.RemoveRange(await _db.TVETStudentSiblings.Where(s => s.TVETStudentId == person.Id).ToListAsync());
+                    _db.TVETStudents.Remove(person);
+                }
+                return await _db.SaveChangesAsync();
             }
         }
 
@@ -113,7 +181,7 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var result = await QueryWithClassName(_db, _db.SKMStudents.Where(u => u.Id == id));
+                var result = await SKMStudentQuery.ToDtos(_db, SKMStudentQuery.Enrollments(_db).Where(e => e.Id == id));
                 return result.FirstOrDefault() ?? new SKMStudentDTO();
             }
         }
@@ -122,7 +190,7 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                return await QueryWithClassName(_db, _db.SKMStudents);
+                return await SKMStudentQuery.ToDtos(_db, SKMStudentQuery.Enrollments(_db));
             }
         }
 
@@ -131,30 +199,46 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                return await QueryWithClassName(_db, _db.SKMStudents
-                    .Where(s => s.SKMClassId == skmClassId && s.Status == SKMConstants.StudentStatus_Active));
+                return await SKMStudentQuery.ToDtos(_db, SKMStudentQuery.InClass(_db, skmClassId)
+                    .Where(e => e.Status == SKMConstants.StudentStatus_Active));
             }
         }
 
-        // Every student (any status) in the classes this instructor teaches.
+        // Every student (any status) in one class, for the class page.
+        public async Task<IEnumerable<SKMStudentDTO>> GetClassMembers(int skmClassId)
+        {
+            using ApplicationDbContext _db = _context.CreateDbContext();
+            {
+                return await SKMStudentQuery.ToDtos(_db, SKMStudentQuery.InClass(_db, skmClassId));
+            }
+        }
+
+        // Every student (any status) assigned to this instructor: in their classes or their batches (SKMStudentQuery.TaughtBy).
         public async Task<IEnumerable<SKMStudentDTO>> GetAllByInstructor(Guid instructorId)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var classIds = await _db.SKMClasses.Where(c => c.InstructorId == instructorId).Select(c => c.Id).ToListAsync();
-                return await QueryWithClassName(_db, _db.SKMStudents
-                    .Where(s => s.SKMClassId != null && classIds.Contains(s.SKMClassId.Value)));
+                return await SKMStudentQuery.ToDtos(_db, SKMStudentQuery.TaughtBy(_db, instructorId));
             }
         }
 
-        // Only students still in the programme (Active or Pending) move in or out of a class; a student who has left
-        // (Rejected, Graduated, Withdraw, Terminate) keeps the class they were in.
+        // Every student (any status) who joined the intake (batch), for a class's Student List.
+        public async Task<IEnumerable<SKMStudentDTO>> GetAllByBatchId(int batchId)
+        {
+            using ApplicationDbContext _db = _context.CreateDbContext();
+            {
+                return await SKMStudentQuery.ToDtos(_db, SKMStudentQuery.Enrollments(_db).Where(e => e.CompanyId == batchId));
+            }
+        }
+
+        // Only students still in the programme (Active or Pending) join or leave a class; a student who has left
+        // (Rejected, Graduated, Withdraw, Terminate) stays in the classes they were in.
         public static bool CanChangeClass(string? status) =>
             status == SKMConstants.StudentStatus_Active || status == SKMConstants.StudentStatus_Pending;
 
-        // The class page's Student List: each listed student who is ticked joins the class (leaving any other class), and
-        // each listed student of this class who isn't ticked leaves it. Students who weren't listed are never touched.
-        // Nothing is saved if any change is refused.
+        // The class page's Student List: each listed student who is ticked joins the class, and each listed student of
+        // this class who isn't ticked leaves it. A student is in one class per course, so joining one class never takes
+        // them out of another. Students who weren't listed are never touched. Nothing is saved if any change is refused.
         public async Task<int> SetClassStudents(int skmClassId, IReadOnlyCollection<int> listedStudentIds, IReadOnlyCollection<int> selectedStudentIds, Guid userId)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
@@ -166,25 +250,35 @@ namespace CMS_Business.Repository
                 }
 
                 var listed = listedStudentIds.ToList();
-                var students = await _db.SKMStudents.Where(s => listed.Contains(s.Id)).ToListAsync();
+                var students = await SKMStudentQuery.Enrollments(_db).Where(e => listed.Contains(e.Id)).ToListAsync();
+                var members = await _db.SKMClassStudents.Where(cs => cs.SKMClassId == skmClassId && listed.Contains(cs.SKMStudentId)).ToListAsync();
                 var changed = 0;
                 foreach (var student in students.Where(s => CanChangeClass(s.Status)))
                 {
-                    int? newClassId = selectedStudentIds.Contains(student.Id) ? skmClassId
-                                    : student.SKMClassId == skmClassId ? null
-                                    : student.SKMClassId;
-                    if (newClassId == student.SKMClassId)
+                    var member = members.FirstOrDefault(m => m.SKMStudentId == student.Id);
+                    var join = selectedStudentIds.Contains(student.Id);
+                    if (join == (member != null))
                     {
                         continue;
                     }
-                    if (newClassId == skmClassId && !skmClass.IsActive)
+                    if (join)
                     {
-                        throw new InvalidOperationException("This class is inactive, so students can't join it.");
+                        if (!skmClass.IsActive)
+                        {
+                            throw new InvalidOperationException("This class is inactive, so students can't join it.");
+                        }
+                        _db.SKMClassStudents.Add(new SKMClassStudent
+                        {
+                            SKMClassId = skmClassId,
+                            SKMStudentId = student.Id,
+                            CreatedByUserId = userId,
+                            CreatedDate = DateTime.UtcNow.AddHours(8)
+                        });
                     }
-
-                    student.SKMClassId = newClassId;
-                    student.UpdatedByUserId = userId;
-                    student.UpdatedDate = DateTime.UtcNow.AddHours(8);
+                    else
+                    {
+                        _db.SKMClassStudents.Remove(member!);
+                    }
                     changed++;
                 }
                 await _db.SaveChangesAsync();
@@ -248,7 +342,7 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var student = await _db.SKMStudents.FirstOrDefaultAsync(s => s.Id == skmStudentId);
+                var student = await SKMStudentQuery.Enrollments(_db).FirstOrDefaultAsync(e => e.Id == skmStudentId);
                 if (student == null)
                 {
                     throw new InvalidOperationException("Student not found.");
@@ -259,9 +353,8 @@ namespace CMS_Business.Repository
                 {
                     return;
                 }
-                var programme = await _db.SKMDKMProgrammes.FirstOrDefaultAsync(p => p.Module == SKMDKMConstants.Module_SKM && p.Name == student.Programme);
                 var fields = await _db.SKMDKMProgrammeCustomFields.Where(f => fieldIds.Contains(f.Id)).ToListAsync();
-                if (programme == null || fields.Count != fieldIds.Count || fields.Any(f => f.SKMDKMProgrammeId != programme.Id))
+                if (fields.Count != fieldIds.Count || fields.Any(f => f.SKMDKMProgrammeId != student.SKMDKMProgrammeId))
                 {
                     throw new InvalidOperationException("These fields aren't for this student's programme. Reload the page and try again.");
                 }
@@ -311,7 +404,8 @@ namespace CMS_Business.Repository
             }
         }
 
-        // Exact match only (never "contains"), so one student can't resolve to another student's record.
+        // Exact match only (never "contains"), so one student can't resolve to another student's record. The login email
+        // is unique across every enrollment, so it names one SKM enrollment at most.
         public async Task<SKMStudentDTO> GetByEduEmail(string eduEmail)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
@@ -321,7 +415,8 @@ namespace CMS_Business.Repository
                     return new SKMStudentDTO();
                 }
                 var email = eduEmail.Trim().ToLower();
-                var result = await QueryWithClassName(_db, _db.SKMStudents.Where(s => s.EduEmail.ToLower() == email));
+                var result = await SKMStudentQuery.ToDtos(_db, SKMStudentQuery.Enrollments(_db)
+                    .Where(e => e.EduEmail != null && e.EduEmail.ToLower() == email));
                 return result.FirstOrDefault() ?? new SKMStudentDTO();
             }
         }
@@ -337,10 +432,12 @@ namespace CMS_Business.Repository
 
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var qualifications = await _db.SKMStudentQualifications.Where(q => q.SKMStudentId == id).OrderBy(q => q.Id).ToListAsync();
-                var siblings = await _db.SKMStudentSiblings.Where(s => s.SKMStudentId == id).OrderBy(s => s.Id).ToListAsync();
-                dto.Qualifications = _mapper.Map<List<SKMStudentQualification>, List<SKMStudentQualificationDTO>>(qualifications);
-                dto.Siblings = _mapper.Map<List<SKMStudentSibling>, List<SKMStudentSiblingDTO>>(siblings);
+                // A form waiting over an existing person carries its own rows (RegistrationData); otherwise they are the person's.
+                var waitingForm = await _db.TVETEnrollments.Where(e => e.Id == id).Select(e => e.RegistrationData != null).FirstOrDefaultAsync();
+                if (!waitingForm)
+                {
+                    await SKMStudentQuery.FillFamilyAndSchooling(_db, dto);
+                }
                 return dto;
             }
         }
@@ -349,6 +446,9 @@ namespace CMS_Business.Repository
         /// The student submits (or, after a rejection, resubmits) their registration form. The record is found by the
         /// login email, never by an id from the page, and always ends up Pending for the SKM registry to decide.
         /// Only a new, Pending or Rejected registration can be submitted; an approved student asks the registry instead.
+        /// When the IC number belongs to someone already in the TVET student list, the form joins that person but what the
+        /// student typed waits on the enrollment (RegistrationData) until the registry approves it: a student can never
+        /// overwrite, or see, another person's record by typing their IC number.
         /// </summary>
         public async Task<SKMStudentDTO> SubmitRegistration(SKMStudentDTO objDTO, string loginEmail, Guid userId)
         {
@@ -363,76 +463,129 @@ namespace CMS_Business.Repository
                 throw new InvalidOperationException(string.Join(" ", problems));
             }
 
-            int studentId;
+            int enrollmentId;
             using (ApplicationDbContext _db = _context.CreateDbContext())
             {
                 var now = DateTime.UtcNow.AddHours(8);
                 var lowerEmail = email.ToLower();
-                var objFromDb = await _db.SKMStudents.FirstOrDefaultAsync(s => s.EduEmail.ToLower() == lowerEmail);
-                if (objFromDb == null)
+                var enrollment = await SKMStudentQuery.Enrollments(_db).FirstOrDefaultAsync(e => e.EduEmail != null && e.EduEmail.ToLower() == lowerEmail);
+                if (enrollment != null
+                    && enrollment.Status != SKMConstants.StudentStatus_Pending && enrollment.Status != SKMConstants.StudentStatus_Rejected)
                 {
-                    objFromDb = new SKMStudent
+                    throw new InvalidOperationException($"Your registration is already {enrollment.Status.ToLower()}. Please contact the SKM registry to change your details.");
+                }
+                if (enrollment == null && await _db.TVETEnrollments.AnyAsync(e => e.EduEmail != null && e.EduEmail.ToLower() == lowerEmail))
+                {
+                    throw new InvalidOperationException("Your login is already used for another programme. Please contact the registry.");
+                }
+
+                var programmeName = RegistrationProgramme(objDTO.Programme, await ActiveProgrammeNames(_db));
+                var programmeId = await ProgrammeId(_db, programmeName);
+                TVETStudent? found;
+                try
+                {
+                    found = await StudentEnrollmentRules.FindPersonByNric(_db, objDTO.NRIC);
+                }
+                catch (InvalidOperationException)
+                {
+                    throw new InvalidOperationException("Your IC number needs checking by the registry before you can register. Please contact the SKM registry.");
+                }
+
+                var person = enrollment == null ? null : await _db.TVETStudents.FirstAsync(p => p.Id == enrollment.TVETStudentId);
+                var personIsShared = person != null
+                    && await _db.TVETEnrollments.AnyAsync(e => e.TVETStudentId == person.Id && e.Id != enrollment!.Id);
+                var personToRemove = (TVETStudent?)null;
+
+                if (found != null && found.Id != person?.Id)
+                {
+                    // The IC is someone already in the list: join them, and keep what the student typed for the registry.
+                    if (person != null && !personIsShared)
+                    {
+                        personToRemove = person;   // made by this student's earlier submission, with nothing else on it
+                    }
+                    person = found;
+                    personIsShared = true;
+                }
+                else if (found == null && person != null && personIsShared
+                         && StudentEnrollmentRules.NricKey(objDTO.NRIC) != StudentEnrollmentRules.NricKey(person.NRIC))
+                {
+                    // An earlier submission joined someone else's record; with this IC number the student is a new person.
+                    person = null;
+                    personIsShared = false;
+                }
+                if (person == null)
+                {
+                    person = new TVETStudent { CreatedByUserId = userId, CreatedDate = now };
+                    _db.TVETStudents.Add(person);
+                }
+                if (enrollment == null)
+                {
+                    enrollment = new TVETEnrollment
                     {
                         EduEmail = email,
-                        LeaveQuota = SKMConstants.DefaultLeaveQuota,
+                        LeaveQuota = null,                  // follows the programme's quota
                         CreatedByUserId = userId,
                         CreatedDate = now
                     };
-                    _db.SKMStudents.Add(objFromDb);
+                    AddEnrollment(_db, person, enrollment);
                 }
-                else if (objFromDb.Status != SKMConstants.StudentStatus_Pending && objFromDb.Status != SKMConstants.StudentStatus_Rejected)
+                else if (person.Id == 0 || enrollment.TVETStudentId != person.Id)
                 {
-                    throw new InvalidOperationException($"Your registration is already {objFromDb.Status.ToLower()}. Please contact the SKM registry to change your details.");
+                    enrollment.TVETStudent = person;
                 }
 
-                var programme = RegistrationProgramme(objDTO.Programme, await ActiveProgrammeNames(_db));
-                CopyRegistrationFields(objDTO, objFromDb);
-                objFromDb.Programme = programme;
-                objFromDb.Status = SKMConstants.StudentStatus_Pending;
-                objFromDb.StatusRemarks = null;   // a rejection reason no longer applies once the form is resubmitted
-                objFromDb.RegistrationSubmittedDate = now;
-                objFromDb.DeclarationDate = now;
-                objFromDb.UpdatedByUserId = userId;
-                objFromDb.UpdatedDate = now;
-                await _db.SaveChangesAsync();
-                studentId = objFromDb.Id;
+                if (personIsShared)
+                {
+                    enrollment.RegistrationData = JsonSerializer.Serialize(objDTO);
+                }
+                else
+                {
+                    SKMStudentQuery.CopyFormPersonFields(objDTO, person);
+                    person.UpdatedByUserId = userId;
+                    person.UpdatedDate = now;
+                    enrollment.RegistrationData = null;
+                }
+                SKMStudentQuery.CopyFormEnrollmentFields(objDTO, enrollment);
+                enrollment.SKMDKMProgrammeId = programmeId;
+                enrollment.Status = SKMConstants.StudentStatus_Pending;
+                enrollment.StatusRemarks = null;   // a rejection reason no longer applies once the form is resubmitted
+                enrollment.RegistrationSubmittedDate = now;
+                enrollment.DeclarationDate = now;
+                enrollment.UpdatedByUserId = userId;
+                enrollment.UpdatedDate = now;
+                await StudentEnrollmentRules.SaveAsync(_db);
+                enrollmentId = enrollment.Id;
 
-                // Sections 2 and 6 are replaced as a whole. That is only possible before approval (checked above).
-                _db.SKMStudentQualifications.RemoveRange(await _db.SKMStudentQualifications.Where(q => q.SKMStudentId == studentId).ToListAsync());
-                _db.SKMStudentSiblings.RemoveRange(await _db.SKMStudentSiblings.Where(s => s.SKMStudentId == studentId).ToListAsync());
-                _db.SKMStudentQualifications.AddRange(objDTO.Qualifications.Select(q => new SKMStudentQualification
+                // Sections 2 and 6 are replaced as a whole (before approval only, checked above). A form waiting over an
+                // existing person keeps them in RegistrationData instead.
+                if (!personIsShared)
                 {
-                    SKMStudentId = studentId,
-                    SchoolName = q.SchoolName.Trim(),
-                    Exam = q.Exam,
-                    Year = q.Year
-                }));
-                _db.SKMStudentSiblings.AddRange(objDTO.Siblings.Select(s => new SKMStudentSibling
+                    await SKMStudentQuery.ReplaceFamilyAndSchooling(_db, person.Id, objDTO);
+                }
+                if (personToRemove != null)
                 {
-                    SKMStudentId = studentId,
-                    Name = s.Name.Trim(),
-                    Relationship = s.Relationship,
-                    Age = s.Age,
-                    SchoolOrOccupation = s.SchoolOrOccupation,
-                    SchoolOrCompanyName = s.SchoolOrCompanyName,
-                    MonthlyIncome = s.MonthlyIncome
-                }));
+                    _db.TVETStudentQualifications.RemoveRange(await _db.TVETStudentQualifications.Where(q => q.TVETStudentId == personToRemove.Id).ToListAsync());
+                    _db.TVETStudentSiblings.RemoveRange(await _db.TVETStudentSiblings.Where(s => s.TVETStudentId == personToRemove.Id).ToListAsync());
+                    _db.TVETStudents.Remove(personToRemove);
+                }
                 await _db.SaveChangesAsync();
             }
-            return await GetRegistration(studentId);
+            return await GetRegistration(enrollmentId);
         }
 
         /// <summary>
         /// The SKM registry approves (the student becomes Active) or rejects (a reason is required and shown to the
         /// student, who can then correct and resubmit the form) a Pending registration, and fills in Section 10
-        /// (office use), the student number, class and leave quota. A decision is never overwritten.
+        /// (office use), the student number, class and leave quota. A decision is never overwritten. Approving a form
+        /// that waited over an existing person copies what the student typed onto that person.
         /// </summary>
         public async Task<SKMStudentDTO> DecideRegistration(int id, bool approve, SKMStudentDTO officeUse, Guid decidedByUserId)
         {
-            using ApplicationDbContext _db = _context.CreateDbContext();
+            string? notice = null;
+            using (ApplicationDbContext _db = _context.CreateDbContext())
             {
-                var objFromDb = await _db.SKMStudents.FirstOrDefaultAsync(s => s.Id == id);
-                if (objFromDb == null || objFromDb.Status != SKMConstants.StudentStatus_Pending)
+                var enrollment = await SKMStudentQuery.Enrollments(_db).FirstOrDefaultAsync(e => e.Id == id);
+                if (enrollment == null || enrollment.Status != SKMConstants.StudentStatus_Pending)
                 {
                     throw new InvalidOperationException("Only a pending registration can be approved or rejected.");
                 }
@@ -440,38 +593,48 @@ namespace CMS_Business.Repository
                 {
                     throw new InvalidOperationException("Please give the reason for rejecting the registration. The student will see it.");
                 }
-                if (officeUse.SKMClassId != null && !await _db.SKMClasses.AnyAsync(c => c.Id == officeUse.SKMClassId))
-                {
-                    throw new InvalidOperationException("The selected class no longer exists.");
-                }
+                await EnsureBatchFits(_db, officeUse.BatchId, enrollment.SKMDKMProgrammeId, enrollment.CompanyId);
 
                 var now = DateTime.UtcNow.AddHours(8);
-                objFromDb.CounselledBy = officeUse.CounselledBy;
-                objFromDb.CounselledDate = officeUse.CounselledDate;
-                objFromDb.OfficeRemarks = officeUse.OfficeRemarks;
-                objFromDb.EnrolledBy = officeUse.EnrolledBy;
-                objFromDb.ReceiptNo = officeUse.ReceiptNo;
-                objFromDb.ReceiptDate = officeUse.ReceiptDate;
-                objFromDb.StudentNumber = officeUse.StudentNumber;
-                objFromDb.SKMClassId = officeUse.SKMClassId;
-                objFromDb.LeaveQuota = officeUse.LeaveQuota;
+                enrollment.CounselledBy = officeUse.CounselledBy;
+                enrollment.CounselledDate = officeUse.CounselledDate;
+                enrollment.OfficeRemarks = officeUse.OfficeRemarks;
+                enrollment.EnrolledBy = officeUse.EnrolledBy;
+                enrollment.ReceiptNo = officeUse.ReceiptNo;
+                enrollment.ReceiptDate = officeUse.ReceiptDate;
+                enrollment.StudentNumber = officeUse.StudentNumber;
+                enrollment.CompanyId = officeUse.BatchId;
+                enrollment.LeaveQuota = Services.SKMDKMAttendancePolicy.StoredStudentQuota(officeUse.LeaveQuota, await ProgrammeLeaveQuota(_db, enrollment.SKMDKMProgrammeId));
                 if (approve)
                 {
-                    objFromDb.Status = SKMConstants.StudentStatus_Active;
-                    objFromDb.StatusRemarks = null;
-                    objFromDb.ApprovedByUserId = decidedByUserId;
-                    objFromDb.ApprovedDate = now;
+                    enrollment.Status = SKMConstants.StudentStatus_Active;
+                    enrollment.StatusRemarks = null;
+                    enrollment.ApprovedByUserId = decidedByUserId;
+                    enrollment.ApprovedDate = now;
+                    if (enrollment.RegistrationData != null)
+                    {
+                        var form = JsonSerializer.Deserialize<SKMStudentDTO>(enrollment.RegistrationData)!;
+                        var person = await _db.TVETStudents.FirstAsync(p => p.Id == enrollment.TVETStudentId);
+                        SKMStudentQuery.CopyFormPersonFields(form, person);
+                        person.UpdatedByUserId = decidedByUserId;
+                        person.UpdatedDate = now;
+                        await SKMStudentQuery.ReplaceFamilyAndSchooling(_db, person.Id, form);
+                        enrollment.RegistrationData = null;
+                    }
+                    notice = await StudentEnrollmentRules.GraduateOtherActive(_db, enrollment, decidedByUserId);
                 }
                 else
                 {
-                    objFromDb.Status = SKMConstants.StudentStatus_Rejected;
-                    objFromDb.StatusRemarks = officeUse.StatusRemarks!.Trim();
+                    enrollment.Status = SKMConstants.StudentStatus_Rejected;
+                    enrollment.StatusRemarks = officeUse.StatusRemarks!.Trim();
                 }
-                objFromDb.UpdatedByUserId = decidedByUserId;
-                objFromDb.UpdatedDate = now;
-                await _db.SaveChangesAsync();
+                enrollment.UpdatedByUserId = decidedByUserId;
+                enrollment.UpdatedDate = now;
+                await StudentEnrollmentRules.SaveAsync(_db);
             }
-            return await GetRegistration(id);
+            var result = await GetRegistration(id);
+            result.Notice = notice;
+            return result;
         }
 
         /// <summary>
@@ -483,12 +646,12 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var query = _db.SKMStudents.Where(s => s.RegistrationSubmittedDate != null);
+                var query = SKMStudentQuery.Enrollments(_db).Where(e => e.RegistrationSubmittedDate != null);
                 if (!string.IsNullOrEmpty(status))
                 {
-                    query = query.Where(s => s.Status == status);
+                    query = query.Where(e => e.Status == status);
                 }
-                var result = await QueryWithClassName(_db, query);
+                var result = await SKMStudentQuery.ToDtos(_db, query);
                 var waiting = result.Where(s => s.Status == SKMConstants.StudentStatus_Pending).OrderBy(s => s.RegistrationSubmittedDate);
                 var decided = result.Where(s => s.Status != SKMConstants.StudentStatus_Pending).OrderByDescending(s => s.RegistrationSubmittedDate);
                 return waiting.Concat(decided).ToList();
@@ -499,7 +662,8 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                return await _db.SKMStudents.CountAsync(s => s.Status == SKMConstants.StudentStatus_Pending && s.RegistrationSubmittedDate != null);
+                return await SKMStudentQuery.Enrollments(_db)
+                    .CountAsync(e => e.Status == SKMConstants.StudentStatus_Pending && e.RegistrationSubmittedDate != null);
             }
         }
 
@@ -537,82 +701,15 @@ namespace CMS_Business.Repository
             return problems;
         }
 
-        // Every field the student fills in on the registration form. Status, class, student number, leave quota and
-        // the office-use section are never taken from the student.
-        private static void CopyRegistrationFields(SKMStudentDTO r, SKMStudent s)
-        {
-            s.Name = r.Name.Trim();
-            s.NRIC = r.NRIC.Trim();
-            s.DateOfBirth = r.DateOfBirth;
-            s.Mobile = r.Mobile;
-            s.HomeNo = r.HomeNo;
-            s.Gender = r.Gender;
-            s.Nationality = r.Nationality;
-            s.Race = r.Race;
-            s.Religion = r.Religion;
-            s.Address = r.Address;
-            s.Postcode = r.Postcode;
-            s.State = r.State;
-            s.Country = r.Country;
-            s.PersonalEmail = r.PersonalEmail;
-            s.MaritalStatus = r.MaritalStatus;
-            s.IntakeYear = r.IntakeYear;
-            s.IntakeMonth = r.IntakeMonth;
-
-            s.PhotoFileName = r.PhotoFileName;
-            s.ICCopyFileName = r.ICCopyFileName;
-            s.ResultSheetFileName = r.ResultSheetFileName;
-            s.SchoolLeavingCertFileName = r.SchoolLeavingCertFileName;
-            s.OtherDocumentFileName = r.OtherDocumentFileName;
-            s.OtherDocumentDescription = r.OtherDocumentDescription;
-
-            s.EnglishSpeaking = r.EnglishSpeaking;
-            s.EnglishWriting = r.EnglishWriting;
-            s.EnglishReading = r.EnglishReading;
-            s.MalaySpeaking = r.MalaySpeaking;
-            s.MalayWriting = r.MalayWriting;
-            s.MalayReading = r.MalayReading;
-            s.ChineseSpeaking = r.ChineseSpeaking;
-            s.ChineseWriting = r.ChineseWriting;
-            s.ChineseReading = r.ChineseReading;
-
-            s.EmergencyName = r.EmergencyName;
-            s.EmergencyTitle = r.EmergencyTitle;
-            s.EmergencyNRIC = r.EmergencyNRIC;
-            s.EmergencyOccupation = r.EmergencyOccupation;
-            s.EmergencyRelationship = r.EmergencyRelationship;
-            s.EmergencyMobile = r.EmergencyMobile;
-            s.EmergencyEmail = r.EmergencyEmail;
-            s.EmergencyAddress = r.EmergencyAddress;
-            s.EmergencyPostcode = r.EmergencyPostcode;
-            s.EmergencyState = r.EmergencyState;
-            s.EmergencyCountry = r.EmergencyCountry;
-            s.HouseholdIncome = r.HouseholdIncome;
-
-            s.HasHealthCondition = r.HasHealthCondition;
-            s.HealthConditionDetails = r.HasHealthCondition == true ? r.HealthConditionDetails : null;
-            s.HealthDocumentFileName = r.HasHealthCondition == true ? r.HealthDocumentFileName : null;
-
-            s.Company = r.Company;
-            s.Position = r.Position;
-            s.Department = r.Department;
-            s.Sponsorship = r.Sponsorship;
-            s.SponsoredAmountPerMonth = r.Sponsorship == SKMConstants.Sponsorship_Partial ? r.SponsoredAmountPerMonth : null;
-            s.WantsFinancialAssistance = r.Sponsorship == SKMConstants.Sponsorship_SelfPay ? r.WantsFinancialAssistance : null;
-
-            s.GuardianName = r.GuardianName;
-            s.GuardianNRIC = r.GuardianNRIC;
-            s.GuardianContact = r.GuardianContact;
-        }
-
-        // ----- Bulk import (Pages/SKM/SKMStudentImport.razor), the SKM version of TVET's student import -----
+        // ----- Bulk import (Pages/SKMDKM/SKMDKMStudentImport.razor), the SKM version of TVET's student import -----
 
         /// <summary>
         /// Checks an import file's rows without saving anything: tidies each value (TidyImportRow) and fills each row's
-        /// Problems. Create New (updateExisting false): every row must be a new student, so its Student ID, login email
-        /// and IC must not belong to another SKM student or another row. Update Existing: every row must match exactly
-        /// one SKM student by Student ID, and only the columns in updateFields (SKMStudentImportRowDTO.UpdatableColumns)
-        /// are checked. ImportNew and ImportUpdate run the same check again before saving.
+        /// Problems. Create New (updateExisting false): every row must be a new SKM student, so its Student ID and login
+        /// email must not be taken, and an IC number already in the TVET student list must belong to the same name (that
+        /// person then gets the SKM enrollment). Update Existing: every row must match exactly one SKM student by Student
+        /// ID, and only the columns in updateFields (SKMStudentImportRowDTO.UpdatableColumns) are checked. ImportNew and
+        /// ImportUpdate run the same check again before saving.
         /// </summary>
         public async Task<List<SKMStudentImportRowDTO>> CheckImport(List<SKMStudentImportRowDTO> rows, bool updateExisting, IReadOnlyCollection<string> updateFields)
         {
@@ -626,6 +723,7 @@ namespace CMS_Business.Repository
         /// <summary>
         /// Adds every row as a new SKM student, all or nothing. A blank Status means Active: the registry is adding
         /// students it has already accepted, so, as in Create, an Active student is approved by whoever imported them.
+        /// A row whose IC number is already in the TVET student list gives that person the SKM enrollment.
         /// </summary>
         public async Task<int> ImportNew(List<SKMStudentImportRowDTO> rows, Guid userId)
         {
@@ -634,39 +732,59 @@ namespace CMS_Business.Repository
                 await FindImportProblems(_db, rows, false, new HashSet<string>());
                 EnsureImportHasNoProblems(rows);
 
+                var programmes = await _db.SKMDKMProgrammes.Where(p => p.Module == SKMDKMConstants.Module_SKM)
+                    .Select(p => new { p.Id, p.Name }).ToListAsync();
+                var batches = await ImportBatches(_db);
                 var now = DateTime.UtcNow.AddHours(8);
                 foreach (var row in rows)
                 {
+                    var person = await StudentEnrollmentRules.FindPersonByNric(_db, row.NRIC);
+                    if (person == null)
+                    {
+                        person = new TVETStudent { NRIC = row.NRIC!, Name = row.Name!, Mobile = row.Mobile!, CreatedByUserId = userId, CreatedDate = now };
+                        _db.TVETStudents.Add(person);
+                    }
+                    person.Name = row.Name ?? person.Name;
+                    person.Mobile = row.Mobile ?? person.Mobile;
+                    person.PersonalEmail = row.PersonalEmail ?? person.PersonalEmail;
+                    person.Gender = row.Gender ?? person.Gender;
+                    person.Race = row.Race ?? person.Race;
+                    person.Religion = row.Religion ?? person.Religion;
+                    person.Address = row.Address ?? person.Address;
+                    person.EmergencyName = row.EmergencyName ?? person.EmergencyName;
+                    person.EmergencyRelationship = row.EmergencyRelationship ?? person.EmergencyRelationship;
+                    person.EmergencyMobile = row.EmergencyMobile ?? person.EmergencyMobile;
+                    person.DateOfBirth = SKMStudentImportRowDTO.ParseDate(row.DateOfBirth) ?? person.DateOfBirth;
+                    person.Nationality = row.Nationality ?? person.Nationality;
+                    person.Postcode = row.Postcode ?? person.Postcode;
+                    person.State = row.State ?? person.State;
+                    person.UpdatedByUserId = userId;
+                    person.UpdatedDate = now;
+
+                    var enrollment = person.Id == 0 ? null : await ReusableEnrollment(_db, person.Id, row.StudentNumber);
+                    if (enrollment == null)
+                    {
+                        enrollment = new TVETEnrollment { CreatedByUserId = userId, CreatedDate = now };
+                        AddEnrollment(_db, person, enrollment);
+                    }
                     var status = row.Status ?? SKMConstants.StudentStatus_Active;
                     var isActive = status == SKMConstants.StudentStatus_Active;
-                    _db.SKMStudents.Add(new SKMStudent
-                    {
-                        Name = row.Name!,
-                        NRIC = row.NRIC!,
-                        Mobile = row.Mobile!,
-                        PersonalEmail = row.PersonalEmail,
-                        Gender = row.Gender,
-                        Race = row.Race,
-                        Religion = row.Religion,
-                        Address = row.Address,
-                        EmergencyName = row.EmergencyName,
-                        EmergencyRelationship = row.EmergencyRelationship,
-                        EmergencyMobile = row.EmergencyMobile,
-                        EduEmail = row.EduEmail!,
-                        Company = row.Company,
-                        Programme = row.Programme!,
-                        StudentNumber = row.StudentNumber,
-                        StudentBadge = row.StudentBadge,
-                        Status = status,
-                        LeaveQuota = SKMConstants.DefaultLeaveQuota,
-                        ApprovedByUserId = isActive ? userId : null,
-                        ApprovedDate = isActive ? now : null,
-                        CreatedByUserId = userId,
-                        CreatedDate = now,
-                        UpdatedDate = now
-                    });
+                    enrollment.SKMDKMProgrammeId = programmes.First(p => p.Name == row.Programme).Id;
+                    enrollment.EduEmail = row.EduEmail;
+                    enrollment.CompanyId = batches[row.BatchName!].Id;
+                    enrollment.Sponsorship = row.Sponsorship ?? enrollment.Sponsorship;
+                    enrollment.IntakeYear = int.TryParse(row.IntakeYear, out var intakeYear) ? intakeYear : enrollment.IntakeYear;
+                    enrollment.IntakeMonth = row.IntakeMonth ?? enrollment.IntakeMonth;
+                    enrollment.StudentNumber = row.StudentNumber;
+                    enrollment.StudentBadge = row.StudentBadge;
+                    enrollment.Status = status;
+                    enrollment.ApprovedByUserId = isActive ? userId : null;
+                    enrollment.ApprovedDate = isActive ? now : null;
+                    enrollment.UpdatedByUserId = userId;
+                    enrollment.UpdatedDate = now;
+                    await StudentEnrollmentRules.GraduateOtherActive(_db, enrollment, userId);
                 }
-                await _db.SaveChangesAsync();
+                await StudentEnrollmentRules.SaveAsync(_db);
                 return rows.Count;
             }
         }
@@ -675,7 +793,7 @@ namespace CMS_Business.Repository
         /// Updates the ticked columns (any of SKMStudentImportRowDTO.UpdatableColumns) of the student each row matches by
         /// Student ID, all or nothing, like TVET's "Update Existing". A blank cell leaves that field as it is, so a file
         /// only needs the Student ID and the columns being changed. As in Update, the first time a student becomes
-        /// Active is their approval.
+        /// Active is their approval, and their other Active enrollment is graduated.
         /// </summary>
         public async Task<int> ImportUpdate(List<SKMStudentImportRowDTO> rows, IReadOnlyCollection<string> updateFields, Guid userId)
         {
@@ -691,14 +809,20 @@ namespace CMS_Business.Repository
                 EnsureImportHasNoProblems(rows);
 
                 var keys = rows.Select(r => ImportKey(r.StudentNumber)).ToList();
-                var students = await _db.SKMStudents
-                    .Where(s => s.StudentNumber != null && keys.Contains(s.StudentNumber.Trim().ToLower()))
+                var enrollments = await SKMStudentQuery.Enrollments(_db)
+                    .Where(e => e.StudentNumber != null && keys.Contains(e.StudentNumber.Trim().ToLower()))
                     .ToListAsync();
+                var personIds = enrollments.Select(e => e.TVETStudentId).ToList();
+                var people = await _db.TVETStudents.Where(p => personIds.Contains(p.Id)).ToListAsync();
+                var programmes = await _db.SKMDKMProgrammes.Where(p => p.Module == SKMDKMConstants.Module_SKM)
+                    .Select(p => new { p.Id, p.Name }).ToListAsync();
+                var batches = await ImportBatches(_db);
 
                 var now = DateTime.UtcNow.AddHours(8);
                 foreach (var row in rows)
                 {
-                    var student = students.Single(s => ImportKey(s.StudentNumber) == ImportKey(row.StudentNumber));
+                    var enrollment = enrollments.Single(e => ImportKey(e.StudentNumber) == ImportKey(row.StudentNumber));
+                    var person = people.Single(p => p.Id == enrollment.TVETStudentId);
                     void Set(string field, string? value, Action<string> apply)
                     {
                         if (fields.Contains(field) && value != null)
@@ -707,36 +831,46 @@ namespace CMS_Business.Repository
                         }
                     }
 
-                    Set(nameof(row.Name), row.Name, v => student.Name = v);
-                    Set(nameof(row.NRIC), row.NRIC, v => student.NRIC = v);
-                    Set(nameof(row.Mobile), row.Mobile, v => student.Mobile = v);
-                    Set(nameof(row.PersonalEmail), row.PersonalEmail, v => student.PersonalEmail = v);
-                    Set(nameof(row.Gender), row.Gender, v => student.Gender = v);
-                    Set(nameof(row.Race), row.Race, v => student.Race = v);
-                    Set(nameof(row.Religion), row.Religion, v => student.Religion = v);
-                    Set(nameof(row.Address), row.Address, v => student.Address = v);
-                    Set(nameof(row.EmergencyName), row.EmergencyName, v => student.EmergencyName = v);
-                    Set(nameof(row.EmergencyRelationship), row.EmergencyRelationship, v => student.EmergencyRelationship = v);
-                    Set(nameof(row.EmergencyMobile), row.EmergencyMobile, v => student.EmergencyMobile = v);
-                    Set(nameof(row.EduEmail), row.EduEmail, v => student.EduEmail = v);
-                    Set(nameof(row.Company), row.Company, v => student.Company = v);
-                    Set(nameof(row.Programme), row.Programme, v => student.Programme = v);
-                    Set(nameof(row.StudentBadge), row.StudentBadge, v => student.StudentBadge = v);
+                    Set(nameof(row.Name), row.Name, v => person.Name = v);
+                    Set(nameof(row.NRIC), row.NRIC, v => person.NRIC = v);
+                    Set(nameof(row.Mobile), row.Mobile, v => person.Mobile = v);
+                    Set(nameof(row.PersonalEmail), row.PersonalEmail, v => person.PersonalEmail = v);
+                    Set(nameof(row.Gender), row.Gender, v => person.Gender = v);
+                    Set(nameof(row.Race), row.Race, v => person.Race = v);
+                    Set(nameof(row.Religion), row.Religion, v => person.Religion = v);
+                    Set(nameof(row.Address), row.Address, v => person.Address = v);
+                    Set(nameof(row.EmergencyName), row.EmergencyName, v => person.EmergencyName = v);
+                    Set(nameof(row.EmergencyRelationship), row.EmergencyRelationship, v => person.EmergencyRelationship = v);
+                    Set(nameof(row.EmergencyMobile), row.EmergencyMobile, v => person.EmergencyMobile = v);
+                    Set(nameof(row.DateOfBirth), row.DateOfBirth, v => person.DateOfBirth = SKMStudentImportRowDTO.ParseDate(v));
+                    Set(nameof(row.Nationality), row.Nationality, v => person.Nationality = v);
+                    Set(nameof(row.Postcode), row.Postcode, v => person.Postcode = v);
+                    Set(nameof(row.State), row.State, v => person.State = v);
+                    Set(nameof(row.EduEmail), row.EduEmail, v => enrollment.EduEmail = v);
+                    Set(nameof(row.BatchName), row.BatchName, v => enrollment.CompanyId = batches[v].Id);
+                    Set(nameof(row.Sponsorship), row.Sponsorship, v => enrollment.Sponsorship = v);
+                    Set(nameof(row.IntakeYear), row.IntakeYear, v => enrollment.IntakeYear = int.Parse(v));
+                    Set(nameof(row.IntakeMonth), row.IntakeMonth, v => enrollment.IntakeMonth = v);
+                    Set(nameof(row.Programme), row.Programme, v => enrollment.SKMDKMProgrammeId = programmes.First(p => p.Name == v).Id);
+                    Set(nameof(row.StudentBadge), row.StudentBadge, v => enrollment.StudentBadge = v);
                     Set(nameof(row.Status), row.Status, v =>
                     {
-                        if (student.Status != SKMConstants.StudentStatus_Active
+                        if (enrollment.Status != SKMConstants.StudentStatus_Active
                             && v == SKMConstants.StudentStatus_Active
-                            && student.ApprovedDate == null)
+                            && enrollment.ApprovedDate == null)
                         {
-                            student.ApprovedByUserId = userId;
-                            student.ApprovedDate = now;
+                            enrollment.ApprovedByUserId = userId;
+                            enrollment.ApprovedDate = now;
                         }
-                        student.Status = v;
+                        enrollment.Status = v;
                     });
-                    student.UpdatedByUserId = userId;
-                    student.UpdatedDate = now;
+                    person.UpdatedByUserId = userId;
+                    person.UpdatedDate = now;
+                    enrollment.UpdatedByUserId = userId;
+                    enrollment.UpdatedDate = now;
+                    await StudentEnrollmentRules.GraduateOtherActive(_db, enrollment, userId);
                 }
-                await _db.SaveChangesAsync();
+                await StudentEnrollmentRules.SaveAsync(_db);
                 return rows.Count;
             }
         }
@@ -774,16 +908,32 @@ namespace CMS_Business.Repository
             r.EmergencyRelationship = Clean(r.EmergencyRelationship);
             r.EmergencyMobile = WithLeadingZero(Clean(r.EmergencyMobile));
             r.EduEmail = Clean(r.EduEmail);
-            r.Company = Clean(r.Company);
+            r.BatchName = Clean(r.BatchName);
             r.Programme = Spelled(Clean(r.Programme), programmeNames);
             r.StudentNumber = Clean(r.StudentNumber);
             r.StudentBadge = Clean(r.StudentBadge);
             r.Status = Spelled(Clean(r.Status), SKMConstants.StudentStatuses_All);
+
+            var dateOfBirth = SKMStudentImportRowDTO.ParseDate(Clean(r.DateOfBirth));
+            r.DateOfBirth = dateOfBirth?.ToString("dd/MM/yyyy") ?? Clean(r.DateOfBirth);
+            r.Nationality = Clean(r.Nationality);
+            r.Postcode = Clean(r.Postcode);
+            r.State = Clean(r.State);
+            // The payable party as stored, also when the form's label is typed ("Self Pay" = Self-Funded)
+            r.Sponsorship = SKMConstants.Sponsorships_All.FirstOrDefault(s => string.Equals(SKMConstants.SponsorshipLabel(s), Clean(r.Sponsorship), StringComparison.OrdinalIgnoreCase))
+                            ?? Spelled(Clean(r.Sponsorship), SKMConstants.Sponsorships_All);
+            r.IntakeYear = Clean(r.IntakeYear);
+            r.IntakeMonth = Spelled(Clean(r.IntakeMonth), SKMStudentImportRowDTO.Months);
+            if (r.IntakeMonth != null && r.IntakeMonth.Length == 3)
+            {
+                r.IntakeMonth = SKMStudentImportRowDTO.Months.FirstOrDefault(m => m.StartsWith(r.IntakeMonth, StringComparison.OrdinalIgnoreCase)) ?? r.IntakeMonth;   // Apr = April
+            }
         }
 
         /// <summary>
         /// What is wrong with one tidied import row on its own, in the registry's words. Create New needs the template's
-        /// starred columns plus the login email (the template's Emergency Email column). Update Existing needs the
+        /// starred columns (SKMStudentImportRowDTO.TemplateColumns); only a Pending student may come without a Student ID.
+        /// The Intake must be an active batch of the programme, which CheckImport checks. Update Existing needs the
         /// Student ID and checks only the columns in updateFields, where a blank cell is fine because it changes nothing.
         /// Problems that need the database or the other rows are added by CheckImport. programmeNames are the active SKM
         /// programmes (SKMDKMProgrammes).
@@ -795,19 +945,38 @@ namespace CMS_Business.Repository
             bool Has(string? value) => !string.IsNullOrWhiteSpace(value);
             bool Checks(string field) => !updateExisting || updateFields.Contains(field);
 
-            Need(Has(r.StudentNumber), "Student ID is required.");
+            // A Pending student (an applicant) gets their Student ID when the registry approves them.
+            Need(Has(r.StudentNumber) || (!updateExisting && r.Status == SKMConstants.StudentStatus_Pending),
+                 updateExisting ? "Student ID is required." : "Student ID is required (it can only be blank for a Pending student).");
             if (!updateExisting)
             {
                 Need(Has(r.Name), "Full Name is required.");
-                Need(Has(r.NRIC), "IC Number is required.");
+                Need(Has(r.NRIC), "IC / Passport Number is required.");
                 Need(Has(r.Mobile), "Phone Number is required.");
-                Need(Has(r.EduEmail), $"Emergency Email is required: it is the student's {SKMConstants.EduEmailDomain} login email.");
-                Need(Has(r.Company), "Company is required.");
+                Need(Has(r.EduEmail), $"Login Email is required: it is the student's {SKMConstants.EduEmailDomain} login email.");
+                Need(Has(r.BatchName), "Batch is required.");
                 Need(Has(r.Programme), "Programme is required.");
             }
             if (Checks(nameof(r.EduEmail)))
             {
-                Need(!Has(r.EduEmail) || IsEduEmail(r.EduEmail!), $"Emergency Email must be the student's {SKMConstants.EduEmailDomain} login email.");
+                Need(!Has(r.EduEmail) || IsEduEmail(r.EduEmail!), $"Login Email must be the student's {SKMConstants.EduEmailDomain} login email.");
+            }
+            if (Checks(nameof(r.DateOfBirth)))
+            {
+                Need(!Has(r.DateOfBirth) || SKMStudentImportRowDTO.ParseDate(r.DateOfBirth) != null, "Date of Birth must be a date written as dd/mm/yyyy.");
+            }
+            if (Checks(nameof(r.Sponsorship)))
+            {
+                Need(r.Sponsorship == null || SKMConstants.Sponsorships_All.Contains(r.Sponsorship),
+                     $"Payable Party must be one of {string.Join(", ", SKMConstants.Sponsorships_All)}.");
+            }
+            if (Checks(nameof(r.IntakeYear)))
+            {
+                Need(r.IntakeYear == null || (int.TryParse(r.IntakeYear, out var year) && year >= 2000 && year <= 2100), "Intake Year must be a year such as 2026.");
+            }
+            if (Checks(nameof(r.IntakeMonth)))
+            {
+                Need(r.IntakeMonth == null || SKMStudentImportRowDTO.Months.Contains(r.IntakeMonth), "Intake Month must be a month such as April.");
             }
             if (Checks(nameof(r.PersonalEmail)))
             {
@@ -842,10 +1011,28 @@ namespace CMS_Business.Repository
         private static async Task FindImportProblems(ApplicationDbContext _db, List<SKMStudentImportRowDTO> rows, bool updateExisting, HashSet<string> updateFields)
         {
             var programmeNames = await ActiveProgrammeNames(_db);
+            var batches = await ImportBatches(_db);
             foreach (var row in rows)
             {
                 TidyImportRow(row, programmeNames);
                 row.Problems = ImportRowProblems(row, updateExisting, updateFields, programmeNames);
+
+                // The intake as named in the Intake tab: an active batch of the row's SKM programme
+                if (row.BatchName != null && (!updateExisting || updateFields.Contains(nameof(row.BatchName))))
+                {
+                    if (!batches.TryGetValue(row.BatchName, out var batch))
+                    {
+                        row.Problems.Add($"Batch \"{row.BatchName}\" is not an active SKM batch. Add it in the Batch tab first, or check the spelling.");
+                    }
+                    else if (row.Programme != null && programmeNames.Contains(row.Programme) && batch.Programme != row.Programme)
+                    {
+                        row.Problems.Add($"Batch \"{batch.Name}\" is a batch of {batch.Programme}, not of {row.Programme}.");
+                    }
+                    else
+                    {
+                        row.BatchName = batch.Name;
+                    }
+                }
             }
 
             // The login email and IC belong to one student only, so they are checked whenever they are being saved.
@@ -856,7 +1043,7 @@ namespace CMS_Business.Repository
             MarkRepeatedRows(rows, r => ImportKey(r.StudentNumber), "Student ID");
             if (checksEmail)
             {
-                MarkRepeatedRows(rows, r => ImportKey(r.EduEmail), "Emergency Email (login email)");
+                MarkRepeatedRows(rows, r => ImportKey(r.EduEmail), "Login Email");
             }
             if (checksNric)
             {
@@ -864,20 +1051,29 @@ namespace CMS_Business.Repository
             }
 
             var numbers = rows.Select(r => ImportKey(r.StudentNumber)).Where(k => k != null).Distinct().ToList();
-            var withNumbers = await _db.SKMStudents
-                .Where(s => s.StudentNumber != null && numbers.Contains(s.StudentNumber.Trim().ToLower()))
-                .Select(s => new { s.Id, s.StudentNumber, s.Status, s.RegistrationSubmittedDate })
+            var withNumbers = await SKMStudentQuery.Enrollments(_db)
+                .Where(e => e.StudentNumber != null && numbers.Contains(e.StudentNumber.Trim().ToLower()))
+                .Select(e => new { e.Id, e.TVETStudentId, e.StudentNumber, e.Status, e.RegistrationSubmittedDate })
                 .ToListAsync();
 
+            // A login email is unique across every enrollment, SKM, DKM and TVET.
             var emails = checksEmail ? rows.Select(r => ImportKey(r.EduEmail)).Where(k => k != null).Distinct().ToList() : new List<string?>();
-            var takenEmails = await _db.SKMStudents
-                .Where(s => emails.Contains(s.EduEmail.Trim().ToLower()))
-                .Select(s => new { s.Id, s.EduEmail })
+            var takenEmails = await _db.TVETEnrollments
+                .Where(e => e.EduEmail != null && emails.Contains(e.EduEmail.Trim().ToLower()))
+                .Select(e => new { e.Id, e.EduEmail })
                 .ToListAsync();
+
+            // People in the TVET student list with these IC numbers, and whether they already have an SKM enrollment.
             var nrics = checksNric ? rows.Select(r => NricKey(r.NRIC)).Where(k => k != null).Distinct().ToList() : new List<string?>();
-            var takenNrics = await _db.SKMStudents
-                .Where(s => nrics.Contains(s.NRIC.Replace("-", "").Replace(" ", "").ToLower()))
-                .Select(s => new { s.Id, s.NRIC })
+            var people = await _db.TVETStudents
+                .Where(p => nrics.Contains(p.NRIC.Replace("-", "").Replace(" ", "").ToLower()))
+                .Select(p => new { p.Id, p.NRIC, p.Name })
+                .ToListAsync();
+            var peopleIds = people.Select(p => p.Id).ToList();
+            var peopleInSKM = await SKMStudentQuery.Enrollments(_db)
+                .Where(e => peopleIds.Contains(e.TVETStudentId)
+                         && (e.Status == SKMConstants.StudentStatus_Active || e.Status == SKMConstants.StudentStatus_Pending))
+                .Select(e => e.TVETStudentId)
                 .ToListAsync();
 
             if (updateExisting)
@@ -905,11 +1101,11 @@ namespace CMS_Business.Repository
                     }
                     if (row.EduEmail != null && takenEmails.Any(e => e.Id != match.Id && ImportKey(e.EduEmail) == ImportKey(row.EduEmail)))
                     {
-                        row.Problems.Add($"Another SKM student already uses the login email {row.EduEmail}.");
+                        row.Problems.Add($"Another student already uses the login email {row.EduEmail}.");
                     }
-                    if (row.NRIC != null && takenNrics.Any(n => n.Id != match.Id && NricKey(n.NRIC) == NricKey(row.NRIC)))
+                    if (row.NRIC != null && people.Any(p => p.Id != match.TVETStudentId && NricKey(p.NRIC) == NricKey(row.NRIC)))
                     {
-                        row.Problems.Add($"Another SKM student has the IC number {row.NRIC}.");
+                        row.Problems.Add($"Another person in the TVET student list has the IC number {row.NRIC}.");
                     }
                 }
                 return;
@@ -923,13 +1119,39 @@ namespace CMS_Business.Repository
                 }
                 if (row.EduEmail != null && takenEmails.Any(e => ImportKey(e.EduEmail) == ImportKey(row.EduEmail)))
                 {
-                    row.Problems.Add($"Another SKM student already uses the login email {row.EduEmail}.");
+                    row.Problems.Add($"Another student already uses the login email {row.EduEmail}.");
                 }
-                if (row.NRIC != null && takenNrics.Any(n => NricKey(n.NRIC) == NricKey(row.NRIC)))
+                if (row.NRIC != null)
                 {
-                    row.Problems.Add($"An SKM student with the IC number {row.NRIC} already exists.");
+                    var sameIc = people.Where(p => NricKey(p.NRIC) == NricKey(row.NRIC)).ToList();
+                    if (sameIc.Count > 1)
+                    {
+                        row.Problems.Add($"{sameIc.Count} people in the TVET student list share the IC number {row.NRIC}. Ask the registry to correct it first.");
+                    }
+                    else if (sameIc.Count == 1 && StudentEnrollmentRules.NameKey(sameIc[0].Name) != StudentEnrollmentRules.NameKey(row.Name))
+                    {
+                        row.Problems.Add($"The IC number {row.NRIC} already belongs to {sameIc[0].Name} in the TVET student list. Check the IC number.");
+                    }
+                    else if (sameIc.Count == 1 && peopleInSKM.Contains(sameIc[0].Id))
+                    {
+                        row.Problems.Add($"An SKM student with the IC number {row.NRIC} already exists.");
+                    }
                 }
             }
+        }
+
+        // The active batches (Intake tab) of the SKM programmes by name, with their programme's name. A row's Intake is the
+        // student's batch, which also puts them on that batch's TVET class rosters; classes are filled on the class page.
+        private static async Task<Dictionary<string, (int Id, string Name, string Programme)>> ImportBatches(ApplicationDbContext _db)
+        {
+            var batches = await (from b in _db.TVETCompanies
+                                 join p in _db.SKMDKMProgrammes on b.SKMDKMProgrammeId equals (int?)p.Id
+                                 where b.IsActive && p.Module == SKMDKMConstants.Module_SKM
+                                 select new { b.Id, b.Name, Programme = p.Name })
+                                .ToListAsync();
+            return batches
+                .GroupBy(b => b.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => (g.First().Id, g.Key, g.First().Programme), StringComparer.OrdinalIgnoreCase);
         }
 
         // Only names of columns "Update Existing" can change; Student ID and anything unknown are ignored.
@@ -983,31 +1205,72 @@ namespace CMS_Business.Repository
             return digits.Length > 0 && digits.All(char.IsDigit) && digits[0] != '0' && !digits.StartsWith("60") ? "0" + phone : phone;
         }
 
-        private async Task<List<SKMStudentDTO>> QueryWithClassName(ApplicationDbContext _db, IQueryable<SKMStudent> students)
+        // Adds the enrollment to an existing person, or to a new one that is saved in the same SaveChanges.
+        private static void AddEnrollment(ApplicationDbContext _db, TVETStudent person, TVETEnrollment enrollment)
         {
-            var data = await (from s in students
-                              join c in _db.SKMClasses on s.SKMClassId equals (int?)c.Id into sc
-                              from c in sc.DefaultIfEmpty()
-                              orderby s.Name
-                              select new { Student = s, ClassName = c != null ? c.Name : null })
-                             .ToListAsync();
-
-            return data.Select(x =>
+            if (person.Id != 0)
             {
-                var dto = _mapper.Map<SKMStudent, SKMStudentDTO>(x.Student);
-                dto.ClassName = x.ClassName;
-                return dto;
-            }).ToList();
+                enrollment.TVETStudentId = person.Id;
+                _db.TVETEnrollments.Add(enrollment);
+            }
+            else
+            {
+                person.Enrollments.Add(enrollment);
+            }
         }
 
-        // EduEmail links a student to their login, so two records must never share one.
+        // The person's enrollment that already is this SKM enrollment in the TVET list: same student number and no SKM / DKM
+        // programme yet (for example their TVET ADI row).
+        private static async Task<TVETEnrollment?> ReusableEnrollment(ApplicationDbContext _db, int personId, string? studentNumber)
+        {
+            var number = studentNumber?.Trim();
+            if (string.IsNullOrEmpty(number))
+            {
+                return null;
+            }
+            return await _db.TVETEnrollments.FirstOrDefaultAsync(e => e.TVETStudentId == personId && e.SKMDKMProgrammeId == null && e.StudentNumber == number);
+        }
+
+        // The SKM programme with this name (SKMDKMProgrammes), active or retired.
+        private static async Task<int> ProgrammeId(ApplicationDbContext _db, string? programmeName)
+        {
+            var name = programmeName?.Trim();
+            var id = await _db.SKMDKMProgrammes
+                .Where(p => p.Module == SKMDKMConstants.Module_SKM && p.Name == name)
+                .Select(p => (int?)p.Id)
+                .FirstOrDefaultAsync();
+            return id ?? throw new InvalidOperationException("Please select an SKM programme.");
+        }
+
+        // The leave quota of the programme's students who have no quota of their own (SKMDKMAttendancePolicy).
+        private static async Task<double> ProgrammeLeaveQuota(ApplicationDbContext _db, int? programmeId)
+        {
+            var quota = await _db.SKMDKMProgrammes.Where(p => p.Id == programmeId).Select(p => p.LeaveQuota).FirstOrDefaultAsync();
+            return Services.SKMDKMAttendancePolicy.ProgrammeLeaveQuota(quota, SKMDKMConstants.Module_SKM);
+        }
+
+        // An intake given to a student must be an active batch of their programme (SKM / DKM > Intake). The intake they
+        // already have is kept as it is, so a student from an older cohort can still be edited.
+        private static async Task EnsureBatchFits(ApplicationDbContext _db, int? batchId, int? programmeId, int? currentBatchId)
+        {
+            if (batchId == null || batchId == currentBatchId)
+            {
+                return;
+            }
+            if (!await _db.TVETCompanies.AnyAsync(b => b.Id == batchId && b.IsActive && b.SKMDKMProgrammeId == programmeId))
+            {
+                throw new InvalidOperationException("Please choose an active batch of the student's programme (SKM / DKM > Batch).");
+            }
+        }
+
+        // EduEmail links an enrollment to its login, so no two enrollments (of any programme) may share one.
         private static async Task EnsureEduEmailIsUnique(ApplicationDbContext _db, string eduEmail, int excludeId)
         {
             var email = eduEmail.ToLower();
-            var exists = await _db.SKMStudents.AnyAsync(s => s.EduEmail.ToLower() == email && s.Id != excludeId);
+            var exists = await _db.TVETEnrollments.AnyAsync(e => e.EduEmail != null && e.EduEmail.ToLower() == email && e.Id != excludeId);
             if (exists)
             {
-                throw new InvalidOperationException($"Another SKM student already uses the email {eduEmail}.");
+                throw new InvalidOperationException($"Another student already uses the email {eduEmail}.");
             }
         }
 

@@ -10,7 +10,8 @@ namespace CMS_DataAccess
     {
         public int Id { get; set; }
         public int TVETScheduleId { get; set; }
-        public int TVETStudentId { get; set; }
+        public int TVETStudentId { get; set; }              // the person
+        public int? TVETEnrollmentId { get; set; }          // the enrollment they attended under (which cohort / programme)
         public string Status { get; set; }
         public string? Reasons { get; set; }
         public string? Remarks { get; set; }

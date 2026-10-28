@@ -190,7 +190,10 @@ builder.Services.AddScoped<IDKMAttendanceRepository, DKMAttendanceRepository>();
 builder.Services.AddScoped<IDKMWarningLetterRepository, DKMWarningLetterRepository>();
 builder.Services.AddScoped<IDKMWarningLetterPdfService, DKMWarningLetterPdfService>(); // R1/W1/W2/FW attendance letters
 builder.Services.AddScoped<ISKMDKMProgrammeRepository, SKMDKMProgrammeRepository>(); // the shared SKM / DKM programme list and its custom fields
+builder.Services.AddScoped<ITVETBatchRepository, TVETBatchRepository>();               // batches (intakes) of the TVET programmes: Intake tab
+builder.Services.AddScoped<ISKMDKMCourseRepository, SKMDKMCourseRepository>();         // the programmes' courses: Course tab
 builder.Services.AddScoped<ISKMDKMStudentService, SKMDKMStudentService>(); // the combined New Student form: the programme decides SKM or DKM
+builder.Services.AddScoped<ISKMDKMClassService, SKMDKMClassService>();     // the combined New Class form: the programme decides SKM or DKM
 
 //Inventory
 builder.Services.AddScoped<IInventoryRepository, InventoryRepository>();

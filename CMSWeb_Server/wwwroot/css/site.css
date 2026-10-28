@@ -88,3 +88,78 @@ a, .btn-link {
     }
 }
 
+
+/* SKM / DKM lists: confirm dialogs never wider than a phone screen */
+.skmdkm-dialog.e-dialog {
+    max-width: 95vw;
+}
+
+/* SKM / DKM lists (grids with CssClass "skmdkm-grid"). The selectors start with .e-grid.skmdkm-grid so they win over
+   the Syncfusion theme, which is loaded after this file. */
+/* A row's buttons stay side by side; the grid's text wrapping would otherwise stack them. */
+.e-grid.skmdkm-grid .e-rowcell .e-unboundcelldiv {
+    white-space: nowrap;
+}
+/* Below Desktop the row's buttons are icons only (GridMedia.BelowDesktop): keep them small so they fit their column. */
+@media (max-width: 1199.98px) {
+    .e-grid.skmdkm-grid .e-rowcell .e-btn.e-flat {
+        padding: 2px 5px;
+        min-width: 0;
+    }
+}
+
+/* Phones: smaller text and tighter cells, so a row fits the screen without scrolling sideways. */
+@media (max-width: 767.98px) {
+    .e-grid.skmdkm-grid .e-rowcell,
+    .e-grid.skmdkm-grid.e-device .e-rowcell {
+        font-size: 12px;
+        line-height: 16px;
+        padding: 4px 5px;
+    }
+
+    .e-grid.skmdkm-grid .e-headercell,
+    .e-grid.skmdkm-grid .e-detailheadercell {
+        font-size: 12px;
+        height: 30px;
+        padding: 6px 5px;
+    }
+
+    .e-grid.skmdkm-grid .e-headercelldiv {
+        font-size: 12px;
+    }
+
+    .e-grid.skmdkm-grid .e-rowcell .e-btn.e-flat {
+        padding: 2px 4px;
+    }
+
+    .e-grid.skmdkm-grid .e-rowcell .e-btn .e-btn-icon {
+        font-size: 12px;
+    }
+
+    .e-grid.skmdkm-grid .badge {
+        font-size: 11px;
+    }
+
+    /* Toolbar: Excel / PDF export as icons only, and a shorter search box */
+    .e-grid.skmdkm-grid .e-toolbar .e-tbar-btn .e-tbar-btn-text {
+        display: none;
+    }
+
+    .e-grid.skmdkm-grid .e-toolbar-items .e-toolbar-item.e-search-wrapper .e-search {
+        width: 120px;
+    }
+
+    .e-grid.skmdkm-grid .e-pager,
+    .e-grid.skmdkm-grid .e-pager .e-pagecountmsg,
+    .e-grid.skmdkm-grid .e-pager .e-numericitem {
+        font-size: 12px;
+    }
+
+    h3.skmdkm-title {
+        font-size: 1.25rem;
+    }
+
+    .e-grid.skmdkm-grid .detailtable {
+        font-size: 12px;
+    }
+}

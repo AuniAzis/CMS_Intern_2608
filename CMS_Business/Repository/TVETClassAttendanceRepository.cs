@@ -79,6 +79,7 @@ namespace CMS_Business.Repository
                 {
                     objFromDb.TVETScheduleId = objDTO.TVETScheduleId;
                     objFromDb.TVETStudentId = objDTO.TVETStudentId;
+                    // TVETEnrollmentId is set when the row is created and never changes (the class pages update rows read without it)
                     objFromDb.Status = objDTO.Status;
                     objFromDb.Reasons = objDTO.Reasons;
                     objFromDb.Remarks = objDTO.Remarks;
@@ -119,27 +120,25 @@ namespace CMS_Business.Repository
             if (classInfo == null)
                 return null;
 
-            // Fetch absent students
-            var absentStudents = await _db.TVETClassAttendances
-                .Where(a => a.TVETScheduleId == classcheduleId && a.Status == "Absent")
-                .Join(
-                    _db.TVETStudents, // The student table
-                    attendance => attendance.TVETStudentId, // Foreign key from the attendance table
-                    student => student.Id, // Primary key from the student table
-                    (attendance, student) => new
-                    {
-                        StudentNumber = student.StudentId,
-                        StudentName = student.Name // Assuming the student name column is `Name`
-                    }
-                )
-                .ToListAsync();
+            // Fetch absent students: the name from the person, the student number from the enrollment the row was taken under
+            var absentStudents = await (from attendance in _db.TVETClassAttendances
+                                        where attendance.TVETScheduleId == classcheduleId && attendance.Status == "Absent"
+                                        join student in _db.TVETStudents on attendance.TVETStudentId equals student.Id
+                                        join enrollment in _db.TVETEnrollments on attendance.TVETEnrollmentId equals (int?)enrollment.Id into enrollments
+                                        from enrollment in enrollments.DefaultIfEmpty()
+                                        select new
+                                        {
+                                            StudentNumber = enrollment == null ? null : enrollment.StudentNumber,
+                                            StudentName = student.Name
+                                        })
+                                       .ToListAsync();
 
             if (!absentStudents.Any())
                 return null;
 
             // Generate the email body
-            var emailBody = $"Class: {classInfo.ClassName}<br>Date: {classInfo.DateFormat}<br><br>Absent Students:<br>";
-            emailBody += string.Join("<br>", absentStudents.Select(s => $"{s.StudentNumber} - {s.StudentName}"));
+            var emailBody = $"Class: {WebUtility.HtmlEncode(classInfo.ClassName)}<br>Date: {classInfo.DateFormat}<br><br>Absent Students:<br>";
+            emailBody += string.Join("<br>", absentStudents.Select(s => $"{WebUtility.HtmlEncode(s.StudentNumber)} - {WebUtility.HtmlEncode(s.StudentName)}"));
 
             return emailBody;
         }

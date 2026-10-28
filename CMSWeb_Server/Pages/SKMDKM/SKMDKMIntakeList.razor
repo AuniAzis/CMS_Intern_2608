@@ -1,0 +1,219 @@
+@page "/skmbatch"
+@page "/dkmbatch"
+@page "/skmintake"
+@page "/dkmintake"
+@inject ITVETBatchRepository _TVETBatchRepository
+@inject IUserRepository _userRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+@inject UserManager<IdentityUser> UserManager
+@using Microsoft.AspNetCore.Identity
+@using CMSWeb_Server.Helper
+@using CMS_DataAccess
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry, SKMInstructor, DKMInstructor, TVETInstructor")]
+
+@* The batches of the TVET programmes: ADI SKM B(x), ADI DKM B(x), K-Youth B(x) (called intakes until 2026-10-26; the
+   /skmintake routes still open this page). A batch is the cohort its students are enrolled in, with its dates, head
+   instructor and buddies. Each registry sees and changes its own programme type's batches (TVET registry: K-Youth). An
+   instructor sees, read only, the batches they head or are a buddy of. A batch in use is retired (untick Active); only one
+   with no students or classes yet can be deleted (TVETBatchRepository.Delete). *@
+
+<h3 class="card-title text-primary mb-3 ml-3 skmdkm-title">@(CanManageAny ? "Batch List" : "My Batches")</h3>
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div>
+        <div class="row">
+            @if (CanManageAny)
+            {
+                <div class="col-md-2">
+                    <SfButton Content="New batch..." CssClass="e-primary" IconCss="e-icons e-plus" @onclick="CreateBatch"></SfButton>
+                </div>
+            }
+            @if (TypeFilterList.Count > 2)
+            {
+                <div class="col-md-2">
+                    <SfDropDownList Placeholder="Programme type" FloatLabelType="@FloatLabelType.Always"
+                                    DataSource="TypeFilterList" TItem="string" TValue="string" @bind-Value="@SelectedType">
+                        <DropDownListEvents TValue="string" TItem="string" ValueChange="OnTypeFilterChanged"></DropDownListEvents>
+                    </SfDropDownList>
+                </div>
+            }
+        </div>
+        <br />
+
+        @* Fits the page width and phones: names wrap instead of widening the row, Edit and Delete share one column, and
+           the columns after Batch show as the screen widens (GridMedia). *@
+        <SfGrid @ref="SfTableGrid" CssClass="skmdkm-grid" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true" AllowPaging="true"
+                DataSource="tableData" Toolbar="@toolbar" Width="100%" AllowTextWrap="true">
+            <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Both"></GridTextWrapSettings>
+            <GridPageSettings PageSize="20"></GridPageSettings>
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            <GridEvents CommandClicked="OnCommandClicked" OnToolbarClick="ToolbarBtnClickHandler" TValue="TVETBatchDTO"></GridEvents>
+            <GridColumns>
+                <GridColumn IsPrimaryKey="true" Field=@nameof(TVETBatchDTO.Id) HeaderText="ID" Width="60" AllowFiltering="false" HideAtMedia="@GridMedia.Wide"></GridColumn>
+                <GridColumn Field=@nameof(TVETBatchDTO.Name) HeaderText="Batch" Width="110"></GridColumn>
+                <GridColumn Field=@nameof(TVETBatchDTO.ProgrammeName) HeaderText="Programme" Width="135" HideAtMedia="@GridMedia.Laptop"></GridColumn>
+                <GridColumn Field=@nameof(TVETBatchDTO.StartDate) HeaderText="Start" Format="dd/MM/yyyy" Width="100" AllowFiltering="false" HideAtMedia="@GridMedia.Desktop"></GridColumn>
+                <GridColumn Field=@nameof(TVETBatchDTO.EndDate) HeaderText="End" Format="dd/MM/yyyy" Width="100" AllowFiltering="false" HideAtMedia="@GridMedia.Desktop"></GridColumn>
+                <GridColumn HeaderText="Head instructor" MinWidth="130" AllowFiltering="false" HideAtMedia="@GridMedia.Desktop">
+                    <Template>
+                        @StaffName((context as TVETBatchDTO)?.HeadInstructorId)
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Buddies" MinWidth="150" AllowFiltering="false" HideAtMedia="@GridMedia.Wide">
+                    <Template>
+                        @string.Join(", ", ((context as TVETBatchDTO)?.BuddyIds ?? new List<Guid>()).Select(id => StaffName(id)))
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(TVETBatchDTO.StudentCount) HeaderText="Active students" Width="90" AllowFiltering="false" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Tablet"></GridColumn>
+                <GridColumn Field=@nameof(TVETBatchDTO.IsActive) HeaderText="Active" DisplayAsCheckBox="true" Width="80" AllowFiltering="false" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                @if (CanManageAny)
+                {
+                    <GridColumn HeaderText="Actions" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                        <GridCommandColumns>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = EditIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                            <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = DeleteIcon, CssClass = "e-flat" })">
+                            </GridCommandColumn>
+                        </GridCommandColumns>
+                    </GridColumn>
+                }
+            </GridColumns>
+        </SfGrid>
+    </div>
+
+    <SfDialog @bind-Visible="@ShowDeleteDialog" Width="420px" CssClass="skmdkm-dialog" IsModal="true" ShowCloseIcon="true">
+        <DialogTemplates>
+            <Header>Delete batch</Header>
+            <Content>Delete @ToDelete?.Name? This can't be undone. A batch with students or classes can't be deleted: untick Active to retire it instead.</Content>
+        </DialogTemplates>
+        <DialogButtons>
+            <DialogButton Content="Delete" IsPrimary="true" OnClick="DeleteBatch" />
+            <DialogButton Content="Cancel" OnClick="() => ShowDeleteDialog = false" />
+        </DialogButtons>
+    </SfDialog>
+}
+
+@code {
+    public bool IsLoading { get; set; }
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+
+    private SfGrid<TVETBatchDTO>? SfTableGrid { get; set; }
+    private List<TVETBatchDTO> allBatches = new List<TVETBatchDTO>();
+    private List<TVETBatchDTO> tableData = new List<TVETBatchDTO>();
+    private Dictionary<Guid, string> staffNames = new Dictionary<Guid, string>();
+
+    private const string AllTypes = "All";
+    private string SelectedType { get; set; } = AllTypes;
+    private List<string> TypeFilterList => new List<string> { AllTypes }
+        .Concat(allBatches.Select(b => b.ProgrammeType ?? "").Where(t => t != "").Distinct().OrderBy(t => SKMDKMConstants.ProgrammeTypes_All.ToList().IndexOf(t)))
+        .ToList();
+
+    // A registry adds, changes and deletes its own type's batches; an instructor only sees theirs.
+    private bool CanManageAny => Access.ManagedProgrammeTypes.Any();
+    private Guid currentUserId;
+
+    private List<object> toolbar = new List<object> { "Search", "ExcelExport", "PdfExport" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        var user = (await AuthenticationState).User;
+        Access = SKMDKMStaffAccess.For(user);
+        currentUserId = new Guid((await UserManager.GetUserAsync(user)).Id);
+        staffNames = (await _userRepository.GetAllTVETBatchStaffAsync()).GroupBy(u => u.UserId).ToDictionary(g => g.Key, g => g.First().DerivedName);
+        await LoadBatches();
+        IsLoading = false;
+    }
+
+    // The batches of the programme types this user is the registry of, and the ones they head or are a buddy of.
+    private async Task LoadBatches()
+    {
+        var assigned = (await _TVETBatchRepository.GetAllAssignedTo(currentUserId)).ToList();
+        allBatches = (await _TVETBatchRepository.GetAll())
+            .Where(b => Access.ManagesProgrammeType(b.ProgrammeType) || assigned.Any(a => a.Id == b.Id))
+            .ToList();
+        ApplyFilters();
+    }
+
+    private string StaffName(Guid? id) => id == null ? "" : staffNames.TryGetValue(id.Value, out var name) ? name : "(no longer an instructor)";
+
+    private void ApplyFilters()
+    {
+        tableData = SelectedType == AllTypes ? allBatches.ToList() : allBatches.Where(b => b.ProgrammeType == SelectedType).ToList();
+    }
+
+    private void OnTypeFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<string, string> args)
+    {
+        SelectedType = args.Value ?? AllTypes;
+        ApplyFilters();
+    }
+
+    // The pages answer both /skm... and /dkm... routes; a DKM-only registry stays on /dkm... ones.
+    private string RoutePrefix => Access.SKMRegistry || !Access.DKMRegistry ? "skm" : "dkm";
+
+    private void CreateBatch() => _navigationManager.NavigateTo(RoutePrefix + "batch/create");
+
+    private const string EditIcon = "e-icons e-edit";
+    private const string DeleteIcon = "e-icons e-delete";
+    private bool ShowDeleteDialog { get; set; }
+    private TVETBatchDTO? ToDelete { get; set; }
+
+    public async Task OnCommandClicked(CommandClickEventArgs<TVETBatchDTO> args)
+    {
+        if (!Access.ManagesProgrammeType(args.RowData.ProgrammeType))
+        {
+            await _jsRuntime.ToastrError($"Only the {args.RowData.ProgrammeType} registry can change {args.RowData.ProgrammeType} batches.");
+            return;
+        }
+        if (args.CommandColumn.ButtonOption.IconCss == EditIcon)
+        {
+            _navigationManager.NavigateTo(RoutePrefix + "batch/edit/" + args.RowData.Id);
+        }
+        else if (args.CommandColumn.ButtonOption.IconCss == DeleteIcon)
+        {
+            ToDelete = args.RowData;
+            ShowDeleteDialog = true;
+        }
+    }
+
+    private async Task DeleteBatch()
+    {
+        ShowDeleteDialog = false;
+        if (ToDelete == null || !Access.ManagesProgrammeType(ToDelete.ProgrammeType)) return;
+        try
+        {
+            await _TVETBatchRepository.Delete(ToDelete.Id);
+            await _jsRuntime.ToastrSuccess($"{ToDelete.Name} deleted.");
+            await LoadBatches();
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not delete the batch: {ex.Message}");
+        }
+    }
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (SfTableGrid == null) return;
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+}

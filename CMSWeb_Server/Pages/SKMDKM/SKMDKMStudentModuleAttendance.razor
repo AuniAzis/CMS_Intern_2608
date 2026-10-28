@@ -1,0 +1,436 @@
+@page "/skmmoduleattendance"
+@page "/dkmmoduleattendance"
+
+@inject ISKMAttendanceRepository _SKMAttendanceRepository
+@inject IDKMAttendanceRepository _DKMAttendanceRepository
+@inject ISKMClassRepository _SKMClassRepository
+@inject IDKMClassRepository _DKMClassRepository
+@inject ITVETBatchRepository _TVETBatchRepository
+@inject NavigationManager _navigationManager
+@inject IJSRuntime _jsRuntime
+@using CMSWeb_Server.Helper
+
+@using Microsoft.AspNetCore.Identity
+@inject UserManager<IdentityUser> UserManager
+
+@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor")]
+
+@* Student Module Attendance: each student's attendance in every class (one competency unit each) of a batch, laid out like
+   School Related's Student Course Attendance (Attendance/StudentCourseAttendanceList.razor) with the batch in place of the
+   intake. Pick a batch (the Programme filter narrows the list) and Load Data; Details opens the student's attendance in that
+   class on their programme's page (/skmstudentattendance/{student}/{class}). The registry of a programme sees all its
+   batches and classes; an instructor sees the batches they head or are a buddy of and the batches of the classes they
+   teach, and only the classes assigned to them. The counts come from each module's attendance repository
+   (GetStudentClassAttendance). *@
+
+<PageTitle>Student Module Attendance</PageTitle>
+
+<h3 class="card-title text-primary mb-3 ml-3 skmdkm-title">Student Module Attendance</h3>
+
+@if (IsLoading)
+{
+    <div class="text-center">
+        <img src="/images/loading.gif">
+    </div>
+}
+else
+{
+    <div class="row g-2 align-items-end mb-3">
+        <div class="col-md-3">
+            <SfDropDownList TItem="ProgrammeOption" TValue="int?" DataSource="ProgrammeList" Placeholder="Programme (optional)"
+                            FloatLabelType="@FloatLabelType.Always" ShowClearButton="true" @bind-Value="SelectedProgrammeId">
+                <DropDownListFieldSettings Text="Name" Value="Id"></DropDownListFieldSettings>
+                <DropDownListEvents TItem="ProgrammeOption" TValue="int?" ValueChange="OnProgrammeChanged"></DropDownListEvents>
+            </SfDropDownList>
+        </div>
+        <div class="col-md-4">
+            <SfDropDownList TItem="BatchOption" TValue="int?" DataSource="BatchesForProgramme" Placeholder="Batch"
+                            FloatLabelType="@FloatLabelType.Always" AllowFiltering="true" FilterType="Syncfusion.Blazor.DropDowns.FilterType.Contains"
+                            @bind-Value="SelectedBatchId">
+                <DropDownListFieldSettings Text="Name" Value="Id"></DropDownListFieldSettings>
+                <DropDownListEvents TItem="BatchOption" TValue="int?" ValueChange="OnBatchChanged"></DropDownListEvents>
+            </SfDropDownList>
+        </div>
+        <div class="col-md-5">
+            <button class="btn btn-primary" type="button" @onclick="LoadAttendance" disabled="@(SelectedBatchId == null || IsLoadingData)">Load Data</button>
+            <button class="btn btn-outline-secondary ms-2" type="button" @onclick="ClearData">Clear</button>
+        </div>
+    </div>
+
+    @if (!BatchList.Any())
+    {
+        <div class="alert alert-info">@(Access.IsRegistry ? "There are no SKM or DKM batches yet." : "No SKM or DKM batch or class is assigned to you yet.")</div>
+    }
+    else if (SelectedBatchId == null)
+    {
+        <div class="alert alert-info">Please select a batch to view each student's attendance in its classes.</div>
+    }
+    else if (IsLoadingData)
+    {
+        <div class="text-center">
+            <img src="/images/loading.gif">
+        </div>
+    }
+    else if (!HasLoadedData)
+    {
+        <div class="alert alert-info">Click "Load Data" to view each student's attendance in the batch's classes.</div>
+    }
+    else if (!Rows.Any())
+    {
+        <div class="alert alert-warning">No Active student of this batch is in @(LoadedForInstructor ? "a class assigned to you" : "a class") yet.</div>
+    }
+    else
+    {
+        <div class="mb-1">
+            <strong>Total Students:</strong> @Rows.Select(x => x.StudentId).Distinct().Count() |
+            <strong>Total Records:</strong> @Rows.Count
+        </div>
+        <small class="text-muted d-block mb-2">
+            Only sessions held up to today count. % Present counts Present and Late out of the marked sessions, as on the student's
+            My Attendance page; absence on approved leave is still an absence.
+        </small>
+
+        @* Grouped by student like Student Course Attendance. Mobile friendly: names wrap, and the columns after Competency Unit
+           show as the screen widens (GridMedia). *@
+        <SfGrid @ref="SfTableGrid" CssClass="skmdkm-grid" TValue="SKMDKMStudentClassAttendanceDTO" DataSource="Rows"
+                AllowSorting="true" AllowFiltering="true" AllowGrouping="true" AllowExcelExport="true" AllowPdfExport="true"
+                Toolbar="@toolbar" Width="100%" AllowTextWrap="true">
+            <GridTextWrapSettings WrapMode="Syncfusion.Blazor.Grids.WrapMode.Both"></GridTextWrapSettings>
+            <GridFilterSettings Type="Syncfusion.Blazor.Grids.FilterType.Menu"></GridFilterSettings>
+            <GridGroupSettings Columns="@GroupByStudent"></GridGroupSettings>
+            <GridEvents OnToolbarClick="ToolbarBtnClickHandler" TValue="SKMDKMStudentClassAttendanceDTO"></GridEvents>
+            <GridColumns>
+                <GridColumn HeaderText="#" Width="55" AllowFiltering="false" AllowSorting="false" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Wide">
+                    <Template>
+                        @(Rows.IndexOf((SKMDKMStudentClassAttendanceDTO)context) + 1)
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(SKMDKMStudentClassAttendanceDTO.StudentNumber) HeaderText="Student ID" Width="120" HideAtMedia="@GridMedia.Laptop"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMStudentClassAttendanceDTO.StudentName) HeaderText="Student Name" MinWidth="140"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMStudentClassAttendanceDTO.Programme) HeaderText="Programme" Width="130" HideAtMedia="@GridMedia.Widest"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMStudentClassAttendanceDTO.CourseCode) HeaderText="CU Code" Width="150" HideAtMedia="@GridMedia.Desktop"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMStudentClassAttendanceDTO.CourseName) HeaderText="Competency Unit (CU)" MinWidth="140">
+                    <Template>
+                        @{ var row = (SKMDKMStudentClassAttendanceDTO)context; }
+                        @* A class made before courses has no CU: it shows the class name. *@
+                        @(row.CourseName ?? row.ClassName)
+                        @if (!row.ClassIsActive)
+                        {
+                            <span class="badge bg-secondary ms-1">Retired</span>
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(SKMDKMStudentClassAttendanceDTO.ClassName) HeaderText="Class" MinWidth="140" HideAtMedia="@GridMedia.Widest"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMStudentClassAttendanceDTO.Sessions) HeaderText="Sessions" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Tablet">
+                    <Template>
+                        @{ var row = (SKMDKMStudentClassAttendanceDTO)context; }
+                        @row.Sessions
+                        @if (row.Unmarked > 0)
+                        {
+                            <div class="small text-muted">@row.Unmarked unmarked</div>
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(SKMDKMStudentClassAttendanceDTO.Present) HeaderText="Present" Width="85" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Wide"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMStudentClassAttendanceDTO.Late) HeaderText="Late" Width="75" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Wide"></GridColumn>
+                <GridColumn Field=@nameof(SKMDKMStudentClassAttendanceDTO.Absent) HeaderText="Absent" Width="95" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Desktop">
+                    <Template>
+                        @{ var row = (SKMDKMStudentClassAttendanceDTO)context; }
+                        @row.Absent
+                        @if (row.OnLeave > 0)
+                        {
+                            <div class="small text-muted">@row.OnLeave on leave</div>
+                        }
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(SKMDKMStudentClassAttendanceDTO.PercentagePresent) HeaderText="% Present" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{
+                            var row = (SKMDKMStudentClassAttendanceDTO)context;
+                            var cssClass = row.Marked == 0 ? "text-muted" : row.PercentagePresent >= 80 ? "text-success fw-bold" :
+                                           row.PercentagePresent >= 70 ? "text-warning" : "text-danger fw-bold";
+                        }
+                        <span class="@cssClass">@(row.Marked == 0 ? "-" : row.PercentagePresent.ToString("0.##") + "%")</span>
+                    </Template>
+                </GridColumn>
+                <GridColumn Field=@nameof(SKMDKMStudentClassAttendanceDTO.PercentageAbsent) HeaderText="% Absent" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Tablet">
+                    <Template>
+                        @{
+                            var row = (SKMDKMStudentClassAttendanceDTO)context;
+                            var cssClass = row.PercentageAbsent >= 30 ? "text-danger fw-bold" :
+                                           row.PercentageAbsent >= 20 ? "text-warning" : "";
+                        }
+                        <span class="@cssClass">@(row.Marked == 0 ? "-" : row.PercentageAbsent.ToString("0.##") + "%")</span>
+                    </Template>
+                </GridColumn>
+                <GridColumn HeaderText="Actions" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                    <Template>
+                        @{ var row = (SKMDKMStudentClassAttendanceDTO)context; }
+                        <button class="btn btn-sm btn-primary" title="View attendance details" @onclick="() => OpenDetails(row)">Details</button>
+                    </Template>
+                </GridColumn>
+            </GridColumns>
+        </SfGrid>
+    }
+
+    <br />
+    <NavLink href="skmclass" class="btn btn-secondary">Back to Class List</NavLink>
+}
+
+@code {
+    // A batch the user may open: a TVETCompanies row of an SKM or DKM programme.
+    public class BatchOption
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Module { get; set; } = "";
+        public int? ProgrammeId { get; set; }
+        public string? ProgrammeName { get; set; }
+    }
+
+    public class ProgrammeOption
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+    }
+
+    // The last batch shown, kept for when the user comes back from Details (like Student Course Attendance).
+    private const string ProgrammeStorageKey = "SKMDKMModuleAttendance_ProgrammeId";
+    private const string BatchStorageKey = "SKMDKMModuleAttendance_BatchId";
+    private const string HasLoadedStorageKey = "SKMDKMModuleAttendance_HasLoaded";
+
+    public bool IsLoading { get; set; }
+    private bool IsLoadingData { get; set; }
+    private bool HasLoadedData { get; set; }
+    private bool LoadedForInstructor { get; set; }
+    private bool FiltersRestored { get; set; }
+    private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
+
+    private List<BatchOption> BatchList { get; set; } = new List<BatchOption>();
+    private List<BatchOption> BatchesForProgramme { get; set; } = new List<BatchOption>();
+    private List<ProgrammeOption> ProgrammeList { get; set; } = new List<ProgrammeOption>();
+    private int? SelectedProgrammeId { get; set; }
+    private int? SelectedBatchId { get; set; }
+    private List<SKMDKMStudentClassAttendanceDTO> Rows { get; set; } = new List<SKMDKMStudentClassAttendanceDTO>();
+
+    private SfGrid<SKMDKMStudentClassAttendanceDTO>? SfTableGrid { get; set; }
+    private readonly List<object> toolbar = new List<object> { "Search", "ExcelExport", "PdfExport" };
+    private static readonly string[] GroupByStudent = { nameof(SKMDKMStudentClassAttendanceDTO.StudentName) };
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        await GetCurrentAndAllUsers();
+        await LoadBatches();
+        IsLoading = false;
+    }
+
+    // The saved filters are restored once the batch list has loaded; localStorage is only reachable after rendering.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (FiltersRestored || IsLoading) return;
+        FiltersRestored = true;
+        try
+        {
+            var savedProgrammeId = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", ProgrammeStorageKey);
+            var savedBatchId = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", BatchStorageKey);
+            var savedHasLoaded = await _jsRuntime.InvokeAsync<string>("localStorage.getItem", HasLoadedStorageKey);
+
+            if (int.TryParse(savedProgrammeId, out var programmeId) && ProgrammeList.Any(p => p.Id == programmeId))
+            {
+                SelectedProgrammeId = programmeId;
+            }
+            FilterBatches();
+            if (int.TryParse(savedBatchId, out var batchId) && BatchesForProgramme.Any(b => b.Id == batchId))
+            {
+                SelectedBatchId = batchId;
+            }
+            StateHasChanged();
+
+            if (savedHasLoaded == "true" && SelectedBatchId != null)
+            {
+                await LoadAttendance();
+                StateHasChanged();
+            }
+        }
+        catch { }
+    }
+
+    // The registry of a programme opens all its batches; an instructor the batches they head or are a buddy of, and the
+    // batches of the classes they teach. Active batches first, the newest first.
+    private async Task LoadBatches()
+    {
+        var assigned = new HashSet<int>();
+        if (Access.Modules.Any(m => !Access.Manages(m)))
+        {
+            assigned.UnionWith((await _TVETBatchRepository.GetAllAssignedTo(currentUserId)).Select(b => b.Id));
+            if (Access.SKMInstructor && !Access.SKMRegistry)
+            {
+                assigned.UnionWith((await _SKMClassRepository.GetAllByInstructor(currentUserId))
+                    .Where(c => c.TVETCompanyId != null).Select(c => c.TVETCompanyId!.Value));
+            }
+            if (Access.DKMInstructor && !Access.DKMRegistry)
+            {
+                assigned.UnionWith((await _DKMClassRepository.GetAllByInstructor(currentUserId))
+                    .Where(c => c.TVETCompanyId != null).Select(c => c.TVETCompanyId!.Value));
+            }
+        }
+
+        BatchList = (await _TVETBatchRepository.GetAll())
+            .Where(b => b.ProgrammeType != null && Access.Sees(b.ProgrammeType) && (Access.Manages(b.ProgrammeType) || assigned.Contains(b.Id)))
+            .OrderByDescending(b => b.IsActive)
+            .ThenByDescending(b => b.StartDate)
+            .ThenBy(b => b.Name)
+            .Select(b => new BatchOption
+            {
+                Id = b.Id,
+                Name = b.IsActive ? b.Name ?? "" : $"{b.Name} (retired)",
+                Module = b.ProgrammeType!,
+                ProgrammeId = b.SKMDKMProgrammeId,
+                ProgrammeName = b.ProgrammeName
+            })
+            .ToList();
+        ProgrammeList = BatchList
+            .Where(b => b.ProgrammeId != null)
+            .GroupBy(b => b.ProgrammeId!.Value)
+            .Select(g => new ProgrammeOption { Id = g.Key, Name = g.First().ProgrammeName ?? "" })
+            .OrderBy(p => p.Name)
+            .ToList();
+        FilterBatches();
+    }
+
+    private void FilterBatches()
+    {
+        BatchesForProgramme = SelectedProgrammeId == null ? BatchList : BatchList.Where(b => b.ProgrammeId == SelectedProgrammeId).ToList();
+    }
+
+    private async Task OnProgrammeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, ProgrammeOption> args)
+    {
+        SelectedProgrammeId = args.Value;
+        FilterBatches();
+        if (SelectedBatchId != null && !BatchesForProgramme.Any(b => b.Id == SelectedBatchId))
+        {
+            SelectedBatchId = null;
+            Rows = new List<SKMDKMStudentClassAttendanceDTO>();
+            HasLoadedData = false;
+        }
+        await SaveFilterState();
+    }
+
+    private async Task OnBatchChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, BatchOption> args)
+    {
+        SelectedBatchId = args.Value;
+        Rows = new List<SKMDKMStudentClassAttendanceDTO>();
+        HasLoadedData = false;
+        await SaveFilterState();
+    }
+
+    private async Task LoadAttendance()
+    {
+        var batch = BatchList.FirstOrDefault(b => b.Id == SelectedBatchId);
+        if (batch == null) return;
+
+        IsLoadingData = true;
+        HasLoadedData = true;
+        Rows = new List<SKMDKMStudentClassAttendanceDTO>();
+        await SaveFilterState();
+        StateHasChanged();
+
+        try
+        {
+            // The registry of the batch's programme sees every class; an instructor only the classes assigned to them.
+            LoadedForInstructor = !Access.Manages(batch.Module);
+            var assignedTo = LoadedForInstructor ? currentUserId : (Guid?)null;
+            Rows = (batch.Module == SKMDKMStaffAccess.Module_DKM
+                    ? await _DKMAttendanceRepository.GetStudentClassAttendance(batch.Id, assignedTo)
+                    : await _SKMAttendanceRepository.GetStudentClassAttendance(batch.Id, assignedTo))
+                   .ToList();
+        }
+        catch (Exception ex)
+        {
+            HasLoadedData = false;
+            await _jsRuntime.ToastrError($"Could not load the attendance: {ex.Message}");
+        }
+        finally
+        {
+            IsLoadingData = false;
+        }
+    }
+
+    private async Task SaveFilterState()
+    {
+        try
+        {
+            await SetOrRemove(ProgrammeStorageKey, SelectedProgrammeId?.ToString());
+            await SetOrRemove(BatchStorageKey, SelectedBatchId?.ToString());
+            await _jsRuntime.InvokeVoidAsync("localStorage.setItem", HasLoadedStorageKey, HasLoadedData ? "true" : "false");
+        }
+        catch { }
+    }
+
+    private async Task SetOrRemove(string key, string? value)
+    {
+        if (value == null)
+        {
+            await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", key);
+        }
+        else
+        {
+            await _jsRuntime.InvokeVoidAsync("localStorage.setItem", key, value);
+        }
+    }
+
+    private async Task ClearData()
+    {
+        Rows = new List<SKMDKMStudentClassAttendanceDTO>();
+        SelectedProgrammeId = null;
+        SelectedBatchId = null;
+        HasLoadedData = false;
+        FilterBatches();
+
+        try
+        {
+            await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", ProgrammeStorageKey);
+            await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", BatchStorageKey);
+            await _jsRuntime.InvokeVoidAsync("localStorage.removeItem", HasLoadedStorageKey);
+        }
+        catch { }
+    }
+
+    // The student's attendance in that class, on their programme's own page: /skmstudentattendance/5/3, /dkmstudentattendance/...
+    private async Task OpenDetails(SKMDKMStudentClassAttendanceDTO row)
+    {
+        await SaveFilterState();
+        _navigationManager.NavigateTo($"{row.Module.ToLowerInvariant()}studentattendance/{row.StudentId}/{row.ClassId}");
+    }
+
+    public async Task ToolbarBtnClickHandler(Syncfusion.Blazor.Navigations.ClickEventArgs args)
+    {
+        if (SfTableGrid == null) return;
+
+        if (args.Item.Id.Contains("_excelexport"))
+        {
+            await SfTableGrid.ExportToExcelAsync();
+        }
+        else if (args.Item.Id.Contains("_pdfexport"))
+        {
+            await SfTableGrid.ExportToPdfAsync();
+        }
+    }
+
+    #region USER MANAGEMENT
+    [CascadingParameter]
+    public Task<AuthenticationState> AuthenticationState { get; set; }
+
+    private Guid currentUserId;
+
+    private async Task GetCurrentAndAllUsers()
+    {
+        // Get current user
+        var user = (await AuthenticationState).User;
+        var currentUser = await UserManager.GetUserAsync(user);
+        currentUserId = new Guid(currentUser.Id);
+        Access = SKMDKMStaffAccess.For(user);
+    }
+    #endregion USER MANAGEMENT
+}

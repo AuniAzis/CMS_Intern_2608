@@ -317,6 +317,7 @@ else
                     foreach (var item in TVETstudentData)
                     {
                         TVETClassAttendance.TVETStudentId = item.Id;
+                        TVETClassAttendance.TVETEnrollmentId = item.EnrollmentId;
                         TVETClassAttendance.TVETScheduleId = TVETClassSchedule.Id;
                         TVETClassAttendance.CreatedByUserId = currentUserId;
                         await _TVETClassAttendanceRepository.Create(TVETClassAttendance);
