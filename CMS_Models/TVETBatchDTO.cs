@@ -6,7 +6,7 @@ using System.ComponentModel.DataAnnotations;
 namespace CMS_Models
 {
     // A batch (intake) of a TVET programme, as the SKM / DKM Intake tab shows and edits it: a TVETCompanies row with a
-    // programme, named after it ("ADI SKM B6"), with its head instructor and buddies.
+    // programme, named after it and its year ("ADI SKM B6/26"), with its head instructor and buddies.
     public class TVETBatchDTO
     {
         public int Id { get; set; }
@@ -18,7 +18,7 @@ namespace CMS_Models
         [Range(1, 999, ErrorMessage = "The batch number is a number from 1 to 999")]
         public int? Batch { get; set; }
 
-        public string? Name { get; set; }                   // made from the programme type and batch number when saved
+        public string? Name { get; set; }                   // made from the programme type, batch number and year when saved
         [Range(2000, 2100, ErrorMessage = "Please enter the year")]
         public int Year { get; set; } = DateTime.UtcNow.AddHours(8).Year;
         public string? Shift { get; set; }

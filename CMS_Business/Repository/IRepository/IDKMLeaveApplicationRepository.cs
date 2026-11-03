@@ -18,6 +18,8 @@ namespace CMS_Business.Repository.IRepository
         public Task<IEnumerable<DKMLeaveApplicationDTO>> GetAllByInstructor(Guid instructorId, string? status);
         public Task<IEnumerable<DKMLeaveApplicationDTO>> GetAllByStudent(int dkmStudentId);
         public Task<DKMLeaveApplicationDTO> Decide(int id, bool approve, string? remarks, Guid decidedByUserId);
+        // Emails of the class's instructors and of its batch's head instructor and buddies, told when leave is applied for and decided.
+        public Task<List<string>> GetNotifyEmails(int id);
         public Task<DKMLeaveBalanceDTO> GetLeaveBalance(int dkmStudentId);
     }
 }

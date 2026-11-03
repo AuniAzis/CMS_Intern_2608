@@ -3,7 +3,10 @@
 @inject ISKMStudentRepository _SKMStudentRepository
 @inject ISKMAttendanceRepository _SKMAttendanceRepository
 @inject ISKMWarningLetterRepository _SKMWarningLetterRepository
+@inject IFileUploadRepository _fileUploadRepository
+@inject IJSRuntime _jsRuntime
 @using CMS_DataAccess
+@using CMS_Business.Services
 
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<IdentityUser> UserManager
@@ -69,13 +72,6 @@
                 </small>
                 @if (AbsenceSummary.Letters.Any())
                 {
-                    <div class="mt-2">
-                        <b class="small">Letters issued to you:</b>
-                        @foreach (var letter in AbsenceSummary.Letters)
-                        {
-                            <span class="badge bg-warning text-dark ms-1">@letter.LetterTitle · @letter.SentDate.ToString("d MMM yyyy")</span>
-                        }
-                    </div>
                     @foreach (var letter in AbsenceSummary.Letters.Where(l => l.LetterType == SKMConstants.WarningLetter_FW && !string.IsNullOrWhiteSpace(l.MeetingRemarks)))
                     {
                         <div class="alert alert-danger mt-2 mb-0 small">
@@ -94,8 +90,50 @@
             </div>
         </div>
 
+        @* The attendance letters issued to the student, oldest first, each to preview or download: the PDF that was emailed,
+           kept for letters sent since 27 October 2026. AbsenceSummary.Letters holds only this student's letters. *@
+        <div class="card mt-3">
+            <div class="card-body">
+                <h6 class="card-title mb-2">My Attendance Letters</h6>
+                @if (!AbsenceSummary.Letters.Any())
+                {
+                    <small class="text-muted">No attendance letters have been issued to you.</small>
+                }
+                else
+                {
+                    <ul class="list-group list-group-flush">
+                        @foreach (var letter in AbsenceSummary.Letters.OrderBy(l => l.SentDate))
+                        {
+                            var pdfFileName = letter.PdfFileName;
+                            <li class="list-group-item px-0 d-flex flex-wrap align-items-center gap-2">
+                                <div class="me-auto">
+                                    <span class="badge @(letter.LetterType == SKMConstants.WarningLetter_FW ? "bg-danger" : "bg-warning text-dark")">@letter.LetterTitle</span>
+                                    <span class="small ms-1">Sent @letter.SentDate.ToString("d MMM yyyy") · @letter.AbsenceDaysAtSend.ToString("0.#") absence day(s) at the time</span>
+                                </div>
+                                @if (string.IsNullOrEmpty(pdfFileName))
+                                {
+                                    <small class="text-muted">Sent before 27 Oct 2026: you'll find it in your email (@SKMStudent.EduEmail).</small>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-primary" title="Open the letter (PDF)" @onclick="() => PreviewLetter(pdfFileName)">
+                                        <span class="bi bi-eye"></span> Preview
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" title="Save the letter (PDF)" disabled="@IsDownloading" @onclick="() => DownloadLetter(pdfFileName)">
+                                        <span class="bi bi-download"></span> Download
+                                    </button>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </div>
+
         <br />
-        <SfGrid AllowSorting="true" DataSource="tableData">
+        @* 20 classes a page, newest first. *@
+        <SfGrid AllowSorting="true" AllowPaging="true" DataSource="tableData">
+            <GridPageSettings PageSize="20"></GridPageSettings>
             <GridColumns>
                 <GridColumn HeaderText="Date" Field="@nameof(SKMAttendanceDTO.SessionDate)" Format="d/M/yyyy" Type="ColumnType.Date" Width="110"></GridColumn>
                 <GridColumn HeaderText="Session" Field="@nameof(SKMAttendanceDTO.Session)" Width="110"></GridColumn>
@@ -137,6 +175,40 @@
             AttendancePercentage = totalMarked == 0 ? 0 : (int)Math.Round((TotalPresent + TotalLate) * 100.0 / totalMarked);
         }
         IsLoading = false;
+    }
+
+    private bool IsDownloading { get; set; }
+
+    // Opens one of the student's own letters (AbsenceSummary.Letters holds only theirs) with a fresh short-lived link.
+    private async Task PreviewLetter(string pdfFileName)
+    {
+        try
+        {
+            await _jsRuntime.InvokeVoidAsync("open", _fileUploadRepository.ShowUrl(pdfFileName), "_blank");
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not open the letter: {ex.Message}");
+        }
+    }
+
+    // Saves the letter under its readable name, e.g. First_Reminder_09-10-2026_ABU_BIN_BAKAR.pdf (StudentFileNames).
+    private async Task DownloadLetter(string pdfFileName)
+    {
+        IsDownloading = true;
+        try
+        {
+            var pdf = await Task.Run(() => _fileUploadRepository.Show(pdfFileName));
+            await _jsRuntime.SaveAs(StudentFileNames.DisplayName(pdfFileName, "Attendance_Letter.pdf"), pdf);
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not download the letter: {ex.Message}");
+        }
+        finally
+        {
+            IsDownloading = false;
+        }
     }
 
     #region USER MANAGEMENT

@@ -11,13 +11,14 @@
 @using CMSWeb_Server.Helper
 @using CMS_DataAccess
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry, SKMInstructor, DKMInstructor, TVETInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor, TVETInstructor")]
 
-@* The batches of the TVET programmes: ADI SKM B(x), ADI DKM B(x), K-Youth B(x) (called intakes until 2026-10-26; the
+@* The batches of the TVET programmes: ADI SKM B(x)/yy, ADI DKM B(x)/yy, K-Youth B(x)/yy (called intakes until 2026-10-26; the
    /skmintake routes still open this page). A batch is the cohort its students are enrolled in, with its dates, head
-   instructor and buddies. Each registry sees and changes its own programme type's batches (TVET registry: K-Youth). An
+   instructor and buddies. The TVET registry and coordinators see and change every batch (since 2026-10-28). An
    instructor sees, read only, the batches they head or are a buddy of. A batch in use is retired (untick Active); only one
-   with no students or classes yet can be deleted (TVETBatchRepository.Delete). *@
+   with no students or classes yet can be deleted (TVETBatchRepository.Delete). An SKM or DKM batch's Students button opens
+   the student list on that batch (/skmstudent?batchid=). *@
 
 <h3 class="card-title text-primary mb-3 ml-3 skmdkm-title">@(CanManageAny ? "Batch List" : "My Batches")</h3>
 @if (IsLoading)
@@ -74,6 +75,23 @@ else
                 </GridColumn>
                 <GridColumn Field=@nameof(TVETBatchDTO.StudentCount) HeaderText="Active students" Width="90" AllowFiltering="false" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Tablet"></GridColumn>
                 <GridColumn Field=@nameof(TVETBatchDTO.IsActive) HeaderText="Active" DisplayAsCheckBox="true" Width="80" AllowFiltering="false" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center"></GridColumn>
+                @if (Access.IsStaff)
+                {
+                    @* The batch's students on the SKM / DKM student list. K-Youth students aren't on it, so a K-Youth batch has no button. *@
+                    <GridColumn HeaderText="Students" Width="115" AllowFiltering="false" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
+                        <Template>
+                            @{
+                                var batch = (TVETBatchDTO)context;
+                                if (SKMDKMStaffAccess.Modules_All.Contains(batch.ProgrammeType ?? ""))
+                                {
+                                    <a class="e-btn e-flat" href="@StudentsLink(batch)" title="The students of @batch.Name">
+                                        <span class="e-icons e-people me-1"></span>Students
+                                    </a>
+                                }
+                            }
+                        </Template>
+                    </GridColumn>
+                }
                 @if (CanManageAny)
                 {
                     <GridColumn HeaderText="Actions" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center">
@@ -116,8 +134,8 @@ else
         .Concat(allBatches.Select(b => b.ProgrammeType ?? "").Where(t => t != "").Distinct().OrderBy(t => SKMDKMConstants.ProgrammeTypes_All.ToList().IndexOf(t)))
         .ToList();
 
-    // A registry adds, changes and deletes its own type's batches; an instructor only sees theirs.
-    private bool CanManageAny => Access.ManagedProgrammeTypes.Any();
+    // The registry and coordinators add, change and delete batches; an instructor only sees theirs.
+    private bool CanManageAny => Access.BatchProgrammeTypes.Any();
     private Guid currentUserId;
 
     private List<object> toolbar = new List<object> { "Search", "ExcelExport", "PdfExport" };
@@ -133,12 +151,12 @@ else
         IsLoading = false;
     }
 
-    // The batches of the programme types this user is the registry of, and the ones they head or are a buddy of.
+    // Every batch for the registry and coordinators; for an instructor, the ones they head or are a buddy of.
     private async Task LoadBatches()
     {
         var assigned = (await _TVETBatchRepository.GetAllAssignedTo(currentUserId)).ToList();
         allBatches = (await _TVETBatchRepository.GetAll())
-            .Where(b => Access.ManagesProgrammeType(b.ProgrammeType) || assigned.Any(a => a.Id == b.Id))
+            .Where(b => Access.ManagesBatches(b.ProgrammeType) || assigned.Any(a => a.Id == b.Id))
             .ToList();
         ApplyFilters();
     }
@@ -156,10 +174,13 @@ else
         ApplyFilters();
     }
 
-    // The pages answer both /skm... and /dkm... routes; a DKM-only registry stays on /dkm... ones.
-    private string RoutePrefix => Access.SKMRegistry || !Access.DKMRegistry ? "skm" : "dkm";
+    // The pages answer both /skm... and /dkm... routes; staff use the /skm... ones.
+    private string RoutePrefix => SKMDKMStaffAccess.RoutePrefix;
 
     private void CreateBatch() => _navigationManager.NavigateTo(RoutePrefix + "batch/create");
+
+    // The student list opened on this batch (SKMDKMStudentList's ?batchid=).
+    private string StudentsLink(TVETBatchDTO batch) => RoutePrefix + "student?batchid=" + batch.Id;
 
     private const string EditIcon = "e-icons e-edit";
     private const string DeleteIcon = "e-icons e-delete";
@@ -168,9 +189,9 @@ else
 
     public async Task OnCommandClicked(CommandClickEventArgs<TVETBatchDTO> args)
     {
-        if (!Access.ManagesProgrammeType(args.RowData.ProgrammeType))
+        if (!Access.ManagesBatches(args.RowData.ProgrammeType))
         {
-            await _jsRuntime.ToastrError($"Only the {args.RowData.ProgrammeType} registry can change {args.RowData.ProgrammeType} batches.");
+            await _jsRuntime.ToastrError("Only the TVET registry or a coordinator can change batches.");
             return;
         }
         if (args.CommandColumn.ButtonOption.IconCss == EditIcon)
@@ -187,7 +208,7 @@ else
     private async Task DeleteBatch()
     {
         ShowDeleteDialog = false;
-        if (ToDelete == null || !Access.ManagesProgrammeType(ToDelete.ProgrammeType)) return;
+        if (ToDelete == null || !Access.ManagesBatches(ToDelete.ProgrammeType)) return;
         try
         {
             await _TVETBatchRepository.Delete(ToDelete.Id);

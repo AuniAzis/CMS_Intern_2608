@@ -13,12 +13,12 @@
 @using CMSWeb_Server.Helper
 @inject IJSRuntime _jsRuntime
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry")]
 
 @* One New Student form for both modules, opened by the student list's New student button. The Programme picked here
    (from the SKM / DKM Programme tab) decides whether the student is an SKM or a DKM student (SKMDKMStudentService), and
-   brings that programme's custom fields onto the form. It offers only the active programmes of the modules the user is
-   the registry of, and starts blank unless there is just one, so the programme is always a deliberate choice. The
+   brings that programme's custom fields onto the form. It offers the active SKM and DKM programmes (the TVET registry's),
+   and starts blank unless there is just one, so the programme is always a deliberate choice. The
    fields are those of the per-module edit pages (SKM/SKMStudentUpsert, DKM/DKMStudentUpsert), where the student is
    edited later. *@
 
@@ -319,7 +319,7 @@
         }
         if (!Access.Manages(module))
         {
-            await _jsRuntime.ToastrError($"Only the {module} registry can add {module} students.");
+            await _jsRuntime.ToastrError($"Only the TVET registry can add {module} students.");
             return;
         }
 

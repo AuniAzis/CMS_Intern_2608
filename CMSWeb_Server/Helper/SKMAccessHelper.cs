@@ -6,10 +6,10 @@ namespace CMSWeb_Server.Helper
 {
     /// <summary>
     /// Keeps SKM/DKM-only users inside the SKM and DKM modules. An SKM-only user is a signed-in user whose
-    /// every role is an SKM or DKM role (SKMStudent, SKMInstructor, SKMRegistry, DKMStudent, DKMInstructor,
-    /// DKMRegistry) - e.g. an SKM or DKM student, or an instructor with no other CMS role. Staff who also hold
-    /// a normal CMS role (Faculty, Registry, SystemAdmin...) are not restricted. Which module page a user may
-    /// open is still decided by each page's [Authorize] roles. Used by Shared/SKMAccessGuard.razor and NavMenu.
+    /// every role is SKMStudent, DKMStudent or ADI_Instructor - e.g. an SKM or DKM student, or an ADI instructor with
+    /// no other CMS role, who sees no TVET page. Staff who also hold another CMS role (TVETRegistry, TVETCoordinator,
+    /// Faculty, SystemAdmin...) are not restricted. Which module page a user may open is still decided by each page's
+    /// [Authorize] roles. Used by Shared/SKMAccessGuard.razor and NavMenu.
     /// </summary>
     public static class SKMAccessHelper
     {
@@ -17,7 +17,8 @@ namespace CMSWeb_Server.Helper
         public const string SKMHomePath = "skm";
         public const string DKMHomePath = "dkm";
 
-        private static readonly IReadOnlyList<string> ModuleRoles = SKMConstants.Roles_All.Concat(DKMConstants.Roles_All).ToList();
+        private static readonly IReadOnlyList<string> ModuleRoles = SKMConstants.Roles_All.Concat(DKMConstants.Roles_All)
+            .Append(TVETConstants.Role_ADIInstructor).ToList();
 
         // A user with only DKM roles lands on /dkm; everyone else on /skm.
         public static string HomePathFor(ClaimsPrincipal? user)
@@ -61,9 +62,21 @@ namespace CMSWeb_Server.Helper
     }
 
     /// <summary>
-    /// What a member of staff may see on the combined SKM / DKM pages (Pages/SKMDKM), per programme. The SKM and DKM
-    /// data stay in their own modules; these pages show both together, each row only when the user has that
-    /// programme's role. SystemAdmin manages both.
+    /// What a member of staff may do on the SKM / DKM pages (Pages/SKMDKM, and the class, attendance and student pages in
+    /// Pages/SKM and Pages/DKM). Since 2026-10-28 the staff roles are one hierarchy, highest first, for every programme type
+    /// (K-Youth, SKM and DKM):
+    /// - TVETRegistry (and SystemAdmin): everything. Programmes, batches, CUs and classes; students, registration forms and
+    ///   the import; every leave decision; sending attendance letters. Also sees the TVET pages.
+    /// - TVETCoordinator: adds, changes and deletes every batch, CU and class, and sees every class's timetable, attendance,
+    ///   Student Module Attendance, students, leave and letters. Like an instructor, decides leave only for the classes they
+    ///   teach or whose batch they head. Also sees the TVET pages.
+    /// - ADI_Instructor: only the batches and classes assigned to them (they teach the class, or head or are a buddy of its
+    ///   batch): adds classes to those batches, keeps their timetable and attendance, and sees their students, leave and
+    ///   letters. A head instructor also changes their programme's CUs. Leave is decided by the class's instructors and the
+    ///   batch's head instructor, not by its buddies (ISKMClassRepository.GetLeaveClassIds). Sees no TVET page.
+    /// TVETInstructor, the TVET module's instructor, is none of these: it opens only the Batch and CU tabs here, for the
+    /// batches it heads or is a buddy of. SKM and DKM rows still come from their own modules' repositories, so the rules
+    /// that differ (the letters) still apply.
     /// </summary>
     public class SKMDKMStaffAccess
     {
@@ -72,26 +85,34 @@ namespace CMSWeb_Server.Helper
         public const string Module_DKM = SKMDKMConstants.Module_DKM;
         public static readonly IReadOnlyList<string> Modules_All = SKMDKMConstants.Modules_All;
 
-        public bool SKMRegistry { get; private init; }     // SystemAdmin or SKMRegistry: every SKM record, and makes changes
-        public bool DKMRegistry { get; private init; }
-        public bool SKMInstructor { get; private init; }   // only their own SKM classes, read-only
-        public bool DKMInstructor { get; private init; }
+        // Staff open the /skm... routes; each staff page also answers its /dkm... route.
+        public const string RoutePrefix = SKMAccessHelper.SKMHomePath;
 
-        public bool TVETRegistry { get; private init; }    // SystemAdmin or TVETRegistry: K-Youth programmes, batches and courses
+        public bool IsRegistry { get; private init; }      // SystemAdmin or TVETRegistry
+        public bool IsCoordinator { get; private init; }   // TVETCoordinator
+        public bool IsInstructor { get; private init; }    // ADI_Instructor
 
-        public bool SeesSKM => SKMRegistry || SKMInstructor;
-        public bool SeesDKM => DKMRegistry || DKMInstructor;
-        public bool IsRegistry => SKMRegistry || DKMRegistry;
+        public bool IsStaff => IsRegistry || IsCoordinator || IsInstructor;
+
+        // Every batch, CU and class, with their students, attendance, leave and letters. An instructor sees only their own.
+        public bool SeesAll => IsRegistry || IsCoordinator;
 
         // SKM and DKM only: the modules with their own student pages. A K-Youth programme is in neither.
-        public bool Sees(string module) => module == Module_DKM ? SeesDKM : module == Module_SKM && SeesSKM;
-        public bool Manages(string module) => module == Module_DKM ? DKMRegistry : module == Module_SKM && SKMRegistry;
+        public bool Sees(string module) => IsStaff && Modules_All.Contains(module);
 
-        // The Programme, Intake and Course tabs: each registry looks after its own programme type (SKMRegistry SKM,
-        // DKMRegistry DKM, TVETRegistry K-Youth; SystemAdmin all three).
+        // Students, registration forms, the import, every leave decision and sending attendance letters: the registry.
+        public bool Manages(string module) => IsRegistry && Modules_All.Contains(module);
+
+        // The Programme tab: the registry, for all three programme types.
         public bool ManagesProgrammeType(string? programmeType) =>
-            programmeType == SKMDKMConstants.Module_KYouth ? TVETRegistry : Manages(programmeType ?? string.Empty);
+            IsRegistry && SKMDKMConstants.ProgrammeTypes_All.Contains(programmeType ?? string.Empty);
         public List<string> ManagedProgrammeTypes => SKMDKMConstants.ProgrammeTypes_All.Where(ManagesProgrammeType).ToList();
+
+        // The Batch and CU tabs and the classes: the registry and coordinators add, change and delete them, for every
+        // programme type. (An instructor adds classes to their own batches, and a head instructor changes their CUs.)
+        public bool ManagesBatches(string? programmeType) =>
+            SeesAll && SKMDKMConstants.ProgrammeTypes_All.Contains(programmeType ?? string.Empty);
+        public List<string> BatchProgrammeTypes => SKMDKMConstants.ProgrammeTypes_All.Where(ManagesBatches).ToList();
 
         // The programmes this user sees, in the order the pages list them.
         public List<string> Modules => Modules_All.Where(Sees).ToList();
@@ -105,14 +126,11 @@ namespace CMSWeb_Server.Helper
 
         public static SKMDKMStaffAccess For(ClaimsPrincipal user)
         {
-            var admin = user.IsInRole("SystemAdmin");
             return new SKMDKMStaffAccess
             {
-                SKMRegistry = admin || user.IsInRole(SKMConstants.Role_SKMRegistry),
-                DKMRegistry = admin || user.IsInRole(DKMConstants.Role_DKMRegistry),
-                SKMInstructor = user.IsInRole(SKMConstants.Role_SKMInstructor),
-                DKMInstructor = user.IsInRole(DKMConstants.Role_DKMInstructor),
-                TVETRegistry = admin || user.IsInRole("TVETRegistry"),
+                IsRegistry = user.IsInRole("SystemAdmin") || user.IsInRole(TVETConstants.Role_TVETRegistry),
+                IsCoordinator = user.IsInRole(TVETConstants.Role_TVETCoordinator),
+                IsInstructor = user.IsInRole(TVETConstants.Role_ADIInstructor),
             };
         }
     }

@@ -29,13 +29,26 @@ namespace CMS_Business.Repository
                 .Union(db.TVETCompanyBuddies.Where(x => x.UserId == instructorId).Select(x => x.TVETCompanyId));
 
         // The classes assigned to an instructor: the ones they teach (as the instructor or the second instructor) and every
-        // class of a batch they head or are a buddy of. An instructor sees, marks and decides leave for these only.
+        // class of a batch they head or are a buddy of. An instructor sees and marks these only, and decides the leave of
+        // some of them (LeaveClassIdsDecidedBy).
         public static IQueryable<int> ClassIdsTaughtBy(ApplicationDbContext db, Guid instructorId)
         {
             var batchIds = BatchIdsAssignedTo(db, instructorId);
             return db.SKMClasses
                 .Where(c => c.InstructorId == instructorId || c.SecondInstructorId == instructorId
                          || (c.TVETCompanyId != null && batchIds.Contains(c.TVETCompanyId.Value)))
+                .Select(c => c.Id);
+        }
+
+        // The classes whose leave an instructor or coordinator approves or rejects: the ones they teach (as the instructor or
+        // the second instructor) and every class of a batch they head. A buddy sees the class's leave but doesn't decide it
+        // (since 2026-10-28). The registry decides every class's leave.
+        public static IQueryable<int> LeaveClassIdsDecidedBy(ApplicationDbContext db, Guid userId)
+        {
+            var headedBatchIds = db.TVETCompanies.Where(b => b.HeadInstructorId == userId).Select(b => b.Id);
+            return db.SKMClasses
+                .Where(c => c.InstructorId == userId || c.SecondInstructorId == userId
+                         || (c.TVETCompanyId != null && headedBatchIds.Contains(c.TVETCompanyId.Value)))
                 .Select(c => c.Id);
         }
 

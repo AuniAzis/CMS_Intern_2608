@@ -1,6 +1,6 @@
 @page "/skmstudentimport"
 @page "/dkmstudentimport"
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry")]
 
 @using ClosedXML.Excel
 @using CMS_DataAccess
@@ -20,8 +20,8 @@
    fields of the SKM / DKM registration form (SKMStudentImportRowDTO.TemplateColumns); a file is read by its header names, so
    the old TVET-style template still reads ("Company" is the Class, "Emergency Email" the login email).
    Each row's Programme column says whether it is an SKM or a DKM student, and the row goes to that programme's
-   repository (CheckImport / ImportNew / ImportUpdate), where every rule lives. A registry can only import its own
-   programme's students. Nothing is saved while any row of either programme has a problem. *@
+   repository (CheckImport / ImportNew / ImportUpdate), where every rule lives. Only the TVET registry imports
+   students. Nothing is saved while any row of either programme has a problem. *@
 
 <h3 class="card-title text-primary mb-3 ml-3">Import SKM / DKM Students</h3>
 
@@ -440,8 +440,8 @@ else if (importedDataList.Count > 0)
 
     // The rows each programme's repository takes: the ones with that programme, when the user is its registry.
     private (List<SKMStudentImportRowDTO> SKM, List<SKMStudentImportRowDTO> DKM) SplitByProgramme() =>
-        (importedDataList.Where(r => ModuleOf(r) == SKMDKMStaffAccess.Module_SKM && Access.SKMRegistry).ToList(),
-         importedDataList.Where(r => ModuleOf(r) == SKMDKMStaffAccess.Module_DKM && Access.DKMRegistry).ToList());
+        (importedDataList.Where(r => ModuleOf(r) == SKMDKMStaffAccess.Module_SKM && Access.Manages(SKMDKMStaffAccess.Module_SKM)).ToList(),
+         importedDataList.Where(r => ModuleOf(r) == SKMDKMStaffAccess.Module_DKM && Access.Manages(SKMDKMStaffAccess.Module_DKM)).ToList());
 
     private string? ModuleOf(SKMStudentImportRowDTO row) => SKMDKMProgrammeRepository.ModuleOf(Programmes, row.Programme);
 
@@ -455,7 +455,7 @@ else if (importedDataList.Count > 0)
                 ? $"Programme is required: it says whether the student is SKM or DKM ({programmes})."
                 : $"Programme must be {programmes}.";
         }
-        return Access.Manages(module) ? null : $"Only the {module} registry can import {module} students.";
+        return Access.Manages(module) ? null : $"Only the TVET registry can import {module} students.";
     }
 
     // The programmes this user may import, for the template and the messages.
@@ -620,7 +620,7 @@ else if (importedDataList.Count > 0)
         sheet.Range(2, 1, TemplateRows + 1, TemplateColumns.Count).Style.NumberFormat.Format = "@";
 
         void Note(string field, string text) => sheet.Cell(1, ColumnOf(field)).CreateComment().AddText(text);
-        Note(nameof(SKMStudentImportRowDTO.BatchName), "The batch as in the Batch tab, e.g. ADI SKM B6. Students join their classes on each class page's Student List.");
+        Note(nameof(SKMStudentImportRowDTO.BatchName), "The batch as in the Batch tab, e.g. ADI SKM B6/26 (ADI SKM B6 also works while only one year has a B6). Students join their classes on each class page's Student List.");
         Note(nameof(SKMStudentImportRowDTO.StudentNumber), "Leave blank only for a Pending student (an applicant): they get their Student ID when they are approved.");
         Note(nameof(SKMStudentImportRowDTO.EduEmail), $"The student's {SKMConstants.EduEmailDomain} login email. The student signs in with this account.");
         Note(nameof(SKMStudentImportRowDTO.DateOfBirth), "Type it as dd/mm/yyyy, e.g. 05/01/2005.");

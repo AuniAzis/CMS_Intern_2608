@@ -7,13 +7,13 @@
 @inject ISKMStudentRepository _SKMStudentRepository
 @inject IDKMStudentRepository _DKMStudentRepository
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor, SKMStudent, DKMRegistry, DKMInstructor, DKMStudent")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor, SKMStudent, DKMStudent")]
 
 @* Landing page of SKM / DKM. SKM- and DKM-only users are sent here by SKMAccessGuard (/skm or /dkm).
    Students get their own programme's dashboard (timetable, leave balance, apply for leave); staff get links to the
    combined SKM / DKM pages. *@
 
-<h3 class="card-title text-primary mb-3 ml-3">@(IsStudent && !Access.SeesSKM && !Access.SeesDKM ? "My Dashboard" : "SKM / DKM")</h3>
+<h3 class="card-title text-primary mb-3 ml-3">@(IsStudent && !Access.IsStaff ? "My Dashboard" : "SKM / DKM")</h3>
 
 @if (IsLoading)
 {
@@ -45,13 +45,13 @@ else
                 </div>
             </div>
         }
-        @if (Access.SeesSKM || Access.SeesDKM)
+        @if (Access.IsStaff)
         {
             <div class="col-md-4 mb-3">
                 <div class="card h-100">
                     <div class="card-body">
-                        <h5 class="card-title"><span class="oi oi-badge me-2" aria-hidden="true"></span>@(Access.IsRegistry ? "Classes" : "My Classes")</h5>
-                        <p class="card-text text-muted">@(Access.IsRegistry ? $"Manage {ProgrammeNames} classes and their instructors." : $"Your {ProgrammeNames} classes and their attendance.")</p>
+                        <h5 class="card-title"><span class="oi oi-badge me-2" aria-hidden="true"></span>@(Access.SeesAll ? "Classes" : "My Classes")</h5>
+                        <p class="card-text text-muted">@(Access.SeesAll ? $"Manage {ProgrammeNames} classes and their instructors." : $"Your {ProgrammeNames} classes and their attendance.")</p>
                         <a href="/skmclass" class="btn btn-primary">Open</a>
                     </div>
                 </div>
@@ -60,7 +60,7 @@ else
                 <div class="card h-100">
                     <div class="card-body">
                         <h5 class="card-title"><span class="oi oi-envelope-closed me-2" aria-hidden="true"></span>Leave Applications</h5>
-                        <p class="card-text text-muted">@(Access.IsRegistry ? $"Every {ProgrammeNames} leave application." : $"Leave applications from your {ProgrammeNames} classes.")</p>
+                        <p class="card-text text-muted">@(Access.SeesAll ? $"Every {ProgrammeNames} leave application." : $"Leave applications from your {ProgrammeNames} classes.")</p>
                         <a href="/skmleave" class="btn btn-primary">Open</a>
                     </div>
                 </div>
@@ -69,19 +69,19 @@ else
                 <div class="card h-100">
                     <div class="card-body">
                         <h5 class="card-title"><span class="oi oi-warning me-2" aria-hidden="true"></span>Attendance Letters</h5>
-                        <p class="card-text text-muted">@(Access.IsRegistry ? $"Send attendance letters to {ProgrammeNames} students for absence." : $"Absence and letters for students in your {ProgrammeNames} classes.")</p>
+                        <p class="card-text text-muted">@(Access.IsRegistry ? $"Send attendance letters to {ProgrammeNames} students for absence." : Access.SeesAll ? $"Absence and letters of every {ProgrammeNames} student." : $"Absence and letters for students in your {ProgrammeNames} classes.")</p>
                         <a href="/skmwarningletter" class="btn btn-primary">Open</a>
                     </div>
                 </div>
             </div>
         }
-        @if ((Access.SKMInstructor || Access.DKMInstructor) && !Access.IsRegistry)
+        @if (Access.IsStaff && !Access.IsRegistry)
         {
             <div class="col-md-4 mb-3">
                 <div class="card h-100">
                     <div class="card-body">
-                        <h5 class="card-title"><span class="oi oi-people me-2" aria-hidden="true"></span>My Students</h5>
-                        <p class="card-text text-muted">Students in your @ProgrammeNames classes.</p>
+                        <h5 class="card-title"><span class="oi oi-people me-2" aria-hidden="true"></span>@(Access.SeesAll ? "Students" : "My Students")</h5>
+                        <p class="card-text text-muted">@(Access.SeesAll ? $"Every {ProgrammeNames} student." : $"Students in your {ProgrammeNames} classes.")</p>
                         <a href="/skmstudent" class="btn btn-primary">Open</a>
                     </div>
                 </div>
@@ -108,7 +108,7 @@ else
     private bool IsStudent => IsSKMStudent || IsDKMStudent;
     private int PendingRegistrations { get; set; }
 
-    // "SKM / DKM", or just the one programme the user works with.
+    // "SKM / DKM": staff work with both programmes.
     private string ProgrammeNames => string.Join(" / ", Access.Modules);
 
     [CascadingParameter]
@@ -122,12 +122,9 @@ else
         IsSKMStudent = user.IsInRole(SKMConstants.Role_SKMStudent);
         IsDKMStudent = user.IsInRole(DKMConstants.Role_DKMStudent);
         PendingRegistrations = 0;
-        if (Access.SKMRegistry)
+        if (Access.IsRegistry)
         {
             PendingRegistrations += await _SKMStudentRepository.CountPendingRegistrations();
-        }
-        if (Access.DKMRegistry)
-        {
             PendingRegistrations += await _DKMStudentRepository.CountPendingRegistrations();
         }
         IsLoading = false;

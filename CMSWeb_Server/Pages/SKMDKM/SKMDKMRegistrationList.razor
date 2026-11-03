@@ -7,11 +7,11 @@
 @using CMS_DataAccess
 @using CMSWeb_Server.Helper
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry")]
 
 @* The registry's queue of SKM and DKM registration forms (the "Registration Forms" tab). Students submit the form on
    /skmregistration or /dkmregistration; the registry opens each one here, rechecks it on that programme's
-   RegistrationReview page and approves or rejects it. Each registry only sees its own programme's forms. Registry only:
+   RegistrationReview page and approves or rejects it. The TVET registry sees both programmes' forms. Registry only:
    the forms hold health and household-income details. *@
 
 <h3 class="card-title text-primary mb-3 ml-3">SKM / DKM Registration Forms</h3>
@@ -142,7 +142,7 @@ else
         IsLoading = true;
         var access = SKMDKMStaffAccess.For((await AuthenticationState).User);
         var rows = new List<RegistrationRow>();
-        if (access.SKMRegistry)
+        if (access.Manages(SKMDKMStaffAccess.Module_SKM))
         {
             rows.AddRange((await _SKMStudentRepository.GetAllRegistrations(null)).Select(s => new RegistrationRow
             {
@@ -151,7 +151,7 @@ else
                 PayableParty = SKMConstants.SponsorshipLabel(s.Sponsorship), Status = s.Status
             }));
         }
-        if (access.DKMRegistry)
+        if (access.Manages(SKMDKMStaffAccess.Module_DKM))
         {
             rows.AddRange((await _DKMStudentRepository.GetAllRegistrations(null)).Select(s => new RegistrationRow
             {

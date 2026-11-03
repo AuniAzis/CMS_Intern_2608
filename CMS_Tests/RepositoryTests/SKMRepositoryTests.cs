@@ -1899,6 +1899,32 @@ namespace CMS_UnitTests.RepositoryTests
                 (await StudentRepository.ImportNew(new List<SKMStudentImportRowDTO> { rows[2] }, _userId)).Should().Be(1);
             }
 
+            // Batch names carry their year since 2026-10-28; a name without it (an older file) is read while only one year has it.
+            [Fact]
+            public async Task ImportNew_ReadsABatchNameWithoutItsYear_WhileOnlyOneYearHasIt()
+            {
+                var batchId = AddBatch("ADI SKM B6/26");
+                AddBatch("ADI SKM B7/26");
+                AddBatch("ADI SKM B7/27");
+                var rows = new List<SKMStudentImportRowDTO>
+                {
+                    Row(2, "A1", "skm_a1@vitrox.edu.my", "050101071001", "adi skm b6"),
+                    Row(3, "A2", "skm_a2@vitrox.edu.my", "050101071002", "ADI SKM B7"),
+                };
+
+                var result = await StudentRepository.CheckImport(rows, false, new string[0]);
+
+                using (new AssertionScope())
+                {
+                    result[0].Problems.Should().BeEmpty();
+                    result[0].BatchName.Should().Be("ADI SKM B6/26");
+                    result[1].Problems.Should().ContainSingle().Which.Should().Be("Batch \"ADI SKM B7\" is in more than one year. Write it with its year: ADI SKM B7/26 or ADI SKM B7/27.");
+                }
+                (await StudentRepository.ImportNew(new List<SKMStudentImportRowDTO> { Row(2, "A1", "skm_a1@vitrox.edu.my", "050101071001", "ADI SKM B6") }, _userId)).Should().Be(1);
+                using var check = _dbContextFactoryMock.CreateDbContext();
+                check.TVETEnrollments.Single().CompanyId.Should().Be(batchId);
+            }
+
             // A second SKM programme's batch isn't an intake of the first programme's students.
             [Fact]
             public async Task CheckImport_RefusesABatchOfAnotherSKMProgramme()
@@ -2232,19 +2258,22 @@ namespace CMS_UnitTests.RepositoryTests
             private static ClaimsPrincipal UserWithRoles(params string[] roles) =>
                 new ClaimsPrincipal(new ClaimsIdentity(roles.Select(r => new Claim(ClaimTypes.Role, r)), "TestAuth"));
 
+            // SKM and DKM students and ADI instructors are kept inside the modules; the TVET roles are not (since 2026-10-28).
             [Theory]
             [InlineData(true, "SKMStudent")]
             [InlineData(true, "DKMStudent")]
-            [InlineData(true, "SKMInstructor")]
-            [InlineData(true, "DKMInstructor", "DKMRegistry")]
-            [InlineData(true, "SKMInstructor", "SKMRegistry")]
-            [InlineData(true, "SKMInstructor", "DKMInstructor")]
+            [InlineData(true, "SKMStudent", "DKMStudent")]
+            [InlineData(true, "ADI_Instructor")]
+            [InlineData(false, "ADI_Instructor", "TVETCoordinator")]
+            [InlineData(false, "TVETInstructor")]
+            [InlineData(false, "TVETCoordinator")]
+            [InlineData(false, "TVETRegistry")]
+            [InlineData(false, "SKMStudent", "TVETInstructor")]
             [InlineData(false, "DKMStudent", "Customer")]
-            [InlineData(false, "SKMInstructor", "Faculty")]
             [InlineData(false, "SystemAdmin")]
             [InlineData(false, "Student")]
             [InlineData(false)]
-            public void IsSKMOnlyUser_IsTrueOnlyWhenEveryRoleIsAnSKMRole(bool expected, params string[] roles)
+            public void IsSKMOnlyUser_IsTrueOnlyWhenEveryRoleIsAnSKMOrDKMStudentOrADIInstructorRole(bool expected, params string[] roles)
             {
                 SKMAccessHelper.IsSKMOnlyUser(UserWithRoles(roles)).Should().Be(expected);
             }
@@ -2276,11 +2305,10 @@ namespace CMS_UnitTests.RepositoryTests
 
             [Theory]
             [InlineData("skm", "SKMStudent")]
-            [InlineData("skm", "SKMInstructor")]
-            [InlineData("skm", "SKMRegistry")]
             [InlineData("dkm", "DKMStudent")]
-            [InlineData("dkm", "DKMInstructor", "DKMRegistry")]
-            [InlineData("skm", "SKMInstructor", "DKMInstructor")]
+            [InlineData("skm", "SKMStudent", "DKMStudent")]
+            [InlineData("skm", "ADI_Instructor")]
+            [InlineData("skm", "ADI_Instructor", "DKMStudent")]
             public void HomePathFor_SendsUsersWithOnlyDKMRolesToDKM(string expected, params string[] roles)
             {
                 SKMAccessHelper.HomePathFor(UserWithRoles(roles)).Should().Be(expected);
@@ -2304,33 +2332,51 @@ namespace CMS_UnitTests.RepositoryTests
                 }
             }
 
-            // The combined SKM / DKM pages show each programme's rows only to its own roles; only its registry (or SystemAdmin) changes them.
+            // One hierarchy of roles for both programmes (since 2026-10-28): the registry does everything; a coordinator
+            // manages every batch, CU and class and sees every class; an ADI instructor only what is assigned to them. The SKM
+            // and DKM roles of before, and the TVET module's TVETInstructor, give nothing here.
             [Theory]
-            [InlineData("SKM", "SKM", "SKMRegistry")]
-            [InlineData("SKM", "", "SKMInstructor")]
-            [InlineData("DKM", "DKM", "DKMRegistry")]
-            [InlineData("DKM", "", "DKMInstructor")]
-            [InlineData("SKM,DKM", "SKM,DKM", "SystemAdmin")]
-            [InlineData("SKM,DKM", "DKM", "SKMInstructor", "DKMRegistry")]
-            [InlineData("", "", "SKMStudent", "DKMStudent", "Faculty")]
-            public void SKMDKMStaffAccess_SeesAndManagesOnlyItsOwnProgrammes(string sees, string manages, params string[] roles)
+            // sees every class, manages students / programmes, manages batches / CUs / classes
+            [InlineData(true, true, true, "TVETRegistry")]
+            [InlineData(true, true, true, "SystemAdmin")]
+            [InlineData(true, false, true, "TVETCoordinator")]
+            [InlineData(true, true, true, "TVETCoordinator", "TVETRegistry")]
+            [InlineData(false, false, false, "ADI_Instructor")]
+            [InlineData(false, false, false, "TVETInstructor")]
+            [InlineData(false, false, false, "SKMInstructor", "DKMRegistry")]
+            [InlineData(false, false, false, "SKMStudent", "DKMStudent", "Faculty")]
+            public void SKMDKMStaffAccess_FollowsTheTVETRoleHierarchy(bool seesAll, bool managesStudents, bool managesBatches, params string[] roles)
             {
                 var access = SKMDKMStaffAccess.For(UserWithRoles(roles));
 
                 using (new AssertionScope())
                 {
-                    string.Join(",", access.Modules).Should().Be(sees);
-                    string.Join(",", SKMDKMStaffAccess.Modules_All.Where(access.Manages)).Should().Be(manages);
-                    access.IsRegistry.Should().Be(manages != "");
+                    access.SeesAll.Should().Be(seesAll);
+                    access.IsRegistry.Should().Be(managesStudents);
+                    access.ManagedModules.Should().Equal(managesStudents ? SKMDKMStaffAccess.Modules_All : new List<string>());
+                    access.ManagedProgrammeTypes.Should().Equal(managesStudents ? SKMDKMConstants.ProgrammeTypes_All : new List<string>());
+                    access.BatchProgrammeTypes.Should().Equal(managesBatches ? SKMDKMConstants.ProgrammeTypes_All : new List<string>());
                 }
             }
 
-            // Only a module's registry (or SystemAdmin) is offered its active programmes on the New Student form and the import.
+            // Every member of staff works with both programmes; students and other roles (the TVET module's instructor too) see neither.
             [Theory]
-            [InlineData("S1", "SKMRegistry")]
-            [InlineData("D1", "DKMRegistry", "SKMInstructor")]
+            [InlineData("SKM,DKM", "TVETRegistry")]
+            [InlineData("SKM,DKM", "TVETCoordinator")]
+            [InlineData("SKM,DKM", "ADI_Instructor")]
+            [InlineData("", "TVETInstructor")]
+            [InlineData("", "SKMStudent", "DKMStudent", "Faculty")]
+            public void SKMDKMStaffAccess_StaffSeeBothProgrammes(string sees, params string[] roles)
+            {
+                string.Join(",", SKMDKMStaffAccess.For(UserWithRoles(roles)).Modules).Should().Be(sees);
+            }
+
+            // Only the registry (or SystemAdmin) is offered the active programmes on the New Student form and the import.
+            [Theory]
+            [InlineData("S1,D1", "TVETRegistry")]
             [InlineData("S1,D1", "SystemAdmin")]
-            [InlineData("", "SKMInstructor", "DKMInstructor")]
+            [InlineData("", "TVETCoordinator")]
+            [InlineData("", "ADI_Instructor")]
             public void ManagedProgrammes_AreTheActiveProgrammesOfTheUsersRegistryModules(string expected, params string[] roles)
             {
                 var programmes = new List<SKMDKMProgrammeDTO>

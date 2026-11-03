@@ -6,7 +6,7 @@
 
 @using System.Linq
 
-@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, TVETInstructor")]
 
 <h3>Company Partner List</h3>
 @if (IsLoading)

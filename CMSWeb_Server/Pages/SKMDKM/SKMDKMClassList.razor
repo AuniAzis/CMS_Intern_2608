@@ -13,14 +13,15 @@
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<IdentityUser> UserManager
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor")]
 
 @* SKM and DKM classes in one list, each one competency unit (CU) of one batch. The two programmes keep their own classes;
-   each row's Attendance, Students and Edit buttons open that programme's page. The registry of a programme manages
-   its classes. An instructor sees and edits the classes assigned to them (they teach it, or head or are a buddy of its
-   batch), and adds classes to their batches; only the registry deletes. *@
+   each row's Attendance, Students and Edit buttons open that programme's page. The TVET registry and coordinators manage
+   every class. An instructor sees and edits the classes assigned to them (they teach it, or head or are a buddy of its
+   batch), and adds classes to their batches; only the registry and coordinators delete. Inactive classes show only
+   while Show inactive classes is ticked. *@
 
-<h3 class="card-title text-primary mb-3 ml-3 skmdkm-title">@(Access.IsRegistry ? "SKM / DKM Class List" : "My SKM / DKM Classes")</h3>
+<h3 class="card-title text-primary mb-3 ml-3 skmdkm-title">@(Access.SeesAll ? "SKM / DKM Class List" : "My SKM / DKM Classes")</h3>
 
 @if (IsLoading)
 {
@@ -31,18 +32,25 @@
 else
 {
     <div>
-        @* The registry, or an instructor who heads or is a buddy of a batch, adds classes. *@
-        @if (Access.IsRegistry || HasAssignedBatch)
-        {
-            <div class="row">
-                <div class="col-md-6">
+        <div class="row align-items-center">
+            <div class="col-md-6">
+                @* The registry and coordinators, or an instructor who heads or is a buddy of a batch, add classes. *@
+                @if (Access.SeesAll || HasAssignedBatch)
+                {
                     @* One button for both modules: the batch picked on New Class decides SKM or DKM (SKMDKMClassCreate). *@
                     <SfButton Content="New class" CssClass="e-primary me-1" IconCss="e-icons e-plus"
-                              @onclick="@(() => _navigationManager.NavigateTo(ModuleRoute(Access.IsRegistry ? Access.ManagedModules.First() : Access.Modules.First(), "class/create")))"></SfButton>
+                              @onclick="@(() => _navigationManager.NavigateTo(SKMDKMStaffAccess.RoutePrefix + "class/create"))"></SfButton>
+                }
+            </div>
+            @* Inactive (retired) classes are hidden unless asked for. *@
+            <div class="col-md-6 d-flex justify-content-md-end">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="showInactive" @bind="ShowInactive" />
+                    <label class="form-check-label" for="showInactive">Show inactive classes (@InactiveCount)</label>
                 </div>
             </div>
-            <br />
-        }
+        </div>
+        <br />
 
         @* Fits the page width: long names wrap instead of widening the row, and Edit and Delete share one column. *@
         <SfGrid @ref="SfTableGrid" CssClass="skmdkm-grid" TValue="ClassRow" AllowExcelExport="true" AllowPdfExport="true" AllowSorting="true" AllowFiltering="true"
@@ -83,7 +91,7 @@ else
                     </GridCommandColumns>
                 </GridColumn>
 
-                @if (Access.IsRegistry)
+                @if (Access.SeesAll)
                 {
                     <GridColumn HeaderText="Actions" Width="100" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Desktop">
                         <GridCommandColumns>
@@ -108,7 +116,7 @@ else
                 }
                 else
                 {
-                    @* An instructor edits the classes assigned to them (the class page checks it); only the registry deletes. *@
+                    @* An instructor edits the classes assigned to them (the class page checks it); only the registry and coordinators delete. *@
                     <GridColumn HeaderText="Edit" Width="70" TextAlign="Syncfusion.Blazor.Grids.TextAlign.Center" HideAtMedia="@GridMedia.Desktop">
                         <GridCommandColumns>
                             <GridCommandColumn ButtonOption="@(new CommandButtonOptions() { IconCss = EditIcon, CssClass = "e-flat" })">
@@ -163,8 +171,19 @@ else
     private SKMDKMStaffAccess Access { get; set; } = new SKMDKMStaffAccess();
 
     private SfGrid<ClassRow>? SfTableGrid { get; set; }
-    private List<ClassRow> tableData { get; set; } = new List<ClassRow>();
+    private List<ClassRow> allRows { get; set; } = new List<ClassRow>();
+    private List<ClassRow> tableData { get; set; } = new List<ClassRow>();   // allRows, without the inactive ones unless ShowInactive
     private bool VisibleProp { get; set; } = false;
+
+    private bool showInactive = false;
+    private bool ShowInactive
+    {
+        get => showInactive;
+        set { showInactive = value; ApplyFilter(); }
+    }
+    private int InactiveCount => allRows.Count(r => !r.IsActive);
+
+    private void ApplyFilter() => tableData = ShowInactive ? allRows : allRows.Where(r => r.IsActive).ToList();
 
     // Define toolbar items
     private List<object> toolbar = new List<object> {
@@ -189,9 +208,9 @@ else
         HasAssignedBatch = (await _TVETBatchRepository.GetAllAssignedTo(currentUserId))
             .Any(b => b.IsActive && b.ProgrammeType != null && Access.Sees(b.ProgrammeType));
 
-        // Instructor names from both programmes' instructor roles.
+        // Instructor names: everyone who can teach a class or be on a batch (ADI_Instructor, TVETCoordinator, TVETInstructor).
         var instructorNames = new Dictionary<Guid, string>();
-        foreach (var u in (await _userRepository.GetAllSKMInstructorAsync()).Concat(await _userRepository.GetAllDKMInstructorAsync()))
+        foreach (var u in await _userRepository.GetAllTVETBatchStaffAsync())
         {
             instructorNames[u.InstructorId] = u.DerivedName;
         }
@@ -199,25 +218,26 @@ else
         string? Names(Guid id, Guid? second) => second == null ? NameOf(id) : string.Join(", ", new[] { NameOf(id), NameOf(second.Value) }.Where(n => n != null));
 
         var rows = new List<ClassRow>();
-        if (Access.SeesSKM)
+        if (Access.Sees(SKMDKMStaffAccess.Module_SKM))
         {
-            var classes = Access.SKMRegistry ? await _SKMClassRepository.GetAll() : await _SKMClassRepository.GetAllByInstructor(currentUserId);
+            var classes = Access.SeesAll ? await _SKMClassRepository.GetAll() : await _SKMClassRepository.GetAllByInstructor(currentUserId);
             rows.AddRange(classes.Select(c => new ClassRow
             {
                 Module = SKMDKMStaffAccess.Module_SKM, Id = c.Id, Name = c.Name, Programme = c.Programme, Intake = c.IntakeName, Course = c.CourseCode,
                 InstructorName = Names(c.InstructorId, c.SecondInstructorId), StudentCount = c.StudentCount, IsActive = c.IsActive
             }));
         }
-        if (Access.SeesDKM)
+        if (Access.Sees(SKMDKMStaffAccess.Module_DKM))
         {
-            var classes = Access.DKMRegistry ? await _DKMClassRepository.GetAll() : await _DKMClassRepository.GetAllByInstructor(currentUserId);
+            var classes = Access.SeesAll ? await _DKMClassRepository.GetAll() : await _DKMClassRepository.GetAllByInstructor(currentUserId);
             rows.AddRange(classes.Select(c => new ClassRow
             {
                 Module = SKMDKMStaffAccess.Module_DKM, Id = c.Id, Name = c.Name, Programme = c.Programme, Intake = c.IntakeName, Course = c.CourseCode,
                 InstructorName = Names(c.InstructorId, c.SecondInstructorId), StudentCount = c.StudentCount, IsActive = c.IsActive
             }));
         }
-        tableData = rows;
+        allRows = rows;
+        ApplyFilter();
     }
 
     // Each programme's own pages: /skmclass/edit/3, /dkmattendance/5...
@@ -243,7 +263,7 @@ else
         var icon = args.CommandColumn.ButtonOption.IconCss;
         if (icon == EditIcon)
         {
-            // Every row a non-registry user sees is assigned to them; the class page checks it again.
+            // Every row an instructor sees is assigned to them; the class page checks it again.
             _navigationManager.NavigateTo(ModuleRoute(row.Module, "class/edit/" + row.Id));
         }
         else if (icon == AttendanceIcon)
@@ -256,9 +276,9 @@ else
         }
         else if (icon == DeleteIcon)
         {
-            if (!Access.Manages(row.Module))
+            if (!Access.ManagesBatches(row.Module))
             {
-                await _jsRuntime.ToastrError($"Only the {row.Module} registry can delete {row.Module} classes.");
+                await _jsRuntime.ToastrError("Only the TVET registry or a coordinator can delete classes.");
                 return;
             }
             ToDelete = row;
@@ -277,7 +297,7 @@ else
     private async Task DeleteClass()
     {
         ShowDeleteDialog = false;
-        if (ToDelete == null || !Access.Manages(ToDelete.Module)) return;
+        if (ToDelete == null || !Access.ManagesBatches(ToDelete.Module)) return;
         try
         {
             if (ToDelete.Module == SKMDKMStaffAccess.Module_DKM)

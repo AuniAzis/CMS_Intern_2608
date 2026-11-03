@@ -4,7 +4,8 @@ This file lists the database tables added for the **SKM and DKM modules** and th
 SQL that creates each one. It covers that work only (branch `skm-dkm-tvet`, October 2026); the rest of CMS is not
 included.
 
-- **Status:** applied to the local copy of the database (`CMS-0-4`) only. **Not applied to production.**
+- **Status:** applied to the local copy of the database (`CMS-0-4`) only. **Not applied to production.** Section 6 logs
+  every change made to a database since 2026-10-29, and what is still waiting to run.
 - **Source:** the SQL below was generated from the EF Core model on 2026-10-28 (`dotnet ef dbcontext script` for the new
   tables, `dotnet ef migrations script` for the changes to existing tables). It was not written by hand, so it matches
   the code.
@@ -19,6 +20,7 @@ included.
 3. [New tables: SQL](#3-new-tables-sql)
 4. [Existing tables changed by this work](#4-existing-tables-changed-by-this-work)
 5. [Data and setup scripts](#5-data-and-setup-scripts)
+6. [Change log](#6-change-log)
 
 ---
 
@@ -37,7 +39,7 @@ solution folder.
 | Step | What | How |
 |---|---|---|
 | 1 | Migrations up to the programme list | `dotnet ef migrations script 20260901075242_AddStudentImageUrl 20261021022156_AddSKMDKMProgrammes --idempotent --project CMS_DataAccess --startup-project CMSWeb_Server -o deploy_1.sql`, then run `deploy_1.sql` |
-| 2 | Roles | `SKM_AddRoles.sql`, `DKM_AddRoles.sql`, and `TVET_RenameRoles.sql` (SLDN roles → TVET; deploy it together with the code) |
+| 2 | Roles | `SKM_AddRoles.sql`, `DKM_AddRoles.sql`, `TVET_RenameRoles.sql` (SLDN roles → TVET), then `TVET_StaffRoles.sql` (adds `TVETCoordinator` and `ADI_Instructor`; SKM / DKM registry → `TVETRegistry`, SKM / DKM instructor → `ADI_Instructor`, and removes the four old staff roles; `TVETInstructor` is not touched). Deploy them together with the code, in this order |
 | 3 | The first SKM and DKM programmes | `SKMDKM_SeedProgrammes.sql` (the data step below needs them) |
 | 4 | Enrollment tables | `TVET_Enrollments_1_Schema.sql` (the `AddTVETEnrollments` migration) |
 | 5 | Move the students into enrollments | `TVET_Enrollments_Data.sql`, dry run first |
@@ -45,6 +47,7 @@ solution folder.
 | 7 | The remaining migrations | `dotnet ef migrations script 20261021105831_RemoveSKMDKMStudentTables 20261027024620_AddSKMDKMWarningLetterPdf --idempotent --project CMS_DataAccess --startup-project CMSWeb_Server -o deploy_2.sql`, then run `deploy_2.sql` |
 | 8 | Programmes and batches | `SKMDKM_ProgrammesAndBatches.sql` |
 | 9 | Optional data | `SKMDKM_Timetable2026.sql`, `SKMDKM_ClassStudents_Backfill.sql`, `SKMDKM_LeaveQuota_FollowProgramme.sql` (section 5) |
+| 10 | Batch names with their year | `SKMDKM_BatchNamesWithYear.sql`. Run it last: the class backfill in step 9 finds a class's batch by the batch's old name |
 
 All the scripts are in `CMS_DataAccess/Migrations/Scripts/`, and each one starts with a comment saying what it changes and
 when to run it. Every step is idempotent: it checks `__EFMigrationsHistory` or the existing rows first, so running it
@@ -806,23 +809,54 @@ All in `CMS_DataAccess/Migrations/Scripts/`. Read each script's header comment b
 
 | Script | What it does |
 |---|---|
-| `SKM_AddRoles.sql` | Adds the roles `SKMRegistry`, `SKMInstructor` and `SKMStudent` |
-| `DKM_AddRoles.sql` | Adds the roles `DKMRegistry`, `DKMInstructor` and `DKMStudent` |
+| `SKM_AddRoles.sql` | Adds the role `SKMStudent` (SKM staff hold the TVET roles) |
+| `DKM_AddRoles.sql` | Adds the role `DKMStudent` (DKM staff hold the TVET roles) |
 | `TVET_RenameRoles.sql` | Renames the roles `SLDNRegistry` and `SLDNInstructor` to `TVETRegistry` and `TVETInstructor`; users keep their roles |
+| `TVET_StaffRoles.sql` | Adds `TVETCoordinator` and `ADI_Instructor`, gives every `SKMRegistry` / `DKMRegistry` user `TVETRegistry` and every `SKMInstructor` / `DKMInstructor` user `ADI_Instructor` (the SKM / DKM instructor, who sees no TVET page), then removes those four roles. Run it after `TVET_RenameRoles.sql` |
 | `SKMDKM_SeedProgrammes.sql` | Adds the first SKM and DKM programme to `SKMDKMProgrammes` |
 | `TVET_Enrollments_1_Schema.sql` | The `AddTVETEnrollments` migration as SQL (step 1 of 3) |
 | `TVET_Enrollments_Data.sql` | Moves every TVET student into one person row plus enrollments and fills `TVETStudentMerges` (step 2 of 3) |
 | `TVET_Enrollments_3_Schema.sql` | The `RemoveSKMDKMStudentTables` migration with a guard (step 3 of 3). **Deletes data:** back up first |
 | `SKMDKM_ProgrammesAndBatches.sql` | Renames the two programmes to "SKM II & III" and "DKM" with their levels, and adds a K-Youth programme. Renames the cohorts "ADI B<n>" to "ADI SKM B<n>" and "DKM B<n>" to "ADI DKM B<n>", each with its programme and batch number |
+| `SKMDKM_BatchNamesWithYear.sql` | Adds the year to every batch still named the old way ("ADI SKM B1" becomes "ADI SKM B1/26", from its `Year`), and to the SKM / DKM classes named after those batches. Run it last |
 
 **Optional:**
 
 | Script | What it does |
 |---|---|
-| `SKMDKM_Timetable2026.sql` | Adds the 2026 timetable's competency units and classes, and gives the named head instructors their instructor role |
+| `SKMDKM_Timetable2026.sql` | Adds the 2026 timetable's competency units and classes, and gives the named head instructors the `ADI_Instructor` role |
 | `SKMDKM_ClassStudents_Backfill.sql` | Copies each student's single class from before 26 October 2026 into `SKMClassStudents` / `DKMClassStudents` |
 | `SKMDKM_LeaveQuota_FollowProgramme.sql` | Clears a student's stored leave quota when it equals their programme's, so they follow the programme's quota |
 
 **Copies of single migrations** (not needed when you deploy with the generated scripts in section 1, because they contain
 the same SQL): `DKM_CreateTables.sql`, `SKMDKM_RegistrationForm.sql`, `SKMDKM_StudentBadge.sql`,
 `SKMDKM_ClassCustomFields.sql`, `SKMDKM_Programmes.sql`, `TVET_RenameFromSLDN.sql`.
+
+---
+
+## 6. Change log
+
+Every change made to a database for this work, newest first: when (Malaysia time), which database, what changed and how
+many rows. Each run was a dry run (`@Commit = 0`) first, then the real run. Changes that users make through the app's
+pages are not listed. Changes before 2026-10-29 were not logged one by one; the Status line at the top covers them.
+
+### Still to run
+
+| Script | Database | Why it is waiting |
+|---|---|---|
+| `SKMDKM_BatchNamesWithYear.sql` | Local | Waiting for approval. 2 of the 7 batches are still named without their year (e.g. "ADI SKM B1" instead of "ADI SKM B1/26") |
+
+### Done
+
+| When | Database | What changed | How | Rows changed |
+|---|---|---|---|---|
+| 2026-10-29 10:03 | Local (`CMS-0-4`) | The SKM / DKM registry user now holds `TVETRegistry`. Added the `TVETCoordinator` role and removed the `SKMRegistry` and `DKMRegistry` roles | `TVET_StaffRoles.sql` with `@InstructorsOnly = 0` | `AspNetRoles`: 1 added, 2 deleted. `AspNetUserRoles`: 1 added, 2 deleted |
+| 2026-10-29 09:53 | Local only | Corrected the run below: the SKM / DKM instructors now hold `ADI_Instructor` instead of `TVETInstructor`, and `TVETInstructor` has no users again, as before that run | A one-off script, kept out of the repo on purpose: on production `TVETInstructor` holds the real TVET instructors, so it must never run there | `AspNetRoles`: 1 added (`ADI_Instructor`). `AspNetUserRoles`: 13 added, 13 deleted (the 12 from the run below plus 1 given `TVETInstructor` by hand in between) |
+| 2026-10-29 09:35 | Local (`CMS-0-4`) | The SKM / DKM instructors were given `TVETInstructor`, and the `SKMInstructor` and `DKMInstructor` roles removed. Superseded by the 09:53 correction | An earlier version of `TVET_StaffRoles.sql`, with `@InstructorsOnly = 1` | `AspNetRoles`: 2 deleted. `AspNetUserRoles`: 12 added, 13 deleted (one user held both old roles) |
+
+The 09:35 and 09:53 runs only corrected the local database. Production needs just the current `TVET_StaffRoles.sql`
+(section 1, step 2), which gives the SKM / DKM instructors `ADI_Instructor` directly.
+
+After these runs the local database has these staff roles: `TVETRegistry` 4 users, `ADI_Instructor` 13, `TVETCoordinator` 0
+(1 was given it afterwards in the app), `TVETInstructor` 0. `SKMRegistry`, `DKMRegistry`, `SKMInstructor` and
+`DKMInstructor` no longer exist.

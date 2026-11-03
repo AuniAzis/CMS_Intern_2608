@@ -13,13 +13,13 @@
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<IdentityUser> UserManager
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor")]
 
 @* Student Module Attendance: each student's attendance in every class (one competency unit each) of a batch, laid out like
    School Related's Student Course Attendance (Attendance/StudentCourseAttendanceList.razor) with the batch in place of the
    intake. Pick a batch (the Programme filter narrows the list) and Load Data; Details opens the student's attendance in that
-   class on their programme's page (/skmstudentattendance/{student}/{class}). The registry of a programme sees all its
-   batches and classes; an instructor sees the batches they head or are a buddy of and the batches of the classes they
+   class on their programme's page (/skmstudentattendance/{student}/{class}). The TVET registry and coordinators see every
+   batch and class; an instructor sees the batches they head or are a buddy of and the batches of the classes they
    teach, and only the classes assigned to them. The counts come from each module's attendance repository
    (GetStudentClassAttendance). *@
 
@@ -59,7 +59,7 @@ else
 
     @if (!BatchList.Any())
     {
-        <div class="alert alert-info">@(Access.IsRegistry ? "There are no SKM or DKM batches yet." : "No SKM or DKM batch or class is assigned to you yet.")</div>
+        <div class="alert alert-info">@(Access.SeesAll ? "There are no SKM or DKM batches yet." : "No SKM or DKM batch or class is assigned to you yet.")</div>
     }
     else if (SelectedBatchId == null)
     {
@@ -256,20 +256,20 @@ else
         catch { }
     }
 
-    // The registry of a programme opens all its batches; an instructor the batches they head or are a buddy of, and the
+    // The registry and coordinators open every batch; an instructor the batches they head or are a buddy of, and the
     // batches of the classes they teach. Active batches first, the newest first.
     private async Task LoadBatches()
     {
         var assigned = new HashSet<int>();
-        if (Access.Modules.Any(m => !Access.Manages(m)))
+        if (!Access.SeesAll)
         {
             assigned.UnionWith((await _TVETBatchRepository.GetAllAssignedTo(currentUserId)).Select(b => b.Id));
-            if (Access.SKMInstructor && !Access.SKMRegistry)
+            if (Access.Sees(SKMDKMStaffAccess.Module_SKM))
             {
                 assigned.UnionWith((await _SKMClassRepository.GetAllByInstructor(currentUserId))
                     .Where(c => c.TVETCompanyId != null).Select(c => c.TVETCompanyId!.Value));
             }
-            if (Access.DKMInstructor && !Access.DKMRegistry)
+            if (Access.Sees(SKMDKMStaffAccess.Module_DKM))
             {
                 assigned.UnionWith((await _DKMClassRepository.GetAllByInstructor(currentUserId))
                     .Where(c => c.TVETCompanyId != null).Select(c => c.TVETCompanyId!.Value));
@@ -277,7 +277,7 @@ else
         }
 
         BatchList = (await _TVETBatchRepository.GetAll())
-            .Where(b => b.ProgrammeType != null && Access.Sees(b.ProgrammeType) && (Access.Manages(b.ProgrammeType) || assigned.Contains(b.Id)))
+            .Where(b => b.ProgrammeType != null && Access.Sees(b.ProgrammeType) && (Access.SeesAll || assigned.Contains(b.Id)))
             .OrderByDescending(b => b.IsActive)
             .ThenByDescending(b => b.StartDate)
             .ThenBy(b => b.Name)
@@ -338,8 +338,8 @@ else
 
         try
         {
-            // The registry of the batch's programme sees every class; an instructor only the classes assigned to them.
-            LoadedForInstructor = !Access.Manages(batch.Module);
+            // The registry and coordinators see every class; an instructor only the classes assigned to them.
+            LoadedForInstructor = !Access.SeesAll;
             var assignedTo = LoadedForInstructor ? currentUserId : (Guid?)null;
             Rows = (batch.Module == SKMDKMStaffAccess.Module_DKM
                     ? await _DKMAttendanceRepository.GetStudentClassAttendance(batch.Id, assignedTo)

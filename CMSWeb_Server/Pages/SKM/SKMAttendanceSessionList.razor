@@ -9,7 +9,7 @@
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<IdentityUser> UserManager
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor")]
 
 <h3 class="card-title text-primary mb-3 ml-3">SKM Attendance Sessions</h3>
 
@@ -156,7 +156,7 @@ else
     private bool IsSaving { get; set; } = false;
     private bool VisibleProp { get; set; } = false;
 
-    // SystemAdmin / SKMRegistry can open any class; an SKMInstructor only the classes assigned to them (they teach it, or head or are a buddy of its batch).
+    // The TVET registry and coordinators can open any class; an instructor only the classes assigned to them (they teach it, or head or are a buddy of its batch).
     private bool CanAccessClass { get; set; } = false;
 
     private SKMClassDTO SKMClass = new SKMClassDTO();
@@ -176,7 +176,7 @@ else
         IsLoading = true;
         await GetCurrentAndAllUsers();
         SKMClass = await _SKMClassRepository.Get(ClassId);
-        CanAccessClass = SKMClass.Id != 0 && (IsRegistry || await _SKMClassRepository.IsAssignedTo(SKMClass.Id, currentUserId));
+        CanAccessClass = SKMClass.Id != 0 && (SeesAllClasses || await _SKMClassRepository.IsAssignedTo(SKMClass.Id, currentUserId));
         if (CanAccessClass)
         {
             await LoadMainData();
@@ -282,7 +282,7 @@ else
 
     private Guid currentUserId;
     private string currentUserEmail = String.Empty;
-    private bool IsRegistry { get; set; } = false;
+    private bool SeesAllClasses { get; set; } = false;
 
     private async Task GetCurrentAndAllUsers()
     {
@@ -291,7 +291,7 @@ else
         var currentUser = await UserManager.GetUserAsync(user);
         currentUserId = new Guid(currentUser.Id);
         currentUserEmail = currentUser.Email;
-        IsRegistry = user.IsInRole("SystemAdmin") || user.IsInRole("SKMRegistry");
+        SeesAllClasses = SKMDKMStaffAccess.For(user).SeesAll;
     }
     #endregion USER MANAGEMENT
 }

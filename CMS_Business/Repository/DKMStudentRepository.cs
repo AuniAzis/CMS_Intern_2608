@@ -1020,7 +1020,14 @@ namespace CMS_Business.Repository
                 // The intake as named in the Intake tab: an active batch of the row's DKM programme
                 if (row.BatchName != null && (!updateExisting || updateFields.Contains(nameof(row.BatchName))))
                 {
-                    if (!batches.TryGetValue(row.BatchName, out var batch))
+                    // A name without its year ("ADI DKM B6", as before 2026-10-28) is that batch while only one year has it.
+                    var sameNumber = batches.ContainsKey(row.BatchName) ? new List<(int Id, string Name, string Programme)>()
+                        : batches.Values.Where(b => string.Equals(TVETBatchRepository.NameWithoutYear(b.Name), row.BatchName, StringComparison.OrdinalIgnoreCase)).ToList();
+                    if (sameNumber.Count > 1)
+                    {
+                        row.Problems.Add($"Batch \"{row.BatchName}\" is in more than one year. Write it with its year: {string.Join(" or ", sameNumber.Select(b => b.Name).OrderBy(n => n))}.");
+                    }
+                    else if (!batches.TryGetValue(sameNumber.Count == 1 ? sameNumber[0].Name : row.BatchName, out var batch))
                     {
                         row.Problems.Add($"Batch \"{row.BatchName}\" is not an active DKM batch. Add it in the Batch tab first, or check the spelling.");
                     }

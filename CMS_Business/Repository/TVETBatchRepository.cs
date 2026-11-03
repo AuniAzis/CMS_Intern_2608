@@ -12,9 +12,9 @@ using System.Threading.Tasks;
 namespace CMS_Business.Repository
 {
     // Batches (intakes) are TVETCompanies rows with a programme, so the cohort a student is enrolled in and the batch the
-    // registry sets up are the same record. The rules live here: the name comes from the programme type and the batch
-    // number, a batch number is used once per programme, a batch has a head instructor and at most two other buddies,
-    // and its programme is fixed once students are enrolled in it.
+    // registry sets up are the same record. The rules live here: the name comes from the programme type, the batch number
+    // and the year ("ADI SKM B1/26"), so a batch number is used once per programme type and year (B1/26 and B1/27), a
+    // batch has a head instructor and at most two other buddies, and its programme is fixed once students are enrolled in it.
     public class TVETBatchRepository : ITVETBatchRepository
     {
         private readonly IDbContextFactory<ApplicationDbContext> _context;
@@ -26,7 +26,16 @@ namespace CMS_Business.Repository
             _mapper = mapper;
         }
 
-        public static string BatchName(string? programmeType, int batch) => SKMDKMConstants.BatchNamePrefix(programmeType) + batch;
+        // e.g. "ADI SKM B1/26": the batch number, then the last two digits of the year (since 2026-10-28; "ADI SKM B1" before).
+        public static string BatchName(string? programmeType, int batch, int year) =>
+            SKMDKMConstants.BatchNamePrefix(programmeType) + batch + "/" + (year % 100).ToString("00");
+
+        // A batch name without its year, as batches were named before 2026-10-28: "ADI SKM B1/26" -> "ADI SKM B1".
+        public static string NameWithoutYear(string name)
+        {
+            var slash = name.LastIndexOf('/');
+            return (slash < 0 ? name : name[..slash]).Trim();
+        }
 
         public async Task<TVETBatchDTO> Create(TVETBatchDTO objDTO)
         {
@@ -142,11 +151,11 @@ namespace CMS_Business.Repository
             }
         }
 
-        public async Task<int> NextBatchNumber(int skmdkmProgrammeId)
+        public async Task<int> NextBatchNumber(int skmdkmProgrammeId, int year)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var highest = await _db.TVETCompanies.Where(c => c.SKMDKMProgrammeId == skmdkmProgrammeId).MaxAsync(c => c.Batch);
+                var highest = await _db.TVETCompanies.Where(c => c.SKMDKMProgrammeId == skmdkmProgrammeId && c.Year == year).MaxAsync(c => c.Batch);
                 return (highest ?? 0) + 1;
             }
         }
@@ -163,12 +172,16 @@ namespace CMS_Business.Repository
             }
         }
 
-        // Checks the batch and returns its name ("ADI SKM B6").
+        // Checks the batch and returns its name ("ADI SKM B6/26").
         private static async Task<string> CheckedBatch(ApplicationDbContext _db, TVETBatchDTO dto, string programmeType, int id)
         {
             if (dto.Batch is null or < 1)
             {
                 throw new InvalidOperationException("Please enter the batch number.");
+            }
+            if (dto.Year is < 2000 or > 2100)
+            {
+                throw new InvalidOperationException("Please enter the year.");
             }
             if (dto.StartDate == null || dto.EndDate == null)
             {
@@ -196,11 +209,11 @@ namespace CMS_Business.Repository
                 throw new InvalidOperationException($"Please choose at most {SKMDKMConstants.BatchBuddiesMax} buddies for the head instructor.");
             }
 
-            var name = BatchName(programmeType, dto.Batch.Value);
+            var name = BatchName(programmeType, dto.Batch.Value, dto.Year);
             var taken = await _db.TVETCompanies.Where(c => c.Id != id).Select(c => c.Name).ToListAsync();
             if (taken.Any(n => string.Equals(n?.Trim(), name, StringComparison.OrdinalIgnoreCase)))
             {
-                throw new InvalidOperationException($"{name} already exists. Use the next batch number.");
+                throw new InvalidOperationException($"{name} already exists. Use the next batch number for {dto.Year}.");
             }
             return name;
         }

@@ -10,13 +10,13 @@
 @using CMS_DataAccess
 @using CMSWeb_Server.Helper
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry")]
 
 @* A TVET programme (K-Youth, SKM II & III, DKM), laid out like the CMS New Programme page (Programme/ProgrammeUpsert.razor).
    Programme Type (K-Youth, SKM or DKM) is chosen when the programme is created and never changes: it decides which
    module's students and classes take the programme. Levels (e.g. 2 to 3 for SKM II & III) go into its course codes. Once
    an SKM or DKM programme is saved, its Custom Fields are set up here, like a CMS programme's Custom Enrollment Fields,
-   and filled in for each student on the SKM / DKM student forms. Each registry changes its own type's programmes. *@
+   and filled in for each student on the SKM / DKM student forms. Only the TVET registry (and SystemAdmin) changes programmes. *@
 
 <div class="row my-2">
     @if (Id != 0)
@@ -42,7 +42,7 @@
         }
         else if (Programme.Id != 0 && !Access.ManagesProgrammeType(Programme.Module))
         {
-            <p class="text-danger">Only the @Programme.Module registry can change @Programme.Module programmes.</p>
+            <p class="text-danger">Only the TVET registry can change programmes.</p>
             <NavLink href="skmprogramme" class="btn btn-secondary">Back to Programme list</NavLink>
         }
         else
@@ -297,7 +297,7 @@
         }
         else
         {
-            // Only the programme types this user is the registry of; with just one, it is already chosen.
+            // The programme types this user may add (the registry: all three); with just one, it is already chosen.
             ModuleChoices = Access.ManagedProgrammeTypes;
             Programme.Module = ModuleChoices.Count == 1 ? ModuleChoices[0] : null!;
         }

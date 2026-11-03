@@ -216,6 +216,41 @@ namespace CMS_Business.Repository
             }
         }
 
+        // Who is emailed when a student applies for leave and when it is approved or rejected (since 2026-10-29): the
+        // instructors of the application's class, and the head instructor and buddies of the class's batch (of the student's
+        // batch when the class has none). Their login emails, each once.
+        public async Task<List<string>> GetNotifyEmails(int id)
+        {
+            using ApplicationDbContext _db = _context.CreateDbContext();
+            {
+                var leave = await _db.DKMLeaveApplications.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id);
+                if (leave == null)
+                {
+                    return new List<string>();
+                }
+
+                var userIds = new List<Guid>();
+                var dkmClass = leave.DKMClassId == null ? null : await _db.DKMClasses.AsNoTracking().FirstOrDefaultAsync(c => c.Id == leave.DKMClassId);
+                if (dkmClass != null)
+                {
+                    userIds.Add(dkmClass.InstructorId);
+                    if (dkmClass.SecondInstructorId != null) userIds.Add(dkmClass.SecondInstructorId.Value);
+                }
+                var batchId = dkmClass?.TVETCompanyId
+                    ?? await _db.TVETEnrollments.Where(e => e.Id == leave.DKMStudentId).Select(e => e.CompanyId).FirstOrDefaultAsync();
+                if (batchId != null)
+                {
+                    var headInstructorId = await _db.TVETCompanies.Where(b => b.Id == batchId).Select(b => b.HeadInstructorId).FirstOrDefaultAsync();
+                    if (headInstructorId != null) userIds.Add(headInstructorId.Value);
+                    userIds.AddRange(await _db.TVETCompanyBuddies.Where(b => b.TVETCompanyId == batchId).Select(b => b.UserId).ToListAsync());
+                }
+
+                var ids = userIds.Where(u => u != Guid.Empty).Select(u => u.ToString()).Distinct().ToList();
+                var emails = await _db.Users.Where(u => ids.Contains(u.Id)).Select(u => u.Email).ToListAsync();
+                return emails.Where(e => !string.IsNullOrWhiteSpace(e)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            }
+        }
+
         public async Task<DKMLeaveBalanceDTO> GetLeaveBalance(int dkmStudentId)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();

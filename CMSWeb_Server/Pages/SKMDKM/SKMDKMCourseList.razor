@@ -11,10 +11,10 @@
 @using CMSWeb_Server.Helper
 @using CMS_DataAccess
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry, SKMInstructor, DKMInstructor, TVETInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor, TVETInstructor")]
 
 @* The competency units (CUs, stored as courses) of the TVET programmes, laid out like the CMS Course list (Course/CourseList.razor).
-   A competency unit is added or changed by its programme type's registry (TVET registry: K-Youth) or by the head instructor of an
+   A competency unit is added or changed by the TVET registry, a coordinator, or the head instructor of an
    active batch of its programme; other instructors see the list. *@
 
 <h3 class="card-title text-primary mb-3 ml-3">Competency Unit (CU) List</h3>
@@ -112,10 +112,10 @@ else
 
     private List<object> toolbar = new List<object> { "Search", "ExcelExport", "PdfExport" };
 
-    // The registry of the programme's type, or the head instructor of an active batch of the programme.
+    // The registry or a coordinator, or the head instructor of an active batch of the programme.
     private bool CanManage(int? programmeId, string? programmeType) =>
-        Access.ManagesProgrammeType(programmeType) || (programmeId != null && HeadedProgrammeIds.Contains(programmeId.Value));
-    private bool CanAddAny => Access.ManagedProgrammeTypes.Any() || HeadedProgrammeIds.Any();
+        Access.ManagesBatches(programmeType) || (programmeId != null && HeadedProgrammeIds.Contains(programmeId.Value));
+    private bool CanAddAny => Access.BatchProgrammeTypes.Any() || HeadedProgrammeIds.Any();
 
     protected override async Task OnInitializedAsync()
     {
@@ -146,7 +146,7 @@ else
         ApplyFilters();
     }
 
-    private string RoutePrefix => Access.SKMRegistry || Access.SKMInstructor || !(Access.DKMRegistry || Access.DKMInstructor) ? "skm" : "dkm";
+    private string RoutePrefix => SKMDKMStaffAccess.RoutePrefix;
 
     private void CreateCourse() => _navigationManager.NavigateTo(RoutePrefix + "cu/create");
 

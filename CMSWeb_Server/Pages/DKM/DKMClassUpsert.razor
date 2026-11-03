@@ -12,14 +12,14 @@
 @using CMS_Business.Repository
 @inject IJSRuntime _jsRuntime
 
-@attribute [Authorize(Roles = "SystemAdmin, DKMRegistry, DKMInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor")]
 
 @* Laid out like the main class page (Pages/Class/ClassUpsert.razor), with the batch in place of the semester: a class is
    one competency unit (CU) taught to the students of one batch, and a student is in one class per competency unit. New
    classes are created on New Class (Pages/SKMDKM/SKMDKMClassCreate, one form for SKM and DKM), which puts the batch's
    students in the class and opens this page with the Student List, to take out anyone not taking the competency unit. The
    batch and competency unit are fixed once the class is created. A class made before competency units has neither; its
-   programme can still be changed here. The DKM registry opens every class; a DKM instructor only the classes assigned to
+   programme can still be changed here. The TVET registry and coordinators open every class; an instructor only the classes assigned to
    them (they teach it, or head or are a buddy of its batch: IDKMClassRepository.IsAssignedTo). *@
 
 <div class="row my-2">
@@ -95,7 +95,7 @@
                         </SfDropDownList>
                         @if (!UserIdEmailLookup.Any())
                         {
-                            <small class="text-muted">No users have the DKMInstructor role yet. Ask a SystemAdmin to assign it under Admin &gt; User Roles.</small>
+                            <small class="text-muted">No users have the ADI_Instructor or TVETCoordinator role yet. Ask a SystemAdmin to assign one under Admin &gt; User Roles.</small>
                         }
                     </div>
                     <div class="col-md-6">
@@ -383,7 +383,7 @@
     private async Task LoadRecord()
     {
         DKMClass = await _DKMClassRepository.Get(Id);
-        CanAccessClass = DKMClass.Id != 0 && (IsRegistry || await _DKMClassRepository.IsAssignedTo(DKMClass.Id, currentUserId));
+        CanAccessClass = DKMClass.Id != 0 && (SeesAllClasses || await _DKMClassRepository.IsAssignedTo(DKMClass.Id, currentUserId));
         if (!CanAccessClass)
         {
             return;
@@ -559,8 +559,8 @@
     private Guid currentUserId;
     private string currentUserEmail = String.Empty;
 
-    // SystemAdmin / DKMRegistry open every class; a DKMInstructor only the classes assigned to them.
-    private bool IsRegistry { get; set; }
+    // The TVET registry and coordinators open every class; an instructor only the classes assigned to them.
+    private bool SeesAllClasses { get; set; }
     private bool CanAccessClass { get; set; }
 
     private async Task GetCurrentAndAllUsers()
@@ -570,9 +570,9 @@
         var currentUser = await UserManager.GetUserAsync(user);
         currentUserId = new Guid(currentUser.Id);
         currentUserEmail = currentUser.Email;
-        IsRegistry = user.IsInRole("SystemAdmin") || user.IsInRole("DKMRegistry");
+        SeesAllClasses = SKMDKMStaffAccess.For(user).SeesAll;
 
-        UserIdEmailLookup = await _userRepository.GetAllDKMInstructorAsync();
+        UserIdEmailLookup = await _userRepository.GetAllADIInstructorAsync();
     }
     #endregion USER MANAGEMENT
 }

@@ -74,7 +74,7 @@ namespace CMS_Business.Services
         public static DateTime LastDay(SKMDKMTimetableTemplateDTO template) =>
             template.Ends == SKMDKMTimetableTemplateDTO.Ends_OnDate && template.EndDate != null
                 ? template.EndDate.Value.Date
-                : (template.StartDate ?? DateTime.Today).Date.AddMonths(MaxMonths);
+                : (template.StartDate ?? DateTime.UtcNow.AddHours(8)).Date.AddMonths(MaxMonths);
 
         /// <summary>
         /// The sessions a template gives, by date (Morning before Afternoon). Weeks are counted from the week (Monday to

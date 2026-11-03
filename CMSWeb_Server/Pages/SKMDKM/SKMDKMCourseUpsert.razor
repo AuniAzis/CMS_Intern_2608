@@ -16,12 +16,12 @@
 @using CMS_DataAccess
 @using CMSWeb_Server.Helper
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry, SKMInstructor, DKMInstructor, TVETInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor, TVETInstructor")]
 
 @* A competency unit (CU, stored as a course) of a TVET programme, laid out like the CMS New Course page (Course/CourseUpsert.razor) with
    what ADI uses: a level and unit code instead of credit hours, and the duration in months. A programme with levels
-   (SKM II & III: 2 to 3, DKM: 4) gives the competency unit the code MC-091-<level>:2016-<unit code>. Changed by the programme
-   type's registry or the head instructor of an active batch of the programme. The rules live in SKMDKMCourseRepository. *@
+   (SKM II & III: 2 to 3, DKM: 4) gives the competency unit the code MC-091-<level>:2016-<unit code>. Changed by the TVET
+   registry, a coordinator or the head instructor of an active batch of the programme. The rules live in SKMDKMCourseRepository. *@
 
 <div class="row my-2">
     @if (Id != 0)
@@ -47,7 +47,7 @@
         }
         else if (Course.Id != 0 && !CanManage(Course.SKMDKMProgrammeId))
         {
-            <p class="text-danger">Only the @Course.ProgrammeType registry or a head instructor of a @Course.ProgrammeName batch can change this competency unit.</p>
+            <p class="text-danger">Only the TVET registry, a coordinator or a head instructor of a @Course.ProgrammeName batch can change this competency unit.</p>
             <NavLink href="@(RoutePrefix + "cu")" class="btn btn-secondary">Back to CU list</NavLink>
         }
         else if (!ProgrammeChoices.Any())
@@ -145,7 +145,7 @@
     public bool IsLoading { get; set; }
     private bool IsSaving { get; set; }
 
-    private string RoutePrefix => Access.SKMRegistry || Access.SKMInstructor || !(Access.DKMRegistry || Access.DKMInstructor) ? "skm" : "dkm";
+    private string RoutePrefix => SKMDKMStaffAccess.RoutePrefix;
 
     private SKMDKMProgrammeDTO? SelectedProgramme => AllProgrammes.FirstOrDefault(p => p.Id == Course.SKMDKMProgrammeId);
     private bool HasLevels => SelectedProgramme?.LevelFrom != null && SelectedProgramme?.LevelTo != null;
@@ -156,11 +156,11 @@
         ? CMS_Business.Repository.SKMDKMCourseRepository.CourseCode(Course.Level.Value, Course.UnitCode)
         : "";
 
-    // The registry of the programme's type, or the head instructor of an active batch of the programme.
+    // The registry or a coordinator, or the head instructor of an active batch of the programme.
     private bool CanManage(int? programmeId)
     {
         var programme = AllProgrammes.FirstOrDefault(p => p.Id == programmeId);
-        return programme != null && (Access.ManagesProgrammeType(programme.Module) || HeadedProgrammeIds.Contains(programme.Id));
+        return programme != null && (Access.ManagesBatches(programme.Module) || HeadedProgrammeIds.Contains(programme.Id));
     }
 
     protected override async Task OnParametersSetAsync()

@@ -9,8 +9,8 @@ namespace CMS_DataAccess
 {
     // A TVET cohort: what an enrollment's CompanyId and a TVET class's TVETCompanyId point at. Older rows are partner
     // companies (Sanmina, UWC...) and K-Youth cohorts. Since 2026-10 a batch (intake) made in the SKM / DKM Intake tab is a
-    // row with a programme (SKMDKMProgrammeId), named after it ("ADI SKM B6", "ADI DKM B3", "K-Youth B8"), with its dates,
-    // head instructor and buddies (TVETCompanyBuddy).
+    // row with a programme (SKMDKMProgrammeId), named after it and its Year ("ADI SKM B6/26", "ADI DKM B3/26",
+    // "K-Youth B8/26"), with its dates, head instructor and buddies (TVETCompanyBuddy).
     [Index(nameof(SKMDKMProgrammeId))]
     public class TVETCompany
     {

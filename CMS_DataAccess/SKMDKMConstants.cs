@@ -32,7 +32,8 @@ namespace CMS_DataAccess
         public const int LevelMin = 1;
         public const int LevelMax = 8;
 
-        // Batches (intakes) are TVETCompanies rows with a programme: "ADI SKM B6", "ADI DKM B3", "K-Youth B8".
+        // Batches (intakes) are TVETCompanies rows with a programme: "ADI SKM B6/26", "ADI DKM B3/26", "K-Youth B8/26" (the
+        // prefix, the batch number and the year; TVETBatchRepository.BatchName).
         public static string BatchNamePrefix(string? programmeType) => programmeType switch
         {
             Module_SKM => "ADI SKM B",

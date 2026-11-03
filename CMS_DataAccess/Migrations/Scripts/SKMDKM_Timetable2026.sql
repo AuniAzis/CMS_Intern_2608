@@ -3,8 +3,8 @@
 -- What it changes (idempotent: anything already there is skipped):
 --   1. Courses (SKMDKMCourses), code MC-091-<level>:2016-<unit>: SKM II & III level 2 C01-C05 and level 3 C01-C07,
 --      DKM level 4 C01-C05, with the months the timetable gives.
---   2. The head instructors the timetable names clearly get the instructor role of their class's module (AspNetUserRoles):
---      SKMInstructor for Sarmila (B1), Azraie (B2), Asyraf (B3), Afeeqah (B4), Zalikha (B5); DKMInstructor for Firdaus
+--   2. The head instructors the timetable names clearly get the ADI_Instructor role (AspNetUserRoles; SKMInstructor or
+--      DKMInstructor before 2026-10-28): Sarmila (B1), Azraie (B2), Asyraf (B3), Afeeqah (B4), Zalikha (B5), Firdaus
 --      Hamzah (DKM B1) and Dasvindiren (DKM B3). An account that doesn't match exactly one user is skipped and listed.
 --   3. Classes, named like their batches: the existing SKM ADI B2 / SKM ADI B5 / DKM ADI B3 become ADI SKM B2 / ADI SKM B5
 --      / ADI DKM B3 (their students and attendance stay); new classes ADI SKM B1, B3, B4, B6, B7, B8 and ADI DKM B1, B2.
@@ -12,7 +12,7 @@
 --      wasn't found) get the placeholder instructor dummy1_insructor until the registry picks someone.
 -- Nothing is saved unless @Commit = 1.
 --
--- Run after SKMDKM_ProgrammesAndBatches.sql (the programmes "SKM II & III" and "DKM"). From the solution folder:
+-- Run after SKMDKM_ProgrammesAndBatches.sql (the programmes "SKM II & III" and "DKM") and TVET_StaffRoles.sql. From the solution folder:
 --   sqlcmd -S localhost -d "CMS-0-4" -E -C -b -i "CMS_DataAccess\Migrations\Scripts\SKMDKM_Timetable2026.sql"
 
 SET QUOTED_IDENTIFIER ON;
@@ -33,10 +33,9 @@ DECLARE @DKMName nvarchar(200) = (SELECT Name FROM SKMDKMProgrammes WHERE Id = @
 IF @SKMProg IS NULL OR @DKMProg IS NULL
     THROW 50202, 'The SKM or DKM programme is missing.', 1;
 
-DECLARE @SKMRole nvarchar(450) = (SELECT Id FROM AspNetRoles WHERE Name = N'SKMInstructor');
-DECLARE @DKMRole nvarchar(450) = (SELECT Id FROM AspNetRoles WHERE Name = N'DKMInstructor');
-IF @SKMRole IS NULL OR @DKMRole IS NULL
-    THROW 50203, 'The SKMInstructor or DKMInstructor role is missing (SKM_AddRoles.sql / DKM_AddRoles.sql).', 1;
+DECLARE @Role nvarchar(450) = (SELECT Id FROM AspNetRoles WHERE Name = N'ADI_Instructor');
+IF @Role IS NULL
+    THROW 50203, 'The ADI_Instructor role is missing (TVET_StaffRoles.sql).', 1;
 
 -- The placeholder instructor
 DECLARE @Placeholder uniqueidentifier = (SELECT TOP 1 CAST(Id AS uniqueidentifier) FROM AspNetUsers WHERE Email LIKE N'dummy1[_]insructor@%');
@@ -96,11 +95,11 @@ SELECT CASE WHEN c.OldName IS NOT NULL THEN N'Class to rename' ELSE N'Class to a
 FROM #Class c
 WHERE (c.Module = N'SKM' AND NOT EXISTS (SELECT 1 FROM SKMClasses x WHERE x.Name = c.Name))
    OR (c.Module = N'DKM' AND NOT EXISTS (SELECT 1 FROM DKMClasses x WHERE x.Name = c.Name));
-SELECT N'Role to give' AS Change, c.Account, CASE c.Module WHEN N'DKM' THEN N'DKMInstructor' ELSE N'SKMInstructor' END AS Role
+SELECT DISTINCT N'Role to give' AS Change, c.Account, N'ADI_Instructor' AS Role
 FROM #Class c
 WHERE c.UserId IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM AspNetUserRoles ur WHERE ur.UserId = c.UserKey
-                  AND ur.RoleId = CASE c.Module WHEN N'DKM' THEN @DKMRole ELSE @SKMRole END);
+                  AND ur.RoleId = @Role);
 
 CREATE TABLE #Summary (Step int, What nvarchar(200), Rows int);
 
@@ -121,11 +120,11 @@ INSERT INTO #Summary SELECT 1, N'Courses added', @@ROWCOUNT;
 -- 2. Instructor roles for the head instructors found
 ------------------------------------------------------------------------------------------------------------------------
 INSERT INTO AspNetUserRoles (UserId, RoleId)
-SELECT DISTINCT c.UserKey, CASE c.Module WHEN N'DKM' THEN @DKMRole ELSE @SKMRole END
+SELECT DISTINCT c.UserKey, @Role
 FROM #Class c
 WHERE c.UserKey IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM AspNetUserRoles ur WHERE ur.UserId = c.UserKey
-                  AND ur.RoleId = CASE c.Module WHEN N'DKM' THEN @DKMRole ELSE @SKMRole END);
+                  AND ur.RoleId = @Role);
 INSERT INTO #Summary SELECT 2, N'Instructor roles given', @@ROWCOUNT;
 
 ------------------------------------------------------------------------------------------------------------------------

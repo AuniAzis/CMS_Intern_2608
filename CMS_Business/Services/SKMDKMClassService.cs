@@ -11,13 +11,13 @@ namespace CMS_Business.Services
     // in place of the semester: a class is one competency unit (a course, SKMDKMCourseId) taught to the students of one
     // batch (TVETCompanyId). The batch's programme decides the module (SKMDKMProgrammes.Module): a DKM programme's class is
     // created by the DKM class repository, an SKM programme's by the SKM one. A K-Youth batch has no SKM / DKM classes.
-    // The registry adds classes to any batch of its programmes; an instructor only to a batch they head or are a buddy of.
+    // The registry and coordinators add classes to any batch; an instructor only to a batch they head or are a buddy of.
     public interface ISKMDKMClassService
     {
         // Creates the class with every Active or Pending student of the batch in it, and returns its module
-        // (SKMDKMConstants.Module_*), id and number of students, for the page to open it. byRegistry: the user
-        // (form.CreatedByUserId) is the registry of the batch's programme; otherwise the batch must be assigned to them.
-        Task<(string Module, int Id, int Students)> Create(SKMClassDTO form, bool byRegistry);
+        // (SKMDKMConstants.Module_*), id and number of students, for the page to open it. anyBatch: the user
+        // (form.CreatedByUserId) is the registry or a coordinator; otherwise the batch must be assigned to them.
+        Task<(string Module, int Id, int Students)> Create(SKMClassDTO form, bool anyBatch);
     }
 
     public class SKMDKMClassService : ISKMDKMClassService
@@ -48,14 +48,14 @@ namespace CMS_Business.Services
         public static string ClassName(string? intake, string? courseCode, string? courseName) =>
             $"{intake?.Trim()} - {courseCode?.Trim()} {courseName?.Trim()}".Trim();
 
-        public async Task<(string Module, int Id, int Students)> Create(SKMClassDTO form, bool byRegistry)
+        public async Task<(string Module, int Id, int Students)> Create(SKMClassDTO form, bool anyBatch)
         {
             var batch = form.TVETCompanyId == null ? null : await _TVETBatchRepository.Get(form.TVETCompanyId.Value);
             if (batch == null || batch.Id == 0 || !batch.IsActive)
             {
                 throw new InvalidOperationException("Please select an active batch.");
             }
-            if (!byRegistry && batch.HeadInstructorId != form.CreatedByUserId && !batch.BuddyIds.Contains(form.CreatedByUserId))
+            if (!anyBatch &&batch.HeadInstructorId != form.CreatedByUserId && !batch.BuddyIds.Contains(form.CreatedByUserId))
             {
                 throw new InvalidOperationException($"You can only add classes to the batches you head or are a buddy of, and {batch.Name} isn't one of them.");
             }

@@ -1,14 +1,15 @@
 @* Apply for Leave card, used on the SKM student dashboard and on My Leave.
    Lists the student's class sessions that are open for leave right now (3 days before a class until one
    month after it, see SKMLeaveApplicationRepository.CannotApplyReason), lets them tick one or more, and
-   submits one application per session. The rules are enforced again by the repository on submit. *@
+   submits one application per session. The rules are enforced again by the repository on submit.
+   My Leave lists every class in that window. The dashboard (OnlyOpen, MaxRows) lists only the classes still open for
+   leave, the latest 10, and links to My Leave for the rest. *@
 
 @inject IJSRuntime _jsRuntime
 @inject ISKMAttendanceSessionRepository _SKMAttendanceSessionRepository
 @inject ISKMLeaveApplicationRepository _SKMLeaveApplicationRepository
 @inject ISKMClassRepository _SKMClassRepository
 @inject IFileUploadRepository _fileUploadRepository
-@inject IUserRepository _userRepository
 @inject IExtendedEmailSender _emailSender
 @inject NavigationManager _navigationManager
 @using System.Net
@@ -35,7 +36,7 @@
     {
         <div class="alert alert-secondary mb-0">Only active students can apply for leave. Your status is <b>@Student.Status</b>.</div>
     }
-    else if (!Sessions.Any())
+    else if (!VisibleSessions.Any())
     {
         <div class="text-muted fst-italic">None of your classes are open for leave right now.</div>
     }
@@ -53,7 +54,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var s in Sessions)
+                    @foreach (var s in VisibleSessions)
                     {
                         var sessionId = s.SKMAttendanceSessionId;
                         <tr class="@(s.CanApplyLeave ? "" : "text-muted")">
@@ -94,6 +95,13 @@
                 </tbody>
             </table>
         </div>
+        @if (HiddenCount > 0)
+        {
+            <p class="text-muted small mb-2">
+                Showing the latest @MaxRows of @ListedCount classes open for leave.
+                <a href="skmmyleave">See them all in My Leave</a>.
+            </p>
+        }
 
         @if (SelectedSessionIds.Any())
         {
@@ -160,6 +168,14 @@
     [Parameter]
     public EventCallback OnApplied { get; set; }
 
+    // The dashboard lists only the classes the student can still apply for: not the ones already applied for, marked or closed.
+    [Parameter]
+    public bool OnlyOpen { get; set; }
+
+    // The dashboard lists at most this many: the latest classes, so upcoming and recent ones come before old ones.
+    [Parameter]
+    public int? MaxRows { get; set; }
+
     private bool IsLoading { get; set; } = true;
     private bool IsSaving { get; set; } = false;
     private int loadedStudentId = 0;
@@ -168,6 +184,22 @@
     private List<SKMStudentSessionDTO> Sessions { get; set; } = new List<SKMStudentSessionDTO>();
     private HashSet<int> SelectedSessionIds = new HashSet<int>();
     private SKMLeaveApplicationDTO NewLeave = new SKMLeaveApplicationDTO();
+
+    // The classes listed (OnlyOpen), of which the latest MaxRows are shown in date order, plus any class ticked from the
+    // dashboard timetable. Sessions is already in date order, Morning before Afternoon.
+    private List<SKMStudentSessionDTO> ListedSessions => OnlyOpen ? Sessions.Where(s => s.CanApplyLeave).ToList() : Sessions;
+    private int ListedCount => ListedSessions.Count;
+    private List<SKMStudentSessionDTO> VisibleSessions
+    {
+        get
+        {
+            var listed = ListedSessions;
+            if (MaxRows == null || listed.Count <= MaxRows) return listed;
+            var latest = listed.Skip(listed.Count - MaxRows.Value).ToList();
+            return listed.Where(s => latest.Contains(s) || SelectedSessionIds.Contains(s.SKMAttendanceSessionId)).ToList();
+        }
+    }
+    private int HiddenCount => ListedCount - VisibleSessions.Count;
 
     private double SelectedDays => Sessions
         .Where(s => SelectedSessionIds.Contains(s.SKMAttendanceSessionId))
@@ -315,7 +347,8 @@
         }
     }
 
-    // One email per class to its instructor, like the CMS absent form emails the lecturer.
+    // One email per class to its instructors and to the head instructor and buddies of its batch
+    // (SKMLeaveApplicationRepository.GetNotifyEmails), like the CMS absent form emails the lecturer.
     // A mail failure must not block the application, which is already saved and visible on /skmleave.
     private async Task SendInstructorEmails(List<SKMLeaveApplicationDTO> created, string? reason)
     {
@@ -324,12 +357,12 @@
             try
             {
                 var skmClass = await _SKMClassRepository.Get(classGroup.Key);
-                if (skmClass.Id == 0 || skmClass.InstructorId == Guid.Empty) continue;
-                var instructorEmail = await _userRepository.GetEmail(skmClass.InstructorId);
-                if (string.IsNullOrWhiteSpace(instructorEmail)) continue;
+                if (skmClass.Id == 0) continue;
+                var recipients = await _SKMLeaveApplicationRepository.GetNotifyEmails(classGroup.First().Id);
+                if (!recipients.Any()) continue;
 
                 var body = new StringBuilder();
-                body.Append("<p>Dear Instructor,</p>");
+                body.Append("<p>Dear Instructors,</p>");
                 body.Append($"<p>The student <b>{WebUtility.HtmlEncode(Student.Name)}</b> ({WebUtility.HtmlEncode(Student.StudentNumber ?? "-")}) ");
                 body.Append($"has applied for leave for <b>{WebUtility.HtmlEncode(skmClass.Name)}</b>:</p><ul>");
                 foreach (var leave in classGroup)
@@ -340,9 +373,10 @@
                 body.Append($"<p><b>Type:</b> {WebUtility.HtmlEncode(classGroup.First().LeaveType)}<br/>");
                 body.Append($"<b>Reason:</b> {WebUtility.HtmlEncode(reason ?? "-")}<br/>");
                 body.Append($"<b>Supporting document:</b> {(string.IsNullOrEmpty(classGroup.First().MCFileName) ? "No" : WebUtility.HtmlEncode(StudentFileNames.DisplayName(classGroup.First().MCFileName)))}</p>");
-                body.Append($"<p>Please review it in CMS under <a href=\"{_navigationManager.BaseUri}skmleave\">SKM &gt; Leave Applications</a>. This is an automated email.</p>");
+                body.Append("<p>The class's instructor or the batch's head instructor can approve or reject it in CMS under ");
+                body.Append($"<a href=\"{_navigationManager.BaseUri}skmleave\">SKM / DKM &gt; Leave Applications</a>. This is an automated email.</p>");
 
-                await _emailSender.SendEmailAsync(instructorEmail, $"[CMS] SKM Leave Application - {Student.Name} - {skmClass.Name}", body.ToString(), "");
+                await _emailSender.SendEmailAsync(string.Join(",", recipients), $"[CMS] SKM Leave Application - {Student.Name} - {skmClass.Name}", body.ToString(), "");
             }
             catch { /* Email failure should not block submission */ }
         }

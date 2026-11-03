@@ -10,7 +10,7 @@
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<IdentityUser> UserManager
 @inject IUserRepository _userRepository
-@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, TVETInstructor")]
 
 <h3 class="card-title text-primary mb-3 ml-3">TVET Class List</h3>
 

@@ -9,7 +9,7 @@
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<IdentityUser> UserManager
 
-@attribute [Authorize(Roles = "SystemAdmin, DKMRegistry, DKMInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor")]
 
 <h3 class="card-title text-primary mb-3 ml-3">DKM Student Attendance</h3>
 
@@ -109,7 +109,7 @@
     private bool IsSaving { get; set; } = false;
     private bool VisibleProp { get; set; } = false;
 
-    // SystemAdmin / DKMRegistry can mark any class; a DKMInstructor only the classes assigned to them (they teach it, or head or are a buddy of its batch).
+    // The TVET registry and coordinators can mark any class; an instructor only the classes assigned to them (they teach it, or head or are a buddy of its batch).
     private bool CanAccessClass { get; set; } = false;
 
     private DKMAttendanceSessionDTO DKMAttendanceSession = new DKMAttendanceSessionDTO();
@@ -129,7 +129,7 @@
         if (DKMAttendanceSession.Id != 0)
         {
             DKMClass = await _DKMClassRepository.Get(DKMAttendanceSession.DKMClassId);
-            CanAccessClass = DKMClass.Id != 0 && (IsRegistry || await _DKMClassRepository.IsAssignedTo(DKMClass.Id, currentUserId));
+            CanAccessClass = DKMClass.Id != 0 && (SeesAllClasses || await _DKMClassRepository.IsAssignedTo(DKMClass.Id, currentUserId));
         }
         if (CanAccessClass)
         {
@@ -219,7 +219,7 @@
 
     private Guid currentUserId;
     private string currentUserEmail = String.Empty;
-    private bool IsRegistry { get; set; } = false;
+    private bool SeesAllClasses { get; set; } = false;
 
     private async Task GetCurrentAndAllUsers()
     {
@@ -228,7 +228,7 @@
         var currentUser = await UserManager.GetUserAsync(user);
         currentUserId = new Guid(currentUser.Id);
         currentUserEmail = currentUser.Email;
-        IsRegistry = user.IsInRole("SystemAdmin") || user.IsInRole("DKMRegistry");
+        SeesAllClasses = SKMDKMStaffAccess.For(user).SeesAll;
     }
     #endregion USER MANAGEMENT
 }

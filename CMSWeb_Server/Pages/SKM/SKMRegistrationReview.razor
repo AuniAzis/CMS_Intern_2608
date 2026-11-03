@@ -13,7 +13,7 @@
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<IdentityUser> UserManager
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry")]
 
 @* Opened from the Registration Forms tab (SKMRegistrationList). The SKM registry checks a student's registration form, fills in Section 10 (for office use only) and approves or
    rejects it (SKMStudentRepository.DecideRegistration). Registry only: the form holds health and household-income details. *@

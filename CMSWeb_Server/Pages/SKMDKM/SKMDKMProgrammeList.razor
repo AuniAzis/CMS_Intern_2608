@@ -10,11 +10,11 @@
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<IdentityUser> UserManager
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry")]
 
 @* The TVET programmes (K-Youth, SKM II & III, DKM), laid out like the CMS Programme list (Programme/ProgrammeList.razor).
-   Each programme's type (K-Youth, SKM or DKM) decides which students, classes, batches and courses take it. A registry
-   sees and changes only its own type's programmes (TVET registry: K-Youth). Only a programme nothing uses yet can be
+   Each programme's type (K-Youth, SKM or DKM) decides which students, classes, batches and courses take it. Only the
+   TVET registry (and SystemAdmin) sees and changes programmes. Only a programme nothing uses yet can be
    deleted (SKMDKMProgrammeRepository.Delete); untick Active to retire one that is in use. *@
 
 <h3 class="card-title text-primary mb-3 ml-3 skmdkm-title">Programme List</h3>
@@ -119,7 +119,7 @@ else
 
     public async Task LoadMainData()
     {
-        // Only the programmes of the types this user is the registry of (SystemAdmin: all three), lowest level first.
+        // Every programme, lowest level first.
         tableData = (await _SKMDKMProgrammeRepository.GetAll())
             .Where(p => Access.ManagesProgrammeType(p.Module))
             .OrderBy(p => SKMDKMConstants.ProgrammeTypes_All.ToList().IndexOf(p.Module)).ThenByDescending(p => p.IsActive).ThenBy(p => p.Name)
@@ -140,8 +140,8 @@ else
         }
     }
 
-    // The pages answer both /skm... and /dkm... routes; a DKM-only registry stays on /dkm... ones.
-    private string RoutePrefix => Access.SKMRegistry ? "skm" : "dkm";
+    // The pages answer both /skm... and /dkm... routes; staff use the /skm... ones.
+    private string RoutePrefix => SKMDKMStaffAccess.RoutePrefix;
 
     private const string EditIcon = "e-icons e-edit";
     private const string DeleteIcon = "e-icons e-delete";

@@ -11,7 +11,7 @@
 @inject IJSRuntime _jsRuntime
 @inject UserManager<IdentityUser> UserManager
 
-@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, TVETInstructor")]
 
 @* One person, found by IC number, with one enrollment per programme. A new student is saved with their first
    enrollment; if the IC number is already in the list, the enrollment is added to that person instead. *@

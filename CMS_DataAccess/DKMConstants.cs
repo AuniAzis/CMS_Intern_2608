@@ -11,11 +11,10 @@ namespace CMS_DataAccess
     /// </summary>
     public static class DKMConstants
     {
-        // Roles. A user whose every role is an SKM or DKM role only sees those modules (SKMAccessHelper).
-        public const string Role_DKMRegistry = "DKMRegistry";
-        public const string Role_DKMInstructor = "DKMInstructor";
+        // Roles. A user whose every role is an SKM or DKM student role only sees those modules (SKMAccessHelper). Staff hold
+        // TVETRegistry, TVETCoordinator or ADI_Instructor (TVETConstants; DKMRegistry and DKMInstructor until 2026-10-28).
         public const string Role_DKMStudent = "DKMStudent";
-        public static readonly IReadOnlyList<string> Roles_All = new List<string> { Role_DKMRegistry, Role_DKMInstructor, Role_DKMStudent };
+        public static readonly IReadOnlyList<string> Roles_All = new List<string> { Role_DKMStudent };
 
         // Self-registration (Areas/Identity/Pages/Account/Register): an email starting with "dkm_" gets DKMStudent.
         // Null for any other email.

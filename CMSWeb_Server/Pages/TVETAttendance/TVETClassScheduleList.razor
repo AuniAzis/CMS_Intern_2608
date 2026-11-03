@@ -14,7 +14,7 @@
 @inject IEmailSender _emailSender
 @inject IExtendedEmailSender EmailSender
 
-@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, TVETInstructor")]
 
 <h3>Attendance List Class : @TVETClass.Name</h3>
 

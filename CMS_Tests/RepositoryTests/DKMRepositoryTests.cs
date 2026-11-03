@@ -1207,6 +1207,33 @@ namespace CMS_UnitTests.RepositoryTests
                 return obj.Id;
             }
 
+            // Batch names carry their year since 2026-10-28; a name without it (an older file) is read while only one year has it.
+            [Fact]
+            public async Task ImportNew_ReadsABatchNameWithoutItsYear_WhileOnlyOneYearHasIt()
+            {
+                var batchId = AddBatch("ADI DKM B3/26");
+                AddBatch("ADI DKM B4/26");
+                AddBatch("ADI DKM B4/27");
+                var withoutYear = Row(2, "A1", "dkm_a1@vitrox.edu.my", "050101071001");
+                withoutYear.BatchName = "adi dkm b3";
+                var inTwoYears = Row(3, "A2", "dkm_a2@vitrox.edu.my", "050101071002");
+                inTwoYears.BatchName = "ADI DKM B4";
+
+                var result = await StudentRepository.CheckImport(new List<DKMStudentImportRowDTO> { withoutYear, inTwoYears }, false, NoFields);
+
+                using (new AssertionScope())
+                {
+                    result[0].Problems.Should().BeEmpty();
+                    result[0].BatchName.Should().Be("ADI DKM B3/26");
+                    result[1].Problems.Should().ContainSingle().Which.Should().Be("Batch \"ADI DKM B4\" is in more than one year. Write it with its year: ADI DKM B4/26 or ADI DKM B4/27.");
+                }
+                var row = Row(2, "A1", "dkm_a1@vitrox.edu.my", "050101071001");
+                row.BatchName = "ADI DKM B3";
+                (await StudentRepository.ImportNew(new List<DKMStudentImportRowDTO> { row }, _userId)).Should().Be(1);
+                using var check = _dbContextFactoryMock.CreateDbContext();
+                check.TVETEnrollments.Single().CompanyId.Should().Be(batchId);
+            }
+
             [Fact]
             public async Task CheckImport_TidiesTheValuesTheWayTVETsImportDoes()
             {

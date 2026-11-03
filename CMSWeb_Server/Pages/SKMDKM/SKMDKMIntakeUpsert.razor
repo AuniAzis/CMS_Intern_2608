@@ -16,12 +16,13 @@
 @using CMS_DataAccess
 @using CMSWeb_Server.Helper
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator")]
 
 @* A batch (called an intake until 2026-10-26) of a TVET programme: the CMS Intake and Semester pages in one, with only what ADI uses (no exam,
-   semester-break, result or close dates). Its name comes from the programme type and the batch number: ADI SKM B(x),
-   ADI DKM B(x), K-Youth B(x). It has a head instructor and at most two buddies. The batch is the cohort its students are
-   enrolled in, so its programme is fixed once students are enrolled. The rules live in TVETBatchRepository. *@
+   semester-break, result or close dates). Its name comes from the programme type, the batch number and the year:
+   ADI SKM B(x)/yy, ADI DKM B(x)/yy, K-Youth B(x)/yy, so each year's batches start again at B1. It has a head instructor
+   and at most two buddies. The batch is the cohort its students are enrolled in, so its programme is fixed once students
+   are enrolled. The TVET registry and coordinators add and change batches. The rules live in TVETBatchRepository. *@
 
 <div class="row my-2">
     @if (Id != 0)
@@ -45,9 +46,9 @@
             <p class="text-danger">Batch not found.</p>
             <NavLink href="@(RoutePrefix + "batch")" class="btn btn-secondary">Back to Batch list</NavLink>
         }
-        else if (Batch.Id != 0 && !Access.ManagesProgrammeType(Batch.ProgrammeType))
+        else if (Batch.Id != 0 && !Access.ManagesBatches(Batch.ProgrammeType))
         {
-            <p class="text-danger">Only the @Batch.ProgrammeType registry can change @Batch.ProgrammeType batches.</p>
+            <p class="text-danger">Only the TVET registry or a coordinator can change batches.</p>
             <NavLink href="@(RoutePrefix + "batch")" class="btn btn-secondary">Back to Batch list</NavLink>
         }
         else
@@ -76,14 +77,16 @@
                     </div>
                     <div class="col-md-3">
                         <SfTextBox Placeholder="Batch name" FloatLabelType="@FloatLabelType.Always" Value="@NamePreview" Readonly="true"></SfTextBox>
-                        <small class="text-muted">Made from the programme type and the batch number.</small>
+                        <small class="text-muted">Made from the programme type, the batch number and the year.</small>
                     </div>
                 </div>
 
                 <div class="row">
                     <div class="col-md-3">
                         <SfNumericTextBox TValue="int" Placeholder="Year*" FloatLabelType="@FloatLabelType.Auto"
-                                          @bind-Value="@Batch.Year" Min="2000" Max="2100" Format="####"></SfNumericTextBox>
+                                          @bind-Value="@Batch.Year" Min="2000" Max="2100" Format="####">
+                            <NumericTextBoxEvents TValue="int" ValueChange="OnYearChanged"></NumericTextBoxEvents>
+                        </SfNumericTextBox>
                         <ValidationMessage For="() => Batch.Year"></ValidationMessage>
                     </div>
                     <div class="col-md-3">
@@ -137,7 +140,7 @@
                 </div>
                 @if (!Staff.Any())
                 {
-                    <small class="text-muted">No users have an instructor role (SKMInstructor, DKMInstructor or TVETInstructor) yet. Ask a SystemAdmin to assign one under Admin &gt; User Roles.</small>
+                    <small class="text-muted">No users have the ADI_Instructor, TVETCoordinator or TVETInstructor role yet. Ask a SystemAdmin to assign one under Admin &gt; User Roles.</small>
                 }
 
                 <div class="form-group py-3">
@@ -163,14 +166,14 @@
     public bool IsLoading { get; set; }
     private bool IsSaving { get; set; }
 
-    private string RoutePrefix => Access.SKMRegistry || !Access.DKMRegistry ? "skm" : "dkm";
+    private string RoutePrefix => SKMDKMStaffAccess.RoutePrefix;
 
     private string NamePreview
     {
         get
         {
             var type = ProgrammeChoices.FirstOrDefault(p => p.Id == Batch.SKMDKMProgrammeId)?.Module;
-            return type == null || Batch.Batch == null ? "" : CMS_Business.Repository.TVETBatchRepository.BatchName(type, Batch.Batch.Value);
+            return type == null || Batch.Batch == null ? "" : CMS_Business.Repository.TVETBatchRepository.BatchName(type, Batch.Batch.Value, Batch.Year);
         }
     }
 
@@ -186,38 +189,46 @@
             SaveOrUpdateCaption = "Update";
             Batch = await _TVETBatchRepository.Get(Id);
             SelectedBuddies = Batch.BuddyIds.ToArray();
-            ProgrammeChoices = programmes.Where(p => p.Id == Batch.SKMDKMProgrammeId || (p.IsActive && Access.ManagesProgrammeType(p.Module))).ToList();
+            ProgrammeChoices = programmes.Where(p => p.Id == Batch.SKMDKMProgrammeId || (p.IsActive && Access.ManagesBatches(p.Module))).ToList();
         }
         else
         {
             SaveOrUpdateCaption = "Save";
             Batch = new TVETBatchDTO();
             SelectedBuddies = Array.Empty<Guid>();
-            ProgrammeChoices = programmes.Where(p => p.IsActive && Access.ManagesProgrammeType(p.Module)).ToList();
+            ProgrammeChoices = programmes.Where(p => p.IsActive && Access.ManagesBatches(p.Module)).ToList();
             if (ProgrammeChoices.Count == 1)
             {
                 Batch.SKMDKMProgrammeId = ProgrammeChoices[0].Id;
-                Batch.Batch = await _TVETBatchRepository.NextBatchNumber(ProgrammeChoices[0].Id);
+                Batch.Batch = await _TVETBatchRepository.NextBatchNumber(ProgrammeChoices[0].Id, Batch.Year);
             }
         }
         IsLoading = false;
     }
 
-    // A new batch of a programme gets that programme's next batch number.
+    // A new batch gets its programme's next batch number for its year.
     private async Task OnProgrammeChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, SKMDKMProgrammeDTO> args)
     {
         if (Batch.Id == 0 && args.Value != null)
         {
-            Batch.Batch = await _TVETBatchRepository.NextBatchNumber(args.Value.Value);
+            Batch.Batch = await _TVETBatchRepository.NextBatchNumber(args.Value.Value, Batch.Year);
+        }
+    }
+
+    private async Task OnYearChanged(Syncfusion.Blazor.Inputs.ChangeEventArgs<int> args)
+    {
+        if (Batch.Id == 0 && Batch.SKMDKMProgrammeId != null && args.Value is >= 2000 and <= 2100)
+        {
+            Batch.Batch = await _TVETBatchRepository.NextBatchNumber(Batch.SKMDKMProgrammeId.Value, args.Value);
         }
     }
 
     private async Task UpsertRecord()
     {
         var programme = ProgrammeChoices.FirstOrDefault(p => p.Id == Batch.SKMDKMProgrammeId);
-        if (programme == null || !Access.ManagesProgrammeType(programme.Module))
+        if (programme == null || !Access.ManagesBatches(programme.Module))
         {
-            await _jsRuntime.ToastrError("Please choose a programme you are the registry of.");
+            await _jsRuntime.ToastrError("Please choose the programme.");
             return;
         }
 

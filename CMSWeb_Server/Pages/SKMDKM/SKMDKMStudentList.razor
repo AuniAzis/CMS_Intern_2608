@@ -5,6 +5,7 @@
 @inject IDKMStudentRepository _DKMStudentRepository
 @inject ISKMClassRepository _SKMClassRepository
 @inject IDKMClassRepository _DKMClassRepository
+@inject ITVETBatchRepository _TVETBatchRepository
 @inject NavigationManager _navigationManager
 @inject IJSRuntime _jsRuntime
 @using CMS_DataAccess
@@ -13,17 +14,18 @@
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<IdentityUser> UserManager
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor")]
 
 @* SKM and DKM students in one list, laid out like TVET's student list (Student/TVETStudentList.razor), with a
    Programme filter (All / SKM / DKM). The two programmes keep their own records; each row's Edit, Registration and
-   Attendance buttons open that programme's page. A user only sees the programmes they hold a role for, and an
-   instructor only the students of their own classes. /skmstudent?classid= and /dkmstudent?classid= (the class list's
-   Students button) open on that programme's class. New student opens one form for both programmes, where the programme
+   Attendance buttons open that programme's page. The TVET registry and coordinators see every student, and an
+   instructor only the students of their own classes; only the registry changes them. /skmstudent?classid= and
+   /dkmstudent?classid= (the class list's Students button) open on that programme's class, and /skmstudent?batchid= (the
+   batch list's Students button) on that batch. New student opens one form for both programmes, where the programme
    picked decides SKM or DKM. There is no Delete: students carry attendance and leave history, so the registry sets
    their Status (Withdraw / Terminate) instead. *@
 
-<h3 class="card-title text-primary mb-3 ml-3 skmdkm-title">@(Access.IsRegistry ? "SKM / DKM Student List" : "My SKM / DKM Students")</h3>
+<h3 class="card-title text-primary mb-3 ml-3 skmdkm-title">@(Access.SeesAll ? "SKM / DKM Student List" : "My SKM / DKM Students")</h3>
 
 @if (IsLoading)
 {
@@ -36,7 +38,7 @@ else
     <div class="row g-2 align-items-end">
         @if (Access.IsRegistry)
         {
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <SfButton Content="New student" CssClass="e-primary me-1" IconCss="e-icons e-plus" @onclick="CreateStudent"></SfButton>
                 <SfButton Content="Import Excel..." CssClass="e-outline" @onclick="@(() => _navigationManager.NavigateTo("skmstudentimport"))"></SfButton>
             </div>
@@ -56,6 +58,14 @@ else
                             DataSource="StatusFilterList" TItem="string" TValue="string"
                             @bind-Value="@SelectedStatus">
                 <DropDownListEvents TValue="string" TItem="string" ValueChange="OnStatusFilterChanged"></DropDownListEvents>
+            </SfDropDownList>
+        </div>
+        <div class="col-md-2">
+            <SfDropDownList Placeholder="Batch" FloatLabelType="@FloatLabelType.Always" ShowClearButton="true"
+                            DataSource="BatchesForProgramme" TItem="BatchOption" TValue="int?"
+                            @bind-Value="@SelectedBatch">
+                <DropDownListFieldSettings Text="Name" Value="Id"></DropDownListFieldSettings>
+                <DropDownListEvents TValue="int?" TItem="BatchOption" ValueChange="OnBatchFilterChanged"></DropDownListEvents>
             </SfDropDownList>
         </div>
         <div class="col-md-3">
@@ -218,6 +228,11 @@ else
     [SupplyParameterFromQuery(Name = "classid")]
     public int? ClassId { get; set; }
 
+    // Pre-filters the list by batch (TVETCompanies.Id), e.g. from the "Students" button on the batch list.
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "batchid")]
+    public int? BatchId { get; set; }
+
     // One student of either programme. Key is unique across both (the SKM and DKM ids overlap).
     // The colour of a status label: green Active, yellow Pending, grey Graduated, red Rejected / Withdraw / Terminate.
     private static string StatusBadge(string? status) => status switch
@@ -240,6 +255,7 @@ else
         public string? EduEmail { get; set; }
         public string? Programme { get; set; }
         public List<int> ClassIds { get; set; } = new List<int>();   // one class per course
+        public int? BatchId { get; set; }
         public string? Intake { get; set; }
         public string? ClassNames { get; set; }
         public string? Status { get; set; }
@@ -250,6 +266,13 @@ else
     public class ClassOption
     {
         public string Key { get; set; } = "";     // "SKM-3"
+        public string Module { get; set; } = "";
+        public string Name { get; set; } = "";
+    }
+
+    public class BatchOption
+    {
+        public int Id { get; set; }
         public string Module { get; set; } = "";
         public string Name { get; set; } = "";
     }
@@ -275,6 +298,11 @@ else
     private IEnumerable<ClassOption> ClassesForProgramme =>
         SelectedProgramme == AllProgrammes ? classOptions : classOptions.Where(c => c.Module == SelectedProgramme);
 
+    private List<BatchOption> batchOptions = new List<BatchOption>();
+    private int? SelectedBatch { get; set; }
+    private IEnumerable<BatchOption> BatchesForProgramme =>
+        SelectedProgramme == AllProgrammes ? batchOptions : batchOptions.Where(b => b.Module == SelectedProgramme);
+
     private List<object> toolbar = new List<object> {
         "Search","ExcelExport","PdfExport"
     };
@@ -291,6 +319,7 @@ else
             SelectedProgramme = Access.Modules.Count > 1 ? routeModule : AllProgrammes;
             SelectedClass = $"{routeModule}-{ClassId}";
         }
+        SelectedBatch = BatchId;
         await LoadRecord();
     }
 
@@ -301,42 +330,42 @@ else
         var classes = new List<ClassOption>();
         PendingRegistrations = new Dictionary<string, int>();
 
-        if (Access.SeesSKM)
+        if (Access.Sees(SKMDKMStaffAccess.Module_SKM))
         {
-            var students = Access.SKMRegistry
+            var students = Access.SeesAll
                 ? await _SKMStudentRepository.GetAll()
                 : await _SKMStudentRepository.GetAllByInstructor(currentUserId);
             rows.AddRange(students.Select(s => new StudentRow
             {
                 Module = SKMDKMStaffAccess.Module_SKM, Id = s.Id, Name = s.Name, StudentNumber = s.StudentNumber, NRIC = s.NRIC,
-                Mobile = s.Mobile, EduEmail = s.EduEmail, Programme = s.Programme, ClassIds = s.ClassIds, Intake = s.BatchName, ClassNames = s.ClassNames,
+                Mobile = s.Mobile, EduEmail = s.EduEmail, Programme = s.Programme, ClassIds = s.ClassIds, BatchId = s.BatchId, Intake = s.BatchName, ClassNames = s.ClassNames,
                 Status = s.Status, StudentBadge = s.StudentBadge, Company = s.Company
             }));
-            var skmClasses = Access.SKMRegistry
+            var skmClasses = Access.SeesAll
                 ? (await _SKMClassRepository.GetLookup()).Select(c => (c.SKMClassId, c.Name))
                 : (await _SKMClassRepository.GetAllByInstructor(currentUserId)).Select(c => (SKMClassId: c.Id, c.Name));
             classes.AddRange(skmClasses.Select(c => new ClassOption { Key = $"{SKMDKMStaffAccess.Module_SKM}-{c.SKMClassId}", Module = SKMDKMStaffAccess.Module_SKM, Name = $"SKM · {c.Name}" }));
-            if (Access.SKMRegistry)
+            if (Access.Manages(SKMDKMStaffAccess.Module_SKM))
             {
                 PendingRegistrations[SKMDKMStaffAccess.Module_SKM] = await _SKMStudentRepository.CountPendingRegistrations();
             }
         }
-        if (Access.SeesDKM)
+        if (Access.Sees(SKMDKMStaffAccess.Module_DKM))
         {
-            var students = Access.DKMRegistry
+            var students = Access.SeesAll
                 ? await _DKMStudentRepository.GetAll()
                 : await _DKMStudentRepository.GetAllByInstructor(currentUserId);
             rows.AddRange(students.Select(s => new StudentRow
             {
                 Module = SKMDKMStaffAccess.Module_DKM, Id = s.Id, Name = s.Name, StudentNumber = s.StudentNumber, NRIC = s.NRIC,
-                Mobile = s.Mobile, EduEmail = s.EduEmail, Programme = s.Programme, ClassIds = s.ClassIds, Intake = s.BatchName, ClassNames = s.ClassNames,
+                Mobile = s.Mobile, EduEmail = s.EduEmail, Programme = s.Programme, ClassIds = s.ClassIds, BatchId = s.BatchId, Intake = s.BatchName, ClassNames = s.ClassNames,
                 Status = s.Status, StudentBadge = s.StudentBadge, Company = s.Company
             }));
-            var dkmClasses = Access.DKMRegistry
+            var dkmClasses = Access.SeesAll
                 ? (await _DKMClassRepository.GetLookup()).Select(c => (c.DKMClassId, c.Name))
                 : (await _DKMClassRepository.GetAllByInstructor(currentUserId)).Select(c => (DKMClassId: c.Id, c.Name));
             classes.AddRange(dkmClasses.Select(c => new ClassOption { Key = $"{SKMDKMStaffAccess.Module_DKM}-{c.DKMClassId}", Module = SKMDKMStaffAccess.Module_DKM, Name = $"DKM · {c.Name}" }));
-            if (Access.DKMRegistry)
+            if (Access.Manages(SKMDKMStaffAccess.Module_DKM))
             {
                 PendingRegistrations[SKMDKMStaffAccess.Module_DKM] = await _DKMStudentRepository.CountPendingRegistrations();
             }
@@ -344,6 +373,21 @@ else
 
         allData = rows.OrderBy(r => r.Name).ToList();
         classOptions = classes;
+
+        // The batches of the students listed, and the one asked for by ?batchid= even when none of its students are listed.
+        batchOptions = allData.Where(r => r.BatchId != null)
+            .GroupBy(r => r.BatchId!.Value)
+            .Select(g => new BatchOption { Id = g.Key, Module = g.First().Module, Name = g.First().Intake ?? "" })
+            .ToList();
+        if (SelectedBatch != null && !batchOptions.Any(b => b.Id == SelectedBatch))
+        {
+            var batch = await _TVETBatchRepository.Get(SelectedBatch.Value);
+            if (batch.Id != 0)
+            {
+                batchOptions.Add(new BatchOption { Id = batch.Id, Module = batch.ProgrammeType ?? "", Name = batch.Name ?? "" });
+            }
+        }
+        batchOptions = batchOptions.OrderBy(b => b.Name).ToList();
         ApplyFilters();
         IsLoading = false;
     }
@@ -358,6 +402,10 @@ else
         if (SelectedStatus != AllStatuses)
         {
             data = data.Where(s => s.Status == SelectedStatus);
+        }
+        if (SelectedBatch != null)
+        {
+            data = data.Where(s => s.BatchId == SelectedBatch);
         }
         if (!string.IsNullOrEmpty(SelectedClass))
         {
@@ -374,6 +422,16 @@ else
         {
             SelectedClass = null;
         }
+        if (SelectedBatch != null && SelectedProgramme != AllProgrammes && batchOptions.FirstOrDefault(b => b.Id == SelectedBatch)?.Module != SelectedProgramme)
+        {
+            SelectedBatch = null;
+        }
+        ApplyFilters();
+    }
+
+    private void OnBatchFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, BatchOption> args)
+    {
+        SelectedBatch = args.Value;
         ApplyFilters();
     }
 
@@ -393,10 +451,10 @@ else
     private static string ModuleRoute(string module, string rest) => module.ToLowerInvariant() + rest;
 
     // One New Student page for both programmes (SKMDKMStudentCreate): the programme picked on it decides SKM or DKM.
-    // A DKM-only registry opens it on its /dkm route, the rest on /skm; both routes show the same page.
+    // Staff open it on its /skm route; the /dkm route shows the same page.
     private void CreateStudent()
     {
-        var module = Access.SKMRegistry ? SKMDKMStaffAccess.Module_SKM : SKMDKMStaffAccess.Module_DKM;
+        var module = SKMDKMStaffAccess.Module_SKM;
         _navigationManager.NavigateTo(ModuleRoute(module, "student/create"));
     }
 
@@ -412,7 +470,7 @@ else
         }
         if (!Access.Manages(row.Module))
         {
-            await _jsRuntime.ToastrError($"Only the {row.Module} registry can change {row.Module} students.");
+            await _jsRuntime.ToastrError($"Only the TVET registry can change {row.Module} students.");
             return;
         }
         if (icon == EditIcon)

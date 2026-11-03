@@ -134,6 +134,16 @@ namespace CMS_Business.Repository
             }
         }
 
+        // The ids of the classes whose leave the user approves or rejects (DKMStudentQuery.LeaveClassIdsDecidedBy): the ones
+        // they teach and the classes of the batches they head, not those of the batches they are only a buddy of.
+        public async Task<List<int>> GetLeaveClassIds(Guid userId)
+        {
+            using ApplicationDbContext _db = _context.CreateDbContext();
+            {
+                return await DKMStudentQuery.LeaveClassIdsDecidedBy(_db, userId).ToListAsync();
+            }
+        }
+
         // The classes assigned to the instructor: the ones they teach (as the instructor or the second instructor) and the
         // classes of the batches they head or are a buddy of.
         public async Task<IEnumerable<DKMClassDTO>> GetAllByInstructor(Guid instructorId)

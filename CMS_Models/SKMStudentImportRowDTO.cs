@@ -16,7 +16,7 @@ namespace CMS_Models
         public int RowNumber { get; set; }                 // the row's number in the Excel sheet (the header is row 1)
 
         public string? Programme { get; set; }             // Programme*: says SKM or DKM
-        public string? BatchName { get; set; }             // Batch*: the batch (Batch tab), e.g. ADI SKM B6
+        public string? BatchName { get; set; }             // Batch*: the batch (Batch tab), e.g. ADI SKM B6/26
         public string? StudentNumber { get; set; }         // Student ID* (blank only for a Pending student in Create New)
         public string? Name { get; set; }                  // Full Name*
         public string? NRIC { get; set; }                  // IC / Passport Number*

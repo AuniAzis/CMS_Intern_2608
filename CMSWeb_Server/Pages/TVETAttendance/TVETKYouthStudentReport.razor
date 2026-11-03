@@ -1,5 +1,5 @@
 ﻿@page "/kyouthreportstudent/{id:int}"
-@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, TVETInstructor")]
 
 @inject ITVETStudentRepository _tvetstudentRepository
 @inject ITVETClassRepository _tvetclassRepository

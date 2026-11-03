@@ -10,6 +10,19 @@ namespace CMS_DataAccess
     /// </summary>
     public static class TVETConstants
     {
+        // Staff roles of the SKM / DKM pages, highest first: the registry does everything (and sees the TVET pages); a
+        // coordinator manages every batch, CU and class (and sees the TVET pages); an ADI instructor works on the SKM / DKM
+        // classes assigned to them and sees no TVET page. What each may do on the SKM / DKM pages is decided in one place,
+        // SKMDKMStaffAccess (CMSWeb_Server/Helper/SKMAccessHelper.cs). Since 2026-10-28 they replace SKMRegistry /
+        // DKMRegistry and SKMInstructor / DKMInstructor (TVET_StaffRoles.sql).
+        public const string Role_TVETRegistry = "TVETRegistry";
+        public const string Role_TVETCoordinator = "TVETCoordinator";
+        public const string Role_ADIInstructor = "ADI_Instructor";
+
+        // The TVET module's own instructor (TVET Related pages; on the SKM / DKM pages only the Batch and CU tabs, for the
+        // batches they head or are a buddy of). Not part of the SKM / DKM hierarchy.
+        public const string Role_TVETInstructor = "TVETInstructor";
+
         // TVETEnrollments.Status. A person has at most one Active enrollment; making another one Active graduates it.
         public const string EnrollmentStatus_Pending = "Pending";
         public const string EnrollmentStatus_Active = "Active";

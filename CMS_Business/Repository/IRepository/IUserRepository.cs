@@ -22,12 +22,11 @@ namespace CMS_Business.Repository.IRepository
         public Task<Guid> GetGuidByEmail(string userEmail);
         public List<IdentityUser> GetAllActiveUser();
         public Task<string> GetUserNameById(Guid userId);
-        public Task<List<UserLookup>> GetAllTVETBatchStaffAsync();   // head instructors and buddies of a batch (Intake tab)
+        public Task<List<UserLookup>> GetAllTVETBatchStaffAsync();   // a batch's head instructor and buddies (Batch tab)
+        public Task<List<UserLookup>> GetAllADIInstructorAsync();    // an SKM / DKM class's instructors
         public Task<List<UserLookup>> GetAllTVETLecturerAsync();
         public Task<List<UserLookup>> GetAllHOSAsync();
         public Task<List<UserLookup>> GetAllVisitingFacultyAsync();
-        public Task<List<UserLookup>> GetAllSKMInstructorAsync();
-        public Task<List<UserLookup>> GetAllDKMInstructorAsync();
         public Task SetUserLockout(Guid userId, bool lockout);
     }
 }

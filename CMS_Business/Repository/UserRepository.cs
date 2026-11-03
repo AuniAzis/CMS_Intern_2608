@@ -296,59 +296,21 @@ namespace CMS_Business.Repository
             return userLookupList;
         }
 
-        // Users holding the SKMInstructor role, for the SKM class instructor dropdown.
-        public async Task<List<UserLookup>> GetAllSKMInstructorAsync()
+        // Who can be a batch's head instructor or buddy (SKM / DKM Batch tab): users holding ADI_Instructor, TVETCoordinator
+        // or TVETInstructor (for K-Youth batches), each listed once (SKMInstructor, DKMInstructor or TVETInstructor before
+        // 2026-10-28). A head instructor manages their programme's CUs in the CU tab.
+        public Task<List<UserLookup>> GetAllTVETBatchStaffAsync() => GetUsersInAnyRoleAsync(
+            CMS_DataAccess.TVETConstants.Role_ADIInstructor, CMS_DataAccess.TVETConstants.Role_TVETCoordinator, CMS_DataAccess.TVETConstants.Role_TVETInstructor);
+
+        // Who can teach an SKM or DKM class (the class Instructor and Second Instructor dropdowns): users holding
+        // ADI_Instructor or TVETCoordinator, each listed once.
+        public Task<List<UserLookup>> GetAllADIInstructorAsync() => GetUsersInAnyRoleAsync(
+            CMS_DataAccess.TVETConstants.Role_ADIInstructor, CMS_DataAccess.TVETConstants.Role_TVETCoordinator);
+
+        private async Task<List<UserLookup>> GetUsersInAnyRoleAsync(params string[] roleNames)
         {
             using var context = _contextFactory.CreateDbContext();
 
-            var instructorRole = await context.Roles.FirstOrDefaultAsync(r => r.Name == CMS_DataAccess.SKMConstants.Role_SKMInstructor);
-            if (instructorRole == null)
-            {
-                return new List<UserLookup>();
-            }
-
-            var userIds = await context.UserRoles.Where(ur => ur.RoleId == instructorRole.Id).Select(ur => ur.UserId).ToListAsync();
-            var users = await context.Users.Where(u => userIds.Contains(u.Id)).ToListAsync();
-
-            return users.Select(user => new UserLookup
-            {
-                UserId = new Guid(user.Id),
-                InstructorId = new Guid(user.Id),
-                Email = user.Email,
-                DerivedName = ConvertEmailToFullName(user.Email)
-            }).OrderBy(x => x.DerivedName).ToList();
-        }
-
-        // Users holding the DKMInstructor role, for the DKM class instructor dropdown.
-        public async Task<List<UserLookup>> GetAllDKMInstructorAsync()
-        {
-            using var context = _contextFactory.CreateDbContext();
-
-            var instructorRole = await context.Roles.FirstOrDefaultAsync(r => r.Name == CMS_DataAccess.DKMConstants.Role_DKMInstructor);
-            if (instructorRole == null)
-            {
-                return new List<UserLookup>();
-            }
-
-            var userIds = await context.UserRoles.Where(ur => ur.RoleId == instructorRole.Id).Select(ur => ur.UserId).ToListAsync();
-            var users = await context.Users.Where(u => userIds.Contains(u.Id)).ToListAsync();
-
-            return users.Select(user => new UserLookup
-            {
-                UserId = new Guid(user.Id),
-                InstructorId = new Guid(user.Id),
-                Email = user.Email,
-                DerivedName = ConvertEmailToFullName(user.Email)
-            }).OrderBy(x => x.DerivedName).ToList();
-        }
-
-        // Who can be a batch's head instructor or buddy (SKM / DKM Intake tab): users holding SKMInstructor, DKMInstructor or
-        // TVETInstructor, each listed once. A head instructor manages their programme's courses in the Course tab.
-        public async Task<List<UserLookup>> GetAllTVETBatchStaffAsync()
-        {
-            using var context = _contextFactory.CreateDbContext();
-
-            var roleNames = new[] { CMS_DataAccess.SKMConstants.Role_SKMInstructor, CMS_DataAccess.DKMConstants.Role_DKMInstructor, "TVETInstructor" };
             var roleIds = await context.Roles.Where(r => roleNames.Contains(r.Name)).Select(r => r.Id).ToListAsync();
             var userIds = await context.UserRoles.Where(ur => roleIds.Contains(ur.RoleId)).Select(ur => ur.UserId).Distinct().ToListAsync();
             var users = await context.Users.Where(u => userIds.Contains(u.Id)).ToListAsync();

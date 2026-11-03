@@ -411,7 +411,7 @@
                             </AuthorizeView>
 
                             <!----- TVET Related ---->
-                            <AuthorizeView Roles="SystemAdmin, TVETRegistry, TVETInstructor">
+                            <AuthorizeView Roles="SystemAdmin, TVETRegistry, TVETCoordinator, TVETInstructor">
                                 <Authorized Context="ParentItem">
                                     <div class="nav-item px-2">
                                         <a class="nav-link" @onclick="() => expand_TVET_Nav = !expand_TVET_Nav" @onclick:stopPropagation="true">
@@ -423,7 +423,7 @@
                                         @if (expand_TVET_Nav)
                                         {
                                             <div class="nav-submenu">
-                                                <AuthorizeView Roles="SystemAdmin, TVETRegistry, TVETInstructor">
+                                                <AuthorizeView Roles="SystemAdmin, TVETRegistry, TVETCoordinator, TVETInstructor">
                                                     <Authorized>
                                                         <!-- Company -->
                                                         <div class="nav-item px-2">
@@ -1809,15 +1809,16 @@
     private bool not_Student = true;
     private bool not_SystemAdmin = true;
 
-    // True for users whose every role is an SKM role; they only see the SKM / DKM group (SKMAccessHelper).
+    // True for users whose every role is SKMStudent, DKMStudent or ADI_Instructor; they only see the SKM / DKM group (SKMAccessHelper).
     private bool isSKMOnlyUser = false;
 
     // The SKM / DKM menu group: under TVET Related for staff, and further down for SKM-only users and students.
-    // One group for both programmes. The staff pages (Pages/SKMDKM) show SKM and DKM together, each row only for the
-    // programmes the user holds a role for; students get their own programme's pages. The registry manages everything;
-    // instructors get their batches (read only), the competency units and their classes. The TVET registry and TVET
-    // instructors also see the Programme, Batch and Competency Unit (CU) tabs, which cover K-Youth too.
-    private RenderFragment SKMDKMNavGroup => @<AuthorizeView Roles="SystemAdmin, SKMRegistry, SKMInstructor, SKMStudent, DKMRegistry, DKMInstructor, DKMStudent, TVETRegistry, TVETInstructor">
+    // One group for both programmes. The staff pages (Pages/SKMDKM) show SKM and DKM together; students get their own
+    // programme's pages. Staff roles (since 2026-10-28, SKMDKMStaffAccess): the TVET registry manages everything; a
+    // coordinator manages every batch, competency unit and class and sees every class's attendance, students, leave and
+    // letters; an ADI instructor sees their batches (read only), the CUs and the classes assigned to them, and no TVET page.
+    // A TVET instructor sees only the Batch and CU tabs here.
+    private RenderFragment SKMDKMNavGroup => @<AuthorizeView Roles="SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor, TVETInstructor, SKMStudent, DKMStudent">
         <Authorized Context="SKMDKMParentItem">
             <div class="nav-item px-2">
                 <a class="nav-link" @onclick="() => expand_SKMDKM_Nav = !expand_SKMDKM_Nav" @onclick:stopPropagation="true">
@@ -1829,7 +1830,7 @@
                 @if (expand_SKMDKM_Nav)
                 {
                     <div class="nav-submenu">
-                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, SKMInstructor, SKMStudent, DKMRegistry, DKMInstructor, DKMStudent" Context="SKMDKMHomeItem">
+                        <AuthorizeView Roles="SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor, SKMStudent, DKMStudent" Context="SKMDKMHomeItem">
                             <Authorized>
                                 <div class="nav-item px-2">
                                     <NavLink class="nav-link" href="@skmDkmHomePath" Match="NavLinkMatch.All">
@@ -1839,7 +1840,7 @@
                             </Authorized>
                         </AuthorizeView>
 
-                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry" Context="TVETProgrammeItem">
+                        <AuthorizeView Roles="SystemAdmin, TVETRegistry" Context="TVETProgrammeItem">
                             <Authorized>
                                 <div class="nav-item px-2">
                                     <NavLink class="nav-link" href="/skmprogramme">
@@ -1848,8 +1849,8 @@
                                 </div>
                             </Authorized>
                         </AuthorizeView>
-                        @* Instructors see the batches they head or are a buddy of (read only); the registry manages them. *@
-                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry, SKMInstructor, DKMInstructor, TVETInstructor" Context="TVETBatchItem">
+                        @* Instructors see the batches they head or are a buddy of (read only); the registry and coordinators manage them. *@
+                        <AuthorizeView Roles="SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor, TVETInstructor" Context="TVETBatchItem">
                             <Authorized>
                                 <div class="nav-item px-2">
                                     <NavLink class="nav-link" href="/skmbatch">
@@ -1858,7 +1859,7 @@
                                 </div>
                             </Authorized>
                         </AuthorizeView>
-                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, DKMRegistry, TVETRegistry, SKMInstructor, DKMInstructor, TVETInstructor" Context="TVETCourseItem">
+                        <AuthorizeView Roles="SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor, TVETInstructor" Context="TVETCourseItem">
                             <Authorized>
                                 <div class="nav-item px-2">
                                     <NavLink class="nav-link" href="/skmcu">
@@ -1867,7 +1868,7 @@
                                 </div>
                             </Authorized>
                         </AuthorizeView>
-                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor" Context="SKMDKMClassItem">
+                        <AuthorizeView Roles="SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor" Context="SKMDKMClassItem">
                             <Authorized>
                                 <div class="nav-item px-2">
                                     <NavLink class="nav-link" href="/skmclass">
@@ -1882,7 +1883,7 @@
                             </Authorized>
                         </AuthorizeView>
 
-                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, DKMRegistry">
+                        <AuthorizeView Roles="SystemAdmin, TVETRegistry">
                             <Authorized>
                                 <div class="nav-item px-2">
                                     <NavLink class="nav-link" href="/skmregistrations">
@@ -1897,7 +1898,7 @@
                             </Authorized>
                         </AuthorizeView>
 
-                        <AuthorizeView Roles="SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor">
+                        <AuthorizeView Roles="SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor">
                             <Authorized>
                                 <div class="nav-item px-2">
                                     <NavLink class="nav-link" href="/skmstudent">

@@ -61,10 +61,10 @@ namespace CMS_UnitTests.RepositoryTests
             public TVETBatch_Repository() : base("TVETBatchRepositoryTests" + Guid.NewGuid()) { }
 
             [Theory]
-            [InlineData(SKMDKMConstants.Module_SKM, 6, "ADI SKM B6")]
-            [InlineData(SKMDKMConstants.Module_DKM, 3, "ADI DKM B3")]
-            [InlineData(SKMDKMConstants.Module_KYouth, 8, "K-Youth B8")]
-            public async Task Create_NamesTheBatchAfterItsProgrammeTypeAndNumber_AndKeepsItsInstructors(string type, int number, string name)
+            [InlineData(SKMDKMConstants.Module_SKM, 6, "ADI SKM B6/26")]
+            [InlineData(SKMDKMConstants.Module_DKM, 3, "ADI DKM B3/26")]
+            [InlineData(SKMDKMConstants.Module_KYouth, 8, "K-Youth B8/26")]
+            public async Task Create_NamesTheBatchAfterItsProgrammeTypeNumberAndYear_AndKeepsItsInstructors(string type, int number, string name)
             {
                 var programmeId = type == SKMDKMConstants.Module_SKM ? _skmProgrammeId : type == SKMDKMConstants.Module_DKM ? _dkmProgrammeId : _kYouthProgrammeId;
 
@@ -77,7 +77,8 @@ namespace CMS_UnitTests.RepositoryTests
                     saved.HeadInstructorId.Should().Be(_head);
                     saved.BuddyIds.Should().BeEquivalentTo(new[] { _buddy1, _buddy2 });
                     saved.IsActive.Should().BeTrue();
-                    (await BatchRepository.NextBatchNumber(programmeId)).Should().Be(number + 1);
+                    (await BatchRepository.NextBatchNumber(programmeId, 2026)).Should().Be(number + 1);
+                    (await BatchRepository.NextBatchNumber(programmeId, 2027)).Should().Be(1);
                 }
             }
 
@@ -98,13 +99,31 @@ namespace CMS_UnitTests.RepositoryTests
             }
 
             [Fact]
-            public async Task Create_RefusesABatchNumberTheProgrammeAlreadyHas()
+            public async Task Create_RefusesABatchNumberTheProgrammeAlreadyHasThatYear()
             {
                 await BatchRepository.Create(NewBatch(_skmProgrammeId, 6));
 
                 var act = () => BatchRepository.Create(NewBatch(_skmProgrammeId, 6));
 
-                await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("ADI SKM B6 already exists*");
+                await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("ADI SKM B6/26 already exists. Use the next batch number for 2026.");
+            }
+
+            // Each year's batches start again at B1: B1/26 and B1/27 are different batches.
+            [Fact]
+            public async Task Create_TakesTheSameBatchNumberInAnotherYear()
+            {
+                var nextYear = NewBatch(_skmProgrammeId, 1);
+                nextYear.Year = 2027;
+
+                var first = await BatchRepository.Create(NewBatch(_skmProgrammeId, 1));
+                var second = await BatchRepository.Create(nextYear);
+
+                using (new AssertionScope())
+                {
+                    first.Name.Should().Be("ADI SKM B1/26");
+                    second.Name.Should().Be("ADI SKM B1/27");
+                    (await BatchRepository.NextBatchNumber(_skmProgrammeId, 2027)).Should().Be(2);
+                }
             }
 
             [Fact]
@@ -124,10 +143,11 @@ namespace CMS_UnitTests.RepositoryTests
             }
 
             [Fact]
-            public async Task Update_ReplacesTheBuddies_AndRenamesTheBatchWithItsNumber()
+            public async Task Update_ReplacesTheBuddies_AndRenamesTheBatchWithItsNumberAndYear()
             {
                 var saved = await BatchRepository.Create(NewBatch(_skmProgrammeId, 6));
                 saved.Batch = 7;
+                saved.Year = 2027;
                 saved.BuddyIds = new List<Guid> { _buddy2, _buddy3 };
                 saved.UpdatedByUserId = _userId;
 
@@ -135,7 +155,7 @@ namespace CMS_UnitTests.RepositoryTests
 
                 using (new AssertionScope())
                 {
-                    updated.Name.Should().Be("ADI SKM B7");
+                    updated.Name.Should().Be("ADI SKM B7/27");
                     updated.BuddyIds.Should().BeEquivalentTo(new[] { _buddy2, _buddy3 });
                 }
             }
@@ -337,8 +357,8 @@ namespace CMS_UnitTests.RepositoryTests
                 var withdrawn = StudentOf(skmBatch, SKMConstants.StudentStatus_Withdraw);
                 var otherIntake = StudentOf(otherBatch);
 
-                var (skmModule, skmId, skmStudents) = await Service.Create(Form(skmBatch, c01.Id), byRegistry: true);
-                var (dkmModule, dkmId, dkmStudents) = await Service.Create(Form(dkmBatch, d01.Id), byRegistry: true);
+                var (skmModule, skmId, skmStudents) = await Service.Create(Form(skmBatch, c01.Id), anyBatch: true);
+                var (dkmModule, dkmId, dkmStudents) = await Service.Create(Form(dkmBatch, d01.Id), anyBatch: true);
 
                 using var check = _dbContextFactoryMock.CreateDbContext();
                 var skmClass = check.SKMClasses.Single(c => c.Id == skmId);
@@ -376,17 +396,17 @@ namespace CMS_UnitTests.RepositoryTests
 
                 using (new AssertionScope())
                 {
-                    await ((Func<Task>)(() => Service.Create(Form(skmBatch, d01.Id), byRegistry: true))).Should().ThrowAsync<InvalidOperationException>().WithMessage("*not of*");
-                    await ((Func<Task>)(() => Service.Create(Form(kYouthBatch, c01.Id), byRegistry: true))).Should().ThrowAsync<InvalidOperationException>().WithMessage("*not an SKM or DKM batch*");
-                    await ((Func<Task>)(() => Service.Create(noInstructor, byRegistry: true))).Should().ThrowAsync<InvalidOperationException>().WithMessage("*instructor*");
+                    await ((Func<Task>)(() => Service.Create(Form(skmBatch, d01.Id), anyBatch: true))).Should().ThrowAsync<InvalidOperationException>().WithMessage("*not of*");
+                    await ((Func<Task>)(() => Service.Create(Form(kYouthBatch, c01.Id), anyBatch: true))).Should().ThrowAsync<InvalidOperationException>().WithMessage("*not an SKM or DKM batch*");
+                    await ((Func<Task>)(() => Service.Create(noInstructor, anyBatch: true))).Should().ThrowAsync<InvalidOperationException>().WithMessage("*instructor*");
                     using (var check = _dbContextFactoryMock.CreateDbContext())
                     {
                         check.SKMClasses.Should().BeEmpty();
                         check.DKMClasses.Should().BeEmpty();
                     }
 
-                    await Service.Create(Form(skmBatch, c01.Id), byRegistry: true);
-                    await ((Func<Task>)(() => Service.Create(Form(skmBatch, c01.Id), byRegistry: true))).Should().ThrowAsync<InvalidOperationException>().WithMessage("*already has a class for*");
+                    await Service.Create(Form(skmBatch, c01.Id), anyBatch: true);
+                    await ((Func<Task>)(() => Service.Create(Form(skmBatch, c01.Id), anyBatch: true))).Should().ThrowAsync<InvalidOperationException>().WithMessage("*already has a class for*");
                 }
             }
 
@@ -397,7 +417,7 @@ namespace CMS_UnitTests.RepositoryTests
             {
                 var batch = await BatchRepository.Create(NewBatch(_skmProgrammeId, 6));            // head _head, buddies _buddy1, _buddy2
                 var c01 = await CourseRepository.Create(NewCourse(_skmProgrammeId, 2, "C01", "Technical Drawing"));
-                var (_, classId, _) = await Service.Create(Form(batch.Id, c01.Id), byRegistry: true);
+                var (_, classId, _) = await Service.Create(Form(batch.Id, c01.Id), anyBatch: true);
                 var notInAClass = StudentOf(batch.Id);
 
                 using (new AssertionScope())
@@ -413,7 +433,36 @@ namespace CMS_UnitTests.RepositoryTests
                 }
             }
 
-            // The registry adds classes to any batch; an instructor only to a batch they head or are a buddy of.
+            // Leave is decided by the class's instructors and the head instructor of its batch (and the registry); a buddy sees
+            // and marks the class but doesn't decide its leave (since 2026-10-28). The same in both modules.
+            [Fact]
+            public async Task GetLeaveClassIds_AreTheClassesTheyTeachAndOfTheBatchesTheyHead_NotOfTheBatchesTheyAreABuddyOf()
+            {
+                var skmBatch = await BatchRepository.Create(NewBatch(_skmProgrammeId, 6));      // head _head, buddies _buddy1, _buddy2
+                var dkmBatch = await BatchRepository.Create(NewBatch(_dkmProgrammeId, 3));
+                var c01 = await CourseRepository.Create(NewCourse(_skmProgrammeId, 2, "C01", "Technical Drawing"));
+                var d01 = await CourseRepository.Create(NewCourse(_dkmProgrammeId, 4, "C01", "Automation"));
+                SKMClassDTO WithSecondInstructor(int batchId, int courseId) { var form = Form(batchId, courseId); form.SecondInstructorId = _buddy3; return form; }
+                var (_, skmClassId, _) = await Service.Create(WithSecondInstructor(skmBatch.Id, c01.Id), anyBatch: true);
+                var (_, dkmClassId, _) = await Service.Create(WithSecondInstructor(dkmBatch.Id, d01.Id), anyBatch: true);
+                var dkmClassRepository = new DKMClassRepository(_dbContextFactoryMock, _mapper);
+
+                using (new AssertionScope())
+                {
+                    (await ClassRepository.GetLeaveClassIds(_instructorId)).Should().Equal(skmClassId);
+                    (await ClassRepository.GetLeaveClassIds(_buddy3)).Should().Equal(skmClassId);           // the second instructor
+                    (await ClassRepository.GetLeaveClassIds(_head)).Should().Equal(skmClassId);
+                    (await ClassRepository.IsAssignedTo(skmClassId, _buddy1)).Should().BeTrue();            // sees and marks it,
+                    (await ClassRepository.GetLeaveClassIds(_buddy1)).Should().BeEmpty();                   // but doesn't decide its leave
+                    (await dkmClassRepository.GetLeaveClassIds(_instructorId)).Should().Equal(dkmClassId);
+                    (await dkmClassRepository.GetLeaveClassIds(_buddy3)).Should().Equal(dkmClassId);
+                    (await dkmClassRepository.GetLeaveClassIds(_head)).Should().Equal(dkmClassId);
+                    (await dkmClassRepository.IsAssignedTo(dkmClassId, _buddy2)).Should().BeTrue();
+                    (await dkmClassRepository.GetLeaveClassIds(_buddy2)).Should().BeEmpty();
+                }
+            }
+
+            // The registry and coordinators add classes to any batch; an instructor only to a batch they head or are a buddy of.
             [Fact]
             public async Task Create_AnInstructorAddsClassesOnlyToTheirOwnBatches()
             {
@@ -422,8 +471,8 @@ namespace CMS_UnitTests.RepositoryTests
                 var c01 = await CourseRepository.Create(NewCourse(_skmProgrammeId, 2, "C01", "Technical Drawing"));
                 SKMClassDTO AsBuddy(int batchId) { var form = Form(batchId, c01.Id); form.CreatedByUserId = _buddy1; return form; }
 
-                var (module, _, _) = await Service.Create(AsBuddy(mine.Id), byRegistry: false);
-                var refused = () => Service.Create(AsBuddy(other.Id), byRegistry: false);
+                var (module, _, _) = await Service.Create(AsBuddy(mine.Id), anyBatch: false);
+                var refused = () => Service.Create(AsBuddy(other.Id), anyBatch: false);
 
                 using (new AssertionScope())
                 {
@@ -439,7 +488,7 @@ namespace CMS_UnitTests.RepositoryTests
                 var skmBatch = AddBatch("ADI SKM B6", _skmProgrammeId);
                 var c01 = await CourseRepository.Create(NewCourse(_skmProgrammeId, 2, "C01", "Technical Drawing"));
                 var c02 = await CourseRepository.Create(NewCourse(_skmProgrammeId, 2, "C02", "Electrical"));
-                await Service.Create(Form(skmBatch, c01.Id), byRegistry: true);
+                await Service.Create(Form(skmBatch, c01.Id), anyBatch: true);
 
                 using (new AssertionScope())
                 {
@@ -502,16 +551,80 @@ namespace CMS_UnitTests.RepositoryTests
             }
         }
 
+        // Who is emailed when a student applies for leave and when it is decided (since 2026-10-29): the class's instructors
+        // and the head instructor and buddies of its batch. The same in both modules.
+        public class LeaveApplication_Notify : IntakeCourseTestBase
+        {
+            public LeaveApplication_Notify() : base("LeaveNotifyTests" + Guid.NewGuid()) { }
+
+            // A login (AspNetUsers) with an email of its own for each user.
+            private Dictionary<Guid, string> AddUsers(params Guid[] userIds)
+            {
+                using var context = _dbContextFactoryMock.CreateDbContext();
+                var emails = userIds.ToDictionary(id => id, id => $"{id:N}@vitrox.edu.my");
+                foreach (var (id, email) in emails)
+                {
+                    context.Users.Add(new Microsoft.AspNetCore.Identity.IdentityUser { Id = id.ToString(), UserName = email, Email = email });
+                }
+                context.SaveChanges();
+                return emails;
+            }
+
+            [Fact]
+            public async Task GetNotifyEmails_AreTheClassInstructorsAndTheHeadInstructorAndBuddiesOfItsBatch()
+            {
+                var skmBatch = await BatchRepository.Create(NewBatch(_skmProgrammeId, 6));      // head _head, buddies _buddy1, _buddy2
+                var dkmBatch = await BatchRepository.Create(NewBatch(_dkmProgrammeId, 3, _buddy1));
+                var emails = AddUsers(_instructorId, _buddy3, _head, _buddy1, _buddy2, _otherInstructorId);
+                var skmStudent = AddStudent(null);
+                var skmClass = new SKMClass { Name = "ADI SKM B6/26 - C01", Programme = SKMConstants.Programme_SKM, InstructorId = _instructorId, SecondInstructorId = _buddy3, TVETCompanyId = skmBatch.Id };
+                var dkmClass = new DKMClass { Name = "ADI DKM B3/26 - C01", Programme = DKMConstants.Programme_DKM, InstructorId = _instructorId, TVETCompanyId = dkmBatch.Id };
+                var dkmStudent = new TVETEnrollment { SKMDKMProgrammeId = _dkmProgrammeId, Status = DKMConstants.StudentStatus_Active, CompanyId = dkmBatch.Id };
+                using (var context = _dbContextFactoryMock.CreateDbContext())
+                {
+                    context.SKMClasses.Add(skmClass);
+                    context.DKMClasses.Add(dkmClass);
+                    context.TVETEnrollments.Single(e => e.Id == skmStudent).CompanyId = skmBatch.Id;
+                    var dkmPerson = new TVETStudent { Name = "DKM Student", NRIC = NewNric(), Mobile = "0123456789" };
+                    dkmPerson.Enrollments.Add(dkmStudent);
+                    context.TVETStudents.Add(dkmPerson);
+                    context.SaveChanges();
+                }
+                var skmLeave = new SKMLeaveApplication { SKMStudentId = skmStudent, SKMClassId = skmClass.Id, LeaveDate = new DateTime(2026, 11, 2), Session = SKMConstants.LeaveSession_AM, Days = 0.5, LeaveType = SKMConstants.LeaveType_Medical };
+                var skmLeaveWithoutClass = new SKMLeaveApplication { SKMStudentId = skmStudent, LeaveDate = new DateTime(2026, 11, 3), Session = SKMConstants.LeaveSession_AM, Days = 0.5, LeaveType = SKMConstants.LeaveType_Medical };
+                var dkmLeave = new DKMLeaveApplication { DKMStudentId = dkmStudent.Id, DKMClassId = dkmClass.Id, LeaveDate = new DateTime(2026, 11, 2), Session = DKMConstants.LeaveSession_AM, Days = 0.5, LeaveType = DKMConstants.LeaveType_Medical };
+                using (var context = _dbContextFactoryMock.CreateDbContext())
+                {
+                    context.SKMLeaveApplications.AddRange(skmLeave, skmLeaveWithoutClass);
+                    context.DKMLeaveApplications.Add(dkmLeave);
+                    context.SaveChanges();
+                }
+                var dkmLeaveRepository = new DKMLeaveApplicationRepository(_dbContextFactoryMock, _mapper);
+
+                using (new AssertionScope())
+                {
+                    (await LeaveRepository.GetNotifyEmails(skmLeave.Id)).Should().BeEquivalentTo(
+                        emails[_instructorId], emails[_buddy3], emails[_head], emails[_buddy1], emails[_buddy2]);   // _buddy3 is the second instructor
+                    (await LeaveRepository.GetNotifyEmails(skmLeaveWithoutClass.Id)).Should().BeEquivalentTo(  // the student's batch
+                        emails[_head], emails[_buddy1], emails[_buddy2]);
+                    (await LeaveRepository.GetNotifyEmails(0)).Should().BeEmpty();
+                    (await dkmLeaveRepository.GetNotifyEmails(dkmLeave.Id)).Should().BeEquivalentTo(
+                        emails[_instructorId], emails[_head], emails[_buddy1]);
+                }
+            }
+        }
+
         public class TVETProgramme_Access
         {
             private static ClaimsPrincipal UserWithRoles(params string[] roles) =>
                 new ClaimsPrincipal(new ClaimsIdentity(roles.Select(r => new Claim(ClaimTypes.Role, r)), "TestAuth"));
 
+            // Since 2026-10-28 the TVET registry looks after all three programme types, and a coordinator their batches and CUs.
             [Fact]
             public void KYouthIsManagedByTheTVETRegistry_AndIsNeverAnSKMOrDKMModule()
             {
-                var skmRegistry = SKMDKMStaffAccess.For(UserWithRoles("SKMRegistry"));
-                var tvetRegistry = SKMDKMStaffAccess.For(UserWithRoles("TVETRegistry"));
+                var registry = SKMDKMStaffAccess.For(UserWithRoles("TVETRegistry"));
+                var coordinator = SKMDKMStaffAccess.For(UserWithRoles("TVETCoordinator"));
                 var admin = SKMDKMStaffAccess.For(UserWithRoles("SystemAdmin"));
                 var programmes = new[]
                 {
@@ -521,13 +634,13 @@ namespace CMS_UnitTests.RepositoryTests
 
                 using (new AssertionScope())
                 {
-                    skmRegistry.Manages(SKMDKMConstants.Module_KYouth).Should().BeFalse();
-                    skmRegistry.ManagedProgrammeTypes.Should().Equal(SKMDKMConstants.Module_SKM);
-                    skmRegistry.ManagedProgrammes(programmes).Should().Equal("SKM II & III");   // New Student never offers K-Youth
-                    tvetRegistry.ManagedProgrammeTypes.Should().Equal(SKMDKMConstants.Module_KYouth);
-                    tvetRegistry.Modules.Should().BeEmpty();
+                    registry.ManagedProgrammeTypes.Should().Equal(SKMDKMConstants.ProgrammeTypes_All);
+                    registry.Manages(SKMDKMConstants.Module_KYouth).Should().BeFalse();             // K-Youth has no SKM / DKM student pages
+                    registry.ManagedModules.Should().Equal(SKMDKMConstants.Module_SKM, SKMDKMConstants.Module_DKM);
+                    registry.ManagedProgrammes(programmes).Should().Equal("SKM II & III");          // New Student never offers K-Youth
+                    coordinator.ManagesBatches(SKMDKMConstants.Module_KYouth).Should().BeTrue();
+                    coordinator.ManagedProgrammeTypes.Should().BeEmpty();
                     admin.ManagedProgrammeTypes.Should().Equal(SKMDKMConstants.ProgrammeTypes_All);
-                    admin.ManagedModules.Should().Equal(SKMDKMConstants.Module_SKM, SKMDKMConstants.Module_DKM);
                 }
             }
         }

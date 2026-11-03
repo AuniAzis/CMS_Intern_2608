@@ -12,11 +12,11 @@
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<IdentityUser> UserManager
 
-@attribute [Authorize(Roles = "SystemAdmin, DKMRegistry, DKMInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor")]
 
 @* One student's attendance, opened from "Attendance" on the DKM student list, like TVET's kyouthreportstudent.
    With a class id, only that class: "Details" on Student Module Attendance, like School Related's attendstudent page.
-   A DKMInstructor can only open students in their own classes, and only a class assigned to them. *@
+   An instructor can only open students in their own classes, and only a class assigned to them. *@
 
 <div style="max-width:1100px">
     <div class="row">
@@ -98,12 +98,12 @@
         Student = await _DKMStudentRepository.Get(Id);
         if (Student.Id != 0)
         {
-            // SystemAdmin / DKMRegistry see every student; a DKMInstructor only the students of their own classes.
-            CanView = IsRegistry || (await _DKMStudentRepository.GetAllByInstructor(currentUserId)).Any(s => s.Id == Student.Id);
+            // The TVET registry and coordinators see every student; an instructor only the students of their own classes.
+            CanView = SeesAllClasses || (await _DKMStudentRepository.GetAllByInstructor(currentUserId)).Any(s => s.Id == Student.Id);
             if (CanView && ClassId != 0)
             {
                 Class = await _DKMClassRepository.Get(ClassId);
-                CanView = Class.Id != 0 && (IsRegistry || await _DKMClassRepository.IsAssignedTo(ClassId, currentUserId));
+                CanView = Class.Id != 0 && (SeesAllClasses || await _DKMClassRepository.IsAssignedTo(ClassId, currentUserId));
             }
             if (CanView)
             {
@@ -195,7 +195,7 @@
     public Task<AuthenticationState> AuthenticationState { get; set; }
 
     private Guid currentUserId;
-    private bool IsRegistry { get; set; }
+    private bool SeesAllClasses { get; set; }
 
     private async Task GetCurrentAndAllUsers()
     {
@@ -203,7 +203,7 @@
         var user = (await AuthenticationState).User;
         var currentUser = await UserManager.GetUserAsync(user);
         currentUserId = new Guid(currentUser.Id);
-        IsRegistry = user.IsInRole("SystemAdmin") || user.IsInRole("DKMRegistry");
+        SeesAllClasses = SKMDKMStaffAccess.For(user).SeesAll;
     }
     #endregion USER MANAGEMENT
 }

@@ -8,7 +8,8 @@ using System.Threading.Tasks;
 
 namespace CMS_DataAccess
 {
-    // A leave application from a DKM student for one class session, decided by the class instructor or DKM registry.
+    // A leave application from a DKM student for one class session, decided by the class's instructors, the head instructor of
+    // its batch or the TVET registry.
     // One application per student per session (a rejected one can't be resubmitted, as in the CMS absent form).
     [Index(nameof(DKMStudentId))]
     [Index(nameof(DKMStudentId), nameof(DKMAttendanceSessionId), IsUnique = true)]

@@ -20,6 +20,9 @@ namespace CMS_Business.Repository.IRepository
         // the batches they head or are a buddy of.
         public Task<IEnumerable<SKMClassDTO>> GetAllByInstructor(Guid instructorId);
         public Task<bool> IsAssignedTo(int skmClassId, Guid instructorId);
+        // The classes whose leave the user decides: the ones they teach and the classes of the batches they head (a buddy
+        // doesn't decide leave). The registry decides every class's leave.
+        public Task<List<int>> GetLeaveClassIds(Guid userId);
         public Task<IEnumerable<SKMClassLookup>> GetLookup();
         public Task<IEnumerable<SKMClassDTO>> GetAllByStudent(int skmStudentId);
     }

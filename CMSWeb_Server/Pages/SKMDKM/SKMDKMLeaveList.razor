@@ -7,6 +7,7 @@
 @inject ISKMClassRepository _SKMClassRepository
 @inject IDKMClassRepository _DKMClassRepository
 @inject IFileUploadRepository _fileUploadRepository
+@inject IUserRepository _userRepository
 @inject IExtendedEmailSender _emailSender
 @inject NavigationManager _navigationManager
 @using System.Linq
@@ -19,13 +20,14 @@
 @using Microsoft.AspNetCore.Identity
 @inject UserManager<IdentityUser> UserManager
 
-@attribute [Authorize(Roles = "SystemAdmin, SKMRegistry, SKMInstructor, DKMRegistry, DKMInstructor")]
+@attribute [Authorize(Roles = "SystemAdmin, TVETRegistry, TVETCoordinator, ADI_Instructor")]
 
 @* SKM and DKM leave applications in one list. Each application is decided by its own programme's leave repository,
-   so each programme's rules still apply. A programme's registry sees and decides all of its applications; an
-   instructor only those routed to their own classes. *@
+   so each programme's rules still apply. The TVET registry sees and decides every application. A coordinator sees every
+   application and an instructor those routed to the classes assigned to them; both decide only the applications of the
+   classes they teach or whose batch they head (ISKMClassRepository.GetLeaveClassIds), so a buddy sees but doesn't decide. *@
 
-<h3 class="card-title text-primary mb-3 ml-3">@(Access.IsRegistry ? "SKM / DKM Leave Applications" : "SKM / DKM Leave Applications - My Classes")</h3>
+<h3 class="card-title text-primary mb-3 ml-3">@(Access.SeesAll ? "SKM / DKM Leave Applications" : "SKM / DKM Leave Applications - My Classes")</h3>
 
 @if (IsLoading)
 {
@@ -132,16 +134,20 @@ else
                     }
                 </table>
 
-                @if (selectedLeave.Status == SKMConstants.LeaveStatus_Pending)
+                @if (selectedLeave.Status == SKMConstants.LeaveStatus_Pending && CanDecide(selectedLeave))
                 {
                     <SfTextBox Placeholder="Remarks (optional, sent to the student)" FloatLabelType="@FloatLabelType.Auto"
                                Multiline="true" @bind-Value="@DecisionRemarks"></SfTextBox>
+                }
+                else if (selectedLeave.Status == SKMConstants.LeaveStatus_Pending)
+                {
+                    <p class="text-muted mb-0">The class's instructors, the head instructor of its batch or the TVET registry approve or reject this application.</p>
                 }
             }
         </Content>
     </DialogTemplates>
     <DialogButtons>
-        @if (selectedLeave != null && selectedLeave.Status == SKMConstants.LeaveStatus_Pending)
+        @if (selectedLeave != null && selectedLeave.Status == SKMConstants.LeaveStatus_Pending && CanDecide(selectedLeave))
         {
             <DialogButton OnClick="@(() => DecideLeave(true))" Content="Approve" IsPrimary="true" Disabled="@IsSaving"></DialogButton>
             <DialogButton OnClick="@(() => DecideLeave(false))" Content="Reject" Disabled="@IsSaving"></DialogButton>
@@ -193,7 +199,8 @@ else
     private SfGrid<LeaveRow>? SfTableGrid { get; set; }
     public List<LeaveRow> tableData { get; set; } = new List<LeaveRow>();
 
-    // Classes the user teaches, per programme; an instructor may only decide applications routed to these classes.
+    // Classes the user teaches or whose batch they head, per programme; a coordinator or instructor may only decide
+    // applications routed to these classes.
     private HashSet<int> mySKMClassIds = new HashSet<int>();
     private HashSet<int> myDKMClassIds = new HashSet<int>();
 
@@ -216,13 +223,10 @@ else
         IsLoading = true;
         VisibleProp = true;
         await GetCurrentAndAllUsers();
-        if (Access.SKMInstructor && !Access.SKMRegistry)
+        if (!Access.IsRegistry)
         {
-            mySKMClassIds = (await _SKMClassRepository.GetAllByInstructor(currentUserId)).Select(c => c.Id).ToHashSet();
-        }
-        if (Access.DKMInstructor && !Access.DKMRegistry)
-        {
-            myDKMClassIds = (await _DKMClassRepository.GetAllByInstructor(currentUserId)).Select(c => c.Id).ToHashSet();
+            mySKMClassIds = (await _SKMClassRepository.GetLeaveClassIds(currentUserId)).ToHashSet();
+            myDKMClassIds = (await _DKMClassRepository.GetLeaveClassIds(currentUserId)).ToHashSet();
         }
         await LoadMainData();
         VisibleProp = false;
@@ -233,9 +237,9 @@ else
     {
         var status = SelectedStatus == AllStatuses ? null : SelectedStatus;
         var rows = new List<LeaveRow>();
-        if (Access.SeesSKM)
+        if (Access.Sees(SKMDKMStaffAccess.Module_SKM))
         {
-            var applications = Access.SKMRegistry
+            var applications = Access.SeesAll
                 ? await _SKMLeaveApplicationRepository.GetAll(status)
                 : await _SKMLeaveApplicationRepository.GetAllByInstructor(currentUserId, status);
             rows.AddRange(applications.Select(l => new LeaveRow
@@ -246,9 +250,9 @@ else
                 LeaveType = l.LeaveType, Reason = l.Reason, MCFileName = l.MCFileName, Status = l.Status, DecisionRemarks = l.DecisionRemarks
             }));
         }
-        if (Access.SeesDKM)
+        if (Access.Sees(SKMDKMStaffAccess.Module_DKM))
         {
-            var applications = Access.DKMRegistry
+            var applications = Access.SeesAll
                 ? await _DKMLeaveApplicationRepository.GetAll(status)
                 : await _DKMLeaveApplicationRepository.GetAllByInstructor(currentUserId, status);
             rows.AddRange(applications.Select(l => new LeaveRow
@@ -315,7 +319,7 @@ else
         if (selectedLeave == null) return;
         if (!CanDecide(selectedLeave))
         {
-            await _jsRuntime.ToastrError("You can only decide leave applications from your own classes.");
+            await _jsRuntime.ToastrError("You can only decide leave applications of the classes you teach or whose batch you head.");
             return;
         }
 
@@ -336,6 +340,7 @@ else
             }
             await _jsRuntime.ToastrSuccess($"Leave application {decidedStatus.ToLower()}.");
             await SendDecisionEmail(selectedLeave, decidedStatus, decidedRemarks);
+            await SendStaffDecisionEmail(selectedLeave, decidedStatus, decidedRemarks);
             ShowReviewDialog = false;
             await LoadMainData();
         }
@@ -373,6 +378,38 @@ else
         catch (Exception)
         {
             await _jsRuntime.ToastrError("The decision was saved, but the email to the student could not be sent.");
+        }
+    }
+
+    // The class's instructors and the batch's head instructor and buddies hear the decision too, as they heard of the
+    // application (each programme's LeaveApplicationRepository.GetNotifyEmails). A mail failure is only reported.
+    private async Task SendStaffDecisionEmail(LeaveRow leave, string decidedStatus, string? decidedRemarks)
+    {
+        try
+        {
+            var recipients = leave.Module == SKMDKMStaffAccess.Module_DKM
+                ? await _DKMLeaveApplicationRepository.GetNotifyEmails(leave.Id)
+                : await _SKMLeaveApplicationRepository.GetNotifyEmails(leave.Id);
+            if (!recipients.Any()) return;
+
+            var decidedBy = await _userRepository.GetDerivedName(currentUserId);
+            var body = new StringBuilder();
+            body.Append("<p>Dear Instructors,</p>");
+            body.Append($"<p>The leave application of <b>{WebUtility.HtmlEncode(leave.StudentName)}</b> ({WebUtility.HtmlEncode(leave.StudentNumber ?? "-")}) ");
+            body.Append($"for <b>{WebUtility.HtmlEncode(leave.ClassName ?? "-")}</b> on <b>{leave.LeaveDate:ddd, d MMM yyyy}</b> ");
+            body.Append($"({WebUtility.HtmlEncode(leave.Session)}, {WebUtility.HtmlEncode(leave.LeaveType)}) ");
+            body.Append($"has been <b>{WebUtility.HtmlEncode(decidedStatus.ToLower())}</b> by {WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(decidedBy) ? currentUserEmail : decidedBy)}.</p>");
+            if (!string.IsNullOrWhiteSpace(decidedRemarks))
+            {
+                body.Append($"<p>Remarks: {WebUtility.HtmlEncode(decidedRemarks)}</p>");
+            }
+            body.Append($"<p>You can view it in CMS under <a href=\"{_navigationManager.BaseUri}{SKMDKMStaffAccess.RoutePrefix}leave\">SKM / DKM &gt; Leave Applications</a>. This is an automated email.</p>");
+
+            await _emailSender.SendEmailAsync(string.Join(",", recipients), $"[CMS] {leave.Module} leave application {decidedStatus.ToLower()} - {leave.StudentName}", body.ToString(), "");
+        }
+        catch (Exception)
+        {
+            await _jsRuntime.ToastrError("The decision was saved, but the email to the instructors could not be sent.");
         }
     }
 
