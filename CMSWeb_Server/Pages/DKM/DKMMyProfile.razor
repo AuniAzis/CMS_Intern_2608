@@ -35,10 +35,10 @@
         else if (DKMStudent.Status == DKMConstants.StudentStatus_Rejected)
         {
             <div class="alert alert-danger">
-                Your registration was not approved.
+                Your registration form was sent back for correction. <a href="/dkmregistration">Correct it and submit it again</a>.
                 @if (!string.IsNullOrWhiteSpace(DKMStudent.StatusRemarks))
                 {
-                    <br /><span>Reason: @DKMStudent.StatusRemarks</span>
+                    <br /><span style="white-space: pre-line">To correct: @DKMStudent.StatusRemarks</span>
                 }
             </div>
         }

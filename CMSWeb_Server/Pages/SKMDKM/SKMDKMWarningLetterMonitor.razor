@@ -780,7 +780,7 @@
             body.Append("</p>");
         }
         body.Append(dkm
-            ? "<p>Please read the letter carefully. If you were absent for a valid reason, you can still apply for leave in CMS for a class up to one month after it. "
+            ? $"<p>Please read the letter carefully. If you were absent for a valid reason, you can still apply for leave in CMS for a class up to {DKMConstants.LeaveApply_DaysAfterClass} days after it. "
             : "<p>Please read the letter carefully. Approved leave also counts towards your attendance, so please manage your remaining leave responsibly. ");
         body.Append($"For any questions, please contact your instructor or the {selectedRow.Module} registry.</p>");
         body.Append("<p><i>This is an automated email from the ViTrox Academy Campus Management System.</i></p>");

@@ -149,6 +149,25 @@ namespace CMS_UnitTests.RepositoryTests
             }
 
             [Fact]
+            public async Task SaveDocuments_PutsTheRegistrysUploadsOnThePerson_IncludingTheSKML3Certificate()
+            {
+                var studentId = AddStudent(null, eduEmail: "dkm_x@vitrox.edu.my");
+                var documents = await StudentRepository.Get(studentId);
+                documents.SKML3CertFileName = "dkm_reg/1/abc/Sijil_SKM_L3_ALI.pdf";
+                documents.ResultSheetFileName = "dkm_reg/1/def/SPM_result_sheet_ALI.pdf";
+
+                var changed = await StudentRepository.SaveDocuments(studentId, documents, _userId);
+
+                var saved = await StudentRepository.Get(studentId);
+                using (new AssertionScope())
+                {
+                    changed.Should().Be(1);
+                    saved.SKML3CertFileName.Should().Be("dkm_reg/1/abc/Sijil_SKM_L3_ALI.pdf");
+                    saved.ResultSheetFileName.Should().Be("dkm_reg/1/def/SPM_result_sheet_ALI.pdf");
+                }
+            }
+
+            [Fact]
             public async Task GetByEduEmail_MatchesExactlyAndNeverByContains()
             {
                 AddStudent(null, eduEmail: "ali.bakar@vitrox.edu.my");
@@ -373,7 +392,7 @@ namespace CMS_UnitTests.RepositoryTests
             }
 
             [Fact]
-            public void CannotApplyReason_OpensThreeDaysBeforeTheClassAndClosesOneMonthAfter()
+            public void CannotApplyReason_OpensThreeDaysBeforeTheClassAndClosesOneWeekAfter()
             {
                 string? On(DateTime today) => DKMLeaveApplicationRepository.CannotApplyReason(ClassDay, today, null, null);
 
@@ -382,8 +401,8 @@ namespace CMS_UnitTests.RepositoryTests
                     On(ClassDay.AddDays(-4)).Should().NotBeNull();              // too early
                     On(ClassDay.AddDays(-3)).Should().BeNull();                 // window opens
                     On(ClassDay).Should().BeNull();
-                    On(ClassDay.AddMonths(1)).Should().BeNull();                // last day
-                    On(ClassDay.AddMonths(1).AddDays(1)).Should().NotBeNull();  // closed
+                    On(ClassDay.AddDays(7)).Should().BeNull();                  // last day
+                    On(ClassDay.AddDays(8)).Should().NotBeNull();               // closed
                 }
             }
 
@@ -395,7 +414,7 @@ namespace CMS_UnitTests.RepositoryTests
                 var session = await CreateSession(classId, ClassDay);
 
                 var tooEarly = () => ApplyOn(ClassDay.AddDays(-4), NewLeave(studentId), session.Id);
-                var tooLate = () => ApplyOn(ClassDay.AddMonths(1).AddDays(1), NewLeave(studentId), session.Id);
+                var tooLate = () => ApplyOn(ClassDay.AddDays(8), NewLeave(studentId), session.Id);
 
                 await tooEarly.Should().ThrowAsync<InvalidOperationException>();
                 await tooLate.Should().ThrowAsync<InvalidOperationException>();
@@ -497,8 +516,8 @@ namespace CMS_UnitTests.RepositoryTests
                 var threeWeeksAgo = await CreateSession(classId, ClassDay.AddDays(-21));
                 var fullDay = await ApplyOn(ClassDay, NewLeave(studentId), morning.Id, afternoon.Id);
                 var halfDay = await ApplyOn(ClassDay, NewLeave(studentId), lastWeek.Id);
-                var rejected = await ApplyOn(ClassDay, NewLeave(studentId), twoWeeksAgo.Id);
-                await ApplyOn(ClassDay, NewLeave(studentId), threeWeeksAgo.Id); // still pending
+                var rejected = await ApplyOn(ClassDay.AddDays(-14), NewLeave(studentId), twoWeeksAgo.Id);
+                await ApplyOn(ClassDay.AddDays(-21), NewLeave(studentId), threeWeeksAgo.Id); // still pending
                 foreach (var leave in fullDay.Concat(halfDay))
                 {
                     await LeaveRepository.Decide(leave.Id, true, null, _userId);
@@ -530,7 +549,7 @@ namespace CMS_UnitTests.RepositoryTests
                 await LeaveRepository.Decide(approved.Single().Id, true, null, _userId);
                 var rejected = await ApplyOn(ClassDay, NewLeave(studentId), rejectedLeave.Id);
                 await LeaveRepository.Decide(rejected.Single().Id, false, null, _userId);
-                await ApplyOn(ClassDay, NewLeave(studentId), pendingLeave.Id);
+                await ApplyOn(ClassDay.AddDays(-14), NewLeave(studentId), pendingLeave.Id);
                 foreach (var session in new[] { onLeave, noLeave, rejectedLeave, pendingLeave, tooOldToApply })
                 {
                     MarkAttendance(session.Id, studentId, DKMConstants.AttendanceStatus_Absent);
@@ -716,8 +735,8 @@ namespace CMS_UnitTests.RepositoryTests
             {
                 var classId = AddClass(_instructorId);
                 var studentId = AddStudent(classId);
-                var tooOld = await CreateSession(classId, ClassDay.AddDays(-40));
-                var recent = await CreateSession(classId, ClassDay.AddDays(-10));
+                var tooOld = await CreateSession(classId, ClassDay.AddDays(-8));     // its leave closed yesterday
+                var recent = await CreateSession(classId, ClassDay.AddDays(-7));     // today is its last day for leave
                 var soon = await CreateSession(classId, ClassDay.AddDays(3));
                 var later = await CreateSession(classId, ClassDay.AddDays(10));
                 await CreateSession(AddClass(_otherInstructorId), ClassDay);   // another class: not on this timetable
@@ -1013,8 +1032,8 @@ namespace CMS_UnitTests.RepositoryTests
                     saved.LeaveQuota.Should().Be(DKMConstants.DefaultLeaveQuota);
                     saved.RegistrationSubmittedDate.Should().NotBeNull();
                     saved.DeclarationDate.Should().NotBeNull();
-                    saved.Qualifications.Select(q => q.SchoolName).Should().Equal("SMK Satu");
-                    saved.Siblings.Select(s => s.Name).Should().Equal("Siti");
+                    saved.Qualifications.Select(q => q.SchoolName).Should().Equal("SMK SATU");   // typed text is stored in capitals
+                    saved.Siblings.Select(s => s.Name).Should().Equal("SITI");
                 }
             }
 
@@ -1066,8 +1085,30 @@ namespace CMS_UnitTests.RepositoryTests
                     resubmitted.Id.Should().Be(first.Id);   // the same record, found by login email whatever its case
                     resubmitted.Status.Should().Be(DKMConstants.StudentStatus_Pending);
                     resubmitted.StatusRemarks.Should().BeNull();
-                    resubmitted.Qualifications.Select(q => q.SchoolName).Should().Equal("SMK Dua");
+                    resubmitted.Qualifications.Select(q => q.SchoolName).Should().Equal("SMK DUA");
                     resubmitted.Siblings.Should().BeEmpty();
+                }
+            }
+
+            [Fact]
+            public async Task SubmitRegistration_StoresTypedTextInCapitals_ButNotEmailsChoicesOrFiles()
+            {
+                var form = CompleteForm();
+                form.PersonalEmail = "Ali.Abu@Gmail.com";
+                form.EmergencyEmail = "Abu.Bakar@Example.com";
+
+                var saved = await StudentRepository.SubmitRegistration(form, LoginEmail, _userId);
+
+                using (new AssertionScope())
+                {
+                    saved.Name.Should().Be(form.Name.ToUpperInvariant());
+                    saved.Address.Should().Be(form.Address!.ToUpperInvariant());
+                    saved.PersonalEmail.Should().Be("Ali.Abu@Gmail.com");
+                    saved.EmergencyEmail.Should().Be("Abu.Bakar@Example.com");
+                    saved.EduEmail.Should().Be(LoginEmail);
+                    saved.Gender.Should().Be(form.Gender);
+                    saved.EmergencyRelationship.Should().Be(form.EmergencyRelationship);
+                    saved.PhotoFileName.Should().Be(form.PhotoFileName);
                 }
             }
 

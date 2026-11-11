@@ -455,15 +455,72 @@ namespace CMS_UnitTests.RepositoryTests
                     stored.Address.Should().Be("Old address");
                     stored.Mobile.Should().Be("0111111111");
                     check.TVETEnrollments.Single(e => e.Id == submitted.Id).RegistrationData.Should().NotBeNull();
-                    submitted.Address.Should().Be("New address");   // the registry reviews what the student typed
+                    submitted.Address.Should().Be("NEW ADDRESS");   // the registry reviews what the student typed
                 }
 
                 await StudentRepository.DecideRegistration(submitted.Id, true, new SKMStudentDTO { LeaveQuota = SKMConstants.DefaultLeaveQuota }, _userId);
 
                 using (var check = _dbContextFactoryMock.CreateDbContext())
                 {
-                    check.TVETStudents.Single().Address.Should().Be("New address");
+                    check.TVETStudents.Single().Address.Should().Be("NEW ADDRESS");
                     check.TVETEnrollments.Single(e => e.Id == submitted.Id).RegistrationData.Should().BeNull();
+                }
+            }
+
+            [Fact]
+            public async Task SaveDocuments_PutsTheRegistrysUploadsOnThePerson()
+            {
+                var studentId = AddStudent(null, eduEmail: "skm_x@vitrox.edu.my");
+                var documents = await StudentRepository.Get(studentId);
+                documents.ICCopyFileName = "skm_reg/1/abc/IC_ALI.pdf";
+                documents.OtherDocumentFileName = "skm_reg/1/def/Other_document_ALI.pdf";
+                documents.OtherDocumentDescription = "Birth certificate";
+
+                var changed = await StudentRepository.SaveDocuments(studentId, documents, _userId);
+
+                var saved = await StudentRepository.Get(studentId);
+                using (new AssertionScope())
+                {
+                    changed.Should().Be(1);
+                    saved.ICCopyFileName.Should().Be("skm_reg/1/abc/IC_ALI.pdf");
+                    saved.OtherDocumentFileName.Should().Be("skm_reg/1/def/Other_document_ALI.pdf");
+                    saved.OtherDocumentDescription.Should().Be("Birth certificate");
+                    (await StudentRepository.SaveDocuments(999, documents, _userId)).Should().Be(0);
+                }
+            }
+
+            [Fact]
+            public async Task SaveDocuments_OnAFormWaitingOverSomeoneInTheList_KeepsThemInTheFormUntilApproved()
+            {
+                AddPerson("Ali bin Abu", "050101-07-0001", TVETConstants.EnrollmentStatus_Graduated, _kYouthId);
+                var form = new SKMStudentDTO
+                {
+                    PhotoFileName = "photo.jpg", ICCopyFileName = "ic.pdf", Name = "Ali bin Abu", NRIC = "050101070001",
+                    DateOfBirth = new DateTime(2005, 1, 1), Mobile = "0199999999", Gender = "Male", Address = "New address",
+                    EmergencyName = "Abu bin Bakar", EmergencyRelationship = "Father", EmergencyMobile = "0198765432",
+                    HasHealthCondition = false, Sponsorship = SKMConstants.Sponsorship_Company, DeclarationAccepted = true,
+                    Qualifications = new List<SKMStudentQualificationDTO> { new() { SchoolName = "SMK Satu", Exam = "SPM", Year = 2022 } },
+                    Siblings = new List<SKMStudentSiblingDTO>()
+                };
+                var submitted = await StudentRepository.SubmitRegistration(form, "skm_ali@vitrox.edu.my", _userId);
+                var documents = await StudentRepository.Get(submitted.Id);
+                documents.ICCopyFileName = "registry_ic.pdf";
+
+                await StudentRepository.SaveDocuments(submitted.Id, documents, _userId);
+
+                using (var check = _dbContextFactoryMock.CreateDbContext())
+                {
+                    check.TVETStudents.Single().ICCopyFileName.Should().BeNull();   // not on the person yet
+                }
+                (await StudentRepository.Get(submitted.Id)).ICCopyFileName.Should().Be("registry_ic.pdf");
+
+                await StudentRepository.DecideRegistration(submitted.Id, true, new SKMStudentDTO { LeaveQuota = SKMConstants.DefaultLeaveQuota }, _userId);
+
+                using (var check = _dbContextFactoryMock.CreateDbContext())
+                {
+                    var person = check.TVETStudents.Single();
+                    person.ICCopyFileName.Should().Be("registry_ic.pdf");
+                    person.PhotoFileName.Should().Be("photo.jpg");
                 }
             }
 

@@ -107,9 +107,9 @@ namespace CMS_DataAccess
         // Leave quota given to a student on approval (GAS DEFAULT_LEAVE_QUOTA)
         public const double DefaultLeaveQuota = 9;
 
-        // Leave is applied per class session, from 3 days before the class until 1 month after it (both inclusive).
+        // Leave is applied per class session, from 3 days before the class until 7 days (one week) after it, both inclusive (one month until 2026-11-04).
         public const int LeaveApply_DaysBeforeClass = 3;
-        public const int LeaveApply_MonthsAfterClass = 1;
+        public const int LeaveApply_DaysAfterClass = 7;
 
         // SKMAttendanceSessions.Session
         public const string AttendanceSession_Morning = "Morning";
@@ -208,7 +208,7 @@ namespace CMS_DataAccess
         /// <summary>Last day a student may apply for leave for a class on this date.</summary>
         public static DateTime LeaveWindowCloses(DateTime sessionDate)
         {
-            return sessionDate.Date.AddMonths(LeaveApply_MonthsAfterClass);
+            return sessionDate.Date.AddDays(LeaveApply_DaysAfterClass);
         }
 
         /// <summary>Display time of a class session. Mirrors the GAS portal, which opened check-in around

@@ -68,7 +68,7 @@
                     {
                         <span>A @SKMConstants.WarningLetterTitle(AbsenceSummary.NextLetterType) is issued at @(AbsenceSummary.LetterThresholds.TryGetValue(AbsenceSummary.NextLetterType, out var due) ? due : SKMConstants.WarningLetterThresholdDays(AbsenceSummary.NextLetterType)) days.</span>
                     }
-                    If you are absent for a valid reason, still apply for leave from your dashboard within one month of the class.
+                    If you are absent for a valid reason, still apply for leave from your dashboard within @SKMConstants.LeaveApply_DaysAfterClass days of the class.
                 </small>
                 @if (AbsenceSummary.Letters.Any())
                 {

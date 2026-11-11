@@ -7,6 +7,7 @@
 @inject NavigationManager _navigationManager
 @inject IJSRuntime _jsRuntime
 @using CMS_DataAccess
+@using CMS_Business.Services
 @using System.Net
 @using System.Text
 
@@ -16,7 +17,9 @@
 @attribute [Authorize(Roles = "SystemAdmin, TVETRegistry")]
 
 @* Opened from the Registration Forms tab (SKMRegistrationList). The SKM registry checks a student's registration form, fills in Section 10 (for office use only) and approves or
-   rejects it (SKMStudentRepository.DecideRegistration). Registry only: the form holds health and household-income details. *@
+   rejects it (SKMStudentRepository.DecideRegistration). Registry only: the form holds health and household-income details.
+   Rejecting sends the form back to the student for correction: the registry ticks the wrong parts and says what to correct
+   (SKMDKMRegistrationCorrections), and the student's answers stay on the form for them to fix and submit again. *@
 
 <h3 class="card-title text-primary mb-3 ml-3">SKM Registration@(Registration.Id == 0 ? "" : $" : {Registration.Name}")</h3>
 
@@ -42,11 +45,19 @@
 
         @if (IsPending)
         {
-            <div class="alert alert-info">Check the form and the attached documents, fill in Section 10 below, then approve or reject the registration. The student is emailed either way.</div>
+            <div class="alert alert-info">Check the form and the attached documents, fill in Section 10 below, then approve it, or reject it to send it back to the student with what to correct. The student is emailed either way.</div>
         }
         else if (Registration.Status == SKMConstants.StudentStatus_Rejected)
         {
-            <div class="alert alert-danger">Rejected. Reason given to the student: @Registration.StatusRemarks</div>
+            <div class="alert alert-danger">
+                Sent back to the student for correction. What they were asked to correct:
+                <ul class="mb-0">
+                    @foreach (var line in SKMDKMRegistrationCorrections.Lines(Registration.StatusRemarks))
+                    {
+                        <li>@line</li>
+                    }
+                </ul>
+            </div>
         }
 
         <SKMRegistrationView R="Registration" ShowOfficeUse="@(!IsPending)" ApprovedByName="@ApprovedByName" />
@@ -95,16 +106,46 @@
                             <small class="text-muted">The programme gives @Registration.ProgrammeLeaveQuota.ToString("0.#") days. Change it only for this student.</small>
                         </div>
                     </div>
-                    <div class="form-group">
-                        <SfTextBox Placeholder="Reason, if rejecting (shown to the student)" FloatLabelType="@FloatLabelType.Auto" Multiline="true" @bind-Value="@OfficeUse.StatusRemarks"></SfTextBox>
-                    </div>
                     <div class="pt-2">
                         <button type="button" class="btn btn-success" disabled="@IsSaving" @onclick="@(() => Decide(true))">Approve</button>
-                        <button type="button" class="btn btn-outline-danger" disabled="@IsSaving" @onclick="@(() => Decide(false))">Reject</button>
+                        <button type="button" class="btn btn-outline-danger" disabled="@IsSaving" @onclick="OpenSendBack">Reject &amp; send back to student</button>
                         <NavLink href="skmregistrations" class="btn btn-secondary">Back to registration forms</NavLink>
                     </div>
                 </div>
             </div>
+
+            <SfDialog Width="680px" IsModal="true" ShowCloseIcon="true" @bind-Visible="ShowSendBack">
+                <DialogTemplates>
+                    <Header>Send the form back for correction</Header>
+                    <Content>
+                        <p class="small text-muted">
+                            Tick each part of the form with wrong or missing information and say what to correct. The student's answers
+                            are kept, so they correct only these and submit the form again. They see each note under its section and in
+                            their email.
+                        </p>
+                        @foreach (var correction in Corrections)
+                        {
+                            var c = correction;
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" id="@($"fix-{c.Key.Replace(" ", "")}")" checked="@c.Ticked"
+                                       @onchange="@(e => c.Ticked = (bool)(e.Value ?? false))" />
+                                <label class="form-check-label" for="@($"fix-{c.Key.Replace(" ", "")}")">@c.Title</label>
+                            </div>
+                            @if (c.Ticked)
+                            {
+                                <SfTextBox Placeholder="What to correct*" FloatLabelType="@FloatLabelType.Auto" Multiline="true" @bind-Value="@c.Note"></SfTextBox>
+                            }
+                        }
+                        <div class="mt-3">
+                            <SfTextBox Placeholder="Other remarks for the student" FloatLabelType="@FloatLabelType.Auto" Multiline="true" @bind-Value="@GeneralRemark"></SfTextBox>
+                        </div>
+                    </Content>
+                </DialogTemplates>
+                <DialogButtons>
+                    <DialogButton Content="Send back to student" IsPrimary="true" Disabled="@IsSaving" OnClick="SendBack"></DialogButton>
+                    <DialogButton Content="Cancel" Disabled="@IsSaving" OnClick="@(() => ShowSendBack = false)"></DialogButton>
+                </DialogButtons>
+            </SfDialog>
         }
         else
         {
@@ -130,6 +171,45 @@
     private string? ApprovedByName { get; set; }
 
     private bool IsPending => Registration.Status == SKMConstants.StudentStatus_Pending;
+
+    // Sending the form back: one row per part of the form (SKMDKMRegistrationCorrections.Sections).
+    private class CorrectionRow
+    {
+        public string Key { get; set; } = "";
+        public string Title { get; set; } = "";
+        public bool Ticked { get; set; }
+        public string? Note { get; set; }
+    }
+    private List<CorrectionRow> Corrections { get; set; } = new List<CorrectionRow>();
+    private string? GeneralRemark { get; set; }
+    private bool ShowSendBack { get; set; }
+
+    private void OpenSendBack()
+    {
+        Corrections = SKMDKMRegistrationCorrections.Sections.Select(s => new CorrectionRow { Key = s.Key, Title = s.Title }).ToList();
+        GeneralRemark = null;
+        ShowSendBack = true;
+    }
+
+    private async Task SendBack()
+    {
+        var unexplained = Corrections.FirstOrDefault(c => c.Ticked && string.IsNullOrWhiteSpace(c.Note));
+        if (unexplained != null)
+        {
+            await _jsRuntime.ToastrError($"Please say what to correct in {unexplained.Title}.");
+            return;
+        }
+        var remarks = SKMDKMRegistrationCorrections.Compose(
+            Corrections.Where(c => c.Ticked).ToDictionary(c => c.Key, c => c.Note), GeneralRemark);
+        if (string.IsNullOrWhiteSpace(remarks))
+        {
+            await _jsRuntime.ToastrError("Tick the parts of the form to correct and say what is wrong, or write a remark. The student will see it.");
+            return;
+        }
+        OfficeUse.StatusRemarks = remarks;
+        await Decide(false);
+        ShowSendBack = false;
+    }
 
     private string StatusBadgeCss => Registration.Status switch
     {
@@ -182,7 +262,7 @@
         try
         {
             var decided = await _SKMStudentRepository.DecideRegistration(Registration.Id, approve, OfficeUse, currentUserId);
-            var decidedMessage = approve ? "Registration approved." : "Registration rejected.";
+            var decidedMessage = approve ? "Registration approved." : "Registration sent back to the student for correction.";
             await _jsRuntime.ToastrSuccess(string.IsNullOrEmpty(decided.Notice) ? decidedMessage : decidedMessage + " " + decided.Notice);
             await SendDecisionEmail(decided, approve);
             _navigationManager.NavigateTo("skmregistrations");
@@ -213,13 +293,17 @@
             }
             else
             {
-                body.Append("<p>Your SKM registration was <b>not approved</b>.</p>");
-                body.Append($"<p>Reason: {WebUtility.HtmlEncode(student.StatusRemarks)}</p>");
-                body.Append($"<p>Please sign in to CMS, correct your <a href=\"{_navigationManager.BaseUri}skmregistration\">registration form</a> and submit it again.</p>");
+                body.Append("<p>Your SKM registration form has been <b>sent back to you for correction</b>. Please correct the following:</p><ul>");
+                foreach (var line in SKMDKMRegistrationCorrections.Lines(student.StatusRemarks))
+                {
+                    body.Append($"<li>{WebUtility.HtmlEncode(line)}</li>");
+                }
+                body.Append("</ul>");
+                body.Append($"<p>Your answers are kept. Please sign in to CMS, open your <a href=\"{_navigationManager.BaseUri}skmregistration\">registration form</a>, correct only these and submit it again.</p>");
             }
             body.Append("<p><i>This is an automated email from the ViTrox Academy Campus Management System.</i></p>");
 
-            await _emailSender.SendEmailAsync(student.EduEmail, approved ? "[CMS] SKM registration approved" : "[CMS] SKM registration not approved", body.ToString(), "");
+            await _emailSender.SendEmailAsync(student.EduEmail, approved ? "[CMS] SKM registration approved" : "[CMS] SKM registration form: please correct and resubmit", body.ToString(), "");
         }
         catch (Exception)
         {

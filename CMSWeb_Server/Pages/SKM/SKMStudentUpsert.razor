@@ -3,10 +3,12 @@
 @inject ISKMStudentRepository _SKMStudentRepository
 @inject ITVETBatchRepository _TVETBatchRepository
 @inject ISKMDKMProgrammeRepository _SKMDKMProgrammeRepository
+@inject IFileUploadRepository _fileUploadRepository
 @inject NavigationManager _navigationManager
 @inject UserManager<IdentityUser> UserManager
 @using Microsoft.AspNetCore.Identity
 @using CMS_DataAccess
+@using CMS_Business.Services
 @using CMSWeb_Server.Helper
 @using CMSWeb_Server.Pages.SKMDKM
 @inject IJSRuntime _jsRuntime
@@ -14,7 +16,8 @@
 @attribute [Authorize(Roles = "SystemAdmin, TVETRegistry")]
 
 @* Edits an SKM student. New SKM and DKM students are added on the one New Student page (SKMDKM/SKMDKMStudentCreate),
-   where the programme picked decides the module. *@
+   where the programme picked decides the module. The registry can also upload or replace the registration form's
+   documents here (since 2026-11-04); they are saved with Update student (ISKMStudentRepository.SaveDocuments). *@
 
 <div class="row my-2">
     <h3 class="card-title text-primary mb-3 ml-3">Edit SKM Student : @SKMStudent.Name</h3>
@@ -103,6 +106,51 @@
                     </div>
                 </div>
 
+                @* The registration form's documents, as on the student's form (SKMRegistration). *@
+                <h5 class="mt-3">Registration Documents</h5>
+                <div class="row">
+                    <div class="col-md-8">
+                        <table class="table table-sm align-middle skm-reg-docs mb-0">
+                            @DocumentUpload("One photocopy of I/C", DocIC, ".pdf,.jpg,.jpeg,.png")
+                            @DocumentUpload("A certified academic result sheet", DocResult, ".pdf,.jpg,.jpeg,.png")
+                            @DocumentUpload("One School Leaving Certification (Sijil Berhenti Sekolah)", DocLeaving, ".pdf,.jpg,.jpeg,.png")
+                            @DocumentUpload("Others", DocOther, ".pdf,.jpg,.jpeg,.png")
+                            @if (SKMStudent.HasHealthCondition == true || !string.IsNullOrEmpty(SKMStudent.HealthDocumentFileName))
+                            {
+                                @DocumentUpload("Health condition: supporting document", DocHealth, ".pdf,.jpg,.jpeg,.png")
+                            }
+                        </table>
+                        @if (!string.IsNullOrEmpty(SKMStudent.OtherDocumentFileName) || !string.IsNullOrWhiteSpace(SKMStudent.OtherDocumentDescription))
+                        {
+                            <SfTextBox Placeholder="What is the other document?" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@SKMStudent.OtherDocumentDescription"></SfTextBox>
+                        }
+                        <p class="text-muted small mt-1 mb-0">PDF, JPG or PNG, max 5 MB each. A file you choose replaces the current one, and Remove takes it off the form, when you click Update student.</p>
+                    </div>
+                    <div class="col-md-4 d-flex flex-column align-items-center">
+                        <div class="skm-reg-photo-box">
+                            @if (!string.IsNullOrEmpty(SKMStudent.PhotoFileName))
+                            {
+                                <img src="@_fileUploadRepository.ShowUrl(SKMStudent.PhotoFileName)" alt="Passport photo" />
+                            }
+                            else
+                            {
+                                <span>Passport size<br />photography</span>
+                            }
+                        </div>
+                        <InputFile class="form-control form-control-sm mt-2" OnChange="@(e => UploadDocument(e, DocPhoto))" accept=".jpg,.jpeg,.png" />
+                        <small class="text-muted">Colour, JPG or PNG</small>
+                        @if (UploadingDocument == DocPhoto)
+                        {
+                            <small class="text-primary">Uploading...</small>
+                        }
+                        else if (!string.IsNullOrEmpty(SKMStudent.PhotoFileName))
+                        {
+                            <small class="text-break text-center">@ShownName(DocPhoto, SKMStudent.PhotoFileName)</small>
+                            <button type="button" class="btn btn-link btn-sm text-danger p-0" title="Remove the photo" @onclick="@(() => RemoveDocument(DocPhoto))">Remove</button>
+                        }
+                    </div>
+                </div>
+
                 <h5 class="mt-3">Programme &amp; Class</h5>
                 <div class="row">
                     <div class="form-group col-md-6">
@@ -168,8 +216,9 @@
                         <ValidationMessage For="() => SKMStudent.LeaveQuota"></ValidationMessage>
                     </div>
                     <div class="form-group col-md-6">
-                        <SfTextBox Placeholder="Status Remarks (shown to the student, e.g. reason for rejection)" FloatLabelType="@FloatLabelType.Auto"
-                                   @bind-Value="@SKMStudent.StatusRemarks"></SfTextBox>
+                        @* Multi-line: a form sent back for correction keeps one note per line (SKMDKMRegistrationCorrections). *@
+                        <SfTextBox Placeholder="Status Remarks (shown to the student, e.g. what to correct)" FloatLabelType="@FloatLabelType.Auto"
+                                   Multiline="true" @bind-Value="@SKMStudent.StatusRemarks"></SfTextBox>
                     </div>
                 </div>
 
@@ -218,7 +267,7 @@
                 </div>
 
                 <div class="form-group py-3">
-                    <button class="btn btn-primary" disabled="@IsSaving">Update student</button>
+                    <button class="btn btn-primary" disabled="@(IsSaving || UploadingDocument != null)">Update student</button>
                     <NavLink href="skmstudent" class="btn btn-secondary">Back to student list</NavLink>
                 </div>
 
@@ -226,6 +275,12 @@
         }
     </div>
 </div>
+
+<style>
+    .skm-reg-photo-box { width: 150px; height: 190px; border: 3px solid #212529; display: flex; align-items: center; justify-content: center; text-align: center; color: #868e96; font-size: 0.85rem; font-weight: 600; overflow: hidden; }
+    .skm-reg-photo-box img { width: 100%; height: 100%; object-fit: cover; }
+    .skm-reg-docs td { font-size: 0.88rem; }
+</style>
 
 @code {
     [Parameter]
@@ -235,6 +290,20 @@
 
     private SKMStudentDTO SKMStudent = new SKMStudentDTO();
     private List<TVETBatchDTO> Batches { get; set; } = new List<TVETBatchDTO>();
+
+    // Registration documents, by the key used in their file names (as on the registration form, SKMRegistration).
+    private const string DocPhoto = "photo";
+    private const string DocIC = "ic";
+    private const string DocResult = "result";
+    private const string DocLeaving = "leaving";
+    private const string DocOther = "other";
+    private const string DocHealth = "health";
+    private const long MaxUploadBytes = 5 * 1024 * 1024; // the same 5 MB limit FileUploadRepository uses
+    private string? UploadingDocument;
+    private string LoadedDocuments = string.Empty;   // to save the documents only when one changed
+
+    private string Documents => string.Join("|", SKMStudent.PhotoFileName, SKMStudent.ICCopyFileName, SKMStudent.ResultSheetFileName,
+        SKMStudent.SchoolLeavingCertFileName, SKMStudent.OtherDocumentFileName, SKMStudent.OtherDocumentDescription, SKMStudent.HealthDocumentFileName);
 
     // The active SKM programmes (SKM / DKM Programme tab), plus the student's own if it has since been retired.
     private List<string> ProgrammeChoices { get; set; } = new List<string>();
@@ -286,6 +355,7 @@
         {
             return;
         }
+        LoadedDocuments = Documents;
 
         ProgrammeChoices = await _SKMDKMProgrammeRepository.GetActiveNames(SKMDKMConstants.Module_SKM);
         if (!string.IsNullOrEmpty(SKMStudent.Programme) && !ProgrammeChoices.Contains(SKMStudent.Programme))
@@ -316,6 +386,10 @@
             SKMStudent.UpdatedByUserId = currentUserId;
             var saved = await _SKMStudentRepository.Update(SKMStudent);
             await _SKMStudentRepository.SaveCustomFieldValues(SKMStudent.Id, SKMDKMCustomFieldInput.ToValues(CustomFieldInputs), currentUserId);
+            if (Documents != LoadedDocuments)
+            {
+                await _SKMStudentRepository.SaveDocuments(SKMStudent.Id, SKMStudent, currentUserId);
+            }
             await _jsRuntime.ToastrSuccess(string.IsNullOrEmpty(saved.Notice) ? "Student updated successfully." : "Student updated successfully. " + saved.Notice);
             _navigationManager.NavigateTo("skmstudent");
         }
@@ -328,6 +402,124 @@
             IsSaving = false;
         }
     }
+
+    private async Task UploadDocument(InputFileChangeEventArgs e, string document)
+    {
+        var file = e.File;
+        var extension = Path.GetExtension(file.Name).ToLower();
+        var allowed = document == DocPhoto ? new[] { ".jpg", ".jpeg", ".png" } : new[] { ".pdf", ".jpg", ".jpeg", ".png" };
+        if (!allowed.Contains(extension))
+        {
+            await _jsRuntime.ToastrError(document == DocPhoto ? "Please choose a JPG or PNG photo." : "Please choose a PDF, JPG or PNG file.");
+            return;
+        }
+        if (file.Size > MaxUploadBytes)
+        {
+            await _jsRuntime.ToastrError("The file is larger than 5 MB.");
+            return;
+        }
+        // The file is named after the document and the student, e.g. IC_ABU_BIN_BAKAR.pdf.
+        if (string.IsNullOrWhiteSpace(SKMStudent.Name))
+        {
+            await _jsRuntime.ToastrError("Please fill in the student's name (as per IC) first: their files are named after them.");
+            return;
+        }
+
+        UploadingDocument = document;
+        try
+        {
+            // Stored under a unique folder (the container is flat and uploads overwrite), shown and downloaded by its name.
+            var fileName = StudentFileNames.RegistrationDocument(DocumentPrefix(document), SKMStudent.Name, extension);
+            var blobName = StudentFileNames.BlobName($"skm_reg/{SKMStudent.Id}", fileName);
+            var saved = await _fileUploadRepository.Upload(file, blobName, fileName);
+            switch (document)
+            {
+                case DocPhoto: SKMStudent.PhotoFileName = saved; break;
+                case DocIC: SKMStudent.ICCopyFileName = saved; break;
+                case DocResult: SKMStudent.ResultSheetFileName = saved; break;
+                case DocLeaving: SKMStudent.SchoolLeavingCertFileName = saved; break;
+                case DocOther: SKMStudent.OtherDocumentFileName = saved; break;
+                case DocHealth: SKMStudent.HealthDocumentFileName = saved; break;
+            }
+            await _jsRuntime.ToastrSuccess($"File uploaded as {fileName}. Click Update student to save it.");
+        }
+        catch (Exception ex)
+        {
+            await _jsRuntime.ToastrError($"Could not upload the file: {ex.Message}");
+        }
+        finally
+        {
+            UploadingDocument = null;
+        }
+    }
+
+    // Takes the file off the student's form when Update student is clicked. The file itself stays in storage (uploads are
+    // never deleted, CLAUDE.md section 1); it is just no longer linked.
+    private void RemoveDocument(string document)
+    {
+        switch (document)
+        {
+            case DocPhoto: SKMStudent.PhotoFileName = null; break;
+            case DocIC: SKMStudent.ICCopyFileName = null; break;
+            case DocResult: SKMStudent.ResultSheetFileName = null; break;
+            case DocLeaving: SKMStudent.SchoolLeavingCertFileName = null; break;
+            case DocOther: SKMStudent.OtherDocumentFileName = null; SKMStudent.OtherDocumentDescription = null; break;
+            case DocHealth: SKMStudent.HealthDocumentFileName = null; break;
+        }
+    }
+
+    private string? DocumentFileName(string document) => document switch
+    {
+        DocPhoto => SKMStudent.PhotoFileName,
+        DocIC => SKMStudent.ICCopyFileName,
+        DocResult => SKMStudent.ResultSheetFileName,
+        DocLeaving => SKMStudent.SchoolLeavingCertFileName,
+        DocOther => SKMStudent.OtherDocumentFileName,
+        DocHealth => SKMStudent.HealthDocumentFileName,
+        _ => null
+    };
+
+    // The file-name prefix of each document (StudentFileNames).
+    private static string DocumentPrefix(string document) => document switch
+    {
+        DocPhoto => StudentFileNames.Prefix_Photo,
+        DocIC => StudentFileNames.Prefix_IC,
+        DocResult => StudentFileNames.Prefix_ResultSheet,
+        DocLeaving => StudentFileNames.Prefix_SchoolLeavingCert,
+        DocHealth => StudentFileNames.Prefix_HealthDocument,
+        _ => StudentFileNames.Prefix_OtherDocument
+    };
+
+    // The uploaded file's name, e.g. IC_ABU_BIN_BAKAR.pdf; a file uploaded before files were named shows that name too.
+    private string ShownName(string document, string fileName) =>
+        StudentFileNames.DisplayName(fileName,
+            StudentFileNames.RegistrationDocument(DocumentPrefix(document), SKMStudent.Name, StudentFileNames.ExtensionOf(fileName)));
+
+    private RenderFragment DocumentUpload(string label, string document, string accept) => __builder =>
+    {
+        var fileName = DocumentFileName(document);
+        <tr>
+            <td>
+                <span class="me-1">@(string.IsNullOrEmpty(fileName) ? "☐" : "☑")</span> @label
+            </td>
+            <td style="width:45%">
+                <InputFile class="form-control form-control-sm" OnChange="@(e => UploadDocument(e, document))" accept="@accept" />
+                @if (UploadingDocument == document)
+                {
+                    <small class="text-primary">Uploading...</small>
+                }
+                else if (!string.IsNullOrEmpty(fileName))
+                {
+                    <small class="text-break"><a href="@_fileUploadRepository.ShowUrl(fileName)" target="_blank">@ShownName(document, fileName)</a></small>
+                    <button type="button" class="btn btn-link btn-sm text-danger p-0 ms-2 align-baseline" title="Remove this file" @onclick="@(() => RemoveDocument(document))">Remove</button>
+                }
+                else
+                {
+                    <small class="text-muted">Not uploaded</small>
+                }
+            </td>
+        </tr>
+    };
 
     #region USER MANAGEMENT
     [CascadingParameter]

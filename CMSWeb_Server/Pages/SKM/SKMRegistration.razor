@@ -48,13 +48,17 @@
     {
         @if (Registration.Status == SKMConstants.StudentStatus_Rejected)
         {
+            @* Sent back for correction (SKMDKMRegistrationCorrections): every answer is still filled in; each note also shows
+               under its own section below. *@
             <div class="alert alert-danger">
-                <b>Your registration was not approved.</b>
-                @if (!string.IsNullOrWhiteSpace(Registration.StatusRemarks))
-                {
-                    <span> Reason: @Registration.StatusRemarks</span>
-                }
-                <br />Please correct the form below and submit it again.
+                <b>The SKM registry sent your form back for correction.</b> Your answers are kept: please correct only the
+                following and submit the form again.
+                <ul class="mb-0 mt-1">
+                    @foreach (var line in SKMDKMRegistrationCorrections.Lines(Registration.StatusRemarks))
+                    {
+                        <li>@line</li>
+                    }
+                </ul>
             </div>
         }
         else if (Registration.Id != 0)
@@ -75,6 +79,7 @@
         <EditForm Model="Registration" OnValidSubmit="Submit" OnInvalidSubmit="ShowInvalid">
             <DataAnnotationsValidator />
 
+            @CorrectionNote(SKMDKMRegistrationCorrections.Key_Documents)
             <div class="row g-4">
                 <div class="col-md-8">
                     @if (CanEdit && ProgrammeChoices.Count > 1)
@@ -139,6 +144,7 @@
 
             @* ---------- Section 1 ---------- *@
             <h6 class="skm-reg-heading">Section 1 | Personal Information</h6>
+            @CorrectionNote("Section 1")
             <div class="row">
                 <div class="form-group col-md-12">
                     <SfTextBox Placeholder="Name (as per IC) *" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.Name"></SfTextBox>
@@ -217,6 +223,7 @@
 
             @* ---------- Section 2 ---------- *@
             <h6 class="skm-reg-heading">Section 2 | Academic Qualifications</h6>
+            @CorrectionNote("Section 2")
             <table class="table table-sm table-bordered align-middle">
                 <thead><tr><th style="width:55%">Name of School / College</th><th>Exam</th><th style="width:110px">Year</th><th style="width:40px"></th></tr></thead>
                 <tbody>
@@ -238,6 +245,7 @@
 
             @* ---------- Section 3 ---------- *@
             <h6 class="skm-reg-heading">Section 3 | Language Proficiency <small class="text-muted fw-normal text-transform-none">Please rate your language proficiency from 1 to 10</small></h6>
+            @CorrectionNote("Section 3")
             <table class="table table-sm table-bordered text-center align-middle skm-reg-lang">
                 <thead><tr><th></th><th>English</th><th>Malay</th><th>Chinese</th></tr></thead>
                 <tbody>
@@ -264,6 +272,7 @@
 
             @* ---------- Section 4 ---------- *@
             <h6 class="skm-reg-heading">Section 4 | Emergency Contact</h6>
+            @CorrectionNote("Section 4")
             <div class="row">
                 <div class="form-group col-md-8">
                     <SfTextBox Placeholder="Parent / Guardian's Name *" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.EmergencyName"></SfTextBox>
@@ -331,6 +340,7 @@
 
             @* ---------- Section 5 ---------- *@
             <h6 class="skm-reg-heading">Section 5 | Health Information</h6>
+            @CorrectionNote("Section 5")
             <p class="small mb-1">Do you have a disability, colour blindness or long term medical condition which may affect your studies? If YES, please provide relevant supporting documents. *</p>
             <div class="form-group">
                 @Radio("health", "Yes", Registration.HasHealthCondition == true, () => Registration.HasHealthCondition = true)
@@ -348,6 +358,7 @@
 
             @* ---------- Section 6 ---------- *@
             <h6 class="skm-reg-heading">Section 6 | Details of Siblings</h6>
+            @CorrectionNote("Section 6")
             <div class="table-responsive">
                 <table class="table table-sm table-bordered align-middle">
                     <thead><tr><th>Name</th><th>Relationship</th><th style="width:80px">Age</th><th>School / Occupation</th><th>Name of School / Company</th><th style="width:130px">Monthly Income (RM, if working)</th><th style="width:40px"></th></tr></thead>
@@ -374,6 +385,7 @@
 
             @* ---------- Section 7 ---------- *@
             <h6 class="skm-reg-heading">Section 7 | Details of Employed Company</h6>
+            @CorrectionNote("Section 7")
             <div class="row">
                 <div class="form-group col-md-12">
                     <SfTextBox Placeholder="Name of Company" FloatLabelType="@FloatLabelType.Auto" @bind-Value="@Registration.Company"></SfTextBox>
@@ -420,6 +432,7 @@
 
             @* ---------- Section 9 ---------- *@
             <h6 class="skm-reg-heading">Section 9 | Declaration by Applicant</h6>
+            @CorrectionNote("Section 9")
             <div class="skm-reg-declaration">
                 <p>
                     I, <b>@(string.IsNullOrWhiteSpace(Registration.Name) ? "(your name)" : Registration.Name)</b>,
@@ -705,6 +718,18 @@
             <input class="form-check-input" type="radio" name="@group" id="@id" checked="@isChecked" @onchange="@(() => select())" />
             <label class="form-check-label" for="@id">@label</label>
         </div>
+    };
+
+    // What the registry asked to correct in this part of the form, shown under its heading while the form is sent back.
+    private RenderFragment CorrectionNote(string sectionKey) => __builder =>
+    {
+        var note = Registration.Status == SKMConstants.StudentStatus_Rejected
+            ? SKMDKMRegistrationCorrections.NoteFor(Registration.StatusRemarks, sectionKey)
+            : null;
+        @if (note != null)
+        {
+            <div class="alert alert-danger py-1 px-2 small mb-2"><b>Please correct:</b> @note</div>
+        }
     };
 
     #region USER MANAGEMENT

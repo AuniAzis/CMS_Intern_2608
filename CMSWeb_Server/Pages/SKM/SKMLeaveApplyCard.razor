@@ -23,7 +23,7 @@
         <h4>Apply for Leave</h4>
     </div>
     <p class="text-muted small mb-2">
-        You can apply for leave for a class from @SKMConstants.LeaveApply_DaysBeforeClass days before it until one month after it.
+        You can apply for leave for a class from @SKMConstants.LeaveApply_DaysBeforeClass days before it until @SKMConstants.LeaveApply_DaysAfterClass days after it.
         Each class session (Morning or Afternoon) counts as half a day. Tick both sessions of a day for a full day.
         Every @SKMConstants.LateSessionsPerDeduction late sessions also take @SKMConstants.LateDeductionDays day from your leave.
     </p>
@@ -221,13 +221,13 @@
         }
     }
 
-    // Classes whose leave window includes today: from one month ago to 5 days ahead.
+    // Classes whose leave window includes today: from LeaveApply_DaysAfterClass days ago to LeaveApply_DaysBeforeClass days ahead.
     private async Task LoadSessions()
     {
         IsLoading = true;
         var sessions = await _SKMAttendanceSessionRepository.GetAllForStudent(
             Student.Id,
-            Today.AddMonths(-SKMConstants.LeaveApply_MonthsAfterClass),
+            Today.AddDays(-SKMConstants.LeaveApply_DaysAfterClass),
             Today.AddDays(SKMConstants.LeaveApply_DaysBeforeClass));
         Sessions = sessions.ToList();
         SelectedSessionIds.RemoveWhere(id => !Sessions.Any(s => s.SKMAttendanceSessionId == id && s.CanApplyLeave));

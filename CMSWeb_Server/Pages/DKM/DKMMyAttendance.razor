@@ -67,7 +67,7 @@
                     {
                         <span>A @DKMConstants.WarningLetterTitle(AbsenceSummary.NextLetterType) is issued at @(AbsenceSummary.LetterThresholds.TryGetValue(AbsenceSummary.NextLetterType, out var due) ? due : DKMConstants.WarningLetterThresholdDays(AbsenceSummary.NextLetterType)) days.</span>
                     }
-                    If you were absent for a valid reason, apply for leave from your dashboard within one month of the class.
+                    If you were absent for a valid reason, apply for leave from your dashboard within @DKMConstants.LeaveApply_DaysAfterClass days of the class.
                 </small>
                 @if (AbsenceSummary.Letters.Any())
                 {

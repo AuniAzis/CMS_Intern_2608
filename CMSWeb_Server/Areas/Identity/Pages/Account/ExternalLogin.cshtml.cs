@@ -166,6 +166,19 @@ namespace CMSWeb_Server.Areas.Identity.Pages.Account
                     {
                         _logger.LogInformation("User created an account using {Name} provider.", info.LoginProvider);
 
+                        // As on Register: an "skm_..." / "dkm_..." account gets SKMStudent / DKMStudent and nothing else, so the
+                        // student can open their registration form and SKMAccessGuard keeps them inside the SKM/DKM module.
+                        // Only for the address the provider confirmed, not one typed over it. Other accounts still wait for
+                        // a role from the admin.
+                        var providerEmail = info.Principal.FindFirstValue(ClaimTypes.Email);
+                        var skmStudentRole = string.Equals(Input.Email, providerEmail, StringComparison.OrdinalIgnoreCase)
+                            ? CMS_DataAccess.SKMConstants.StudentRoleForEmail(Input.Email) ?? CMS_DataAccess.DKMConstants.StudentRoleForEmail(Input.Email)
+                            : null;
+                        if (skmStudentRole != null)
+                        {
+                            await _userManager.AddToRoleAsync(user, skmStudentRole);
+                        }
+
                         var userId = await _userManager.GetUserIdAsync(user);
                         var code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
                         code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));

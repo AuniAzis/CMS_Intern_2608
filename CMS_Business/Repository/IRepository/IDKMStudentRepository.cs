@@ -30,6 +30,10 @@ namespace CMS_Business.Repository.IRepository
         public Task<IEnumerable<DKMStudentCustomFieldValueDTO>> GetCustomFieldValues(IEnumerable<int> dkmStudentIds);
         public Task SaveCustomFieldValues(int dkmStudentId, Dictionary<int, string?> fieldIdToValue, Guid userId);
 
+        // The registration documents (photo, IC, result sheet, SKM L3 certificate...) the registry uploads on the student edit
+        // page. A form waiting over an existing person keeps them in its RegistrationData. Returns the rows changed (0 if not found).
+        public Task<int> SaveDocuments(int dkmStudentId, DKMStudentDTO documents, Guid userId);
+
         // Registration form: the student fills it in (record becomes Pending), the DKM registry approves or rejects it.
         public Task<DKMStudentDTO> GetRegistration(int id);
         public Task<DKMStudentDTO> SubmitRegistration(DKMStudentDTO objDTO, string loginEmail, Guid userId);

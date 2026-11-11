@@ -120,7 +120,7 @@ namespace CMS_Business.Repository
 
         /// <summary>
         /// The one place the leave rule lives: why a student may NOT apply for leave for a class session,
-        /// or null when they may. Leave opens 3 days before the class and closes one month after it.
+        /// or null when they may. Leave opens 3 days before the class and closes 7 days after it.
         /// Used by Apply and by the student's timetable (SKMAttendanceSessionRepository.GetAllForStudent).
         /// </summary>
         public static string? CannotApplyReason(DateTime sessionDate, DateTime today, string? attendanceStatus, string? existingLeaveStatus)
@@ -142,7 +142,7 @@ namespace CMS_Business.Repository
             }
             if (today.Date > closes)
             {
-                return $"Leave for this class closed on {closes:d MMM yyyy} (one month after the class).";
+                return $"Leave for this class closed on {closes:d MMM yyyy} ({SKMConstants.LeaveApply_DaysAfterClass} days after the class).";
             }
             return null;
         }

@@ -193,6 +193,46 @@ namespace CMS_Business.Repository
             GuardianContact = p.GuardianContact
         };
 
+        // Typed text is stored in capitals (since 2026-11-04): names, IC numbers, addresses, schools, companies and the like,
+        // from the registration form and the registry's student forms. Emails, file names and the values chosen from a list
+        // (gender, state, sponsorship...) stay as they are, because the forms and the rules compare them.
+        public static void UppercaseText(DKMStudentDTO r)
+        {
+            r.Name = Upper(r.Name) ?? r.Name;
+            r.NRIC = Upper(r.NRIC) ?? r.NRIC;
+            r.Address = Upper(r.Address);
+            r.Postcode = Upper(r.Postcode);
+            r.Country = Upper(r.Country);
+            r.OtherDocumentDescription = Upper(r.OtherDocumentDescription);
+            r.EmergencyName = Upper(r.EmergencyName);
+            r.EmergencyNRIC = Upper(r.EmergencyNRIC);
+            r.EmergencyOccupation = Upper(r.EmergencyOccupation);
+            r.EmergencyAddress = Upper(r.EmergencyAddress);
+            r.EmergencyPostcode = Upper(r.EmergencyPostcode);
+            r.EmergencyCountry = Upper(r.EmergencyCountry);
+            r.HealthConditionDetails = Upper(r.HealthConditionDetails);
+            r.GuardianName = Upper(r.GuardianName);
+            r.GuardianNRIC = Upper(r.GuardianNRIC);
+            r.Company = Upper(r.Company);
+            r.Position = Upper(r.Position);
+            r.Department = Upper(r.Department);
+            r.SponsorDetail = Upper(r.SponsorDetail);
+            foreach (var q in r.Qualifications)
+            {
+                q.SchoolName = Upper(q.SchoolName) ?? q.SchoolName;
+                q.Exam = Upper(q.Exam);
+            }
+            foreach (var s in r.Siblings)
+            {
+                s.Name = Upper(s.Name) ?? s.Name;
+                s.Relationship = Upper(s.Relationship);
+                s.SchoolOrOccupation = Upper(s.SchoolOrOccupation);
+                s.SchoolOrCompanyName = Upper(s.SchoolOrCompanyName);
+            }
+        }
+
+        private static string? Upper(string? text) => string.IsNullOrWhiteSpace(text) ? text : text.Trim().ToUpperInvariant();
+
         // The personal fields of the registry's student forms (New Student, Edit DKM Student). With onlyIfGiven, a blank
         // field keeps the person's value: used when an existing person is given a new DKM enrollment.
         public static void CopyRegistryPersonFields(DKMStudentDTO r, TVETStudent p, bool onlyIfGiven)

@@ -51,10 +51,10 @@
             else if (SKMStudent.Status == SKMConstants.StudentStatus_Rejected)
             {
                 <div class="alert alert-danger mt-3 mb-0">
-                    Your registration was not approved. <a href="/skmregistration">Correct and resubmit your registration form</a>.
+                    Your registration form was sent back for correction. <a href="/skmregistration">Correct it and submit it again</a>; your answers are kept.
                     @if (!string.IsNullOrWhiteSpace(SKMStudent.StatusRemarks))
                     {
-                        <br /><span>Reason: @SKMStudent.StatusRemarks</span>
+                        <br /><span style="white-space: pre-line">To correct: @SKMStudent.StatusRemarks</span>
                     }
                 </div>
             }

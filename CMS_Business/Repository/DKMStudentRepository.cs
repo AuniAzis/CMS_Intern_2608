@@ -36,6 +36,7 @@ namespace CMS_Business.Repository
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
                 var now = DateTime.UtcNow.AddHours(8);
+                DKMStudentQuery.UppercaseText(objDTO);
                 objDTO.EduEmail = objDTO.EduEmail?.Trim() ?? string.Empty;
                 await EnsureEduEmailIsUnique(_db, objDTO.EduEmail, 0);
                 objDTO.StudentBadge = CheckedStudentBadge(objDTO.StudentBadge);
@@ -98,6 +99,7 @@ namespace CMS_Business.Repository
                 var person = await _db.TVETStudents.FirstAsync(p => p.Id == enrollment.TVETStudentId);
                 var now = DateTime.UtcNow.AddHours(8);
 
+                DKMStudentQuery.UppercaseText(objDTO);
                 objDTO.EduEmail = objDTO.EduEmail?.Trim() ?? string.Empty;
                 await EnsureEduEmailIsUnique(_db, objDTO.EduEmail, objDTO.Id);
                 objDTO.StudentBadge = CheckedStudentBadge(objDTO.StudentBadge);
@@ -404,6 +406,58 @@ namespace CMS_Business.Repository
             }
         }
 
+        // The registration documents the registry uploads on Edit DKM Student (since 2026-11-04): the photo, IC, result
+        // sheet, school leaving certificate, SKM L3 certificate, other document and health document. They belong to the
+        // person; a form waiting over an existing person keeps them in its RegistrationData, so approving it doesn't put the
+        // old ones back. Returns the number of rows changed (0 if the student isn't found).
+        public async Task<int> SaveDocuments(int id, DKMStudentDTO documents, Guid userId)
+        {
+            using ApplicationDbContext _db = _context.CreateDbContext();
+            {
+                var enrollment = await DKMStudentQuery.Enrollments(_db).FirstOrDefaultAsync(e => e.Id == id);
+                if (enrollment == null)
+                {
+                    return 0;
+                }
+                var now = DateTime.UtcNow.AddHours(8);
+                if (enrollment.RegistrationData != null)
+                {
+                    var form = JsonSerializer.Deserialize<DKMStudentDTO>(enrollment.RegistrationData) ?? new DKMStudentDTO();
+                    CopyDocuments(documents, form);
+                    enrollment.RegistrationData = JsonSerializer.Serialize(form);
+                    enrollment.UpdatedByUserId = userId;
+                    enrollment.UpdatedDate = now;
+                }
+                else
+                {
+                    var person = await _db.TVETStudents.FirstAsync(p => p.Id == enrollment.TVETStudentId);
+                    person.PhotoFileName = documents.PhotoFileName;
+                    person.ICCopyFileName = documents.ICCopyFileName;
+                    person.ResultSheetFileName = documents.ResultSheetFileName;
+                    person.SchoolLeavingCertFileName = documents.SchoolLeavingCertFileName;
+                    person.SKML3CertFileName = documents.SKML3CertFileName;
+                    person.OtherDocumentFileName = documents.OtherDocumentFileName;
+                    person.OtherDocumentDescription = documents.OtherDocumentDescription;
+                    person.HealthDocumentFileName = documents.HealthDocumentFileName;
+                    person.UpdatedByUserId = userId;
+                    person.UpdatedDate = now;
+                }
+                return await _db.SaveChangesAsync();
+            }
+        }
+
+        private static void CopyDocuments(DKMStudentDTO from, DKMStudentDTO to)
+        {
+            to.PhotoFileName = from.PhotoFileName;
+            to.ICCopyFileName = from.ICCopyFileName;
+            to.ResultSheetFileName = from.ResultSheetFileName;
+            to.SchoolLeavingCertFileName = from.SchoolLeavingCertFileName;
+            to.SKML3CertFileName = from.SKML3CertFileName;
+            to.OtherDocumentFileName = from.OtherDocumentFileName;
+            to.OtherDocumentDescription = from.OtherDocumentDescription;
+            to.HealthDocumentFileName = from.HealthDocumentFileName;
+        }
+
         // Exact match only (never "contains"), so one student can't resolve to another student's record. The login email
         // is unique across every enrollment, so it names one DKM enrollment at most.
         public async Task<DKMStudentDTO> GetByEduEmail(string eduEmail)
@@ -462,6 +516,7 @@ namespace CMS_Business.Repository
             {
                 throw new InvalidOperationException(string.Join(" ", problems));
             }
+            DKMStudentQuery.UppercaseText(objDTO);
 
             int enrollmentId;
             using (ApplicationDbContext _db = _context.CreateDbContext())
