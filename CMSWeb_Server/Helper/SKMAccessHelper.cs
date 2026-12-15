@@ -80,7 +80,7 @@ namespace CMSWeb_Server.Helper
     /// </summary>
     public class SKMDKMStaffAccess
     {
-        // How the combined pages label which programme a row belongs to: the module names stored in SKMDKMProgrammes.Module.
+        // How the combined pages label which programme a row belongs to: the module names stored in Programmes.ProgrammeType.
         public const string Module_SKM = SKMDKMConstants.Module_SKM;
         public const string Module_DKM = SKMDKMConstants.Module_DKM;
         public static readonly IReadOnlyList<string> Modules_All = SKMDKMConstants.Modules_All;

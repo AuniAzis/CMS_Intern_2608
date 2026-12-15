@@ -283,7 +283,7 @@ namespace CMS_Business.Repository
                 var lateDays = SKMConstants.LateDays(lateSessions);
                 var absenceDays = daysTaken + absentWithoutLeaveDays + lateDays;
                 // The student's own quota, or else their programme's (Programme page), or else the module's default.
-                var programmeQuota = await _db.SKMDKMProgrammes.Where(p => p.Id == student.SKMDKMProgrammeId).Select(p => p.LeaveQuota).FirstOrDefaultAsync();
+                var programmeQuota = await _db.Programmes.Where(p => p.Id == student.ProgrammeId).Select(p => p.LeaveQuota).FirstOrDefaultAsync();
                 var leaveQuota = Services.SKMDKMAttendancePolicy.LeaveQuota(student.LeaveQuota, programmeQuota, SKMDKMConstants.Module_SKM);
 
                 return new SKMLeaveBalanceDTO

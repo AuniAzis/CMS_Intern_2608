@@ -7,10 +7,12 @@ included.
 - **Status:** applied to the local copy of the database (`CMS-0-4`) only. **Not applied to production.** Section 6 logs
   every change made to a database since 2026-10-29, and what is still waiting to run.
 - **Source:** the SQL below was generated from the EF Core model on 2026-10-28 (`dotnet ef dbcontext script` for the new
-  tables, `dotnet ef migrations script` for the changes to existing tables). It was not written by hand, so it matches
-  the code.
-- **Scope:** 23 new tables, 5 existing tables renamed (SLDN → TVET), and columns added to or removed from 3 existing TVET
-  tables. They come from 16 EF migrations, `20261007041250_AddSKMDKMModule` to `20261027024620_AddSKMDKMWarningLetterPdf`.
+  tables, `dotnet ef migrations script` for the changes to existing tables). The tables that changed since were
+  regenerated from the model on 2026-11-12. None of it was written by hand, so it matches the code.
+- **Scope:** 21 new tables (23 were added, and 2 dropped again in November: sections 4.5 and 4.6), 5 existing tables renamed
+  (SLDN → TVET), and columns added to or removed from 3 existing TVET tables and `Programmes` (section 4.5). Section 4.6
+  also removes `Accommodations.CurrentCapacity` and the unused `AppUsers` table. They come from 20 EF migrations,
+  `20261007041250_AddSKMDKMModule` to `20261112073739_RemoveDuplicateColumns`.
   Everything up to `20260901075242_AddStudentImageUrl` was already in CMS before this work.
 
 ## Contents
@@ -47,7 +49,14 @@ solution folder.
 | 7 | The remaining migrations | `dotnet ef migrations script 20261021105831_RemoveSKMDKMStudentTables 20261027024620_AddSKMDKMWarningLetterPdf --idempotent --project CMS_DataAccess --startup-project CMSWeb_Server -o deploy_2.sql`, then run `deploy_2.sql` |
 | 8 | Programmes and batches | `SKMDKM_ProgrammesAndBatches.sql` |
 | 9 | Optional data | `SKMDKM_Timetable2026.sql`, `SKMDKM_ClassStudents_Backfill.sql`, `SKMDKM_LeaveQuota_FollowProgramme.sql` (section 5) |
-| 10 | Batch names with their year | `SKMDKM_BatchNamesWithYear.sql`. Run it last: the class backfill in step 9 finds a class's batch by the batch's old name |
+| 10 | Batch names with their year | `SKMDKM_BatchNamesWithYear.sql`. The class backfill in step 9 finds a class's batch by the batch's old name, so run this after step 9 |
+| 11 | The programme columns (2026-11-11, section 4.5) | `dotnet ef migrations script <the last migration applied> 20261112004040_AddProgrammeTypeAndTVETProgrammeLinks --idempotent --project CMS_DataAccess --startup-project CMSWeb_Server -o deploy_3.sql`, then run `deploy_3.sql`. It covers every migration up to this one that isn't applied yet |
+| 12 | Move the programmes into `Programmes` | `SKMDKM_MergeProgrammes_Data.sql`, dry run first |
+| 13 | Drop `SKMDKMProgrammes` | `SKMDKM_MergeProgrammes_3_Schema.sql` (the `RemoveSKMDKMProgrammes` migration, with a guard that stops if step 12 hasn't run). **Deletes data:** fresh backup first |
+| 14 | The class programme columns (2026-11-12, section 4.6) | `dotnet ef migrations script 20261112012307_RemoveSKMDKMProgrammes 20261112072720_AddClassProgrammeId --idempotent --project CMS_DataAccess --startup-project CMSWeb_Server -o deploy_4.sql`, then run `deploy_4.sql` |
+| 15 | Copy what step 16 drops | `RemoveDuplicates_Data.sql`, dry run first |
+| 16 | Drop the duplicated columns and tables | `RemoveDuplicates_3_Schema.sql` (the `RemoveDuplicateColumns` migration, with a guard that stops if step 15 hasn't run or a table it drops has rows). **Deletes data:** fresh backup first |
+| 17 | Optional: the old ticket backups | `Tkt_DropBackupTables.sql`, dry run first. Not part of this work's migrations: the two tables were made by hand before 2025. **Deletes data:** fresh backup first |
 
 All the scripts are in `CMS_DataAccess/Migrations/Scripts/`, and each one starts with a comment saying what it changes and
 when to run it. Every step is idempotent: it checks `__EFMigrationsHistory` or the existing rows first, so running it
@@ -62,8 +71,8 @@ enrollment), not a row of a student table.
 
 | # | Table | Area | What it holds | Added by migration |
 |---|---|---|---|---|
-| 1 | `SKMDKMProgrammes` | Shared | The TVET programmes (K-Youth, SKM II & III, DKM) with their type, levels and leave quota | `20261021022156_AddSKMDKMProgrammes` |
-| 2 | `SKMDKMProgrammeCustomFields` | Shared | Extra fields an SKM or DKM programme collects for each of its students | `20261021022156_AddSKMDKMProgrammes` |
+| 1 | `SKMDKMProgrammes` | Shared | **Dropped on 2026-11-11.** It held the TVET programmes (K-Youth, SKM II & III, DKM); they are `Programmes` rows now (section 4.5) | `20261021022156_AddSKMDKMProgrammes` |
+| 2 | `SKMDKMProgrammeCustomFields` | Shared | **Dropped on 2026-11-12.** It held the extra fields an SKM or DKM programme collects; they are `ProgrammeCustomFields` rows now (section 4.6) | `20261021022156_AddSKMDKMProgrammes` |
 | 3 | `SKMDKMProgrammeLetterThresholds` | Shared | The absence days at which each attendance letter is due, per programme | `20261026064531_AddSKMDKMProgrammePolicy` |
 | 4 | `SKMDKMCourses` | Shared | The competency units (CUs) of each programme, e.g. `MC-091-2:2016-C01` | `20261023005456_AddSKMDKMIntakesAndCourses` |
 | 5 | `TVETCompanyBuddies` | TVET | Up to 2 buddy instructors who help a batch's head instructor | `20261023005456_AddSKMDKMIntakesAndCourses` |
@@ -103,6 +112,10 @@ is marked. A batch's buddies go with the batch. Everything else is retired, not 
 
 #### 1. SKMDKMProgrammes
 
+> **Removed by the 2026-11-11 merge (section 4.5).** The TVET programmes now live in `Programmes`, and this table is
+> dropped by `SKMDKM_MergeProgrammes_3_Schema.sql`. The `SKMDKMProgrammeId` columns of tables 2–4, `TVETCompanies` and
+> `TVETEnrollments` are replaced by `ProgrammeId`. The SQL below is what the table looked like before.
+
 The TVET programmes, set up on the SKM / DKM Programme page. `Module` is the programme type: `K-Youth`, `SKM` or `DKM`.
 
 ```sql
@@ -130,6 +143,10 @@ CREATE UNIQUE INDEX [IX_SKMDKMProgrammes_Name] ON [SKMDKMProgrammes] ([Name]);
 
 #### 2. SKMDKMProgrammeCustomFields
 
+> **Removed on 2026-11-12 (section 4.6).** SKM / DKM custom fields are `ProgrammeCustomFields` rows, like a CMS programme's,
+> and this table is dropped by `RemoveDuplicates_3_Schema.sql`. The values' column `SKMDKMProgrammeCustomFieldId` (tables 17
+> and 23) is renamed `ProgrammeCustomFieldId`. The SQL below is what the table looked like before.
+
 Extra fields an SKM or DKM programme collects for each student, like a CMS programme's custom enrollment fields.
 
 ```sql
@@ -153,30 +170,34 @@ CREATE INDEX [IX_SKMDKMProgrammeCustomFields_SKMDKMProgrammeId] ON [SKMDKMProgra
 
 #### 3. SKMDKMProgrammeLetterThresholds
 
+> **Changed on 2026-11-11 (section 4.5):** `SKMDKMProgrammeId` became `ProgrammeId`, a foreign key to `Programmes`.
+
 The absence days at which one attendance letter type is due for one programme. A letter type without a row uses the
 module's default.
 
 ```sql
 CREATE TABLE [SKMDKMProgrammeLetterThresholds] (
     [Id] int NOT NULL IDENTITY,
-    [SKMDKMProgrammeId] int NOT NULL,
+    [ProgrammeId] int NOT NULL,
     [LetterType] nvarchar(10) NOT NULL,
     [Days] float NOT NULL,
     CONSTRAINT [PK_SKMDKMProgrammeLetterThresholds] PRIMARY KEY ([Id]),
-    CONSTRAINT [FK_SKMDKMProgrammeLetterThresholds_SKMDKMProgrammes_SKMDKMProgrammeId] FOREIGN KEY ([SKMDKMProgrammeId]) REFERENCES [SKMDKMProgrammes] ([Id])
+    CONSTRAINT [FK_SKMDKMProgrammeLetterThresholds_Programmes_ProgrammeId] FOREIGN KEY ([ProgrammeId]) REFERENCES [Programmes] ([Id])
 );
 
-CREATE UNIQUE INDEX [IX_SKMDKMProgrammeLetterThresholds_SKMDKMProgrammeId_LetterType] ON [SKMDKMProgrammeLetterThresholds] ([SKMDKMProgrammeId], [LetterType]);
+CREATE UNIQUE INDEX [IX_SKMDKMProgrammeLetterThresholds_ProgrammeId_LetterType] ON [SKMDKMProgrammeLetterThresholds] ([ProgrammeId], [LetterType]);
 ```
 
 #### 4. SKMDKMCourses
+
+> **Changed on 2026-11-11 (section 4.5):** `SKMDKMProgrammeId` became `ProgrammeId`, a foreign key to `Programmes`.
 
 The competency units (CUs) of each programme. The pages say "CU"; the table keeps the name Course.
 
 ```sql
 CREATE TABLE [SKMDKMCourses] (
     [Id] int NOT NULL IDENTITY,
-    [SKMDKMProgrammeId] int NOT NULL,
+    [ProgrammeId] int NOT NULL,
     [Level] int NULL,
     [UnitCode] nvarchar(10) NULL,
     [Code] nvarchar(50) NOT NULL,
@@ -189,11 +210,11 @@ CREATE TABLE [SKMDKMCourses] (
     [UpdatedDate] datetime2 NULL,
     [UpdatedByUserId] uniqueidentifier NULL,
     CONSTRAINT [PK_SKMDKMCourses] PRIMARY KEY ([Id]),
-    CONSTRAINT [FK_SKMDKMCourses_SKMDKMProgrammes_SKMDKMProgrammeId] FOREIGN KEY ([SKMDKMProgrammeId]) REFERENCES [SKMDKMProgrammes] ([Id])
+    CONSTRAINT [FK_SKMDKMCourses_Programmes_ProgrammeId] FOREIGN KEY ([ProgrammeId]) REFERENCES [Programmes] ([Id])
 );
 
 CREATE UNIQUE INDEX [IX_SKMDKMCourses_Code] ON [SKMDKMCourses] ([Code]);
-CREATE INDEX [IX_SKMDKMCourses_SKMDKMProgrammeId] ON [SKMDKMCourses] ([SKMDKMProgrammeId]);
+CREATE INDEX [IX_SKMDKMCourses_ProgrammeId] ON [SKMDKMCourses] ([ProgrammeId]);
 ```
 
 ### Batches
@@ -220,13 +241,16 @@ CREATE UNIQUE INDEX [IX_TVETCompanyBuddies_TVETCompanyId_UserId] ON [TVETCompany
 
 #### 6. SKMClasses
 
+> **Changed on 2026-11-12 (section 4.6):** the `Programme` (name) column is replaced by a required `ProgrammeId` (foreign key
+> to `Programmes`). The same goes for `DKMClasses`.
+
 An SKM class: one competency unit taught to the students of one batch.
 
 ```sql
 CREATE TABLE [SKMClasses] (
     [Id] int NOT NULL IDENTITY,
     [Name] nvarchar(max) NOT NULL,
-    [Programme] nvarchar(max) NOT NULL,
+    [ProgrammeId] int NOT NULL,
     [InstructorId] uniqueidentifier NOT NULL,
     [SecondInstructorId] uniqueidentifier NULL,
     [TVETCompanyId] int NULL,
@@ -237,22 +261,27 @@ CREATE TABLE [SKMClasses] (
     [UpdatedDate] datetime2 NULL,
     [UpdatedByUserId] uniqueidentifier NULL,
     CONSTRAINT [PK_SKMClasses] PRIMARY KEY ([Id]),
+    CONSTRAINT [FK_SKMClasses_Programmes_ProgrammeId] FOREIGN KEY ([ProgrammeId]) REFERENCES [Programmes] ([Id]),
     CONSTRAINT [FK_SKMClasses_SKMDKMCourses_SKMDKMCourseId] FOREIGN KEY ([SKMDKMCourseId]) REFERENCES [SKMDKMCourses] ([Id]),
     CONSTRAINT [FK_SKMClasses_TVETCompanies_TVETCompanyId] FOREIGN KEY ([TVETCompanyId]) REFERENCES [TVETCompanies] ([Id])
 );
 
 CREATE INDEX [IX_SKMClasses_InstructorId] ON [SKMClasses] ([InstructorId]);
+CREATE INDEX [IX_SKMClasses_ProgrammeId] ON [SKMClasses] ([ProgrammeId]);
 CREATE INDEX [IX_SKMClasses_SKMDKMCourseId] ON [SKMClasses] ([SKMDKMCourseId]);
 CREATE INDEX [IX_SKMClasses_TVETCompanyId] ON [SKMClasses] ([TVETCompanyId]);
 ```
 
 #### 7. DKMClasses
 
+> **Changed on 2026-11-12 (section 4.6):** the `Programme` (name) column is replaced by a required `ProgrammeId` (foreign key
+> to `Programmes`).
+
 ```sql
 CREATE TABLE [DKMClasses] (
     [Id] int NOT NULL IDENTITY,
     [Name] nvarchar(max) NOT NULL,
-    [Programme] nvarchar(max) NOT NULL,
+    [ProgrammeId] int NOT NULL,
     [InstructorId] uniqueidentifier NOT NULL,
     [SecondInstructorId] uniqueidentifier NULL,
     [TVETCompanyId] int NULL,
@@ -263,11 +292,13 @@ CREATE TABLE [DKMClasses] (
     [UpdatedDate] datetime2 NULL,
     [UpdatedByUserId] uniqueidentifier NULL,
     CONSTRAINT [PK_DKMClasses] PRIMARY KEY ([Id]),
+    CONSTRAINT [FK_DKMClasses_Programmes_ProgrammeId] FOREIGN KEY ([ProgrammeId]) REFERENCES [Programmes] ([Id]),
     CONSTRAINT [FK_DKMClasses_SKMDKMCourses_SKMDKMCourseId] FOREIGN KEY ([SKMDKMCourseId]) REFERENCES [SKMDKMCourses] ([Id]),
     CONSTRAINT [FK_DKMClasses_TVETCompanies_TVETCompanyId] FOREIGN KEY ([TVETCompanyId]) REFERENCES [TVETCompanies] ([Id])
 );
 
 CREATE INDEX [IX_DKMClasses_InstructorId] ON [DKMClasses] ([InstructorId]);
+CREATE INDEX [IX_DKMClasses_ProgrammeId] ON [DKMClasses] ([ProgrammeId]);
 CREATE INDEX [IX_DKMClasses_SKMDKMCourseId] ON [DKMClasses] ([SKMDKMCourseId]);
 CREATE INDEX [IX_DKMClasses_TVETCompanyId] ON [DKMClasses] ([TVETCompanyId]);
 ```
@@ -275,6 +306,9 @@ CREATE INDEX [IX_DKMClasses_TVETCompanyId] ON [DKMClasses] ([TVETCompanyId]);
 ### TVET student list
 
 #### 8. TVETEnrollments
+
+> **Changed:** `SKMDKMProgrammeId` was dropped on 2026-11-11, so `ProgrammeId` is an enrollment's only programme (section
+> 4.5). `SKMClassId` and `DKMClassId` were dropped on 2026-11-12 (section 4.6).
 
 One row per programme a person takes. The person's own details stay on `TVETStudents`. The filtered unique index
 `IX_TVETEnrollments_TVETStudentId_Active` allows only one Active enrollment per person.
@@ -284,15 +318,12 @@ CREATE TABLE [TVETEnrollments] (
     [Id] int NOT NULL IDENTITY,
     [TVETStudentId] int NOT NULL,
     [ProgrammeId] int NULL,
-    [SKMDKMProgrammeId] int NULL,
     [StudentNumber] nvarchar(50) NULL,
     [StudentBadge] nvarchar(max) NULL,
     [CompanyId] int NULL,
     [Status] nvarchar(50) NOT NULL,
     [StatusRemarks] nvarchar(max) NULL,
     [EduEmail] nvarchar(256) NULL,
-    [SKMClassId] int NULL,
-    [DKMClassId] int NULL,
     [LeaveQuota] float NULL,
     [IntakeYear] int NULL,
     [IntakeMonth] nvarchar(max) NULL,
@@ -322,23 +353,17 @@ CREATE TABLE [TVETEnrollments] (
     [UpdatedDate] datetime2 NULL,
     [UpdatedByUserId] uniqueidentifier NULL,
     CONSTRAINT [PK_TVETEnrollments] PRIMARY KEY ([Id]),
-    CONSTRAINT [FK_TVETEnrollments_DKMClasses_DKMClassId] FOREIGN KEY ([DKMClassId]) REFERENCES [DKMClasses] ([Id]),
     CONSTRAINT [FK_TVETEnrollments_Programmes_ProgrammeId] FOREIGN KEY ([ProgrammeId]) REFERENCES [Programmes] ([Id]),
-    CONSTRAINT [FK_TVETEnrollments_SKMClasses_SKMClassId] FOREIGN KEY ([SKMClassId]) REFERENCES [SKMClasses] ([Id]),
-    CONSTRAINT [FK_TVETEnrollments_SKMDKMProgrammes_SKMDKMProgrammeId] FOREIGN KEY ([SKMDKMProgrammeId]) REFERENCES [SKMDKMProgrammes] ([Id]),
     CONSTRAINT [FK_TVETEnrollments_TVETCompanies_CompanyId] FOREIGN KEY ([CompanyId]) REFERENCES [TVETCompanies] ([Id]),
     CONSTRAINT [FK_TVETEnrollments_TVETStudents_TVETStudentId] FOREIGN KEY ([TVETStudentId]) REFERENCES [TVETStudents] ([Id])
 );
 
 CREATE INDEX [IX_TVETEnrollments_CompanyId] ON [TVETEnrollments] ([CompanyId]);
-CREATE INDEX [IX_TVETEnrollments_DKMClassId] ON [TVETEnrollments] ([DKMClassId]);
 CREATE UNIQUE INDEX [IX_TVETEnrollments_EduEmail] ON [TVETEnrollments] ([EduEmail]) WHERE [EduEmail] IS NOT NULL;
 CREATE INDEX [IX_TVETEnrollments_LegacyDKMStudentId] ON [TVETEnrollments] ([LegacyDKMStudentId]);
 CREATE INDEX [IX_TVETEnrollments_LegacySKMStudentId] ON [TVETEnrollments] ([LegacySKMStudentId]);
 CREATE INDEX [IX_TVETEnrollments_LegacyTVETStudentId] ON [TVETEnrollments] ([LegacyTVETStudentId]);
 CREATE INDEX [IX_TVETEnrollments_ProgrammeId] ON [TVETEnrollments] ([ProgrammeId]);
-CREATE INDEX [IX_TVETEnrollments_SKMClassId] ON [TVETEnrollments] ([SKMClassId]);
-CREATE INDEX [IX_TVETEnrollments_SKMDKMProgrammeId] ON [TVETEnrollments] ([SKMDKMProgrammeId]);
 CREATE INDEX [IX_TVETEnrollments_StudentNumber] ON [TVETEnrollments] ([StudentNumber]);
 CREATE INDEX [IX_TVETEnrollments_TVETStudentId] ON [TVETEnrollments] ([TVETStudentId]);
 CREATE UNIQUE INDEX [IX_TVETEnrollments_TVETStudentId_Active] ON [TVETEnrollments] ([TVETStudentId]) WHERE [Status] = N'Active';
@@ -526,23 +551,26 @@ CREATE UNIQUE INDEX [IX_SKMWarningLetters_SKMStudentId_LetterType] ON [SKMWarnin
 
 #### 17. SKMStudentCustomFieldValues
 
+> **Changed on 2026-11-12 (section 4.6):** `SKMDKMProgrammeCustomFieldId` became `ProgrammeCustomFieldId`, a foreign key to
+> `ProgrammeCustomFields`.
+
 Stored as text whatever the field's type: a date as `yyyy-MM-dd`, a number in the invariant culture.
 
 ```sql
 CREATE TABLE [SKMStudentCustomFieldValues] (
     [Id] int NOT NULL IDENTITY,
     [SKMStudentId] int NOT NULL,
-    [SKMDKMProgrammeCustomFieldId] int NOT NULL,
+    [ProgrammeCustomFieldId] int NOT NULL,
     [Value] nvarchar(max) NULL,
     [UpdatedDate] datetime2 NULL,
     [UpdatedByUserId] uniqueidentifier NULL,
     CONSTRAINT [PK_SKMStudentCustomFieldValues] PRIMARY KEY ([Id]),
-    CONSTRAINT [FK_SKMStudentCustomFieldValues_SKMDKMProgrammeCustomFields_SKMDKMProgrammeCustomFieldId] FOREIGN KEY ([SKMDKMProgrammeCustomFieldId]) REFERENCES [SKMDKMProgrammeCustomFields] ([Id]),
+    CONSTRAINT [FK_SKMStudentCustomFieldValues_ProgrammeCustomFields_ProgrammeCustomFieldId] FOREIGN KEY ([ProgrammeCustomFieldId]) REFERENCES [ProgrammeCustomFields] ([Id]),
     CONSTRAINT [FK_SKMStudentCustomFieldValues_TVETEnrollments_SKMStudentId] FOREIGN KEY ([SKMStudentId]) REFERENCES [TVETEnrollments] ([Id])
 );
 
-CREATE INDEX [IX_SKMStudentCustomFieldValues_SKMDKMProgrammeCustomFieldId] ON [SKMStudentCustomFieldValues] ([SKMDKMProgrammeCustomFieldId]);
-CREATE UNIQUE INDEX [IX_SKMStudentCustomFieldValues_SKMStudentId_SKMDKMProgrammeCustomFieldId] ON [SKMStudentCustomFieldValues] ([SKMStudentId], [SKMDKMProgrammeCustomFieldId]);
+CREATE INDEX [IX_SKMStudentCustomFieldValues_ProgrammeCustomFieldId] ON [SKMStudentCustomFieldValues] ([ProgrammeCustomFieldId]);
+CREATE UNIQUE INDEX [IX_SKMStudentCustomFieldValues_SKMStudentId_ProgrammeCustomFieldId] ON [SKMStudentCustomFieldValues] ([SKMStudentId], [ProgrammeCustomFieldId]);
 ```
 
 ### DKM module
@@ -674,21 +702,24 @@ CREATE UNIQUE INDEX [IX_DKMWarningLetters_DKMStudentId_LetterType] ON [DKMWarnin
 
 #### 23. DKMStudentCustomFieldValues
 
+> **Changed on 2026-11-12 (section 4.6):** `SKMDKMProgrammeCustomFieldId` became `ProgrammeCustomFieldId`, a foreign key to
+> `ProgrammeCustomFields`.
+
 ```sql
 CREATE TABLE [DKMStudentCustomFieldValues] (
     [Id] int NOT NULL IDENTITY,
     [DKMStudentId] int NOT NULL,
-    [SKMDKMProgrammeCustomFieldId] int NOT NULL,
+    [ProgrammeCustomFieldId] int NOT NULL,
     [Value] nvarchar(max) NULL,
     [UpdatedDate] datetime2 NULL,
     [UpdatedByUserId] uniqueidentifier NULL,
     CONSTRAINT [PK_DKMStudentCustomFieldValues] PRIMARY KEY ([Id]),
-    CONSTRAINT [FK_DKMStudentCustomFieldValues_SKMDKMProgrammeCustomFields_SKMDKMProgrammeCustomFieldId] FOREIGN KEY ([SKMDKMProgrammeCustomFieldId]) REFERENCES [SKMDKMProgrammeCustomFields] ([Id]),
+    CONSTRAINT [FK_DKMStudentCustomFieldValues_ProgrammeCustomFields_ProgrammeCustomFieldId] FOREIGN KEY ([ProgrammeCustomFieldId]) REFERENCES [ProgrammeCustomFields] ([Id]),
     CONSTRAINT [FK_DKMStudentCustomFieldValues_TVETEnrollments_DKMStudentId] FOREIGN KEY ([DKMStudentId]) REFERENCES [TVETEnrollments] ([Id])
 );
 
-CREATE UNIQUE INDEX [IX_DKMStudentCustomFieldValues_DKMStudentId_SKMDKMProgrammeCustomFieldId] ON [DKMStudentCustomFieldValues] ([DKMStudentId], [SKMDKMProgrammeCustomFieldId]);
-CREATE INDEX [IX_DKMStudentCustomFieldValues_SKMDKMProgrammeCustomFieldId] ON [DKMStudentCustomFieldValues] ([SKMDKMProgrammeCustomFieldId]);
+CREATE UNIQUE INDEX [IX_DKMStudentCustomFieldValues_DKMStudentId_ProgrammeCustomFieldId] ON [DKMStudentCustomFieldValues] ([DKMStudentId], [ProgrammeCustomFieldId]);
+CREATE INDEX [IX_DKMStudentCustomFieldValues_ProgrammeCustomFieldId] ON [DKMStudentCustomFieldValues] ([ProgrammeCustomFieldId]);
 ```
 
 ---
@@ -775,6 +806,9 @@ ALTER TABLE [TVETStudents] DROP COLUMN [StudentId];
 Migration `20261023005456_AddSKMDKMIntakesAndCourses`. A `TVETCompanies` row with an `SKMDKMProgrammeId` is an SKM / DKM
 / K-Youth batch.
 
+> **Changed on 2026-11-11 (section 4.5):** `SKMDKMProgrammeId` became `ProgrammeId`, a foreign key to `Programmes`. A batch
+> is now a row whose `ProgrammeId` is a TVET programme. The SQL below is what this migration did at the time.
+
 ```sql
 ALTER TABLE [TVETCompanies] ADD [EndDate] datetime2 NULL;
 ALTER TABLE [TVETCompanies] ADD [HeadInstructorId] uniqueidentifier NULL;
@@ -799,6 +833,76 @@ CREATE INDEX [IX_TVETClassAttendances_TVETEnrollmentId] ON [TVETClassAttendances
 ALTER TABLE [TVETClassAttendances] ADD CONSTRAINT [FK_TVETClassAttendances_TVETEnrollments_TVETEnrollmentId] FOREIGN KEY ([TVETEnrollmentId]) REFERENCES [TVETEnrollments] ([Id]);
 ```
 
+### 4.5 Programmes: the TVET programmes move in (2026-11-11)
+
+**Why.** The same programmes were stored in two tables:
+- K-Youth was both `Programmes` #13 and `SKMDKMProgrammes` #4.
+- Every SKM / DKM enrollment pointed at two programmes: SLDN or ADI 2026 in `Programmes`, and SKM II & III or DKM in
+  `SKMDKMProgrammes`.
+
+Now every programme is one `Programmes` row. The TVET ones have a `ProgrammeType`.
+
+Three steps, each with approval and the app stopped:
+1. **Migration `20261112004040_AddProgrammeTypeAndTVETProgrammeLinks`** (adds only):
+   ```sql
+   ALTER TABLE [Programmes] ADD [ProgrammeType] nvarchar(20) NULL;   -- K-Youth, SKM, DKM; NULL for CMS programmes
+   ALTER TABLE [Programmes] ADD [LevelFrom] int NULL;
+   ALTER TABLE [Programmes] ADD [LevelTo] int NULL;
+   ALTER TABLE [Programmes] ADD [LeaveQuota] float NULL;
+   -- and on each of TVETCompanies, SKMDKMCourses, SKMDKMProgrammeCustomFields, SKMDKMProgrammeLetterThresholds:
+   ALTER TABLE [TVETCompanies] ADD [ProgrammeId] int NULL;
+   CREATE INDEX [IX_TVETCompanies_ProgrammeId] ON [TVETCompanies] ([ProgrammeId]);
+   ALTER TABLE [TVETCompanies] ADD CONSTRAINT [FK_TVETCompanies_Programmes_ProgrammeId] FOREIGN KEY ([ProgrammeId]) REFERENCES [Programmes] ([Id]);
+   ```
+2. **`SKMDKM_MergeProgrammes_Data.sql`** moves the data:
+   - Each `SKMDKMProgrammes` row matches a TVET-school `Programmes` row by name, or is added: K-Youth matches #13, while SKM
+     II & III and DKM are added.
+   - The type, levels and leave quota go onto that row.
+   - `ProgrammeId` is filled on the four tables.
+   - The SKM / DKM enrollments' `ProgrammeId` moves from SLDN / ADI 2026 to their SKM / DKM programme.
+   - The two unused ADI 2026 rows are retired.
+   - Every old row is saved as JSON in `TVETStudentMerges`.
+3. **`SKMDKM_MergeProgrammes_3_Schema.sql`** (migration `20261112012307_RemoveSKMDKMProgrammes`, with a guard). **Deletes
+   data:**
+   - drops `SKMDKMProgrammes` and the 5 `SKMDKMProgrammeId` columns;
+   - makes `ProgrammeId` required on `SKMDKMCourses`, `SKMDKMProgrammeCustomFields` and `SKMDKMProgrammeLetterThresholds`;
+   - makes the letter thresholds unique per `(ProgrammeId, LetterType)`.
+
+### 4.6 Data stored twice, removed (2026-11-12)
+
+**Why.** A check of the whole database found these stored twice, or a stored count that drifted:
+
+| What | Before | After |
+|---|---|---|
+| A class's programme | `SKMClasses.Programme` / `DKMClasses.Programme` held the programme's **name**, so a programme couldn't be renamed once a class took it | `ProgrammeId` (required, foreign key to `Programmes`). A programme can now be renamed |
+| A student's one class | `TVETEnrollments.SKMClassId` / `DKMClassId`, not written since classes became per course on 2026-10-26 | Only `SKMClassStudents` / `DKMClassStudents` |
+| SKM / DKM custom fields | `SKMDKMProgrammeCustomFields`, the same columns as `ProgrammeCustomFields` (empty) | `ProgrammeCustomFields` rows, like a CMS programme's. The values' column is renamed `ProgrammeCustomFieldId` |
+| `AppUsers` | An empty table that no code reads or writes | Dropped |
+| A room's free beds | `Accommodations.CurrentCapacity`, added to and subtracted from by the pages. It disagreed with the open stays in 13 of 25 rooms | Counted from `StudentAccommodations` (stays with no check-out date) each time |
+
+Three steps, each with approval and the app stopped:
+1. **Migration `20261112072720_AddClassProgrammeId`** (adds only):
+   ```sql
+   ALTER TABLE [SKMClasses] ADD [ProgrammeId] int NULL;
+   CREATE INDEX [IX_SKMClasses_ProgrammeId] ON [SKMClasses] ([ProgrammeId]);
+   ALTER TABLE [SKMClasses] ADD CONSTRAINT [FK_SKMClasses_Programmes_ProgrammeId] FOREIGN KEY ([ProgrammeId]) REFERENCES [Programmes] ([Id]);
+   -- and the same on DKMClasses
+   ```
+2. **`RemoveDuplicates_Data.sql`**:
+   - gives each class the programme of its module with the stored name (else its batch's, else its CU's);
+   - saves each enrollment's old class columns as JSON in `TVETStudentMerges` (Kind `EnrollmentClassColumnDropped`);
+   - adds the enrollment to that class's student list if the backfill missed it.
+3. **`RemoveDuplicates_3_Schema.sql`** (migration `20261112073739_RemoveDuplicateColumns`, with a guard). **Deletes data:**
+   - drops the 5 columns and 2 tables in the table above;
+   - renames the custom field values' column;
+   - makes the classes' `ProgrammeId` required.
+
+The guard stops it when step 2 hasn't run, or `SKMDKMProgrammeCustomFields`, its value tables or `AppUsers` have rows.
+
+`Tkt_DropBackupTables.sql` drops `TktTickets_Backup2` and `TktTicketUpdates_Backup` separately. They are copies of the
+ticket tables made by hand, not in the EF model. They differ from the live rows only in 3 tickets' old status or WIP date
+and 5 updates' old dates.
+
 ---
 
 ## 5. Data and setup scripts
@@ -818,7 +922,12 @@ All in `CMS_DataAccess/Migrations/Scripts/`. Read each script's header comment b
 | `TVET_Enrollments_Data.sql` | Moves every TVET student into one person row plus enrollments and fills `TVETStudentMerges` (step 2 of 3) |
 | `TVET_Enrollments_3_Schema.sql` | The `RemoveSKMDKMStudentTables` migration with a guard (step 3 of 3). **Deletes data:** back up first |
 | `SKMDKM_ProgrammesAndBatches.sql` | Renames the two programmes to "SKM II & III" and "DKM" with their levels, and adds a K-Youth programme. Renames the cohorts "ADI B<n>" to "ADI SKM B<n>" and "DKM B<n>" to "ADI DKM B<n>", each with its programme and batch number |
-| `SKMDKM_BatchNamesWithYear.sql` | Adds the year to every batch still named the old way ("ADI SKM B1" becomes "ADI SKM B1/26", from its `Year`), and to the SKM / DKM classes named after those batches. Run it last |
+| `SKMDKM_BatchNamesWithYear.sql` | Adds the year to every batch still named the old way ("ADI SKM B1" becomes "ADI SKM B1/26", from its `Year`), and to the SKM / DKM classes named after those batches. Run it after the optional class backfill |
+| `SKMDKM_MergeProgrammes_Data.sql` | Moves the TVET programmes from `SKMDKMProgrammes` into `Programmes` and points batches, CUs, custom fields, letter thresholds and SKM / DKM enrollments at them. Saves the old rows in `TVETStudentMerges` (step 2 of 3, section 4.5) |
+| `SKMDKM_MergeProgrammes_3_Schema.sql` | The `RemoveSKMDKMProgrammes` migration with a guard (step 3 of 3). **Deletes data:** back up first |
+| `RemoveDuplicates_Data.sql` | Gives each SKM / DKM class its `ProgrammeId` from the programme name it stored, and saves the enrollments' old one-class columns in `TVETStudentMerges` (step 2 of 3, section 4.6) |
+| `RemoveDuplicates_3_Schema.sql` | The `RemoveDuplicateColumns` migration with a guard (step 3 of 3). **Deletes data:** back up first |
+| `Tkt_DropBackupTables.sql` | Drops the two hand-made ticket backup tables, after showing what differs from the live rows. **Deletes data:** back up first |
 
 **Optional:**
 
@@ -845,11 +954,21 @@ pages are not listed. Changes before 2026-10-29 were not logged one by one; the 
 | Script | Database | Why it is waiting |
 |---|---|---|
 | `SKMDKM_BatchNamesWithYear.sql` | Local | Waiting for approval. 2 of the 7 batches are still named without their year (e.g. "ADI SKM B1" instead of "ADI SKM B1/26") |
+| `Tkt_DropBackupTables.sql` | Local | Kept for now at the user's request (2026-11-12). Its dry run (read-only) on 2026-11-12 showed 43 + 80 backup rows, all still in the live tables; only 3 tickets' old status or WIP date and 5 updates' old dates differ |
 
 ### Done
 
 | When | Database | What changed | How | Rows changed |
 |---|---|---|---|---|
+| 2026-11-12 15:55 | Local (`CMS-0-4`) | Dropped `SKMClasses.Programme`, `DKMClasses.Programme`, `TVETEnrollments.SKMClassId` / `DKMClassId` (with their foreign keys and indexes), `Accommodations.CurrentCapacity`, and the empty tables `AppUsers` and `SKMDKMProgrammeCustomFields`. Renamed the custom field values' column to `ProgrammeCustomFieldId`, now pointing at `ProgrammeCustomFields`. The classes' `ProgrammeId` is now required. The guard found nothing missing | `RemoveDuplicates_3_Schema.sql` (migration `RemoveDuplicateColumns`), after the backup below | No rows in the remaining tables changed: 5 columns and 2 empty tables dropped (the 4 class names and 2 enrollments' class ids are kept as described in the next row; the 25 stored free-bed counts were dropped, 13 of them wrong) |
+| 2026-11-12 15:55 | Local (`CMS-0-4`) | Gave the 4 SKM / DKM classes their `ProgrammeId` from the programme name they stored (SKM classes 1 and 15 → SKM II & III #19, DKM classes 1 and 7 → DKM #20; it agreed with each class's batch and CU where it had one). Saved the 2 enrollments' old class columns. Both were already in their class's student list | `RemoveDuplicates_Data.sql` with `@Commit = 1`, after a dry run at 15:54 that showed the same | `SKMClasses`: 2. `DKMClasses`: 2. `TVETStudentMerges`: 2 added (`EnrollmentClassColumnDropped`). `SKMClassStudents` / `DKMClassStudents`: none |
+| 2026-11-12 15:53 | Local (`CMS-0-4`) | Added `SKMClasses.ProgrammeId` and `DKMClasses.ProgrammeId` (empty), with indexes and foreign keys to `Programmes` | `dotnet ef database update AddClassProgrammeId` (adds only), with the app stopped | None: 2 columns, 2 indexes and 2 foreign keys added |
+| 2026-11-12 15:51 | Local (`CMS-0-4`) | Copy-only backup of the whole database before removing the duplicates, verified with `RESTORE VERIFYONLY` | `BACKUP DATABASE ... WITH COPY_ONLY, CHECKSUM` to `C:\Program Files\Microsoft SQL Server\MSSQL17.MSSQLSERVER\MSSQL\Backup\CMS-0-4_before_remove_duplicates_20261112.bak` | None |
+| 2026-11-12 09:44 | Local (`CMS-0-4`) | Dropped `SKMDKMProgrammes` and the `SKMDKMProgrammeId` columns of `TVETEnrollments`, `TVETCompanies`, `SKMDKMCourses`, `SKMDKMProgrammeCustomFields` and `SKMDKMProgrammeLetterThresholds`. `ProgrammeId` is now required on the last three, and the letter thresholds are unique per `(ProgrammeId, LetterType)`. The guard found nothing missing | `SKMDKM_MergeProgrammes_3_Schema.sql` (migration `RemoveSKMDKMProgrammes`), after the backup below | `SKMDKMProgrammes`: 3 rows dropped with the table (kept as JSON in `TVETStudentMerges`). 5 columns, 5 foreign keys and 5 indexes dropped |
+| 2026-11-12 09:44 | Local (`CMS-0-4`) | Moved the TVET programmes into `Programmes`: added SKM II & III (#19) and DKM (#20), and gave K-Youth (#13) its type and levels. Linked the batches and CUs, moved the SKM / DKM enrollments from SLDN / ADI 2026 to their SKM / DKM programme, and retired ADI 2026 #14 and #15 | `SKMDKM_MergeProgrammes_Data.sql` with `@Commit = 1` | `Programmes`: 2 added, 3 changed (#13 type and levels, #14 and #15 retired). `TVETCompanies`: 7. `SKMDKMCourses`: 17. `TVETEnrollments`: 176 (`ProgrammeId`). `TVETStudentMerges`: 179 added (3 `SKMDKMProgrammeMerged`, 176 `EnrollmentProgrammeMoved`) |
+| 2026-11-12 09:43 | Local (`CMS-0-4`) | Copy-only backup of the whole database before the merge, verified with `RESTORE VERIFYONLY` | `BACKUP DATABASE ... WITH COPY_ONLY, CHECKSUM` to `C:\Program Files\Microsoft SQL Server\MSSQL17.MSSQLSERVER\MSSQL\Backup\CMS-0-4_before_programme_merge_20261112.bak` | None |
+| 2026-11-12 09:10 | Local (`CMS-0-4`) | Dry run of the programme merge. Nothing was saved: it showed 2 programmes to add (SKM II & III, DKM), K-Youth matching `Programmes` #13, 7 batches and 17 CUs to link, 176 SKM / DKM enrollments to move (from SLDN 72, ADI 2026 104), and the 2 ADI 2026 rows to retire | `SKMDKM_MergeProgrammes_Data.sql` with `@Commit = 0` | None (rolled back) |
+| 2026-11-12 09:09 | Local (`CMS-0-4`) | Added `Programmes.ProgrammeType`, `LevelFrom`, `LevelTo` and `LeaveQuota`, and a `ProgrammeId` column (index and foreign key to `Programmes`) on `TVETCompanies`, `SKMDKMCourses`, `SKMDKMProgrammeCustomFields` and `SKMDKMProgrammeLetterThresholds`. All new columns are empty | `dotnet ef database update AddProgrammeTypeAndTVETProgrammeLinks` (adds only) | None: 8 columns, 4 indexes and 4 foreign keys added |
 | 2026-11-04 15:38 | Local only | Deleted the test student `skm_dummy.student@vitrox.edu.my`'s SKM registration (enrollment 2203, person 1171, created the same day) so the registration could be done again. The login account and its `SKMStudent` role were kept | A one-off script, kept out of the repo on purpose: it hard-deletes a student, so it must never run on production. Production doesn't need it | `TVETEnrollments`: 1 deleted. `TVETStudents`: 1 deleted. `TVETStudentQualifications`: 3 deleted. `TVETStudentSiblings`: 2 deleted |
 | 2026-10-29 10:03 | Local (`CMS-0-4`) | The SKM / DKM registry user now holds `TVETRegistry`. Added the `TVETCoordinator` role and removed the `SKMRegistry` and `DKMRegistry` roles | `TVET_StaffRoles.sql` with `@InstructorsOnly = 0` | `AspNetRoles`: 1 added, 2 deleted. `AspNetUserRoles`: 1 added, 2 deleted |
 | 2026-10-29 09:53 | Local only | Corrected the run below: the SKM / DKM instructors now hold `ADI_Instructor` instead of `TVETInstructor`, and `TVETInstructor` has no users again, as before that run | A one-off script, kept out of the repo on purpose: on production `TVETInstructor` holds the real TVET instructors, so it must never run there | `AspNetRoles`: 1 added (`ADI_Instructor`). `AspNetUserRoles`: 13 added, 13 deleted (the 12 from the run below plus 1 given `TVETInstructor` by hand in between) |

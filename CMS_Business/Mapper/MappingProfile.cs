@@ -123,7 +123,6 @@ namespace CMS_Business.Mapper
             CreateMap<FavoriteDTO, Favorite>().ReverseMap();
 
             // System
-            CreateMap<AppUserDTO, AppUser>().ReverseMap();
             CreateMap<AnnouncementDTO, Announcement>().ReverseMap();    
 
             //Tickets
@@ -217,9 +216,9 @@ namespace CMS_Business.Mapper
             CreateMap<DKMAttendanceDTO, DKMAttendance>().ReverseMap();
             CreateMap<DKMWarningLetterDTO, DKMWarningLetter>().ReverseMap();
 
-            // The SKM / DKM programme list, shared by both modules
-            CreateMap<SKMDKMProgrammeDTO, SKMDKMProgramme>().ReverseMap();
-            CreateMap<SKMDKMProgrammeCustomFieldDTO, SKMDKMProgrammeCustomField>().ReverseMap();
+            // The SKM / DKM programmes are Programmes rows (SKMDKMProgrammeRepository maps them by hand); their custom fields
+            // are ProgrammeCustomFields rows (since 2026-11-12), like a CMS programme's.
+            CreateMap<SKMDKMProgrammeCustomFieldDTO, ProgrammeCustomField>().ForMember(d => d.Programme, o => o.Ignore()).ReverseMap();
 
             // The combined New Student form fills an SKMStudentDTO; a DKM programme's student is copied into a DKMStudentDTO
             // (SKMDKMStudentService). The form has no registration-form rows to copy.

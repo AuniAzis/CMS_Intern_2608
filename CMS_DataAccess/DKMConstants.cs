@@ -24,7 +24,7 @@ namespace CMS_DataAccess
             return email.StartsWith("dkm_", StringComparison.OrdinalIgnoreCase) ? Role_DKMStudent : null;
         }
 
-        // Programmes are rows of the shared SKMDKMProgrammes table (Module = DKM), set up in the SKM / DKM Programme tab.
+        // DKM programmes are Programmes rows with ProgrammeType DKM, set up in the SKM / DKM Programme tab.
         // This is the name of the first one (added by SKMDKM_SeedProgrammes.sql as "[DKM] CIA-Diploma in Industrial
         // Automation", renamed by SKMDKM_ProgrammesAndBatches.sql); nothing decides anything by it.
         public const string Programme_DKM = "DKM";

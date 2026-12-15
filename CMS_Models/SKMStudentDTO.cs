@@ -55,7 +55,7 @@ namespace CMS_Models
         [Range(0, 60, ErrorMessage = "Leave quota must be between 0 and 60 days")]
         public double LeaveQuota { get; set; } = SKMConstants.DefaultLeaveQuota;
         public double ProgrammeLeaveQuota { get; set; } = SKMConstants.DefaultLeaveQuota;   // display only: the programme's quota
-        public int? SKMDKMProgrammeId { get; set; }                                         // display only
+        public int? ProgrammeId { get; set; }                                         // display only
 
         public string? Company { get; set; }
         public string? Position { get; set; }

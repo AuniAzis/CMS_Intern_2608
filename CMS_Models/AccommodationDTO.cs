@@ -27,7 +27,6 @@ namespace CMS_Models
         [Required(ErrorMessage = "Please enter capacity")]
         [Range(1, int.MaxValue, ErrorMessage = "Value must be more than 1")]
         public int RoomCapacity { get; set; }
-        public int CurrentCapacity { get; set; }
         public string BuildingUnit { get; set; }
 
         [Required(ErrorMessage = "Please enter price")]

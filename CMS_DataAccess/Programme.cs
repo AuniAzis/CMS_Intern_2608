@@ -42,5 +42,19 @@ namespace CMS_DataAccess
         public int GradeSchemeId { get; set; }
         public bool IsActive { get; set; }
         public decimal? StudyDuration { get; set; }
+
+        // ----- TVET programmes only (K-Youth, SKM II & III, DKM...); null for every other programme -----
+        // Since 2026-11-11 these are the programmes of SKM / DKM > Programme (SKMDKMProgrammeRepository), which had their
+        // own SKMDKMProgrammes table before. ProgrammeType says which module's students and classes take the programme;
+        // it is set once and never changes. A TVET programme's name is unique among all programmes; SKM / DKM classes
+        // point at the programme by id (SKMClass.ProgrammeId; they stored its name until 2026-11-12).
+        [MaxLength(20)]
+        public string? ProgrammeType { get; set; }          // SKMDKMConstants.ProgrammeTypes_All: K-Youth, SKM, DKM
+        public int? LevelFrom { get; set; }                 // education levels covered, e.g. 2 to 3 for SKM II & III, 4 to 4 for DKM;
+        public int? LevelTo { get; set; }                   // a CU's code carries its level (SKMDKMConstants.CourseCodeFormat)
+        // Days of leave each student of an SKM / DKM programme gets; null = the module's DefaultLeaveQuota. A student follows
+        // it unless they have a quota of their own (TVETEnrollment.LeaveQuota). The days of absence at which each attendance
+        // letter is due are in SKMDKMProgrammeLetterThresholds. Both are set on the Programme page (SKMDKMAttendancePolicy).
+        public double? LeaveQuota { get; set; }
     }
 }

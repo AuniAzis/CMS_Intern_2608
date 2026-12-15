@@ -159,7 +159,7 @@
     // The active competency units (courses) of the batch's programme.
     private List<CourseOption> CourseChoices => Intake == null
         ? new List<CourseOption>()
-        : Courses.Where(c => c.IsActive && c.SKMDKMProgrammeId == Intake.SKMDKMProgrammeId)
+        : Courses.Where(c => c.IsActive && c.ProgrammeId == Intake.ProgrammeId)
                  .OrderBy(c => c.Code)
                  .Select(c => new CourseOption { Id = c.Id, Text = $"{c.Code} {c.Name}" })
                  .ToList();

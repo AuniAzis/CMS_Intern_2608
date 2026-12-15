@@ -137,7 +137,6 @@ else
         {
             if (args.Action == "Add")
             {
-                args.Data.CurrentCapacity = args.Data.RoomCapacity;
                 await _accommodationRepository.Create(args.Data);
             }
             else if (args.Action == "Edit")

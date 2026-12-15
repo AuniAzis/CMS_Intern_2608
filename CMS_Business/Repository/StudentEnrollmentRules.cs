@@ -79,18 +79,39 @@ namespace CMS_Business.Repository
             return $"Their other Active enrollment ({string.Join(", ", names)}) is now Graduated.";
         }
 
-        // Where an enrollment sits on the programme ladder (TVETConstants.Programmes_InOrder): its SKM / DKM programme's
-        // module, else K-Youth when its TVET programme is K-Youth. Null for any other TVET programme.
-        public static string? Level(string? skmdkmModule, string? tvetProgrammeCode)
+        // Where an enrollment sits on the programme ladder (TVETConstants.Programmes_InOrder): its programme's ProgrammeType
+        // (K-Youth, SKM or DKM), else K-Youth when the programme's code is K-Youth's. Null for any other programme.
+        public static string? Level(string? programmeType, string? programmeCode)
         {
-            if (!string.IsNullOrEmpty(skmdkmModule))
+            if (TVETConstants.Programmes_InOrder.Contains(programmeType))
             {
-                return skmdkmModule;
+                return programmeType;
             }
-            return string.Equals(tvetProgrammeCode?.Trim(), TVETConstants.ProgrammeCode_KYouth, StringComparison.OrdinalIgnoreCase)
+            return string.Equals(programmeCode?.Trim(), TVETConstants.ProgrammeCode_KYouth, StringComparison.OrdinalIgnoreCase)
                 ? TVETConstants.Programme_KYouth
                 : null;
         }
+
+        // An SKM or DKM programme's type (Programmes.ProgrammeType): its students are in that module's pages.
+        public static bool IsSKMDKM(string? programmeType) => SKMDKMConstants.Modules_All.Contains(programmeType);
+
+        // SKM or DKM when the programme is an SKM or DKM programme, else null.
+        public static async Task<string?> ModuleOf(ApplicationDbContext db, int? programmeId)
+        {
+            if (programmeId == null)
+            {
+                return null;
+            }
+            var type = await db.Programmes.Where(p => p.Id == programmeId).Select(p => p.ProgrammeType).FirstOrDefaultAsync();
+            return IsSKMDKM(type) ? type : null;
+        }
+
+        // The enrollments of an SKM or DKM programme, or of any other programme.
+        public static IQueryable<TVETEnrollment> SKMDKMOnly(IQueryable<TVETEnrollment> query) =>
+            query.Where(e => e.Programme != null && (e.Programme.ProgrammeType == SKMDKMConstants.Module_SKM || e.Programme.ProgrammeType == SKMDKMConstants.Module_DKM));
+        public static IQueryable<TVETEnrollment> NotSKMDKM(IQueryable<TVETEnrollment> query) =>
+            query.Where(e => e.Programme == null || e.Programme.ProgrammeType == null
+                             || (e.Programme.ProgrammeType != SKMDKMConstants.Module_SKM && e.Programme.ProgrammeType != SKMDKMConstants.Module_DKM));
 
         // 1 for K-Youth, 2 for SKM, 3 for DKM; 0 for anything else.
         public static int LevelRank(string? level)
@@ -102,34 +123,43 @@ namespace CMS_Business.Repository
         public static bool IsADICode(string? tvetProgrammeCode) =>
             TVETConstants.ProgrammeCodes_ADI.Any(c => string.Equals(c, tvetProgrammeCode?.Trim(), StringComparison.OrdinalIgnoreCase));
 
-        // ADI (SLDN before 2026) is SKM and DKM, not a programme of its own. An enrollment the TVET pages or import put in
-        // it takes its cohort's programme when the cohort is an SKM or DKM batch (Intake tab); otherwise it is an SKM
-        // enrollment, or a DKM one when the cohort's name says DKM ("DKM B1", "ADI DKM B3"), as in the 2026-10 move.
-        // Returns the SKM / DKM programme (by name the module must have exactly one active one), or null when the
-        // programme isn't ADI.
-        public static async Task<int?> SKMDKMProgrammeForADI(ApplicationDbContext db, int? programmeId, int? companyId)
+        // The SKM / DKM programme of an enrollment the TVET pages or import put in `programmeId`, or null when it is neither:
+        // - an SKM or DKM programme is itself;
+        // - ADI (SLDN before 2026) is SKM and DKM, not a programme of its own. An ADI enrollment takes its cohort's programme
+        //   when the cohort is an SKM or DKM batch (Batch tab); otherwise it is an SKM enrollment, or a DKM one when the
+        //   cohort's name says DKM ("DKM B1", "ADI DKM B3"), as in the 2026-10 move (the module must then have exactly one
+        //   active programme).
+        public static async Task<int?> SKMDKMProgrammeFor(ApplicationDbContext db, int? programmeId, int? companyId)
         {
             if (programmeId == null)
             {
                 return null;
             }
-            var code = await db.Programmes.Where(p => p.Id == programmeId).Select(p => p.Code).FirstOrDefaultAsync();
-            if (!IsADICode(code))
+            var programme = await db.Programmes.Where(p => p.Id == programmeId).Select(p => new { p.Code, p.ProgrammeType }).FirstOrDefaultAsync();
+            if (programme == null)
+            {
+                return null;
+            }
+            if (IsSKMDKM(programme.ProgrammeType))
+            {
+                return programmeId;
+            }
+            if (!IsADICode(programme.Code))
             {
                 return null;
             }
 
-            var cohort = companyId == null ? null : await db.TVETCompanies.Where(c => c.Id == companyId).Select(c => new { c.Name, c.SKMDKMProgrammeId }).FirstOrDefaultAsync();
-            if (cohort?.SKMDKMProgrammeId != null
-                && await db.SKMDKMProgrammes.AnyAsync(p => p.Id == cohort.SKMDKMProgrammeId && SKMDKMConstants.Modules_All.Contains(p.Module)))
+            var cohort = companyId == null ? null : await db.TVETCompanies.Where(c => c.Id == companyId).Select(c => new { c.Name, c.ProgrammeId }).FirstOrDefaultAsync();
+            if (cohort?.ProgrammeId != null
+                && await db.Programmes.AnyAsync(p => p.Id == cohort.ProgrammeId && SKMDKMConstants.Modules_All.Contains(p.ProgrammeType)))
             {
-                return cohort.SKMDKMProgrammeId;
+                return cohort.ProgrammeId;
             }
             var words = (cohort?.Name ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var module = words.Any(w => string.Equals(w, TVETConstants.CohortPrefix_DKM, StringComparison.OrdinalIgnoreCase))
                 ? SKMDKMConstants.Module_DKM
                 : SKMDKMConstants.Module_SKM;
-            var programmes = await db.SKMDKMProgrammes.Where(p => p.Module == module && p.IsActive).Select(p => p.Id).ToListAsync();
+            var programmes = await db.Programmes.Where(p => p.ProgrammeType == module && p.IsActive).Select(p => p.Id).ToListAsync();
             if (programmes.Count != 1)
             {
                 throw new InvalidOperationException($"ADI students are {module} students, and {module} has {programmes.Count} active programmes. " +
@@ -138,14 +168,8 @@ namespace CMS_Business.Repository
             return programmes[0];
         }
 
-        // The SKM / DKM programme's name, else the TVET programme's.
         public static async Task<string> ProgrammeName(ApplicationDbContext db, TVETEnrollment enrollment)
         {
-            if (enrollment.SKMDKMProgrammeId != null)
-            {
-                var name = await db.SKMDKMProgrammes.Where(p => p.Id == enrollment.SKMDKMProgrammeId).Select(p => p.Name).FirstOrDefaultAsync();
-                if (name != null) return name;
-            }
             if (enrollment.ProgrammeId != null)
             {
                 var name = await db.Programmes.Where(p => p.Id == enrollment.ProgrammeId).Select(p => p.Name).FirstOrDefaultAsync();

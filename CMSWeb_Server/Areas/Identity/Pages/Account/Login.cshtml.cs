@@ -21,11 +21,14 @@ namespace CMSWeb_Server.Areas.Identity.Pages.Account
     {
         private readonly SignInManager<IdentityUser> _signInManager;
         private readonly ILogger<LoginModel> _logger;
+        private readonly CMS_Business.Services.ISKMDKMStudentRoleService _studentRoleService;
 
-        public LoginModel(SignInManager<IdentityUser> signInManager, ILogger<LoginModel> logger)
+        public LoginModel(SignInManager<IdentityUser> signInManager, ILogger<LoginModel> logger,
+                          CMS_Business.Services.ISKMDKMStudentRoleService studentRoleService)
         {
             _signInManager = signInManager;
             _logger = logger;
+            _studentRoleService = studentRoleService;
         }
 
         /// <summary>
@@ -115,6 +118,7 @@ namespace CMSWeb_Server.Areas.Identity.Pages.Account
                 if (result.Succeeded)
                 {
                     _logger.LogInformation("User logged in.");
+                    await AddStudentRoles();
                     return LocalRedirect(returnUrl);
                 }
                 if (result.RequiresTwoFactor)
@@ -135,6 +139,30 @@ namespace CMSWeb_Server.Areas.Identity.Pages.Account
 
             // If we got this far, something failed, redisplay form
             return Page();
+        }
+
+        // An SKM / DKM student whose login email is on their enrollment gets their student role
+        // (SKMDKMStudentRoleService), only once they have confirmed that email. A problem here never stops the sign-in.
+        private async Task AddStudentRoles()
+        {
+            try
+            {
+                var user = await _signInManager.UserManager.FindByNameAsync(Input.Email);
+                if (user == null)
+                {
+                    return;
+                }
+                var added = await _studentRoleService.AddMissingRoles(user, emailVerified: user.EmailConfirmed);
+                if (added.Any())
+                {
+                    _logger.LogInformation("Gave {Roles} from the student's enrollment.", string.Join(", ", added));
+                    await _signInManager.RefreshSignInAsync(user);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not check the student roles at sign-in.");
+            }
         }
     }
 }

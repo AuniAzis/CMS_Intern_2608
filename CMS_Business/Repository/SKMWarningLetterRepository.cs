@@ -156,8 +156,8 @@ namespace CMS_Business.Repository
             var studentIds = students.Select(s => s.Id).ToList();
             var memberships = await _db.SKMClassStudents.Where(cs => studentIds.Contains(cs.SKMStudentId)).ToListAsync();
             // When each letter is due for each student's programme (Programme page; blank = the module's default)
-            var programmeIds = students.Where(s => s.SKMDKMProgrammeId != null).Select(s => s.SKMDKMProgrammeId!.Value).Distinct().ToList();
-            var thresholdRows = await _db.SKMDKMProgrammeLetterThresholds.Where(t => programmeIds.Contains(t.SKMDKMProgrammeId)).ToListAsync();
+            var programmeIds = students.Where(s => s.ProgrammeId != null).Select(s => s.ProgrammeId!.Value).Distinct().ToList();
+            var thresholdRows = await _db.SKMDKMProgrammeLetterThresholds.Where(t => programmeIds.Contains(t.ProgrammeId)).ToListAsync();
             var batchIds = students.Where(s => s.BatchId != null).Select(s => s.BatchId!.Value).Distinct().ToList();
             var headInstructors = await _db.TVETCompanies.Where(b => batchIds.Contains(b.Id) && b.HeadInstructorId != null)
                 .ToDictionaryAsync(b => b.Id, b => b.HeadInstructorId!.Value);
@@ -218,7 +218,7 @@ namespace CMS_Business.Repository
                 var lateDays = SKMConstants.LateDays(lateSessions);
                 var absenceDays = approvedLeaveDays + absentWithoutLeaveDays + lateDays;
                 var next = NextLetterType(myLetters.Select(l => l.LetterType));
-                var thresholds = Services.SKMDKMAttendancePolicy.Thresholds(SKMDKMConstants.Module_SKM, thresholdRows.Where(r => r.SKMDKMProgrammeId == student.SKMDKMProgrammeId));
+                var thresholds = Services.SKMDKMAttendancePolicy.Thresholds(SKMDKMConstants.Module_SKM, thresholdRows.Where(r => r.ProgrammeId == student.ProgrammeId));
 
                 return new SKMAbsenceSummaryDTO
                 {

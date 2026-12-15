@@ -63,7 +63,6 @@
                                    @bind-Value="@Programme.Name">
                         </SfTextBox>
                         <ValidationMessage For="() => Programme.Name"></ValidationMessage>
-                        <small class="text-muted">SKM / DKM classes store this name, so it can't change once a class takes the programme.</small>
                     </div>
                 </div>
 
@@ -387,7 +386,7 @@
             {
                 if (args.Action == "Add")
                 {
-                    args.Data.SKMDKMProgrammeId = Programme.Id;
+                    args.Data.ProgrammeId = Programme.Id;
                     args.Data.CreatedByUserId = currentUserId;
                     await _SKMDKMProgrammeRepository.CreateField(args.Data);
                     await _jsRuntime.ToastrSuccess("Custom field added successfully.");

@@ -48,7 +48,10 @@ namespace CMS_Business.Repository
                 {
                     // Copy every editable field. A field missing here is silently never saved.
                     objFromDb.Name = objDTO.Name;
-                    objFromDb.Programme = objDTO.Programme;
+                    if (objFromDb.TVETCompanyId == null && objDTO.ProgrammeId != 0)
+                    {
+                        objFromDb.ProgrammeId = objDTO.ProgrammeId;     // a class with a batch takes the batch's programme
+                    }
                     objFromDb.InstructorId = objDTO.InstructorId;
                     objFromDb.SecondInstructorId = objDTO.SecondInstructorId == Guid.Empty || objDTO.SecondInstructorId == objDTO.InstructorId
                         ? null
@@ -88,11 +91,6 @@ namespace CMS_Business.Repository
                 }
 
                 _db.DKMClassStudents.RemoveRange(await _db.DKMClassStudents.Where(cs => cs.DKMClassId == id).ToListAsync());
-                // A student's one class from before classes were per course (no longer used) mustn't point at a deleted class.
-                foreach (var enrollment in await _db.TVETEnrollments.Where(e => e.DKMClassId == id).ToListAsync())
-                {
-                    enrollment.DKMClassId = null;
-                }
                 _db.DKMClasses.Remove(obj);
                 return await _db.SaveChangesAsync();
             }
@@ -185,7 +183,7 @@ namespace CMS_Business.Repository
             }
         }
 
-        // Each class's intake and course names, and its number of Active students, for the class pages.
+        // Each class's programme, intake and course names, and its number of Active students, for the class pages.
         private static async Task FillDetails(ApplicationDbContext _db, List<DKMClassDTO> classes)
         {
             var classIds = classes.Select(c => c.Id).ToList();
@@ -199,6 +197,8 @@ namespace CMS_Business.Repository
             var batches = await _db.TVETCompanies.Where(b => batchIds.Contains(b.Id)).Select(b => new { b.Id, b.Name }).ToListAsync();
             var courseIds = classes.Where(c => c.SKMDKMCourseId != null).Select(c => c.SKMDKMCourseId!.Value).Distinct().ToList();
             var courses = await _db.SKMDKMCourses.Where(c => courseIds.Contains(c.Id)).Select(c => new { c.Id, c.Code, c.Name }).ToListAsync();
+            var programmeIds = classes.Select(c => c.ProgrammeId).Distinct().ToList();
+            var programmes = await _db.Programmes.Where(p => programmeIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name);
 
             foreach (var c in classes)
             {
@@ -207,6 +207,7 @@ namespace CMS_Business.Repository
                 var course = courses.FirstOrDefault(x => x.Id == c.SKMDKMCourseId);
                 c.CourseCode = course?.Code;
                 c.CourseName = course?.Name;
+                c.Programme = programmes.GetValueOrDefault(c.ProgrammeId);
             }
         }
     }

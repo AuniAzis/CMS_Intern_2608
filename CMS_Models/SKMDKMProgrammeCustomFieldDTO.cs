@@ -12,7 +12,7 @@ namespace CMS_Models
     {
         public int Id { get; set; }
 
-        public int SKMDKMProgrammeId { get; set; }
+        public int ProgrammeId { get; set; }
 
         [Required(ErrorMessage = "Please enter the field name.")]
         public string FieldName { get; set; }

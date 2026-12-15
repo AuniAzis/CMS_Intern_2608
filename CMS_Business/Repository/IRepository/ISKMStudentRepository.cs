@@ -25,7 +25,7 @@ namespace CMS_Business.Repository.IRepository
         // Only listed students who are still Active or Pending change. Returns how many students joined or left the class.
         public Task<int> SetClassStudents(int skmClassId, IReadOnlyCollection<int> listedStudentIds, IReadOnlyCollection<int> selectedStudentIds, Guid userId);
 
-        // Values for the custom fields of each student's programme (the shared SKMDKMProgrammeCustomFields), filled in on
+        // Values for the custom fields of each student's programme (the shared ProgrammeCustomFields), filled in on
         // the student forms. Only the current programme's fields can be saved; a blank value clears the field.
         public Task<IEnumerable<SKMStudentCustomFieldValueDTO>> GetCustomFieldValues(IEnumerable<int> skmStudentIds);
         public Task SaveCustomFieldValues(int skmStudentId, Dictionary<int, string?> fieldIdToValue, Guid userId);

@@ -70,11 +70,14 @@ namespace CMS_Business.Repository
                 );
 
 
+        // Rooms with a free bed: fewer open stays (no check-out date yet) than beds. Counted from the stays since 2026-11-12;
+        // the stored Accommodations.CurrentCapacity it replaced drifted, because pages added to and subtracted from it.
         public async Task<IEnumerable<AccommodationLookup>> GetLookupAvailable() =>
             await _dbaccess.LoadDataSQL<AccommodationLookup>(
-                @"SELECT Id AS AccommodationId, CONCAT(Building, ' - ', Unit, ' - ', RoomType) AS BuildingUnit
-                    FROM dbo.Accommodations
-                    where CurrentCapacity > 0"
+                @"SELECT a.Id AS AccommodationId, CONCAT(a.Building, ' - ', a.Unit, ' - ', a.RoomType) AS BuildingUnit
+                    FROM dbo.Accommodations a
+                    WHERE a.RoomCapacity > (SELECT COUNT(*) FROM dbo.StudentAccommodations s
+                                            WHERE s.AccommodationId = a.Id AND s.CheckOutDate IS NULL)"
                 );
         
         public async Task<IEnumerable<AccommodationLookup>> GetLookup() =>
@@ -110,7 +113,6 @@ namespace CMS_Business.Repository
                 objFromDb.UpdatedByUserId = objDTO.UpdatedByUserId;
                 objFromDb.UpdatedDate = objDTO.UpdatedDate;
                 objFromDb.RoomType = objDTO.RoomType;
-                objFromDb.CurrentCapacity = objDTO.CurrentCapacity;
                 objFromDb.RoomCapacity = objDTO.RoomCapacity;
                 objFromDb.Price = objDTO.Price;
                 objFromDb.Facility = objDTO.Facility;

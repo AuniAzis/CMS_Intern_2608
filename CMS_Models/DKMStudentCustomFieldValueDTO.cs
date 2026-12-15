@@ -10,7 +10,7 @@ namespace CMS_Models
     {
         public int Id { get; set; }
         public int DKMStudentId { get; set; }
-        public int SKMDKMProgrammeCustomFieldId { get; set; }
+        public int ProgrammeCustomFieldId { get; set; }
         public string? Value { get; set; }
 
         // display only, filled by the repository from the field

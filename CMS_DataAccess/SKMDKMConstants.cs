@@ -4,14 +4,15 @@ using System.Collections.Generic;
 namespace CMS_DataAccess
 {
     /// <summary>
-    /// What the SKM and DKM modules share: the one programme list (SKMDKMProgramme), where each programme says which
-    /// module its students and classes belong to, the programmes' custom fields, the batches (intakes) and the courses.
-    /// Every other role name and stored string stays in SKMConstants / DKMConstants.
+    /// What the SKM and DKM modules share: the one programme list (the Programmes rows with a ProgrammeType), where each
+    /// programme says which module its students and classes belong to, the programmes' custom fields, the batches (intakes)
+    /// and the courses. Every other role name and stored string stays in SKMConstants / DKMConstants.
     /// </summary>
     public static class SKMDKMConstants
     {
-        // SKMDKMProgrammes.Module: whose students and classes take the programme. SKM and DKM are the modules with their
-        // own student pages and tables (Modules_All); K-Youth programmes are only listed, for their batches and courses.
+        // Programmes.ProgrammeType (SKMDKMProgrammes.Module before 2026-11-11): whose students and classes take the
+        // programme. SKM and DKM are the modules with their own student pages and tables (Modules_All); K-Youth programmes
+        // are only listed, for their batches and courses. Null for every CMS programme.
         public const string Module_SKM = "SKM";
         public const string Module_DKM = "DKM";
         public const string Module_KYouth = "K-Youth";                      // = TVETConstants.Programme_KYouth
@@ -19,16 +20,22 @@ namespace CMS_DataAccess
         // The Programme Type choices of the Programme tab, lowest level first (TVETConstants.Programmes_InOrder).
         public static readonly IReadOnlyList<string> ProgrammeTypes_All = new List<string> { Module_KYouth, Module_SKM, Module_DKM };
 
-        // SKMDKMProgrammeCustomFields.FieldType: the same three types as a CMS programme's custom enrollment fields.
+        // What a programme added on the Programme tab gets in the Programmes columns the CMS needs: the TVET school
+        // (Schools.Id 2, still named "Sistem Latihan Dual Nasional"; ProgrammeRepository.GetLookupTVETActive and the TVET
+        // import read it too) and the grade scheme the other TVET programmes have (GradeSchemes.Id 2, DIP PASS).
+        public const int ProgrammeSchoolId = 2;
+        public const int ProgrammeGradeSchemeId = 2;
+
+        // ProgrammeCustomFields.FieldType: the same three types as a CMS programme's custom enrollment fields.
         public const string CustomFieldType_Text = "Text";
         public const string CustomFieldType_Date = "Date";
         public const string CustomFieldType_Number = "Number";
         public static readonly IReadOnlyList<string> CustomFieldTypes_All = new List<string> { CustomFieldType_Text, CustomFieldType_Date, CustomFieldType_Number };
 
-        // Longest programme name; the name is unique, so it is indexed.
+        // Longest programme name. A TVET programme's name is unique among all programmes (SKMDKMProgrammeRepository checks it).
         public const int ProgrammeNameMaxLength = 200;
 
-        // SKMDKMProgrammes.LevelFrom / LevelTo: the education levels a programme covers (SKM II & III: 2 to 3, DKM: 4).
+        // Programmes.LevelFrom / LevelTo: the education levels a programme covers (SKM II & III: 2 to 3, DKM: 4).
         public const int LevelMin = 1;
         public const int LevelMax = 8;
 

@@ -1,0 +1,269 @@
+-- Remove data stored twice, step 3 of 3 (2026-11-12): the SCHEMA cleanup.
+-- DELETES DATA. Drops:
+--   - SKMClasses.Programme and DKMClasses.Programme (the programme's name; the class points at it by ProgrammeId now)
+--   - TVETEnrollments.SKMClassId and DKMClassId (a student's one class before 2026-10-26; SKMClassStudents /
+--     DKMClassStudents hold the classes), with their foreign keys and indexes
+--   - the SKMDKMProgrammeCustomFields table (empty; SKM / DKM custom fields are ProgrammeCustomFields rows now)
+--   - the AppUsers table (empty, no code uses it)
+--   - Accommodations.CurrentCapacity (the stored free-bed count; it is counted from StudentAccommodations now)
+-- Renames SKMDKMProgrammeCustomFieldId to ProgrammeCustomFieldId in SKMStudentCustomFieldValues / DKMStudentCustomFieldValues
+-- (both empty) and points them at ProgrammeCustomFields. Makes SKMClasses.ProgrammeId / DKMClasses.ProgrammeId required.
+--
+-- Run it only after RemoveDuplicates_Data.sql (step 2) has run with @Commit = 1, with the app stopped, and only with a
+-- fresh backup of the database. The migration's Down recreates the dropped table and columns EMPTY, so the backup and the
+-- JSON copies in TVETStudentMerges are the only way back. The guard below stops the script before it changes anything
+-- when step 2 hasn't run, or a table it drops still has rows.
+--
+-- GENERATED from the EF migration 20261112073739_RemoveDuplicateColumns with
+--   dotnet ef migrations script 20261112072720_AddClassProgrammeId 20261112073739_RemoveDuplicateColumns --idempotent
+-- Only the guard is hand-written. Do not edit the generated SQL below it; change the entities and add a new migration
+-- instead (CLAUDE.md section 1). Idempotent: every step checks __EFMigrationsHistory first. Same effect as
+--   dotnet ef database update RemoveDuplicateColumns --project CMS_DataAccess --startup-project CMSWeb_Server
+-- but with the guard.
+--
+-- Run from the solution folder (-b stops at the first error; XACT_ABORT then rolls the whole step back):
+--   sqlcmd -S localhost -d "CMS-0-4" -E -C -b -i "CMS_DataAccess\Migrations\Scripts\RemoveDuplicates_3_Schema.sql"
+
+SET QUOTED_IDENTIFIER ON;
+SET XACT_ABORT ON;
+GO
+
+-- Guard (hand-written): when anything is wrong, raise an error and skip the rest of the script (NOEXEC). The checks are
+-- dynamic SQL because they read tables and columns this script drops.
+DECLARE @Problems nvarchar(2000) = N'';
+IF NOT EXISTS (SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    IF NOT EXISTS (SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112072720_AddClassProgrammeId')
+        SET @Problems += N'Step 1 (the AddClassProgrammeId migration) has not been applied. ';
+    ELSE
+        EXEC sp_executesql N'
+            IF EXISTS (SELECT 1 FROM [SKMClasses] WHERE [ProgrammeId] IS NULL) OR EXISTS (SELECT 1 FROM [DKMClasses] WHERE [ProgrammeId] IS NULL)
+                SET @Problems += N''Some classes have no ProgrammeId: run RemoveDuplicates_Data.sql with @Commit = 1 first. '';
+            IF EXISTS (SELECT 1 FROM [TVETEnrollments] e WHERE (e.[SKMClassId] IS NOT NULL OR e.[DKMClassId] IS NOT NULL)
+                       AND NOT EXISTS (SELECT 1 FROM [TVETStudentMerges] m WHERE m.[Kind] = N''EnrollmentClassColumnDropped'' AND m.[SourceId] = e.[Id]))
+                SET @Problems += N''Some enrollments'''' old class columns are not saved in TVETStudentMerges: run RemoveDuplicates_Data.sql with @Commit = 1 first. '';
+            IF EXISTS (SELECT 1 FROM [TVETEnrollments] e WHERE e.[SKMClassId] IS NOT NULL AND EXISTS (SELECT 1 FROM [SKMClasses] c WHERE c.[Id] = e.[SKMClassId])
+                           AND NOT EXISTS (SELECT 1 FROM [SKMClassStudents] cs WHERE cs.[SKMClassId] = e.[SKMClassId] AND cs.[SKMStudentId] = e.[Id]))
+               OR EXISTS (SELECT 1 FROM [TVETEnrollments] e WHERE e.[DKMClassId] IS NOT NULL AND EXISTS (SELECT 1 FROM [DKMClasses] c WHERE c.[Id] = e.[DKMClassId])
+                           AND NOT EXISTS (SELECT 1 FROM [DKMClassStudents] cs WHERE cs.[DKMClassId] = e.[DKMClassId] AND cs.[DKMStudentId] = e.[Id]))
+                SET @Problems += N''Some enrollments'''' old class is not in that class''''s student list. '';
+            IF EXISTS (SELECT 1 FROM [SKMDKMProgrammeCustomFields]) OR EXISTS (SELECT 1 FROM [SKMStudentCustomFieldValues])
+               OR EXISTS (SELECT 1 FROM [DKMStudentCustomFieldValues])
+                SET @Problems += N''SKMDKMProgrammeCustomFields or the SKM / DKM custom field values have rows; they would have to move to ProgrammeCustomFields first. '';
+            IF EXISTS (SELECT 1 FROM [AppUsers])
+                SET @Problems += N''AppUsers has rows. '';',
+            N'@Problems nvarchar(2000) OUTPUT', @Problems = @Problems OUTPUT;
+END
+IF @Problems <> N''
+BEGIN
+    RAISERROR(N'RemoveDuplicates_3_Schema.sql stopped before changing anything: %s', 16, 1, @Problems);
+    SET NOEXEC ON;
+END
+GO
+
+-- ----- Generated by dotnet ef migrations script (do not edit) -----
+
+BEGIN TRANSACTION;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    ALTER TABLE [DKMStudentCustomFieldValues] DROP CONSTRAINT [FK_DKMStudentCustomFieldValues_SKMDKMProgrammeCustomFields_SKMDKMProgrammeCustomFieldId];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    ALTER TABLE [SKMStudentCustomFieldValues] DROP CONSTRAINT [FK_SKMStudentCustomFieldValues_SKMDKMProgrammeCustomFields_SKMDKMProgrammeCustomFieldId];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    ALTER TABLE [TVETEnrollments] DROP CONSTRAINT [FK_TVETEnrollments_DKMClasses_DKMClassId];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    ALTER TABLE [TVETEnrollments] DROP CONSTRAINT [FK_TVETEnrollments_SKMClasses_SKMClassId];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    DROP TABLE [AppUsers];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    DROP TABLE [SKMDKMProgrammeCustomFields];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    DROP INDEX [IX_TVETEnrollments_DKMClassId] ON [TVETEnrollments];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    DROP INDEX [IX_TVETEnrollments_SKMClassId] ON [TVETEnrollments];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    DECLARE @var0 sysname;
+    SELECT @var0 = [d].[name]
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[TVETEnrollments]') AND [c].[name] = N'DKMClassId');
+    IF @var0 IS NOT NULL EXEC(N'ALTER TABLE [TVETEnrollments] DROP CONSTRAINT [' + @var0 + '];');
+    ALTER TABLE [TVETEnrollments] DROP COLUMN [DKMClassId];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    DECLARE @var1 sysname;
+    SELECT @var1 = [d].[name]
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[TVETEnrollments]') AND [c].[name] = N'SKMClassId');
+    IF @var1 IS NOT NULL EXEC(N'ALTER TABLE [TVETEnrollments] DROP CONSTRAINT [' + @var1 + '];');
+    ALTER TABLE [TVETEnrollments] DROP COLUMN [SKMClassId];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    DECLARE @var2 sysname;
+    SELECT @var2 = [d].[name]
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[SKMClasses]') AND [c].[name] = N'Programme');
+    IF @var2 IS NOT NULL EXEC(N'ALTER TABLE [SKMClasses] DROP CONSTRAINT [' + @var2 + '];');
+    ALTER TABLE [SKMClasses] DROP COLUMN [Programme];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    DECLARE @var3 sysname;
+    SELECT @var3 = [d].[name]
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[DKMClasses]') AND [c].[name] = N'Programme');
+    IF @var3 IS NOT NULL EXEC(N'ALTER TABLE [DKMClasses] DROP CONSTRAINT [' + @var3 + '];');
+    ALTER TABLE [DKMClasses] DROP COLUMN [Programme];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    DECLARE @var4 sysname;
+    SELECT @var4 = [d].[name]
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[Accommodations]') AND [c].[name] = N'CurrentCapacity');
+    IF @var4 IS NOT NULL EXEC(N'ALTER TABLE [Accommodations] DROP CONSTRAINT [' + @var4 + '];');
+    ALTER TABLE [Accommodations] DROP COLUMN [CurrentCapacity];
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    EXEC sp_rename N'[SKMStudentCustomFieldValues].[SKMDKMProgrammeCustomFieldId]', N'ProgrammeCustomFieldId', N'COLUMN';
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    EXEC sp_rename N'[SKMStudentCustomFieldValues].[IX_SKMStudentCustomFieldValues_SKMStudentId_SKMDKMProgrammeCustomFieldId]', N'IX_SKMStudentCustomFieldValues_SKMStudentId_ProgrammeCustomFieldId', N'INDEX';
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    EXEC sp_rename N'[SKMStudentCustomFieldValues].[IX_SKMStudentCustomFieldValues_SKMDKMProgrammeCustomFieldId]', N'IX_SKMStudentCustomFieldValues_ProgrammeCustomFieldId', N'INDEX';
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    EXEC sp_rename N'[DKMStudentCustomFieldValues].[SKMDKMProgrammeCustomFieldId]', N'ProgrammeCustomFieldId', N'COLUMN';
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    EXEC sp_rename N'[DKMStudentCustomFieldValues].[IX_DKMStudentCustomFieldValues_SKMDKMProgrammeCustomFieldId]', N'IX_DKMStudentCustomFieldValues_ProgrammeCustomFieldId', N'INDEX';
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    EXEC sp_rename N'[DKMStudentCustomFieldValues].[IX_DKMStudentCustomFieldValues_DKMStudentId_SKMDKMProgrammeCustomFieldId]', N'IX_DKMStudentCustomFieldValues_DKMStudentId_ProgrammeCustomFieldId', N'INDEX';
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    DROP INDEX [IX_SKMClasses_ProgrammeId] ON [SKMClasses];
+    DECLARE @var5 sysname;
+    SELECT @var5 = [d].[name]
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[SKMClasses]') AND [c].[name] = N'ProgrammeId');
+    IF @var5 IS NOT NULL EXEC(N'ALTER TABLE [SKMClasses] DROP CONSTRAINT [' + @var5 + '];');
+    ALTER TABLE [SKMClasses] ALTER COLUMN [ProgrammeId] int NOT NULL;
+    ALTER TABLE [SKMClasses] ADD DEFAULT 0 FOR [ProgrammeId];
+    CREATE INDEX [IX_SKMClasses_ProgrammeId] ON [SKMClasses] ([ProgrammeId]);
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    DROP INDEX [IX_DKMClasses_ProgrammeId] ON [DKMClasses];
+    DECLARE @var6 sysname;
+    SELECT @var6 = [d].[name]
+    FROM [sys].[default_constraints] [d]
+    INNER JOIN [sys].[columns] [c] ON [d].[parent_column_id] = [c].[column_id] AND [d].[parent_object_id] = [c].[object_id]
+    WHERE ([d].[parent_object_id] = OBJECT_ID(N'[DKMClasses]') AND [c].[name] = N'ProgrammeId');
+    IF @var6 IS NOT NULL EXEC(N'ALTER TABLE [DKMClasses] DROP CONSTRAINT [' + @var6 + '];');
+    ALTER TABLE [DKMClasses] ALTER COLUMN [ProgrammeId] int NOT NULL;
+    ALTER TABLE [DKMClasses] ADD DEFAULT 0 FOR [ProgrammeId];
+    CREATE INDEX [IX_DKMClasses_ProgrammeId] ON [DKMClasses] ([ProgrammeId]);
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    ALTER TABLE [DKMStudentCustomFieldValues] ADD CONSTRAINT [FK_DKMStudentCustomFieldValues_ProgrammeCustomFields_ProgrammeCustomFieldId] FOREIGN KEY ([ProgrammeCustomFieldId]) REFERENCES [ProgrammeCustomFields] ([Id]);
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    ALTER TABLE [SKMStudentCustomFieldValues] ADD CONSTRAINT [FK_SKMStudentCustomFieldValues_ProgrammeCustomFields_ProgrammeCustomFieldId] FOREIGN KEY ([ProgrammeCustomFieldId]) REFERENCES [ProgrammeCustomFields] ([Id]);
+END;
+GO
+
+IF NOT EXISTS(SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261112073739_RemoveDuplicateColumns')
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261112073739_RemoveDuplicateColumns', N'6.0.8');
+END;
+GO
+
+COMMIT;
+GO
+
+
+
+-- Undo the guard's NOEXEC, if it was set, for whatever runs next in this session.
+SET NOEXEC OFF;
+GO

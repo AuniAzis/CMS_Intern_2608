@@ -19,7 +19,7 @@
    each row's Attendance, Students and Edit buttons open that programme's page. The TVET registry and coordinators manage
    every class. An instructor sees and edits the classes assigned to them (they teach it, or head or are a buddy of its
    batch), and adds classes to their batches; only the registry and coordinators delete. Inactive classes show only
-   while Show inactive classes is ticked. *@
+   while Show inactive classes is ticked. The Batch filter (searchable) shows one batch's classes. *@
 
 <h3 class="card-title text-primary mb-3 ml-3 skmdkm-title">@(Access.SeesAll ? "SKM / DKM Class List" : "My SKM / DKM Classes")</h3>
 
@@ -33,7 +33,7 @@ else
 {
     <div>
         <div class="row align-items-center">
-            <div class="col-md-6">
+            <div class="col-md-4">
                 @* The registry and coordinators, or an instructor who heads or is a buddy of a batch, add classes. *@
                 @if (Access.SeesAll || HasAssignedBatch)
                 {
@@ -42,8 +42,18 @@ else
                               @onclick="@(() => _navigationManager.NavigateTo(SKMDKMStaffAccess.RoutePrefix + "class/create"))"></SfButton>
                 }
             </div>
+            @* Only the classes of one batch; type in the box to search the batches. Clear it for every batch. *@
+            <div class="col-md-4">
+                <SfDropDownList Placeholder="Batch" FloatLabelType="@FloatLabelType.Always" ShowClearButton="true"
+                                AllowFiltering="true" FilterBarPlaceholder="Search batch"
+                                DataSource="BatchOptions" TItem="BatchOption" TValue="int?"
+                                @bind-Value="@SelectedBatch">
+                    <DropDownListFieldSettings Text="Name" Value="Id"></DropDownListFieldSettings>
+                    <DropDownListEvents TValue="int?" TItem="BatchOption" ValueChange="OnBatchFilterChanged"></DropDownListEvents>
+                </SfDropDownList>
+            </div>
             @* Inactive (retired) classes are hidden unless asked for. *@
-            <div class="col-md-6 d-flex justify-content-md-end">
+            <div class="col-md-4 d-flex justify-content-md-end">
                 <div class="form-check">
                     <input class="form-check-input" type="checkbox" id="showInactive" @bind="ShowInactive" />
                     <label class="form-check-label" for="showInactive">Show inactive classes (@InactiveCount)</label>
@@ -160,6 +170,7 @@ else
         public int Id { get; set; }
         public string? Name { get; set; }
         public string? Programme { get; set; }
+        public int? BatchId { get; set; }                 // TVETCompanies.Id; none for a class made before batches
         public string? Intake { get; set; }
         public string? Course { get; set; }               // its code; none for a class made before courses
         public string? InstructorName { get; set; }      // and the second instructor, if any
@@ -172,18 +183,49 @@ else
 
     private SfGrid<ClassRow>? SfTableGrid { get; set; }
     private List<ClassRow> allRows { get; set; } = new List<ClassRow>();
-    private List<ClassRow> tableData { get; set; } = new List<ClassRow>();   // allRows, without the inactive ones unless ShowInactive
+    private List<ClassRow> tableData { get; set; } = new List<ClassRow>();   // allRows of the chosen batch, without the inactive ones unless ShowInactive
     private bool VisibleProp { get; set; } = false;
 
     private bool showInactive = false;
     private bool ShowInactive
     {
         get => showInactive;
-        set { showInactive = value; ApplyFilter(); }
+        set
+        {
+            showInactive = value;
+            if (SelectedBatch != null && !BatchOptions.Any(b => b.Id == SelectedBatch))
+            {
+                SelectedBatch = null;   // the batch had only inactive classes, which are hidden again
+            }
+            ApplyFilter();
+        }
     }
-    private int InactiveCount => allRows.Count(r => !r.IsActive);
+    // The inactive classes that ticking the box would add (of the chosen batch, when one is chosen).
+    private int InactiveCount => allRows.Count(r => !r.IsActive && InSelectedBatch(r));
 
-    private void ApplyFilter() => tableData = ShowInactive ? allRows : allRows.Where(r => r.IsActive).ToList();
+    // Batch filter: the batches of the classes that can show (so an inactive-only batch appears only with Show inactive).
+    public class BatchOption
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+    }
+    private int? SelectedBatch { get; set; }
+    private List<BatchOption> BatchOptions => allRows
+        .Where(r => r.BatchId != null && (ShowInactive || r.IsActive))
+        .GroupBy(r => r.BatchId!.Value)
+        .Select(g => new BatchOption { Id = g.Key, Name = g.First().Intake ?? $"Batch {g.Key}" })
+        .OrderBy(b => b.Name)
+        .ToList();
+    private bool InSelectedBatch(ClassRow r) => SelectedBatch == null || r.BatchId == SelectedBatch;
+
+    private void OnBatchFilterChanged(Syncfusion.Blazor.DropDowns.ChangeEventArgs<int?, BatchOption> args)
+    {
+        SelectedBatch = args.Value;
+        ApplyFilter();
+    }
+
+    private void ApplyFilter() =>
+        tableData = allRows.Where(r => (ShowInactive || r.IsActive) && InSelectedBatch(r)).ToList();
 
     // Define toolbar items
     private List<object> toolbar = new List<object> {
@@ -223,7 +265,7 @@ else
             var classes = Access.SeesAll ? await _SKMClassRepository.GetAll() : await _SKMClassRepository.GetAllByInstructor(currentUserId);
             rows.AddRange(classes.Select(c => new ClassRow
             {
-                Module = SKMDKMStaffAccess.Module_SKM, Id = c.Id, Name = c.Name, Programme = c.Programme, Intake = c.IntakeName, Course = c.CourseCode,
+                Module = SKMDKMStaffAccess.Module_SKM, Id = c.Id, Name = c.Name, Programme = c.Programme, BatchId = c.TVETCompanyId, Intake = c.IntakeName, Course = c.CourseCode,
                 InstructorName = Names(c.InstructorId, c.SecondInstructorId), StudentCount = c.StudentCount, IsActive = c.IsActive
             }));
         }
@@ -232,11 +274,15 @@ else
             var classes = Access.SeesAll ? await _DKMClassRepository.GetAll() : await _DKMClassRepository.GetAllByInstructor(currentUserId);
             rows.AddRange(classes.Select(c => new ClassRow
             {
-                Module = SKMDKMStaffAccess.Module_DKM, Id = c.Id, Name = c.Name, Programme = c.Programme, Intake = c.IntakeName, Course = c.CourseCode,
+                Module = SKMDKMStaffAccess.Module_DKM, Id = c.Id, Name = c.Name, Programme = c.Programme, BatchId = c.TVETCompanyId, Intake = c.IntakeName, Course = c.CourseCode,
                 InstructorName = Names(c.InstructorId, c.SecondInstructorId), StudentCount = c.StudentCount, IsActive = c.IsActive
             }));
         }
         allRows = rows;
+        if (SelectedBatch != null && !BatchOptions.Any(b => b.Id == SelectedBatch))
+        {
+            SelectedBatch = null;   // e.g. its last class was just deleted
+        }
         ApplyFilter();
     }
 

@@ -266,9 +266,9 @@ else if (importedDataList.Count > 0)
         {
             using var memoryStream = new MemoryStream();
             await e.File.OpenReadStream(MaxFileSize).CopyToAsync(memoryStream);
-            memoryStream.Position = 0;
 
-            using var workBook = new XLWorkbook(memoryStream);
+            // Also opens a file saved by LibreOffice, whose copy of the template's header notes ClosedXML can't read.
+            using var workBook = ExcelWorkbookReader.Open(memoryStream);
             var workSheet = workBook.Worksheet(1);
 
             // Which column holds which field, from the header row (new template or the old TVET-style one)

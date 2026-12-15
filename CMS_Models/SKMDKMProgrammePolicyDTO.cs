@@ -8,7 +8,7 @@ namespace CMS_Models
     // module's default. Read and saved through SKMDKMProgrammeRepository.GetPolicy / SavePolicy.
     public class SKMDKMProgrammePolicyDTO
     {
-        public int SKMDKMProgrammeId { get; set; }
+        public int ProgrammeId { get; set; }
         public string Module { get; set; } = string.Empty;      // SKM or DKM
         public string ProgrammeName { get; set; } = string.Empty;   // display only
 

@@ -286,7 +286,7 @@ else
                 Id = b.Id,
                 Name = b.IsActive ? b.Name ?? "" : $"{b.Name} (retired)",
                 Module = b.ProgrammeType!,
-                ProgrammeId = b.SKMDKMProgrammeId,
+                ProgrammeId = b.ProgrammeId,
                 ProgrammeName = b.ProgrammeName
             })
             .ToList();

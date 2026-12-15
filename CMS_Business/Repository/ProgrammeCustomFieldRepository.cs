@@ -43,7 +43,10 @@ namespace CMS_Business.Repository
                     return 0;
                 }
 
-                bool isInUse = await _db.EnrollmentCustomFieldValues.AnyAsync(v => v.ProgrammeCustomFieldId == id);
+                // An SKM / DKM programme's fields are rows here too (since 2026-11-12), with their values in the module's table.
+                bool isInUse = await _db.EnrollmentCustomFieldValues.AnyAsync(v => v.ProgrammeCustomFieldId == id)
+                    || await _db.SKMStudentCustomFieldValues.AnyAsync(v => v.ProgrammeCustomFieldId == id)
+                    || await _db.DKMStudentCustomFieldValues.AnyAsync(v => v.ProgrammeCustomFieldId == id);
                 if (isInUse)
                 {
                     return -1;

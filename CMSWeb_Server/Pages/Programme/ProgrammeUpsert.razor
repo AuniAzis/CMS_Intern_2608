@@ -34,6 +34,15 @@
         }
         else
         {
+            @if (IsTVETProgramme)
+            {
+                @* A TVET programme (K-Youth, SKM, DKM) has rules this page doesn't know (its type never changes, and it has
+                   levels, a leave quota and letter days). It is changed on SKM / DKM > Programme only. *@
+                <div class="alert alert-info">
+                    @Programme.Name is a TVET programme (@Programme.ProgrammeType). It can only be changed on
+                    <a href="@($"skmprogramme/edit/{Programme.Id}")">SKM / DKM &gt; Programme</a>.
+                </div>
+            }
             <EditForm Model="Programme" OnValidSubmit="UpsertRecord">
                 <DataAnnotationsValidator/>
 
@@ -155,7 +164,10 @@
                 </div>
                 
                 <div class="form-group py-2">
-                    <button class="btn btn-primary">@SaveOrUpdateCaption programme</button>
+                    @if (!IsTVETProgramme)
+                    {
+                        <button class="btn btn-primary">@SaveOrUpdateCaption programme</button>
+                    }
                     <NavLink href="programme" class="btn btn-secondary">Back to Programmee list</NavLink>
                 </div>
             </EditForm>
@@ -558,8 +570,15 @@
         }
     }
 
+    private bool IsTVETProgramme => !string.IsNullOrEmpty(Programme?.ProgrammeType);
+
     private async Task UpsertRecord()
     {
+        if (IsTVETProgramme)
+        {
+            await _jsRuntime.ToastrError($"{Programme.Name} is a TVET programme: change it on SKM / DKM > Programme.");
+            return;
+        }
         if(Programme.Id == 0)
         {
             //create new record

@@ -18,7 +18,7 @@ namespace CMS_UnitTests.RepositoryTests
             public TVETTestBase(string databaseName) : base(databaseName)
             {
                 using var context = _dbContextFactoryMock.CreateDbContext();
-                var kYouth = new Programme { Code = "KY", Name = "K-Youth", SchoolId = 2 };
+                var kYouth = new Programme { Code = "KY", Name = "K-Youth", SchoolId = 2, ProgrammeType = SKMDKMConstants.Module_KYouth };   // as SKMDKM_MergeProgrammes_Data.sql leaves it
                 var adi = new Programme { Code = "ADI ", Name = "ADI 2026", SchoolId = 2 };   // the stored code has a trailing space
                 var cohort = new TVETCompany { Name = "ViTrox K-Youth 7A", Year = 2026 };
                 var otherCohort = new TVETCompany { Name = "ADI B6", Year = 2026 };
@@ -35,7 +35,7 @@ namespace CMS_UnitTests.RepositoryTests
             protected int DKMProgrammeId()
             {
                 using var context = _dbContextFactoryMock.CreateDbContext();
-                return context.SKMDKMProgrammes.Single(p => p.Name == DKMConstants.Programme_DKM).Id;
+                return context.Programmes.Single(p => p.Name == DKMConstants.Programme_DKM).Id;
             }
 
             protected TVETStudentRepository TVETRepository => new TVETStudentRepository(_dbContextFactoryMock, _mapper);
@@ -48,8 +48,7 @@ namespace CMS_UnitTests.RepositoryTests
                 var person = new TVETStudent { Name = name, NRIC = nric, Mobile = "0111111111", Address = "Old address" };
                 var enrollment = new TVETEnrollment
                 {
-                    ProgrammeId = programmeId,
-                    SKMDKMProgrammeId = skmdkmProgrammeId,
+                    ProgrammeId = skmdkmProgrammeId ?? programmeId,
                     CompanyId = cohortId,
                     StudentNumber = number,
                     StudentBadge = badge,
@@ -65,7 +64,7 @@ namespace CMS_UnitTests.RepositoryTests
             {
                 using var context = _dbContextFactoryMock.CreateDbContext();
                 var enrollment = new TVETEnrollment
-                    { TVETStudentId = personId, ProgrammeId = programmeId, SKMDKMProgrammeId = skmdkmProgrammeId, CompanyId = cohortId, StudentNumber = number, Status = status };
+                    { TVETStudentId = personId, ProgrammeId = skmdkmProgrammeId ?? programmeId, CompanyId = cohortId, StudentNumber = number, Status = status };
                 context.TVETEnrollments.Add(enrollment);
                 context.SaveChanges();
                 return enrollment.Id;
@@ -161,7 +160,8 @@ namespace CMS_UnitTests.RepositoryTests
                 }
             }
 
-            // ADI (SLDN before 2026) is SKM and DKM: an ADI enrollment is SKM, or DKM in a DKM cohort.
+            // ADI (SLDN before 2026) is SKM and DKM: an ADI enrollment is SKM, or DKM in a DKM cohort. Since 2026-11-11 it is
+            // saved with that SKM / DKM programme as its one programme, not with ADI 2026.
             [Theory]
             [InlineData("ADI B6", SKMDKMConstants.Module_SKM, "an SKM enrollment")]
             [InlineData("DKM B3", SKMDKMConstants.Module_DKM, "a DKM enrollment")]
@@ -177,8 +177,33 @@ namespace CMS_UnitTests.RepositoryTests
                 {
                     created.Module.Should().Be(module);
                     created.Level.Should().Be(module);
-                    created.ProgrammeName.Should().Be("ADI 2026");      // the TVET label stays
-                    created.Notice.Should().Contain(said);
+                    created.ProgrammeName.Should().Be(module == SKMDKMConstants.Module_SKM ? SKMConstants.Programme_SKM : DKMConstants.Programme_DKM);
+                    created.ProgrammeId.Should().NotBe(_adiId);
+                    created.Notice.Should().Contain(said).And.Contain("ADI students are SKM / DKM students");
+                }
+            }
+
+            // Since 2026-11-11 SKM II & III and DKM are in the TVET programme dropdown too: choosing one is that enrollment.
+            // K-Youth has a ProgrammeType as well, but is never an SKM / DKM enrollment.
+            [Fact]
+            public async Task CreateEnrollment_InAnSKMProgramme_IsAnSKMEnrollment_AndKYouthNeverIs()
+            {
+                var person = AddPerson("Ali bin Abu", "050101-07-0001", TVETConstants.EnrollmentStatus_Graduated, _kYouthId, _cohortId);
+
+                var created = await TVETRepository.CreateEnrollment(new TVETEnrollmentDTO
+                    { TVETStudentId = person.PersonId, ProgrammeId = SKMProgrammeId(), CompanyId = _otherCohortId, Status = TVETConstants.EnrollmentStatus_Active, CreatedByUserId = _userId });
+
+                using var check = _dbContextFactoryMock.CreateDbContext();
+                using (new AssertionScope())
+                {
+                    created.Module.Should().Be(SKMDKMConstants.Module_SKM);
+                    created.ProgrammeId.Should().Be(SKMProgrammeId());
+                    created.Notice.Should().StartWith("This is an SKM enrollment");
+                    var kYouth = check.TVETEnrollments.Single(e => e.Id == person.EnrollmentId);
+                    StudentEnrollmentRules.SKMDKMOnly(check.TVETEnrollments).Select(e => e.Id).Should().Equal(created.Id);
+                    StudentEnrollmentRules.NotSKMDKM(check.TVETEnrollments).Select(e => e.Id).Should().Equal(kYouth.Id);
+                    (await StudentEnrollmentRules.ModuleOf(check, _kYouthId)).Should().BeNull();
+                    SKMEnrollments(check).Select(e => e.Id).Should().Equal(created.Id);
                 }
             }
 

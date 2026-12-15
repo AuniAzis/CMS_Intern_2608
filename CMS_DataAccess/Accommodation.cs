@@ -17,7 +17,6 @@ namespace CMS_DataAccess
         public DateTime? UpdatedDate { get; set; } = DateTime.UtcNow.AddHours(8);
         public string RoomType { get; set; }
         public int RoomCapacity { get; set; }
-        public int CurrentCapacity { get; set; }
         public double? Price { get; set; }
         public string? Facility { get; set; }
         public double? Deposit { get; set; }

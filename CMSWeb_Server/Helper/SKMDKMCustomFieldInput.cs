@@ -6,7 +6,7 @@ namespace CMSWeb_Server.Helper
 {
     /// <summary>
     /// One box on a student form (New Student, Edit SKM / DKM Student) for a custom field of the student's programme
-    /// (SKMDKMProgrammeCustomField). The box suits the field's type, as on the CMS enrollment page; ToValues turns the
+    /// (ProgrammeCustomField). The box suits the field's type, as on the CMS enrollment page; ToValues turns the
     /// boxes into the stored text that the student repositories' SaveCustomFieldValues takes.
     /// </summary>
     public class SKMDKMCustomFieldInput

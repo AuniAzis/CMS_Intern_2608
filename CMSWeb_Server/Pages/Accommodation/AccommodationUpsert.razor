@@ -136,7 +136,6 @@
         {
             //create new record
             Accommodation.CreatedByUserId = currentUserId;
-            Accommodation.CurrentCapacity = Accommodation.RoomCapacity;
             Accommodation = await _accommodationRepository.Create(Accommodation);
 
             Id = Accommodation.Id;

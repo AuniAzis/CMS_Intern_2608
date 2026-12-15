@@ -10,7 +10,8 @@ namespace CMS_DataAccess
 {
     // Audit trail of the 2026-10 move to one row per person (Migrations/Scripts/TVET_Enrollments_Data.sql): one row per
     // merged-away TVET student row, combined enrollment, replaced value and moved SKM / DKM student, keeping the old
-    // values as JSON. Written only by that script; the app never reads it.
+    // values as JSON. Since 2026-11-11 also of the move of SKMDKMProgrammes into Programmes (SKMDKM_MergeProgrammes_Data.sql:
+    // Kind SKMDKMProgrammeMerged and EnrollmentProgrammeMoved). Written only by those scripts; the app never reads it.
     [Index(nameof(Kind), nameof(SourceId))]
     public class TVETStudentMerge
     {

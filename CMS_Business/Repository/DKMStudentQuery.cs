@@ -17,7 +17,7 @@ namespace CMS_Business.Repository
     public static class DKMStudentQuery
     {
         public static IQueryable<TVETEnrollment> Enrollments(ApplicationDbContext db) =>
-            db.TVETEnrollments.Where(e => e.SKMDKMProgramme != null && e.SKMDKMProgramme.Module == SKMDKMConstants.Module_DKM);
+            db.TVETEnrollments.Where(e => e.Programme != null && e.Programme.ProgrammeType == SKMDKMConstants.Module_DKM);
 
         // The students of one class (DKMClassStudents), any status.
         public static IQueryable<TVETEnrollment> InClass(ApplicationDbContext db, int dkmClassId) =>
@@ -68,7 +68,7 @@ namespace CMS_Business.Repository
                               join p in db.TVETStudents on e.TVETStudentId equals p.Id
                               join b in db.TVETCompanies on e.CompanyId equals (int?)b.Id into eb
                               from b in eb.DefaultIfEmpty()
-                              select new { Enrollment = e, Person = p, ProgrammeName = e.SKMDKMProgramme!.Name, ProgrammeLeaveQuota = e.SKMDKMProgramme!.LeaveQuota, BatchName = b != null ? b.Name : null })
+                              select new { Enrollment = e, Person = p, ProgrammeName = e.Programme!.Name, ProgrammeLeaveQuota = e.Programme!.LeaveQuota, BatchName = b != null ? b.Name : null })
                              .ToListAsync();
             var ids = data.Select(x => x.Enrollment.Id).ToList();
             var classes = (await (from cs in db.DKMClassStudents
@@ -114,7 +114,7 @@ namespace CMS_Business.Repository
             // The student's own quota, or else their programme's (Programme page), or else the module's default.
             dto.ProgrammeLeaveQuota = Services.SKMDKMAttendancePolicy.ProgrammeLeaveQuota(programmeLeaveQuota, SKMDKMConstants.Module_DKM);
             dto.LeaveQuota = e.LeaveQuota ?? dto.ProgrammeLeaveQuota;
-            dto.SKMDKMProgrammeId = e.SKMDKMProgrammeId;
+            dto.ProgrammeId = e.ProgrammeId;
             dto.Company = e.Company;
             dto.Position = e.Position;
             dto.Department = e.Department;

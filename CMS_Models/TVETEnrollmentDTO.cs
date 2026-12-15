@@ -8,13 +8,12 @@ using System.Threading.Tasks;
 namespace CMS_Models
 {
     // One programme a TVET student takes (TVETEnrollments), as listed and edited on the TVET student page. SKM / DKM
-    // enrollments (SKMDKMProgrammeId set) are listed there too, but are changed on their module's student page.
+    // enrollments (Module set) are listed there too, but are changed on their module's student page.
     public class TVETEnrollmentDTO
     {
         public int Id { get; set; }
         public int TVETStudentId { get; set; }
-        public int? ProgrammeId { get; set; }               // the TVET programme (Programmes.Id)
-        public int? SKMDKMProgrammeId { get; set; }         // set for an SKM or DKM enrollment
+        public int? ProgrammeId { get; set; }               // the programme (Programmes.Id): K-Youth, SKM II & III, DKM...
         [MaxLength(50, ErrorMessage = "The student ID can have at most 50 characters.")]
         public string? StudentNumber { get; set; }
         public string? StudentBadge { get; set; }
@@ -30,8 +29,7 @@ namespace CMS_Models
 
         // Display only
         public string? ProgrammeName { get; set; }
-        public string? SKMDKMProgrammeName { get; set; }
-        public string? Module { get; set; }                 // "SKM" or "DKM" for an SKM / DKM enrollment
+        public string? Module { get; set; }                 // "SKM" or "DKM" for an SKM / DKM enrollment (its programme's ProgrammeType)
         public string? Level { get; set; }                  // K-Youth, SKM or DKM (TVETConstants.Programmes_InOrder), else the programme's name
         public string? CompanyName { get; set; }
 

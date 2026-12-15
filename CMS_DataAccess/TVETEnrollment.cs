@@ -9,12 +9,11 @@ using System.Threading.Tasks;
 namespace CMS_DataAccess
 {
     // One programme a TVET student (TVETStudent, one row per person) takes. It can be a TVET programme such as K-Youth
-    // (ProgrammeId, with the cohort that decides the TVET class rosters in CompanyId), an SKM or DKM programme
-    // (SKMDKMProgrammeId), or both: an ADI enrollment is the SKM / DKM one. A person can have many enrollments but only
-    // one Active at a time. The SKM / DKM records point at their enrollment: SKMAttendances.SKMStudentId,
+    // (with the cohort that decides the TVET class rosters in CompanyId) or an SKM or DKM programme: its Programmes row's
+    // ProgrammeType says which (since 2026-11-11; an ADI enrollment is the SKM / DKM one). A person can have many
+    // enrollments but only one Active at a time. The SKM / DKM records point at their enrollment: SKMAttendances.SKMStudentId,
     // DKMLeaveApplications.DKMStudentId and the like hold TVETEnrollments.Id.
     [Index(nameof(TVETStudentId))]
-    [Index(nameof(SKMDKMProgrammeId))]
     [Index(nameof(CompanyId))]
     [Index(nameof(StudentNumber))]
     [Index(nameof(EduEmail), IsUnique = true)]
@@ -27,9 +26,8 @@ namespace CMS_DataAccess
         public int Id { get; set; }
         public int TVETStudentId { get; set; }
         public TVETStudent? TVETStudent { get; set; }
-        public int? ProgrammeId { get; set; }               // Programmes.Id: the TVET programme (K-Youth, ADI 2026...)
-        public int? SKMDKMProgrammeId { get; set; }         // SKMDKMProgrammes.Id: set for an SKM or DKM enrollment
-        public SKMDKMProgramme? SKMDKMProgramme { get; set; }
+        public int? ProgrammeId { get; set; }               // Programmes.Id: K-Youth, SKM II & III, DKM... (Programme.ProgrammeType)
+        public Programme? Programme { get; set; }
         [MaxLength(TVETConstants.StudentNumberMaxLength)]
         public string? StudentNumber { get; set; }
         public string? StudentBadge { get; set; }           // badge (access card) number, at least 10 characters for SKM / DKM
@@ -41,10 +39,6 @@ namespace CMS_DataAccess
         // ----- SKM / DKM enrollments only -----
         [MaxLength(TVETConstants.EduEmailMaxLength)]
         public string? EduEmail { get; set; }               // @vitrox.edu.my login (skm_... or dkm_...), unique when set
-        // The student's one class until 2026-10-26. Since then a student is in one class per course, kept in
-        // SKMClassStudents / DKMClassStudents, and these are no longer set.
-        public int? SKMClassId { get; set; }
-        public int? DKMClassId { get; set; }
         public double? LeaveQuota { get; set; }             // null = the module's default quota
         public int? IntakeYear { get; set; }
         public string? IntakeMonth { get; set; }

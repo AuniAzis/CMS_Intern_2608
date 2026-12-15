@@ -27,16 +27,16 @@ namespace CMS_UnitTests.RepositoryTests
 
                 // The shared programme list as SKMDKM_SeedProgrammes.sql leaves it: one SKM and one DKM programme.
                 using var context = _dbContextFactoryMock.CreateDbContext();
-                context.SKMDKMProgrammes.AddRange(
-                    new SKMDKMProgramme { Module = SKMDKMConstants.Module_SKM, Code = "CIA", Name = SKMConstants.Programme_SKM },
-                    new SKMDKMProgramme { Module = SKMDKMConstants.Module_DKM, Code = "CIA", Name = DKMConstants.Programme_DKM });
+                context.Programmes.AddRange(
+                    new Programme { IsActive = true, SchoolId = SKMDKMConstants.ProgrammeSchoolId, ProgrammeType = SKMDKMConstants.Module_SKM, Code = "CIA", Name = SKMConstants.Programme_SKM },
+                    new Programme { IsActive = true, SchoolId = SKMDKMConstants.ProgrammeSchoolId, ProgrammeType = SKMDKMConstants.Module_DKM, Code = "CIA", Name = DKMConstants.Programme_DKM });
                 context.SaveChanges();
             }
 
             protected int AddClass(Guid instructorId, bool isActive = true)
             {
                 using var context = _dbContextFactoryMock.CreateDbContext();
-                var obj = new SKMClass { Name = "CIA-" + Guid.NewGuid().ToString("N")[..6], Programme = SKMConstants.Programme_SKM, InstructorId = instructorId, IsActive = isActive };
+                var obj = new SKMClass { Name = "CIA-" + Guid.NewGuid().ToString("N")[..6], ProgrammeId = context.Programmes.Single(p => p.Name == SKMConstants.Programme_SKM).Id, InstructorId = instructorId, IsActive = isActive };
                 context.SKMClasses.Add(obj);
                 context.SaveChanges();
                 return obj.Id;
@@ -50,7 +50,7 @@ namespace CMS_UnitTests.RepositoryTests
                 {
                     Name = name,
                     Year = 2026,
-                    SKMDKMProgrammeId = programmeId ?? context.SKMDKMProgrammes.Single(p => p.Name == SKMConstants.Programme_SKM).Id,
+                    ProgrammeId = programmeId ?? context.Programmes.Single(p => p.Name == SKMConstants.Programme_SKM).Id,
                     IsActive = isActive
                 };
                 context.TVETCompanies.Add(obj);
@@ -61,7 +61,7 @@ namespace CMS_UnitTests.RepositoryTests
             protected int SKMProgrammeId()
             {
                 using var context = _dbContextFactoryMock.CreateDbContext();
-                return context.SKMDKMProgrammes.Single(p => p.Name == SKMConstants.Programme_SKM).Id;
+                return context.Programmes.Single(p => p.Name == SKMConstants.Programme_SKM).Id;
             }
 
             // A new person (TVETStudents, with an IC number of their own) with an SKM enrollment, in the class if one is given
@@ -71,7 +71,7 @@ namespace CMS_UnitTests.RepositoryTests
                 using var context = _dbContextFactoryMock.CreateDbContext();
                 var obj = new TVETEnrollment
                 {
-                    SKMDKMProgrammeId = context.SKMDKMProgrammes.Single(p => p.Name == SKMConstants.Programme_SKM).Id,
+                    ProgrammeId = context.Programmes.Single(p => p.Name == SKMConstants.Programme_SKM).Id,
                     EduEmail = eduEmail ?? $"{Guid.NewGuid():N}@vitrox.edu.my",
                     Status = status,
                     LeaveQuota = leaveQuota
@@ -106,10 +106,10 @@ namespace CMS_UnitTests.RepositoryTests
 
             // The SKM enrollments (what the SKMStudents table held before 2026-10).
             protected static IQueryable<TVETEnrollment> SKMEnrollments(ApplicationDbContext context) =>
-                context.TVETEnrollments.Where(e => e.SKMDKMProgramme!.Module == SKMDKMConstants.Module_SKM);
+                context.TVETEnrollments.Where(e => e.Programme!.ProgrammeType == SKMDKMConstants.Module_SKM);
 
             protected static IQueryable<TVETEnrollment> DKMEnrollments(ApplicationDbContext context) =>
-                context.TVETEnrollments.Where(e => e.SKMDKMProgramme!.Module == SKMDKMConstants.Module_DKM);
+                context.TVETEnrollments.Where(e => e.Programme!.ProgrammeType == SKMDKMConstants.Module_DKM);
 
             protected SKMStudentRepository StudentRepository => new SKMStudentRepository(_dbContextFactoryMock, _mapper);
             protected SKMClassRepository ClassRepository => new SKMClassRepository(_dbContextFactoryMock, _mapper);
@@ -297,7 +297,7 @@ namespace CMS_UnitTests.RepositoryTests
                 new SKMDKMProgrammeDTO { Module = module, Code = code, Name = name, CreatedByUserId = _userId };
 
             private SKMDKMProgrammeCustomFieldDTO NewField(int programmeId, string name, string type = SKMDKMConstants.CustomFieldType_Text) =>
-                new SKMDKMProgrammeCustomFieldDTO { SKMDKMProgrammeId = programmeId, FieldName = name, FieldType = type, CreatedByUserId = _userId };
+                new SKMDKMProgrammeCustomFieldDTO { ProgrammeId = programmeId, FieldName = name, FieldType = type, CreatedByUserId = _userId };
 
             [Fact]
             public async Task Create_NeedsACodeAModuleAndANameNoProgrammeOfEitherModuleHas()
@@ -312,37 +312,118 @@ namespace CMS_UnitTests.RepositoryTests
                 (await ProgrammeRepository.Create(NewProgramme(SKMDKMConstants.Module_SKM, " SKM Welding "))).Name.Should().Be("SKM Welding");
             }
 
-            // Students and classes store the programme's name, and its module decides which tables they are in.
+            // Since 2026-11-11 a TVET programme is a Programmes row with a ProgrammeType, next to the CMS programmes.
             [Fact]
-            public async Task Update_KeepsTheModule_AndOnlyRenamesAProgrammeNobodyTakesYet()
+            public async Task Create_AddsAProgrammesRowWithItsType_AndTheListShowsOnlyTVETProgrammes()
             {
-                var taken = (await ProgrammeRepository.GetAll()).Single(p => p.Name == SKMConstants.Programme_SKM);
-                AddClass(_instructorId);   // a class stores SKMConstants.Programme_SKM by name
-                var untaken = await ProgrammeRepository.Create(NewProgramme(SKMDKMConstants.Module_SKM, "SKM Welding"));
                 using (var context = _dbContextFactoryMock.CreateDbContext())
                 {
-                    // a student doesn't stop a rename: their enrollment points at the programme by id
+                    context.Programmes.Add(new Programme { Code = "DCS", Name = "Diploma in Computer Science", SchoolId = 3, GradeSchemeId = 1, IsActive = true });
+                    context.SaveChanges();
+                }
+
+                var created = await ProgrammeRepository.Create(NewProgramme(SKMDKMConstants.Module_SKM, "SKM Welding"));
+                var sameNameAsCMS = () => ProgrammeRepository.Create(NewProgramme(SKMDKMConstants.Module_SKM, "diploma in computer science"));
+
+                using var check = _dbContextFactoryMock.CreateDbContext();
+                var row = check.Programmes.Single(p => p.Id == created.Id);
+                using (new AssertionScope())
+                {
+                    row.ProgrammeType.Should().Be(SKMDKMConstants.Module_SKM);
+                    row.SchoolId.Should().Be(SKMDKMConstants.ProgrammeSchoolId);
+                    row.GradeSchemeId.Should().Be(SKMDKMConstants.ProgrammeGradeSchemeId);
+                    row.IsActive.Should().BeTrue();
+                    (await ProgrammeRepository.GetAll()).Select(p => p.Name).Should().BeEquivalentTo(SKMConstants.Programme_SKM, DKMConstants.Programme_DKM, "SKM Welding");
+                    (await ProgrammeRepository.Get(check.Programmes.Single(p => p.Code == "DCS").Id)).Id.Should().Be(0);   // a CMS programme isn't one
+                    await sameNameAsCMS.Should().ThrowAsync<InvalidOperationException>();
+                }
+            }
+
+            // Programmes cascades a delete into CMS tables such as Courses, so a CMS record keeps a TVET programme too.
+            [Fact]
+            public async Task Delete_RefusesAProgrammeACMSRecordUses()
+            {
+                var used = await ProgrammeRepository.Create(NewProgramme(SKMDKMConstants.Module_SKM, "SKM Welding"));
+                var unused = await ProgrammeRepository.Create(NewProgramme(SKMDKMConstants.Module_DKM, "DKM Welding", code: "P2"));
+                using (var context = _dbContextFactoryMock.CreateDbContext())
+                {
+                    context.Courses.Add(new Course { Code = "W101", Name = "Welding", ProgrammeId = used.Id, IsActive = true });
+                    context.SaveChanges();
+                }
+
+                var deleteUsed = () => ProgrammeRepository.Delete(used.Id);
+
+                await deleteUsed.Should().ThrowAsync<InvalidOperationException>().WithMessage("*CMS records*");
+                (await ProgrammeRepository.Delete(unused.Id)).Should().Be(1);
+                using var check = _dbContextFactoryMock.CreateDbContext();
+                check.Courses.Should().ContainSingle(c => c.ProgrammeId == used.Id);
+            }
+
+            // Students, batches, CUs and classes point at the programme by id (classes stored its name until 2026-11-12), so a
+            // programme they take can be renamed. Its module decides which tables they are in, so that never changes.
+            [Fact]
+            public async Task Update_KeepsTheModule_AndRenamesAProgrammeThatClassesAndStudentsTake()
+            {
+                var taken = (await ProgrammeRepository.GetAll()).Single(p => p.Name == SKMConstants.Programme_SKM);
+                var classId = AddClass(_instructorId);
+                var other = await ProgrammeRepository.Create(NewProgramme(SKMDKMConstants.Module_SKM, "SKM Welding"));
+                using (var context = _dbContextFactoryMock.CreateDbContext())
+                {
                     var person = new TVETStudent { Name = "Welder", NRIC = NewNric(), Mobile = "0123456789" };
-                    person.Enrollments.Add(new TVETEnrollment { SKMDKMProgrammeId = untaken.Id, Status = SKMConstants.StudentStatus_Active });
+                    person.Enrollments.Add(new TVETEnrollment { ProgrammeId = other.Id, Status = SKMConstants.StudentStatus_Active });
                     context.TVETStudents.Add(person);
                     context.SaveChanges();
                 }
 
-                taken.Name = "Renamed";
-                var renameTaken = () => ProgrammeRepository.Update(taken);
-                await renameTaken.Should().ThrowAsync<InvalidOperationException>();
+                taken.Name = "SKM II & III 2027";
+                var renamed = await ProgrammeRepository.Update(taken);
 
-                untaken.Name = "SKM Welding L2";
-                untaken.Module = SKMDKMConstants.Module_DKM;
-                untaken.IsActive = false;
-                var updated = await ProgrammeRepository.Update(untaken);
+                other.Name = "SKM Welding L2";
+                other.Module = SKMDKMConstants.Module_DKM;
+                other.IsActive = false;
+                var updated = await ProgrammeRepository.Update(other);
 
                 using (new AssertionScope())
                 {
+                    renamed.Name.Should().Be("SKM II & III 2027");
+                    (await ClassRepository.Get(classId)).Programme.Should().Be("SKM II & III 2027");
                     updated.Name.Should().Be("SKM Welding L2");
                     updated.Module.Should().Be(SKMDKMConstants.Module_SKM);
-                    (await ProgrammeRepository.GetActiveNames(SKMDKMConstants.Module_SKM)).Should().Equal(SKMConstants.Programme_SKM);
+                    (await ProgrammeRepository.GetActiveNames(SKMDKMConstants.Module_SKM)).Should().Equal("SKM II & III 2027");
                     (await ProgrammeRepository.GetActiveNames(SKMDKMConstants.Module_DKM)).Should().Equal(DKMConstants.Programme_DKM);
+                }
+            }
+
+            // SKM / DKM custom fields are ProgrammeCustomFields rows, like a CMS programme's (since 2026-11-12). A field with
+            // values can't be deleted from either page, and a CMS enrollment's value counts too.
+            [Fact]
+            public async Task CustomFields_AreProgrammeCustomFieldsRows_AndAFieldWithValuesIsNeverDeleted()
+            {
+                var programmeId = (await ProgrammeRepository.GetAll()).Single(p => p.Name == SKMConstants.Programme_SKM).Id;
+                var used = await ProgrammeRepository.CreateField(new SKMDKMProgrammeCustomFieldDTO { ProgrammeId = programmeId, FieldName = "Shoe size", FieldType = SKMDKMConstants.CustomFieldType_Number });
+                var cmsUsed = await ProgrammeRepository.CreateField(new SKMDKMProgrammeCustomFieldDTO { ProgrammeId = programmeId, FieldName = "Hostel", FieldType = SKMDKMConstants.CustomFieldType_Text });
+                var unused = await ProgrammeRepository.CreateField(new SKMDKMProgrammeCustomFieldDTO { ProgrammeId = programmeId, FieldName = "Remark", FieldType = SKMDKMConstants.CustomFieldType_Text });
+                var student = AddStudent(null);
+                using (var context = _dbContextFactoryMock.CreateDbContext())
+                {
+                    context.SKMStudentCustomFieldValues.Add(new SKMStudentCustomFieldValue { SKMStudentId = student, ProgrammeCustomFieldId = used.Id, Value = "42" });
+                    context.EnrollmentCustomFieldValues.Add(new EnrollmentCustomFieldValue { EnrollmentId = 1, ProgrammeCustomFieldId = cmsUsed.Id, Value = "A" });
+                    context.SaveChanges();
+                }
+                var cmsFields = new ProgrammeCustomFieldRepository(_dbContextFactoryMock, _mapper);
+
+                using (new AssertionScope())
+                {
+                    using (var context = _dbContextFactoryMock.CreateDbContext())
+                    {
+                        context.ProgrammeCustomFields.Where(f => f.ProgrammeId == programmeId).Select(f => f.FieldName)
+                            .Should().BeEquivalentTo("Shoe size", "Hostel", "Remark");
+                    }
+                    (await cmsFields.Delete(used.Id)).Should().Be(-1);
+                    (await ProgrammeRepository.DeleteField(used.Id)).Should().Be(-1);
+                    (await ProgrammeRepository.DeleteField(cmsUsed.Id)).Should().Be(-1);
+                    (await ProgrammeRepository.DeleteField(unused.Id)).Should().Be(1);
+                    (await ProgrammeRepository.GetFields(programmeId)).Select(f => f.FieldName).Should().BeEquivalentTo("Shoe size", "Hostel");
                 }
             }
 
@@ -438,7 +519,7 @@ namespace CMS_UnitTests.RepositoryTests
                 var notANumber = () => StudentRepository.SaveCustomFieldValues(student, new Dictionary<int, string?> { [shoeSize.Id] = "large" }, _userId);
                 await notANumber.Should().ThrowAsync<InvalidOperationException>();
 
-                var values = (await StudentRepository.GetCustomFieldValues(new[] { student })).ToDictionary(v => v.SKMDKMProgrammeCustomFieldId, v => v.Value);
+                var values = (await StudentRepository.GetCustomFieldValues(new[] { student })).ToDictionary(v => v.ProgrammeCustomFieldId, v => v.Value);
                 using (new AssertionScope())
                 {
                     values[induction.Id].Should().Be("2026-11-02");
@@ -447,7 +528,7 @@ namespace CMS_UnitTests.RepositoryTests
                 }
 
                 await StudentRepository.SaveCustomFieldValues(student, new Dictionary<int, string?> { [shoeSize.Id] = " " }, _userId);
-                (await StudentRepository.GetCustomFieldValues(new[] { student })).Select(v => v.SKMDKMProgrammeCustomFieldId).Should().Equal(induction.Id);
+                (await StudentRepository.GetCustomFieldValues(new[] { student })).Select(v => v.ProgrammeCustomFieldId).Should().Equal(induction.Id);
             }
 
             // A student's values belong to the programme they were filled in for: they're kept after a change of programme,
@@ -750,7 +831,7 @@ namespace CMS_UnitTests.RepositoryTests
                 var batch = context.TVETCompanies.Single(b => b.Id == batchId);
                 batch.StartDate = start;
                 batch.EndDate = end;
-                var obj = new SKMClass { Name = "CIA-" + Guid.NewGuid().ToString("N")[..6], Programme = SKMConstants.Programme_SKM, InstructorId = _instructorId, IsActive = true, TVETCompanyId = batchId };
+                var obj = new SKMClass { Name = "CIA-" + Guid.NewGuid().ToString("N")[..6], ProgrammeId = context.Programmes.Single(p => p.Name == SKMConstants.Programme_SKM).Id, InstructorId = _instructorId, IsActive = true, TVETCompanyId = batchId };
                 context.SKMClasses.Add(obj);
                 context.SaveChanges();
                 return obj.Id;
@@ -952,7 +1033,7 @@ namespace CMS_UnitTests.RepositoryTests
             private int ClassOfBatch(int batchId, Guid instructorId)
             {
                 using var context = _dbContextFactoryMock.CreateDbContext();
-                var obj = new SKMClass { Name = "CIA-" + Guid.NewGuid().ToString("N")[..6], Programme = SKMConstants.Programme_SKM, InstructorId = instructorId, IsActive = true, TVETCompanyId = batchId };
+                var obj = new SKMClass { Name = "CIA-" + Guid.NewGuid().ToString("N")[..6], ProgrammeId = context.Programmes.Single(p => p.Name == SKMConstants.Programme_SKM).Id, InstructorId = instructorId, IsActive = true, TVETCompanyId = batchId };
                 context.SKMClasses.Add(obj);
                 context.SaveChanges();
                 return obj.Id;
@@ -1531,7 +1612,7 @@ namespace CMS_UnitTests.RepositoryTests
                 using var context = _dbContextFactoryMock.CreateDbContext();
                 var obj = new TVETEnrollment
                 {
-                    SKMDKMProgrammeId = SKMProgrammeId(),
+                    ProgrammeId = SKMProgrammeId(),
                     EduEmail = eduEmail,
                     StudentNumber = studentNumber,
                     Status = status,
@@ -1922,7 +2003,7 @@ namespace CMS_UnitTests.RepositoryTests
                 using (var context = _dbContextFactoryMock.CreateDbContext())
                 {
                     // A batch of the DKM programme: not one of an SKM row's intakes.
-                    context.TVETCompanies.Add(new TVETCompany { Name = "ADI DKM B1", Year = 2026, SKMDKMProgrammeId = context.SKMDKMProgrammes.Single(p => p.Name == DKMConstants.Programme_DKM).Id });
+                    context.TVETCompanies.Add(new TVETCompany { Name = "ADI DKM B1", Year = 2026, ProgrammeId = context.Programmes.Single(p => p.Name == DKMConstants.Programme_DKM).Id });
                     context.SaveChanges();
                 }
                 var rows = new List<SKMStudentImportRowDTO>
@@ -1980,8 +2061,8 @@ namespace CMS_UnitTests.RepositoryTests
                 int otherProgrammeId;
                 using (var context = _dbContextFactoryMock.CreateDbContext())
                 {
-                    var other = new SKMDKMProgramme { Module = SKMDKMConstants.Module_SKM, Code = "MEC", Name = "SKM Mechatronics" };
-                    context.SKMDKMProgrammes.Add(other);
+                    var other = new Programme { IsActive = true, SchoolId = SKMDKMConstants.ProgrammeSchoolId, ProgrammeType = SKMDKMConstants.Module_SKM, Code = "MEC", Name = "SKM Mechatronics" };
+                    context.Programmes.Add(other);
                     context.SaveChanges();
                     otherProgrammeId = other.Id;
                 }
@@ -2029,10 +2110,10 @@ namespace CMS_UnitTests.RepositoryTests
                 int personId;
                 using (var context = _dbContextFactoryMock.CreateDbContext())
                 {
-                    var field = new SKMDKMProgrammeCustomField { SKMDKMProgrammeId = SKMProgrammeId(), FieldName = "Shirt size" };
-                    context.SKMDKMProgrammeCustomFields.Add(field);
+                    var field = new ProgrammeCustomField { ProgrammeId = SKMProgrammeId(), FieldName = "Shirt size" };
+                    context.ProgrammeCustomFields.Add(field);
                     context.SaveChanges();
-                    context.SKMStudentCustomFieldValues.Add(new SKMStudentCustomFieldValue { SKMStudentId = student, SKMDKMProgrammeCustomFieldId = field.Id, Value = "M" });
+                    context.SKMStudentCustomFieldValues.Add(new SKMStudentCustomFieldValue { SKMStudentId = student, ProgrammeCustomFieldId = field.Id, Value = "M" });
                     context.TVETStudentQualifications.Add(new TVETStudentQualification { TVETStudentId = context.TVETEnrollments.Single(e => e.Id == student).TVETStudentId, SchoolName = "SMK" });
                     context.SaveChanges();
                     personId = context.TVETEnrollments.Single(e => e.Id == student).TVETStudentId;
@@ -2091,7 +2172,7 @@ namespace CMS_UnitTests.RepositoryTests
 
             private SKMDKMProgrammePolicyDTO Policy(double? leaveQuota, params (string Type, double Days)[] letters)
             {
-                var policy = new SKMDKMProgrammePolicyDTO { SKMDKMProgrammeId = SKMProgrammeId(), LeaveQuota = leaveQuota, UpdatedByUserId = _userId };
+                var policy = new SKMDKMProgrammePolicyDTO { ProgrammeId = SKMProgrammeId(), LeaveQuota = leaveQuota, UpdatedByUserId = _userId };
                 policy.Letters = SKMConstants.WarningLetters_All.Select(t => new SKMDKMLetterThresholdDTO
                 {
                     LetterType = t,
@@ -2230,20 +2311,20 @@ namespace CMS_UnitTests.RepositoryTests
                 int dkmProgrammeId;
                 using (var context = _dbContextFactoryMock.CreateDbContext())
                 {
-                    dkmProgrammeId = context.SKMDKMProgrammes.Single(p => p.Name == DKMConstants.Programme_DKM).Id;
+                    dkmProgrammeId = context.Programmes.Single(p => p.Name == DKMConstants.Programme_DKM).Id;
                 }
                 var dkmBatchId = AddBatch("ADI DKM B3", dkmProgrammeId);
 
                 var (id, _) = await Service.Create(NewForm(DKMConstants.Programme_DKM, dkmBatchId), NoValues());
 
                 using var check = _dbContextFactoryMock.CreateDbContext();
-                var student = DKMEnrollments(check).Include(e => e.TVETStudent).Include(e => e.SKMDKMProgramme).Single();
+                var student = DKMEnrollments(check).Include(e => e.TVETStudent).Include(e => e.Programme).Single();
                 using (new AssertionScope())
                 {
                     student.Id.Should().Be(id);
                     student.TVETStudent!.Name.Should().Be("AINA");   // typed text is stored in capitals
                     student.EduEmail.Should().Be("aina@vitrox.edu.my");
-                    student.SKMDKMProgramme!.Name.Should().Be(DKMConstants.Programme_DKM);
+                    student.Programme!.Name.Should().Be(DKMConstants.Programme_DKM);
                     student.CompanyId.Should().Be(dkmBatchId);
                     student.StudentBadge.Should().Be("B000000001");
                     student.Company.Should().Be("VITROX");
@@ -2285,7 +2366,7 @@ namespace CMS_UnitTests.RepositoryTests
             {
                 var dkmProgramme = (await ProgrammeRepository.GetAll()).Single(p => p.Name == DKMConstants.Programme_DKM).Id;
                 var siteNo = await ProgrammeRepository.CreateField(new SKMDKMProgrammeCustomFieldDTO
-                    { SKMDKMProgrammeId = dkmProgramme, FieldName = "Site No", FieldType = SKMDKMConstants.CustomFieldType_Number });
+                    { ProgrammeId = dkmProgramme, FieldName = "Site No", FieldType = SKMDKMConstants.CustomFieldType_Number });
 
                 var badValue = () => Service.Create(NewForm(DKMConstants.Programme_DKM), new Dictionary<int, string?> { [siteNo.Id] = "north" });
                 await badValue.Should().ThrowAsync<InvalidOperationException>();

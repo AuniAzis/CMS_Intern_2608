@@ -110,7 +110,7 @@ namespace CMS_Business.Repository
                 foreach (var person in people)
                 {
                     var own = enrollments.TryGetValue(person.Id, out var list) ? list : new List<TVETEnrollment>();
-                    if (own.Any() && own.All(IsApplication))
+                    if (own.Any() && own.All(e => IsApplication(e, names)))
                     {
                         continue;
                     }
@@ -156,7 +156,7 @@ namespace CMS_Business.Repository
                 {
                     enrollment = await _db.TVETEnrollments.FirstOrDefaultAsync(e => e.Id == objDTO.EnrollmentId && e.TVETStudentId == objFromDb.Id)
                         ?? throw new InvalidOperationException("This enrollment is no longer in the list. Reload the page and try again.");
-                    if (enrollment.SKMDKMProgrammeId != null)
+                    if (await StudentEnrollmentRules.ModuleOf(_db, enrollment.ProgrammeId) != null)
                     {
                         await SetSKMDKMEnrollmentFields(_db, enrollment, objDTO.ProgrammeId, objDTO.CompanyId, objDTO.StudentId,
                                                         objDTO.StudentBadge, objDTO.Status, objDTO.UpdatedByUserId, now);
@@ -276,16 +276,12 @@ namespace CMS_Business.Repository
         }
 
         // Adds an enrollment to the person: a TVET programme, or ADI, which becomes SKM or DKM by its cohort
-        // (StudentEnrollmentRules.SKMDKMProgrammeForADI). Refused while they have an Active or Pending enrollment of the
+        // (StudentEnrollmentRules.SKMDKMProgrammeFor). Refused while they have an Active or Pending enrollment of the
         // same level.
         public async Task<TVETEnrollmentDTO> CreateEnrollment(TVETEnrollmentDTO objDTO)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                if (objDTO.SKMDKMProgrammeId != null)
-                {
-                    throw new InvalidOperationException("SKM and DKM enrollments are added on the SKM / DKM student pages.");
-                }
                 var personExists = await _db.TVETStudents.AnyAsync(p => p.Id == objDTO.TVETStudentId);
                 if (!personExists)
                 {
@@ -322,7 +318,7 @@ namespace CMS_Business.Repository
 
                 var now = DateTime.UtcNow.AddHours(8);
                 string? mapped = null;
-                if (objFromDb.SKMDKMProgrammeId != null)
+                if (await StudentEnrollmentRules.ModuleOf(_db, objFromDb.ProgrammeId) != null)
                 {
                     await SetSKMDKMEnrollmentFields(_db, objFromDb, objDTO.ProgrammeId, objDTO.CompanyId, objDTO.StudentNumber,
                                                     objDTO.StudentBadge, objDTO.Status, objDTO.UpdatedByUserId, now);
@@ -395,8 +391,7 @@ namespace CMS_Business.Repository
                     var companyId = await ImportCompanyId(_db, row.CompanyName);
                     var enrollment = new TVETEnrollment
                     {
-                        ProgrammeId = programmeId,
-                        SKMDKMProgrammeId = await StudentEnrollmentRules.SKMDKMProgrammeForADI(_db, programmeId, companyId),
+                        ProgrammeId = await StudentEnrollmentRules.SKMDKMProgrammeFor(_db, programmeId, companyId) ?? programmeId,
                         CompanyId = companyId,
                         StudentNumber = Tidy(row.StudentId),
                         StudentBadge = Tidy(row.StudentBadge),
@@ -409,7 +404,7 @@ namespace CMS_Business.Repository
                     // As in the SKM / DKM import, an @vitrox.edu.my Emergency Email is an SKM / DKM student's login email,
                     // when no other enrollment uses it yet.
                     var login = Tidy(row.EmergencyEmail)?.ToLower();
-                    if (enrollment.SKMDKMProgrammeId != null && login != null && login.EndsWith(SKMConstants.EduEmailDomain))
+                    if (login != null && login.EndsWith(SKMConstants.EduEmailDomain) && await StudentEnrollmentRules.ModuleOf(_db, enrollment.ProgrammeId) != null)
                     {
                         if (loginsTaken.Contains(login) || await _db.TVETEnrollments.AnyAsync(e => e.EduEmail != null && e.EduEmail.ToLower() == login))
                         {
@@ -505,8 +500,7 @@ namespace CMS_Business.Repository
                         var programmeId = await ImportProgrammeId(_db, row.ProgrammeName);
                         var planned = new TVETEnrollment
                         {
-                            ProgrammeId = programmeId,
-                            SKMDKMProgrammeId = await StudentEnrollmentRules.SKMDKMProgrammeForADI(_db, programmeId, await ImportCompanyId(_db, row.CompanyName)),
+                            ProgrammeId = await StudentEnrollmentRules.SKMDKMProgrammeFor(_db, programmeId, await ImportCompanyId(_db, row.CompanyName)) ?? programmeId,
                             Status = StatusValueOrNull(row.Status) ?? string.Empty,
                         };
                         var person = await StudentEnrollmentRules.FindPersonByNric(_db, row.NRIC);
@@ -582,7 +576,6 @@ namespace CMS_Business.Repository
                 Id = e.Id,
                 TVETStudentId = e.TVETStudentId,
                 ProgrammeId = e.ProgrammeId,
-                SKMDKMProgrammeId = e.SKMDKMProgrammeId,
                 StudentNumber = e.StudentNumber,
                 StudentBadge = e.StudentBadge,
                 CompanyId = e.CompanyId,
@@ -616,7 +609,6 @@ namespace CMS_Business.Repository
                     Id = e.Id,
                     TVETStudentId = e.TVETStudentId,
                     ProgrammeId = e.ProgrammeId,
-                    SKMDKMProgrammeId = e.SKMDKMProgrammeId,
                     StudentNumber = e.StudentNumber,
                     StudentBadge = e.StudentBadge,
                     CompanyId = e.CompanyId,
@@ -627,9 +619,8 @@ namespace CMS_Business.Repository
                     CreatedByUserId = e.CreatedByUserId,
                     UpdatedDate = e.UpdatedDate,
                     UpdatedByUserId = e.UpdatedByUserId,
-                    ProgrammeName = e.ProgrammeId != null && names.Programmes.TryGetValue(e.ProgrammeId.Value, out var p) ? p : null,
-                    SKMDKMProgrammeName = e.SKMDKMProgrammeId != null && names.SKMDKMProgrammes.TryGetValue(e.SKMDKMProgrammeId.Value, out var s) ? s.Name : null,
-                    Module = e.SKMDKMProgrammeId != null && names.SKMDKMProgrammes.TryGetValue(e.SKMDKMProgrammeId.Value, out var m) ? m.Module : null,
+                    ProgrammeName = names.ProgrammeName(e),
+                    Module = names.Module(e),
                     Level = names.LevelOrName(e),
                     CompanyName = names.CompanyName(e.CompanyId),
                 })
@@ -641,8 +632,8 @@ namespace CMS_Business.Repository
             enrollments.OrderByDescending(e => e.Status == TVETConstants.EnrollmentStatus_Active).ThenByDescending(e => e.Id).FirstOrDefault();
 
         // An SKM / DKM registration the registry hasn't accepted (yet).
-        private static bool IsApplication(TVETEnrollment e) =>
-            e.SKMDKMProgrammeId != null && (e.Status == TVETConstants.EnrollmentStatus_Pending || e.Status == TVETConstants.EnrollmentStatus_Rejected);
+        private static bool IsApplication(TVETEnrollment e, Names names) =>
+            names.Module(e) != null && (e.Status == TVETConstants.EnrollmentStatus_Pending || e.Status == TVETConstants.EnrollmentStatus_Rejected);
 
         // The person with one of their enrollments (`e`). `all` is every enrollment of theirs that the caller loaded; the
         // others give PreviousProgrammes.
@@ -793,10 +784,9 @@ namespace CMS_Business.Repository
             {
                 await EnsureStudentNumberIsFree(_db, personId, e.Id, number);
             }
-            var skmdkmProgramme = await StudentEnrollmentRules.SKMDKMProgrammeForADI(_db, programme, company);
+            var skmdkmProgramme = await StudentEnrollmentRules.SKMDKMProgrammeFor(_db, programme, company);
 
-            e.ProgrammeId = programme;
-            e.SKMDKMProgrammeId = skmdkmProgramme;
+            e.ProgrammeId = skmdkmProgramme ?? programme;
             e.CompanyId = company;
             e.StudentNumber = number;
             e.StudentBadge = Tidy(badge);
@@ -808,9 +798,10 @@ namespace CMS_Business.Repository
             {
                 return null;
             }
-            var module = await _db.SKMDKMProgrammes.Where(p => p.Id == skmdkmProgramme).Select(p => p.Module).FirstAsync();
+            var module = await _db.Programmes.Where(p => p.Id == skmdkmProgramme).Select(p => p.ProgrammeType).FirstAsync();
             var article = module == SKMDKMConstants.Module_SKM ? "an" : "a";
-            return $"ADI students are SKM / DKM students, so this is {article} {module} enrollment. From now on, change it on the SKM / DKM student page.";
+            var start = skmdkmProgramme == programme ? "This" : "ADI students are SKM / DKM students, so this";
+            return $"{start} is {article} {module} enrollment. From now on, change it on the SKM / DKM student page.";
         }
 
         // A person takes one programme of a level (K-Youth, SKM, DKM) at a time: while they have an Active or Pending
@@ -913,36 +904,29 @@ namespace CMS_Business.Repository
         // Programme and cohort names, to show next to an enrollment's ids.
         private sealed class Names
         {
-            public Dictionary<int, string> Programmes { get; private set; } = new();
-            public Dictionary<int, string> ProgrammeCodes { get; private set; } = new();
-            public Dictionary<int, (string Name, string Module)> SKMDKMProgrammes { get; private set; } = new();
+            public Dictionary<int, (string Name, string Code, string? Type)> Programmes { get; private set; } = new();
             public Dictionary<int, string> Companies { get; private set; } = new();
 
             public static async Task<Names> Load(ApplicationDbContext _db)
             {
-                var programmes = await _db.Programmes.Select(p => new { p.Id, p.Name, p.Code }).ToListAsync();
                 return new Names
                 {
-                    Programmes = programmes.ToDictionary(p => p.Id, p => p.Name),
-                    ProgrammeCodes = programmes.ToDictionary(p => p.Id, p => p.Code),
-                    SKMDKMProgrammes = (await _db.SKMDKMProgrammes.Select(p => new { p.Id, p.Name, p.Module }).ToListAsync())
-                        .ToDictionary(p => p.Id, p => (p.Name, p.Module)),
+                    Programmes = (await _db.Programmes.Select(p => new { p.Id, p.Name, p.Code, p.ProgrammeType }).ToListAsync())
+                        .ToDictionary(p => p.Id, p => (p.Name, p.Code, p.ProgrammeType)),
                     Companies = await _db.TVETCompanies.ToDictionaryAsync(c => c.Id, c => c.Name),
                 };
             }
 
-            // The SKM / DKM programme's name, else the TVET programme's.
-            public string? ProgrammeName(TVETEnrollment e)
-            {
-                if (e.SKMDKMProgrammeId != null && SKMDKMProgrammes.TryGetValue(e.SKMDKMProgrammeId.Value, out var skmdkm)) return skmdkm.Name;
-                if (e.ProgrammeId != null && Programmes.TryGetValue(e.ProgrammeId.Value, out var programme)) return programme;
-                return null;
-            }
+            private (string Name, string Code, string? Type)? Programme(TVETEnrollment e) =>
+                e.ProgrammeId != null && Programmes.TryGetValue(e.ProgrammeId.Value, out var p) ? p : null;
+
+            public string? ProgrammeName(TVETEnrollment e) => Programme(e)?.Name;
+
+            // SKM or DKM for an SKM / DKM enrollment, else null.
+            public string? Module(TVETEnrollment e) => StudentEnrollmentRules.IsSKMDKM(Programme(e)?.Type) ? Programme(e)?.Type : null;
 
             // K-Youth, SKM or DKM (StudentEnrollmentRules.Level); null for another TVET programme.
-            public string? Level(TVETEnrollment e) => StudentEnrollmentRules.Level(
-                e.SKMDKMProgrammeId != null && SKMDKMProgrammes.TryGetValue(e.SKMDKMProgrammeId.Value, out var skmdkm) ? skmdkm.Module : null,
-                e.ProgrammeId != null && ProgrammeCodes.TryGetValue(e.ProgrammeId.Value, out var code) ? code : null);
+            public string? Level(TVETEnrollment e) => StudentEnrollmentRules.Level(Programme(e)?.Type, Programme(e)?.Code);
 
             // What the list shows as the programme: its level, or the programme's name when it isn't on the ladder.
             public string? LevelOrName(TVETEnrollment e) => Level(e) ?? ProgrammeName(e);

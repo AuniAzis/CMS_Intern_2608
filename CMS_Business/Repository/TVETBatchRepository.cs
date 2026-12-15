@@ -41,15 +41,15 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var programme = await _db.SKMDKMProgrammes.FirstOrDefaultAsync(p => p.Id == objDTO.SKMDKMProgrammeId && p.IsActive)
+                var programme = await _db.Programmes.FirstOrDefaultAsync(p => p.Id == objDTO.ProgrammeId && p.ProgrammeType != null && p.IsActive)
                     ?? throw new InvalidOperationException("Please choose an active programme.");
-                var name = await CheckedBatch(_db, objDTO, programme.Module, 0);
+                var name = await CheckedBatch(_db, objDTO, programme.ProgrammeType, 0);
 
                 var now = DateTime.UtcNow.AddHours(8);
                 var obj = new TVETCompany
                 {
                     Name = name,
-                    SKMDKMProgrammeId = programme.Id,
+                    ProgrammeId = programme.Id,
                     CreatedByUserId = objDTO.CreatedByUserId,
                     CreatedDate = now,
                     UpdatedByUserId = objDTO.CreatedByUserId,
@@ -69,24 +69,24 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var objFromDb = await _db.TVETCompanies.FirstOrDefaultAsync(c => c.Id == objDTO.Id && c.SKMDKMProgrammeId != null);
+                var objFromDb = await _db.TVETCompanies.FirstOrDefaultAsync(c => c.Id == objDTO.Id && c.ProgrammeId != null);
                 if (objFromDb == null)
                 {
                     return objDTO;
                 }
 
-                if (objDTO.SKMDKMProgrammeId != objFromDb.SKMDKMProgrammeId
+                if (objDTO.ProgrammeId != objFromDb.ProgrammeId
                     && await _db.TVETEnrollments.AnyAsync(e => e.CompanyId == objFromDb.Id))
                 {
                     throw new InvalidOperationException("Students are already enrolled in this batch, so its programme can't change. Make a new batch instead.");
                 }
-                var programme = await _db.SKMDKMProgrammes.FirstOrDefaultAsync(p => p.Id == objDTO.SKMDKMProgrammeId)
+                var programme = await _db.Programmes.FirstOrDefaultAsync(p => p.Id == objDTO.ProgrammeId && p.ProgrammeType != null)
                     ?? throw new InvalidOperationException("Please choose the programme.");
-                var name = await CheckedBatch(_db, objDTO, programme.Module, objFromDb.Id);
+                var name = await CheckedBatch(_db, objDTO, programme.ProgrammeType, objFromDb.Id);
 
                 // Copy every editable field. A field missing here is silently never saved.
                 objFromDb.Name = name;
-                objFromDb.SKMDKMProgrammeId = programme.Id;
+                objFromDb.ProgrammeId = programme.Id;
                 CopyBatchFields(objDTO, objFromDb);
                 objFromDb.UpdatedByUserId = objDTO.UpdatedByUserId;
                 objFromDb.UpdatedDate = DateTime.UtcNow.AddHours(8);
@@ -100,7 +100,7 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var batches = await Batches(_db, _db.TVETCompanies.Where(c => c.Id == id && c.SKMDKMProgrammeId != null));
+                var batches = await Batches(_db, _db.TVETCompanies.Where(c => c.Id == id && c.ProgrammeId != null));
                 return batches.FirstOrDefault() ?? new TVETBatchDTO();
             }
         }
@@ -111,7 +111,7 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var obj = await _db.TVETCompanies.FirstOrDefaultAsync(c => c.Id == id && c.SKMDKMProgrammeId != null);
+                var obj = await _db.TVETCompanies.FirstOrDefaultAsync(c => c.Id == id && c.ProgrammeId != null);
                 if (obj == null)
                 {
                     return 0;
@@ -137,7 +137,7 @@ namespace CMS_Business.Repository
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
                 var assigned = SKMStudentQuery.BatchIdsAssignedTo(_db, userId);
-                var batches = await Batches(_db, _db.TVETCompanies.Where(c => c.SKMDKMProgrammeId != null && assigned.Contains(c.Id)));
+                var batches = await Batches(_db, _db.TVETCompanies.Where(c => c.ProgrammeId != null && assigned.Contains(c.Id)));
                 return batches.OrderByDescending(b => b.StartDate).ThenBy(b => b.Name).ToList();
             }
         }
@@ -146,16 +146,16 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var batches = await Batches(_db, _db.TVETCompanies.Where(c => c.SKMDKMProgrammeId != null));
+                var batches = await Batches(_db, _db.TVETCompanies.Where(c => c.ProgrammeId != null));
                 return batches.OrderByDescending(b => b.StartDate).ThenBy(b => b.Name).ToList();
             }
         }
 
-        public async Task<int> NextBatchNumber(int skmdkmProgrammeId, int year)
+        public async Task<int> NextBatchNumber(int programmeId, int year)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var highest = await _db.TVETCompanies.Where(c => c.SKMDKMProgrammeId == skmdkmProgrammeId && c.Year == year).MaxAsync(c => c.Batch);
+                var highest = await _db.TVETCompanies.Where(c => c.ProgrammeId == programmeId && c.Year == year).MaxAsync(c => c.Batch);
                 return (highest ?? 0) + 1;
             }
         }
@@ -165,8 +165,8 @@ namespace CMS_Business.Repository
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
                 return await _db.TVETCompanies
-                    .Where(c => c.HeadInstructorId == userId && c.IsActive && c.SKMDKMProgrammeId != null)
-                    .Select(c => c.SKMDKMProgrammeId!.Value)
+                    .Where(c => c.HeadInstructorId == userId && c.IsActive && c.ProgrammeId != null)
+                    .Select(c => c.ProgrammeId!.Value)
                     .Distinct()
                     .ToListAsync();
             }
@@ -247,7 +247,7 @@ namespace CMS_Business.Repository
         {
             var rows = await query.AsNoTracking().ToListAsync();
             var ids = rows.Select(r => r.Id).ToList();
-            var programmes = await _db.SKMDKMProgrammes.Select(p => new { p.Id, p.Name, p.Module }).ToDictionaryAsync(p => p.Id);
+            var programmes = await _db.Programmes.Where(p => p.ProgrammeType != null).Select(p => new { p.Id, p.Name, Module = p.ProgrammeType }).ToDictionaryAsync(p => p.Id);
             var buddies = (await _db.TVETCompanyBuddies.Where(b => ids.Contains(b.TVETCompanyId)).ToListAsync())
                 .GroupBy(b => b.TVETCompanyId).ToDictionary(g => g.Key, g => g.Select(b => b.UserId).ToList());
             var students = (await _db.TVETEnrollments
@@ -259,11 +259,11 @@ namespace CMS_Business.Repository
 
             return rows.Select(r =>
             {
-                var programme = r.SKMDKMProgrammeId != null && programmes.TryGetValue(r.SKMDKMProgrammeId.Value, out var p) ? p : null;
+                var programme = r.ProgrammeId != null && programmes.TryGetValue(r.ProgrammeId.Value, out var p) ? p : null;
                 return new TVETBatchDTO
                 {
                     Id = r.Id,
-                    SKMDKMProgrammeId = r.SKMDKMProgrammeId,
+                    ProgrammeId = r.ProgrammeId,
                     Batch = r.Batch,
                     Name = r.Name,
                     Year = r.Year,

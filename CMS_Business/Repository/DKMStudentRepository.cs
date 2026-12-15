@@ -70,7 +70,7 @@ namespace CMS_Business.Repository
                 }
                 await EnsureBatchFits(_db, objDTO.BatchId, programmeId, enrollment.CompanyId);
                 DKMStudentQuery.CopyRegistryEnrollmentFields(objDTO, enrollment, await ProgrammeLeaveQuota(_db, programmeId));
-                enrollment.SKMDKMProgrammeId = programmeId;
+                enrollment.ProgrammeId = programmeId;
                 enrollment.UpdatedByUserId = objDTO.CreatedByUserId;
                 enrollment.UpdatedDate = now;
                 if (enrollment.Status == DKMConstants.StudentStatus_Active)
@@ -128,7 +128,7 @@ namespace CMS_Business.Repository
                 var programmeId = await ProgrammeId(_db, objDTO.Programme);
                 await EnsureBatchFits(_db, objDTO.BatchId, programmeId, enrollment.CompanyId);
                 DKMStudentQuery.CopyRegistryEnrollmentFields(objDTO, enrollment, await ProgrammeLeaveQuota(_db, programmeId));
-                enrollment.SKMDKMProgrammeId = programmeId;
+                enrollment.ProgrammeId = programmeId;
                 enrollment.UpdatedByUserId = objDTO.UpdatedByUserId;
                 enrollment.UpdatedDate = now;
                 var notice = await StudentEnrollmentRules.GraduateOtherActive(_db, enrollment, objDTO.UpdatedByUserId);
@@ -288,10 +288,10 @@ namespace CMS_Business.Repository
             }
         }
 
-        // The names of the active DKM programmes (the shared SKMDKMProgrammes list), the ones a student can be given.
+        // The names of the active DKM programmes (the shared programme list: Programmes with a ProgrammeType), the ones a student can be given.
         private static async Task<List<string>> ActiveProgrammeNames(ApplicationDbContext _db) =>
-            await _db.SKMDKMProgrammes
-                .Where(p => p.Module == SKMDKMConstants.Module_DKM && p.IsActive)
+            await _db.Programmes
+                .Where(p => p.ProgrammeType == SKMDKMConstants.Module_DKM && p.IsActive)
                 .OrderBy(p => p.Name)
                 .Select(p => p.Name)
                 .ToListAsync();
@@ -315,21 +315,21 @@ namespace CMS_Business.Repository
                 : "Registration isn't open yet: no DKM programme has been set up. Please contact the DKM registry.");
         }
 
-        // Each student's values for the custom fields of their programme (SKMDKMProgrammeCustomField).
+        // Each student's values for the custom fields of their programme (ProgrammeCustomField).
         public async Task<IEnumerable<DKMStudentCustomFieldValueDTO>> GetCustomFieldValues(IEnumerable<int> dkmStudentIds)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
                 var ids = dkmStudentIds.ToList();
                 return await (from v in _db.DKMStudentCustomFieldValues
-                              join f in _db.SKMDKMProgrammeCustomFields on v.SKMDKMProgrammeCustomFieldId equals f.Id
+                              join f in _db.ProgrammeCustomFields on v.ProgrammeCustomFieldId equals f.Id
                               where ids.Contains(v.DKMStudentId)
                               orderby f.DisplayOrder, f.Id
                               select new DKMStudentCustomFieldValueDTO
                               {
                                   Id = v.Id,
                                   DKMStudentId = v.DKMStudentId,
-                                  SKMDKMProgrammeCustomFieldId = v.SKMDKMProgrammeCustomFieldId,
+                                  ProgrammeCustomFieldId = v.ProgrammeCustomFieldId,
                                   Value = v.Value,
                                   FieldName = f.FieldName,
                                   FieldType = f.FieldType
@@ -355,8 +355,8 @@ namespace CMS_Business.Repository
                 {
                     return;
                 }
-                var fields = await _db.SKMDKMProgrammeCustomFields.Where(f => fieldIds.Contains(f.Id)).ToListAsync();
-                if (fields.Count != fieldIds.Count || fields.Any(f => f.SKMDKMProgrammeId != student.SKMDKMProgrammeId))
+                var fields = await _db.ProgrammeCustomFields.Where(f => fieldIds.Contains(f.Id)).ToListAsync();
+                if (fields.Count != fieldIds.Count || fields.Any(f => f.ProgrammeId != student.ProgrammeId))
                 {
                     throw new InvalidOperationException("These fields aren't for this student's programme. Reload the page and try again.");
                 }
@@ -371,12 +371,12 @@ namespace CMS_Business.Repository
                 }
 
                 var existing = await _db.DKMStudentCustomFieldValues
-                    .Where(v => v.DKMStudentId == dkmStudentId && fieldIds.Contains(v.SKMDKMProgrammeCustomFieldId))
+                    .Where(v => v.DKMStudentId == dkmStudentId && fieldIds.Contains(v.ProgrammeCustomFieldId))
                     .ToListAsync();
                 foreach (var field in fields)
                 {
                     var value = fieldIdToValue[field.Id]?.Trim();
-                    var row = existing.FirstOrDefault(v => v.SKMDKMProgrammeCustomFieldId == field.Id);
+                    var row = existing.FirstOrDefault(v => v.ProgrammeCustomFieldId == field.Id);
                     if (string.IsNullOrEmpty(value))
                     {
                         if (row != null)
@@ -389,7 +389,7 @@ namespace CMS_Business.Repository
                         _db.DKMStudentCustomFieldValues.Add(new DKMStudentCustomFieldValue
                         {
                             DKMStudentId = dkmStudentId,
-                            SKMDKMProgrammeCustomFieldId = field.Id,
+                            ProgrammeCustomFieldId = field.Id,
                             Value = value,
                             UpdatedByUserId = userId,
                             UpdatedDate = DateTime.UtcNow.AddHours(8)
@@ -601,7 +601,7 @@ namespace CMS_Business.Repository
                     enrollment.RegistrationData = null;
                 }
                 DKMStudentQuery.CopyFormEnrollmentFields(objDTO, enrollment);
-                enrollment.SKMDKMProgrammeId = programmeId;
+                enrollment.ProgrammeId = programmeId;
                 enrollment.Status = DKMConstants.StudentStatus_Pending;
                 enrollment.StatusRemarks = null;   // a rejection reason no longer applies once the form is resubmitted
                 enrollment.RegistrationSubmittedDate = now;
@@ -648,7 +648,7 @@ namespace CMS_Business.Repository
                 {
                     throw new InvalidOperationException("Please give the reason for rejecting the registration. The student will see it.");
                 }
-                await EnsureBatchFits(_db, officeUse.BatchId, enrollment.SKMDKMProgrammeId, enrollment.CompanyId);
+                await EnsureBatchFits(_db, officeUse.BatchId, enrollment.ProgrammeId, enrollment.CompanyId);
 
                 var now = DateTime.UtcNow.AddHours(8);
                 enrollment.CounselledBy = officeUse.CounselledBy;
@@ -659,7 +659,7 @@ namespace CMS_Business.Repository
                 enrollment.ReceiptDate = officeUse.ReceiptDate;
                 enrollment.StudentNumber = officeUse.StudentNumber;
                 enrollment.CompanyId = officeUse.BatchId;
-                enrollment.LeaveQuota = Services.SKMDKMAttendancePolicy.StoredStudentQuota(officeUse.LeaveQuota, await ProgrammeLeaveQuota(_db, enrollment.SKMDKMProgrammeId));
+                enrollment.LeaveQuota = Services.SKMDKMAttendancePolicy.StoredStudentQuota(officeUse.LeaveQuota, await ProgrammeLeaveQuota(_db, enrollment.ProgrammeId));
                 if (approve)
                 {
                     enrollment.Status = DKMConstants.StudentStatus_Active;
@@ -787,7 +787,7 @@ namespace CMS_Business.Repository
                 await FindImportProblems(_db, rows, false, new HashSet<string>());
                 EnsureImportHasNoProblems(rows);
 
-                var programmes = await _db.SKMDKMProgrammes.Where(p => p.Module == SKMDKMConstants.Module_DKM)
+                var programmes = await _db.Programmes.Where(p => p.ProgrammeType == SKMDKMConstants.Module_DKM)
                     .Select(p => new { p.Id, p.Name }).ToListAsync();
                 var batches = await ImportBatches(_db);
                 var now = DateTime.UtcNow.AddHours(8);
@@ -824,7 +824,7 @@ namespace CMS_Business.Repository
                     }
                     var status = row.Status ?? DKMConstants.StudentStatus_Active;
                     var isActive = status == DKMConstants.StudentStatus_Active;
-                    enrollment.SKMDKMProgrammeId = programmes.First(p => p.Name == row.Programme).Id;
+                    enrollment.ProgrammeId = programmes.First(p => p.Name == row.Programme).Id;
                     enrollment.EduEmail = row.EduEmail;
                     enrollment.CompanyId = batches[row.BatchName!].Id;
                     enrollment.Sponsorship = row.Sponsorship ?? enrollment.Sponsorship;
@@ -869,7 +869,7 @@ namespace CMS_Business.Repository
                     .ToListAsync();
                 var personIds = enrollments.Select(e => e.TVETStudentId).ToList();
                 var people = await _db.TVETStudents.Where(p => personIds.Contains(p.Id)).ToListAsync();
-                var programmes = await _db.SKMDKMProgrammes.Where(p => p.Module == SKMDKMConstants.Module_DKM)
+                var programmes = await _db.Programmes.Where(p => p.ProgrammeType == SKMDKMConstants.Module_DKM)
                     .Select(p => new { p.Id, p.Name }).ToListAsync();
                 var batches = await ImportBatches(_db);
 
@@ -906,7 +906,7 @@ namespace CMS_Business.Repository
                     Set(nameof(row.Sponsorship), row.Sponsorship, v => enrollment.Sponsorship = v);
                     Set(nameof(row.IntakeYear), row.IntakeYear, v => enrollment.IntakeYear = int.Parse(v));
                     Set(nameof(row.IntakeMonth), row.IntakeMonth, v => enrollment.IntakeMonth = v);
-                    Set(nameof(row.Programme), row.Programme, v => enrollment.SKMDKMProgrammeId = programmes.First(p => p.Name == v).Id);
+                    Set(nameof(row.Programme), row.Programme, v => enrollment.ProgrammeId = programmes.First(p => p.Name == v).Id);
                     Set(nameof(row.StudentBadge), row.StudentBadge, v => enrollment.StudentBadge = v);
                     Set(nameof(row.Status), row.Status, v =>
                     {
@@ -991,7 +991,7 @@ namespace CMS_Business.Repository
         /// The Intake must be an active batch of the programme, which CheckImport checks. Update Existing needs the
         /// Student ID and checks only the columns in updateFields, where a blank cell is fine because it changes nothing.
         /// Problems that need the database or the other rows are added by CheckImport. programmeNames are the active DKM
-        /// programmes (SKMDKMProgrammes).
+        /// programmes (Programmes with a ProgrammeType).
         /// </summary>
         public static List<string> ImportRowProblems(DKMStudentImportRowDTO r, bool updateExisting, IReadOnlyCollection<string> updateFields, IReadOnlyCollection<string> programmeNames)
         {
@@ -1207,8 +1207,8 @@ namespace CMS_Business.Repository
         private static async Task<Dictionary<string, (int Id, string Name, string Programme)>> ImportBatches(ApplicationDbContext _db)
         {
             var batches = await (from b in _db.TVETCompanies
-                                 join p in _db.SKMDKMProgrammes on b.SKMDKMProgrammeId equals (int?)p.Id
-                                 where b.IsActive && p.Module == SKMDKMConstants.Module_DKM
+                                 join p in _db.Programmes on b.ProgrammeId equals (int?)p.Id
+                                 where b.IsActive && p.ProgrammeType == SKMDKMConstants.Module_DKM
                                  select new { b.Id, b.Name, Programme = p.Name })
                                 .ToListAsync();
             return batches
@@ -1290,15 +1290,15 @@ namespace CMS_Business.Repository
             {
                 return null;
             }
-            return await _db.TVETEnrollments.FirstOrDefaultAsync(e => e.TVETStudentId == personId && e.SKMDKMProgrammeId == null && e.StudentNumber == number);
+            return await StudentEnrollmentRules.NotSKMDKM(_db.TVETEnrollments).FirstOrDefaultAsync(e => e.TVETStudentId == personId && e.StudentNumber == number);
         }
 
-        // The DKM programme with this name (SKMDKMProgrammes), active or retired.
+        // The DKM programme with this name (Programmes with that ProgrammeType), active or retired.
         private static async Task<int> ProgrammeId(ApplicationDbContext _db, string? programmeName)
         {
             var name = programmeName?.Trim();
-            var id = await _db.SKMDKMProgrammes
-                .Where(p => p.Module == SKMDKMConstants.Module_DKM && p.Name == name)
+            var id = await _db.Programmes
+                .Where(p => p.ProgrammeType == SKMDKMConstants.Module_DKM && p.Name == name)
                 .Select(p => (int?)p.Id)
                 .FirstOrDefaultAsync();
             return id ?? throw new InvalidOperationException("Please select a DKM programme.");
@@ -1307,7 +1307,7 @@ namespace CMS_Business.Repository
         // The leave quota of the programme's students who have no quota of their own (SKMDKMAttendancePolicy).
         private static async Task<double> ProgrammeLeaveQuota(ApplicationDbContext _db, int? programmeId)
         {
-            var quota = await _db.SKMDKMProgrammes.Where(p => p.Id == programmeId).Select(p => p.LeaveQuota).FirstOrDefaultAsync();
+            var quota = await _db.Programmes.Where(p => p.Id == programmeId).Select(p => p.LeaveQuota).FirstOrDefaultAsync();
             return Services.SKMDKMAttendancePolicy.ProgrammeLeaveQuota(quota, SKMDKMConstants.Module_DKM);
         }
 
@@ -1319,7 +1319,7 @@ namespace CMS_Business.Repository
             {
                 return;
             }
-            if (!await _db.TVETCompanies.AnyAsync(b => b.Id == batchId && b.IsActive && b.SKMDKMProgrammeId == programmeId))
+            if (!await _db.TVETCompanies.AnyAsync(b => b.Id == batchId && b.IsActive && b.ProgrammeId == programmeId))
             {
                 throw new InvalidOperationException("Please choose an active batch of the student's programme (SKM / DKM > Batch).");
             }

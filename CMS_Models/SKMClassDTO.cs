@@ -14,8 +14,8 @@ namespace CMS_Models
         [Required(ErrorMessage = "Please enter class name")]
         public string Name { get; set; }
 
-        [Required(ErrorMessage = "Please select programme")]
-        public string Programme { get; set; }
+        [Range(1, int.MaxValue, ErrorMessage = "Please select programme")]
+        public int ProgrammeId { get; set; }                // Programmes.Id: the class's programme
 
         public Guid InstructorId { get; set; }
         public Guid? SecondInstructorId { get; set; }
@@ -32,5 +32,6 @@ namespace CMS_Models
         public string? IntakeName { get; set; }
         public string? CourseCode { get; set; }
         public string? CourseName { get; set; }
+        public string? Programme { get; set; }              // the programme's name
     }
 }

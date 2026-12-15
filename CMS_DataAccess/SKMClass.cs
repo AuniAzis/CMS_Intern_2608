@@ -14,12 +14,13 @@ namespace CMS_DataAccess
     [Index(nameof(InstructorId))]
     [Index(nameof(TVETCompanyId))]
     [Index(nameof(SKMDKMCourseId))]
+    [Index(nameof(ProgrammeId))]
     public class SKMClass
     {
         [Key]
         public int Id { get; set; }
         public string Name { get; set; }
-        public string Programme { get; set; }               // SKMConstants.Programme_*
+        public int ProgrammeId { get; set; }                // Programmes.Id: the class's SKM programme (until 2026-11-12 the class stored the programme's name)
         public Guid InstructorId { get; set; }              // AspNetUsers.Id of an ADI_Instructor or TVETCoordinator (an SKMInstructor before 2026-10-28)
         public Guid? SecondInstructorId { get; set; }       // AspNetUsers.Id of another one, who also sees and marks the class
         public int? TVETCompanyId { get; set; }             // TVETCompanies.Id: the intake (batch) whose students take the class

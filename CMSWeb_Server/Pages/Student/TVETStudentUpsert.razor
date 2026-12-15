@@ -192,11 +192,7 @@
                             <Template>
                                 @{
                                     var en = (context as TVETEnrollmentDTO);
-                                    <span>@(en.SKMDKMProgrammeName ?? en.ProgrammeName)</span>
-                                    @if (en.SKMDKMProgrammeName != null && en.ProgrammeName != null)
-                                    {
-                                        <small class="text-muted"> (TVET: @en.ProgrammeName)</small>
-                                    }
+                                    <span>@en.ProgrammeName</span>
                                 }
                             </Template>
                         </GridColumn>
@@ -218,14 +214,14 @@
 
                 @if (EditingEnrollment != null)
                 {
-                    var isSKMDKM = EditingEnrollment.SKMDKMProgrammeId != null;
+                    var isSKMDKM = EditingEnrollment.Module != null;
                     <div class="card mt-3">
                         <div class="card-body">
                             <h6 class="card-title">@(EditingEnrollment.Id == 0 ? "New enrollment" : "Edit enrollment")</h6>
                             @if (isSKMDKM)
                             {
                                 <p class="mb-2">
-                                    @EditingEnrollment.Module enrollment: @EditingEnrollment.SKMDKMProgrammeName, student ID @EditingEnrollment.StudentNumber,
+                                    @EditingEnrollment.Module enrollment: @EditingEnrollment.ProgrammeName, student ID @EditingEnrollment.StudentNumber,
                                     status @EditingEnrollment.Status.
                                     <a href="@($"{EditingEnrollment.Module?.ToLower()}student/edit/{EditingEnrollment.Id}")">Open it on the @EditingEnrollment.Module student page</a>
                                     to change anything else.
@@ -424,14 +420,12 @@
             Id = en.Id,
             TVETStudentId = en.TVETStudentId,
             ProgrammeId = en.ProgrammeId,
-            SKMDKMProgrammeId = en.SKMDKMProgrammeId,
             StudentNumber = en.StudentNumber,
             StudentBadge = en.StudentBadge,
             CompanyId = en.CompanyId,
             Status = en.Status,
             StatusRemarks = en.StatusRemarks,
             ProgrammeName = en.ProgrammeName,
-            SKMDKMProgrammeName = en.SKMDKMProgrammeName,
             Module = en.Module,
             CompanyName = en.CompanyName,
         };

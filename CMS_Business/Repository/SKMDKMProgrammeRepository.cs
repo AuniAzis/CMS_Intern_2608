@@ -13,6 +13,9 @@ using System.Threading.Tasks;
 
 namespace CMS_Business.Repository
 {
+    // The TVET programmes of SKM / DKM > Programme (K-Youth, SKM II & III, DKM...): since 2026-11-11 the Programmes rows with a
+    // ProgrammeType (SKMDKMProgrammes before). This repository only reads and writes those rows and only their TVET fields;
+    // CMS programmes stay with ProgrammeRepository. SKMDKMProgrammeDTO.Module is the ProgrammeType.
     public class SKMDKMProgrammeRepository : ISKMDKMProgrammeRepository
     {
         private readonly IDbContextFactory<ApplicationDbContext> _context;
@@ -39,33 +42,65 @@ namespace CMS_Business.Repository
                 }
                 await EnsureValidProgramme(_db, objDTO);
 
-                var obj = _mapper.Map<SKMDKMProgrammeDTO, SKMDKMProgramme>(objDTO);
-                obj.Code = objDTO.Code.Trim();
-                obj.Name = objDTO.Name.Trim();
-                obj.CreatedDate = DateTime.UtcNow.AddHours(8);
-                var addedObj = _db.SKMDKMProgrammes.Add(obj);
+                // The CMS columns a programme needs: the TVET school and the TVET programmes' grade scheme.
+                var obj = new Programme
+                {
+                    ProgrammeType = objDTO.Module,
+                    Code = objDTO.Code.Trim(),
+                    Name = objDTO.Name.Trim(),
+                    Remark = objDTO.Remark,
+                    StudyDuration = objDTO.StudyDuration,
+                    Description = objDTO.Description,
+                    LevelFrom = objDTO.LevelFrom,
+                    LevelTo = objDTO.LevelTo,
+                    IsActive = objDTO.IsActive,
+                    SchoolId = SKMDKMConstants.ProgrammeSchoolId,
+                    GradeSchemeId = SKMDKMConstants.ProgrammeGradeSchemeId,
+                    CreatedByUserId = objDTO.CreatedByUserId,
+                    CreatedDate = DateTime.UtcNow.AddHours(8),
+                };
+                _db.Programmes.Add(obj);
                 await _db.SaveChangesAsync();
 
-                return _mapper.Map<SKMDKMProgramme, SKMDKMProgrammeDTO>(addedObj.Entity);
+                return ToDto(obj);
             }
         }
 
-        // The module never changes: the programme's students and classes are in that module's tables. The name can only
-        // change while no class uses it, because classes store the name itself (enrollments point at the programme by id).
+        private static SKMDKMProgrammeDTO ToDto(Programme p) => new SKMDKMProgrammeDTO
+        {
+            Id = p.Id,
+            Module = p.ProgrammeType!,
+            Code = p.Code,
+            Name = p.Name,
+            Remark = p.Remark,
+            StudyDuration = p.StudyDuration,
+            Description = p.Description,
+            LevelFrom = p.LevelFrom,
+            LevelTo = p.LevelTo,
+            IsActive = p.IsActive,
+            LeaveQuota = p.LeaveQuota,
+            CreatedDate = p.CreatedDate ?? default,
+            CreatedByUserId = p.CreatedByUserId,
+            UpdatedDate = p.UpdatedDate,
+            UpdatedByUserId = p.UpdatedByUserId,
+        };
+
+        // The TVET programmes: the Programmes rows with a ProgrammeType.
+        private static IQueryable<Programme> TVETProgrammes(ApplicationDbContext _db) =>
+            _db.Programmes.Where(p => p.ProgrammeType != null);
+
+        // The type never changes: the programme's students and classes are in that module's tables. The name can change,
+        // because enrollments, batches, CUs and classes all point at the programme by id (classes stored the name until 2026-11-12).
         public async Task<SKMDKMProgrammeDTO> Update(SKMDKMProgrammeDTO objDTO)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var objFromDb = await _db.SKMDKMProgrammes.FirstOrDefaultAsync(p => p.Id == objDTO.Id);
+                var objFromDb = await TVETProgrammes(_db).FirstOrDefaultAsync(p => p.Id == objDTO.Id);
                 if (objFromDb != null)
                 {
-                    objDTO.Module = objFromDb.Module;
+                    objDTO.Module = objFromDb.ProgrammeType!;
                     await EnsureValidProgramme(_db, objDTO);
                     var name = objDTO.Name.Trim();
-                    if (name != objFromDb.Name && await IsProgrammeNameUsed(_db, objFromDb.Module, objFromDb.Name))
-                    {
-                        throw new InvalidOperationException($"Classes already take \"{objFromDb.Name}\", so its name can't change. Add a new programme instead.");
-                    }
 
                     // Copy every editable field. A field missing here is silently never saved.
                     objFromDb.Code = objDTO.Code.Trim();
@@ -79,16 +114,15 @@ namespace CMS_Business.Repository
                     objFromDb.UpdatedByUserId = objDTO.UpdatedByUserId;
                     objFromDb.UpdatedDate = DateTime.UtcNow.AddHours(8);
 
-                    _db.SKMDKMProgrammes.Update(objFromDb);
                     await _db.SaveChangesAsync();
-                    return _mapper.Map<SKMDKMProgramme, SKMDKMProgrammeDTO>(objFromDb);
+                    return ToDto(objFromDb);
                 }
                 return objDTO;
             }
         }
 
-        // A programme needs a code and a name that no other programme of either module has: a student's programme name
-        // alone says whether they are SKM or DKM.
+        // A programme needs a code and a name that no other programme has, TVET or CMS: a student's programme name alone
+        // says whether they are SKM or DKM.
         private static async Task EnsureValidProgramme(ApplicationDbContext _db, SKMDKMProgrammeDTO objDTO)
         {
             if (string.IsNullOrWhiteSpace(objDTO.Code))
@@ -114,35 +148,25 @@ namespace CMS_Business.Repository
                 throw new InvalidOperationException("The first level can't be higher than the last level.");
             }
 
-            var otherNames = await _db.SKMDKMProgrammes.Where(p => p.Id != objDTO.Id).Select(p => p.Name).ToListAsync();
+            var otherNames = await _db.Programmes.Where(p => p.Id != objDTO.Id).Select(p => p.Name).ToListAsync();
             if (otherNames.Any(n => string.Equals(n.Trim(), name, StringComparison.OrdinalIgnoreCase)))
             {
                 throw new InvalidOperationException($"There is already a programme called \"{name}\".");
             }
         }
 
-        // Classes store the programme's name (SKMClass.Programme / DKMClass.Programme); enrollments point at it by id.
-        private static async Task<bool> IsProgrammeNameUsed(ApplicationDbContext _db, string module, string name)
-        {
-            if (module == SKMDKMConstants.Module_KYouth)
-            {
-                return false;                               // K-Youth has no SKM / DKM classes; batches point at the programme by id
-            }
-            if (module == SKMDKMConstants.Module_DKM)
-            {
-                return await _db.DKMClasses.AnyAsync(c => c.Programme == name);
-            }
-            return await _db.SKMClasses.AnyAsync(c => c.Programme == name);
-        }
+        // Whether any SKM or DKM class takes the programme. K-Youth has none: its batches point at it directly.
+        private static async Task<bool> HasClasses(ApplicationDbContext _db, int programmeId) =>
+            await _db.SKMClasses.AnyAsync(c => c.ProgrammeId == programmeId) || await _db.DKMClasses.AnyAsync(c => c.ProgrammeId == programmeId);
 
         public async Task<SKMDKMProgrammeDTO> Get(int id)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var obj = await _db.SKMDKMProgrammes.FirstOrDefaultAsync(p => p.Id == id);
+                var obj = await TVETProgrammes(_db).FirstOrDefaultAsync(p => p.Id == id);
                 if (obj != null)
                 {
-                    return _mapper.Map<SKMDKMProgramme, SKMDKMProgrammeDTO>(obj);
+                    return ToDto(obj);
                 }
                 return new SKMDKMProgrammeDTO();
             }
@@ -152,10 +176,10 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var data = await _db.SKMDKMProgrammes
-                    .OrderBy(p => p.Module).ThenByDescending(p => p.IsActive).ThenBy(p => p.Name)
+                var data = await TVETProgrammes(_db)
+                    .OrderBy(p => p.ProgrammeType).ThenByDescending(p => p.IsActive).ThenBy(p => p.Name)
                     .ToListAsync();
-                return _mapper.Map<IEnumerable<SKMDKMProgramme>, IEnumerable<SKMDKMProgrammeDTO>>(data);
+                return data.Select(ToDto).ToList();
             }
         }
 
@@ -163,8 +187,8 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                return await _db.SKMDKMProgrammes
-                    .Where(p => p.Module == module && p.IsActive)
+                return await _db.Programmes
+                    .Where(p => p.ProgrammeType == module && p.IsActive)
                     .OrderBy(p => p.Name)
                     .Select(p => p.Name)
                     .ToListAsync();
@@ -175,16 +199,16 @@ namespace CMS_Business.Repository
 
         // An SKM or DKM programme's leave quota and the days of absence at which each of its letters is due, each with the
         // module's default (SKMDKMAttendancePolicy). Null for a programme that isn't found or has no letters (K-Youth).
-        public async Task<SKMDKMProgrammePolicyDTO?> GetPolicy(int skmdkmProgrammeId)
+        public async Task<SKMDKMProgrammePolicyDTO?> GetPolicy(int programmeId)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var programme = await _db.SKMDKMProgrammes.FirstOrDefaultAsync(p => p.Id == skmdkmProgrammeId);
-                if (programme == null || !SKMDKMConstants.Modules_All.Contains(programme.Module))
+                var programme = await _db.Programmes.FirstOrDefaultAsync(p => p.Id == programmeId);
+                if (programme == null || !SKMDKMConstants.Modules_All.Contains(programme.ProgrammeType))
                 {
                     return null;
                 }
-                var rows = await _db.SKMDKMProgrammeLetterThresholds.Where(t => t.SKMDKMProgrammeId == skmdkmProgrammeId).ToListAsync();
+                var rows = await _db.SKMDKMProgrammeLetterThresholds.Where(t => t.ProgrammeId == programmeId).ToListAsync();
                 return Services.SKMDKMAttendancePolicy.ToPolicy(programme, rows);
             }
         }
@@ -196,12 +220,12 @@ namespace CMS_Business.Repository
         {
             using (ApplicationDbContext _db = _context.CreateDbContext())
             {
-                var programme = await _db.SKMDKMProgrammes.FirstOrDefaultAsync(p => p.Id == policy.SKMDKMProgrammeId);
+                var programme = await TVETProgrammes(_db).FirstOrDefaultAsync(p => p.Id == policy.ProgrammeId);
                 if (programme == null)
                 {
                     throw new InvalidOperationException("Programme not found.");
                 }
-                var problems = Services.SKMDKMAttendancePolicy.Problems(programme.Module, policy.LeaveQuota, policy.Letters);
+                var problems = Services.SKMDKMAttendancePolicy.Problems(programme.ProgrammeType, policy.LeaveQuota, policy.Letters);
                 if (problems.Any())
                 {
                     throw new InvalidOperationException(string.Join(" ", problems));
@@ -211,8 +235,8 @@ namespace CMS_Business.Repository
                 programme.UpdatedByUserId = policy.UpdatedByUserId;
                 programme.UpdatedDate = DateTime.UtcNow.AddHours(8);
 
-                var rows = await _db.SKMDKMProgrammeLetterThresholds.Where(t => t.SKMDKMProgrammeId == programme.Id).ToListAsync();
-                foreach (var letterType in Services.SKMDKMAttendancePolicy.LetterTypes(programme.Module))
+                var rows = await _db.SKMDKMProgrammeLetterThresholds.Where(t => t.ProgrammeId == programme.Id).ToListAsync();
+                foreach (var letterType in Services.SKMDKMAttendancePolicy.LetterTypes(programme.ProgrammeType))
                 {
                     var days = policy.Letters.FirstOrDefault(l => l.LetterType == letterType)?.Days;
                     var row = rows.FirstOrDefault(r => r.LetterType == letterType);
@@ -222,7 +246,7 @@ namespace CMS_Business.Repository
                     }
                     else if (row == null)
                     {
-                        _db.SKMDKMProgrammeLetterThresholds.Add(new SKMDKMProgrammeLetterThreshold { SKMDKMProgrammeId = programme.Id, LetterType = letterType, Days = days.Value });
+                        _db.SKMDKMProgrammeLetterThresholds.Add(new SKMDKMProgrammeLetterThreshold { ProgrammeId = programme.Id, LetterType = letterType, Days = days.Value });
                     }
                     else
                     {
@@ -231,7 +255,7 @@ namespace CMS_Business.Repository
                 }
                 await _db.SaveChangesAsync();
             }
-            return await GetPolicy(policy.SKMDKMProgrammeId);
+            return await GetPolicy(policy.ProgrammeId);
         }
 
         // Which module a programme name belongs to (SKMDKMConstants.Module_*), from programmes already loaded; null for a
@@ -248,23 +272,23 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                if (!await _db.SKMDKMProgrammes.AnyAsync(p => p.Id == objDTO.SKMDKMProgrammeId))
+                if (!await TVETProgrammes(_db).AnyAsync(p => p.Id == objDTO.ProgrammeId))
                 {
                     throw new InvalidOperationException("Programme not found.");
                 }
-                if (await _db.SKMDKMProgrammes.AnyAsync(p => p.Id == objDTO.SKMDKMProgrammeId && p.Module == SKMDKMConstants.Module_KYouth))
+                if (await _db.Programmes.AnyAsync(p => p.Id == objDTO.ProgrammeId && p.ProgrammeType == SKMDKMConstants.Module_KYouth))
                 {
                     throw new InvalidOperationException("Custom fields are filled in on the SKM and DKM student forms, so only SKM and DKM programmes have them.");
                 }
                 await EnsureValidField(_db, objDTO);
 
-                var obj = _mapper.Map<SKMDKMProgrammeCustomFieldDTO, SKMDKMProgrammeCustomField>(objDTO);
+                var obj = _mapper.Map<SKMDKMProgrammeCustomFieldDTO, ProgrammeCustomField>(objDTO);
                 obj.FieldName = objDTO.FieldName.Trim();
                 obj.CreatedDate = DateTime.UtcNow.AddHours(8);
-                var addedObj = _db.SKMDKMProgrammeCustomFields.Add(obj);
+                var addedObj = _db.ProgrammeCustomFields.Add(obj);
                 await _db.SaveChangesAsync();
 
-                return _mapper.Map<SKMDKMProgrammeCustomField, SKMDKMProgrammeCustomFieldDTO>(addedObj.Entity);
+                return _mapper.Map<ProgrammeCustomField, SKMDKMProgrammeCustomFieldDTO>(addedObj.Entity);
             }
         }
 
@@ -274,10 +298,10 @@ namespace CMS_Business.Repository
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var objFromDb = await _db.SKMDKMProgrammeCustomFields.FirstOrDefaultAsync(f => f.Id == objDTO.Id);
+                var objFromDb = await _db.ProgrammeCustomFields.FirstOrDefaultAsync(f => f.Id == objDTO.Id);
                 if (objFromDb != null)
                 {
-                    objDTO.SKMDKMProgrammeId = objFromDb.SKMDKMProgrammeId;
+                    objDTO.ProgrammeId = objFromDb.ProgrammeId;
                     await EnsureValidField(_db, objDTO);
                     if (objDTO.FieldType != objFromDb.FieldType && await HasValues(_db, objFromDb.Id))
                     {
@@ -292,9 +316,9 @@ namespace CMS_Business.Repository
                     objFromDb.UpdatedByUserId = objDTO.UpdatedByUserId;
                     objFromDb.UpdatedDate = DateTime.UtcNow.AddHours(8);
 
-                    _db.SKMDKMProgrammeCustomFields.Update(objFromDb);
+                    _db.ProgrammeCustomFields.Update(objFromDb);
                     await _db.SaveChangesAsync();
-                    return _mapper.Map<SKMDKMProgrammeCustomField, SKMDKMProgrammeCustomFieldDTO>(objFromDb);
+                    return _mapper.Map<ProgrammeCustomField, SKMDKMProgrammeCustomFieldDTO>(objFromDb);
                 }
                 return objDTO;
             }
@@ -313,8 +337,8 @@ namespace CMS_Business.Repository
                 throw new InvalidOperationException("Please select the field type: " + string.Join(", ", SKMDKMConstants.CustomFieldTypes_All) + ".");
             }
 
-            var otherNames = await _db.SKMDKMProgrammeCustomFields
-                .Where(f => f.SKMDKMProgrammeId == objDTO.SKMDKMProgrammeId && f.Id != objDTO.Id)
+            var otherNames = await _db.ProgrammeCustomFields
+                .Where(f => f.ProgrammeId == objDTO.ProgrammeId && f.Id != objDTO.Id)
                 .Select(f => f.FieldName)
                 .ToListAsync();
             if (otherNames.Any(n => string.Equals(n.Trim(), name, StringComparison.OrdinalIgnoreCase)))
@@ -325,21 +349,29 @@ namespace CMS_Business.Repository
 
         // Only a programme nothing uses yet can be deleted (e.g. one added by mistake), with its custom fields, which have no
         // values while no student takes it. One with students, intakes, courses or classes is retired (Active) instead.
+        // Programmes cascades a delete into some CMS tables (Courses, TuitionFees...), so any CMS record refuses it too.
         public async Task<int> Delete(int id)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var obj = await _db.SKMDKMProgrammes.FirstOrDefaultAsync(p => p.Id == id);
+                var obj = await TVETProgrammes(_db).FirstOrDefaultAsync(p => p.Id == id);
                 if (obj == null)
                 {
                     return 0;
                 }
                 var uses = new List<string>();
-                if (await _db.TVETEnrollments.AnyAsync(e => e.SKMDKMProgrammeId == id)) uses.Add("students");
-                if (await _db.TVETCompanies.AnyAsync(b => b.SKMDKMProgrammeId == id)) uses.Add("batches");
-                if (await _db.SKMDKMCourses.AnyAsync(c => c.SKMDKMProgrammeId == id)) uses.Add("competency units");
-                if (await IsProgrammeNameUsed(_db, obj.Module, obj.Name)) uses.Add("classes");
-                var fields = await _db.SKMDKMProgrammeCustomFields.Where(f => f.SKMDKMProgrammeId == id).ToListAsync();
+                if (await _db.TVETEnrollments.AnyAsync(e => e.ProgrammeId == id)) uses.Add("students");
+                if (await _db.TVETCompanies.AnyAsync(b => b.ProgrammeId == id)) uses.Add("batches");
+                if (await _db.SKMDKMCourses.AnyAsync(c => c.ProgrammeId == id)) uses.Add("competency units");
+                if (await HasClasses(_db, id)) uses.Add("classes");
+                if (await _db.Enrollments.AnyAsync(e => e.ProgrammeId == id) || await _db.Students.AnyAsync(s => s.ProgrammeId == id)
+                    || await _db.Courses.AnyAsync(c => c.ProgrammeId == id) || await _db.TuitionFees.AnyAsync(t => t.ProgrammeId == id)
+                    || await _db.ProgrammePlans.AnyAsync(p => p.ProgrammeId == id)
+                    || await _db.FinDocsLists.AnyAsync(f => f.ProgrammeId == id))
+                {
+                    uses.Add("CMS records");
+                }
+                var fields = await _db.ProgrammeCustomFields.Where(f => f.ProgrammeId == id).ToListAsync();
                 foreach (var field in fields)
                 {
                     if (await HasValues(_db, field.Id))
@@ -353,24 +385,26 @@ namespace CMS_Business.Repository
                     throw new InvalidOperationException($"{obj.Name} has {string.Join(", ", uses)}, so it can't be deleted. Untick Active to retire it instead.");
                 }
 
-                _db.SKMDKMProgrammeCustomFields.RemoveRange(fields);
-                _db.SKMDKMProgrammeLetterThresholds.RemoveRange(await _db.SKMDKMProgrammeLetterThresholds.Where(t => t.SKMDKMProgrammeId == id).ToListAsync());
-                _db.SKMDKMProgrammes.Remove(obj);
+                _db.ProgrammeCustomFields.RemoveRange(fields);
+                _db.SKMDKMProgrammeLetterThresholds.RemoveRange(await _db.SKMDKMProgrammeLetterThresholds.Where(t => t.ProgrammeId == id).ToListAsync());
+                _db.Programmes.Remove(obj);
                 return await _db.SaveChangesAsync();
             }
         }
 
-        // A field's values are in its programme's module; both are checked so the rule doesn't depend on that.
+        // A field's values are in its programme's module, or in EnrollmentCustomFieldValues for a CMS enrollment (the field is a
+        // ProgrammeCustomFields row, like a CMS programme's); all three are checked so the rule doesn't depend on that.
         private static async Task<bool> HasValues(ApplicationDbContext _db, int fieldId) =>
-            await _db.SKMStudentCustomFieldValues.AnyAsync(v => v.SKMDKMProgrammeCustomFieldId == fieldId)
-            || await _db.DKMStudentCustomFieldValues.AnyAsync(v => v.SKMDKMProgrammeCustomFieldId == fieldId);
+            await _db.SKMStudentCustomFieldValues.AnyAsync(v => v.ProgrammeCustomFieldId == fieldId)
+            || await _db.DKMStudentCustomFieldValues.AnyAsync(v => v.ProgrammeCustomFieldId == fieldId)
+            || await _db.EnrollmentCustomFieldValues.AnyAsync(v => v.ProgrammeCustomFieldId == fieldId);
 
         // Only a field nobody has a value for can be deleted, so a delete never removes captured values.
         public async Task<int> DeleteField(int id)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var obj = await _db.SKMDKMProgrammeCustomFields.FirstOrDefaultAsync(f => f.Id == id);
+                var obj = await _db.ProgrammeCustomFields.FirstOrDefaultAsync(f => f.Id == id);
                 if (obj == null)
                 {
                     return 0;
@@ -380,20 +414,20 @@ namespace CMS_Business.Repository
                     return -1;
                 }
 
-                _db.SKMDKMProgrammeCustomFields.Remove(obj);
+                _db.ProgrammeCustomFields.Remove(obj);
                 return await _db.SaveChangesAsync();
             }
         }
 
-        public async Task<IEnumerable<SKMDKMProgrammeCustomFieldDTO>> GetFields(int skmdkmProgrammeId, bool activeOnly = false)
+        public async Task<IEnumerable<SKMDKMProgrammeCustomFieldDTO>> GetFields(int programmeId, bool activeOnly = false)
         {
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
-                var data = await _db.SKMDKMProgrammeCustomFields
-                    .Where(f => f.SKMDKMProgrammeId == skmdkmProgrammeId && (!activeOnly || f.IsActive))
+                var data = await _db.ProgrammeCustomFields
+                    .Where(f => f.ProgrammeId == programmeId && (!activeOnly || f.IsActive))
                     .OrderBy(f => f.DisplayOrder).ThenBy(f => f.Id)
                     .ToListAsync();
-                return _mapper.Map<IEnumerable<SKMDKMProgrammeCustomField>, IEnumerable<SKMDKMProgrammeCustomFieldDTO>>(data);
+                return _mapper.Map<IEnumerable<ProgrammeCustomField>, IEnumerable<SKMDKMProgrammeCustomFieldDTO>>(data);
             }
         }
 
@@ -402,16 +436,16 @@ namespace CMS_Business.Repository
             using ApplicationDbContext _db = _context.CreateDbContext();
             {
                 var name = programmeName?.Trim();
-                var programme = await _db.SKMDKMProgrammes.FirstOrDefaultAsync(p => p.Name == name);
+                var programme = await TVETProgrammes(_db).FirstOrDefaultAsync(p => p.Name == name);
                 if (programme == null)
                 {
                     return new List<SKMDKMProgrammeCustomFieldDTO>();
                 }
-                var data = await _db.SKMDKMProgrammeCustomFields
-                    .Where(f => f.SKMDKMProgrammeId == programme.Id && (!activeOnly || f.IsActive))
+                var data = await _db.ProgrammeCustomFields
+                    .Where(f => f.ProgrammeId == programme.Id && (!activeOnly || f.IsActive))
                     .OrderBy(f => f.DisplayOrder).ThenBy(f => f.Id)
                     .ToListAsync();
-                return _mapper.Map<IEnumerable<SKMDKMProgrammeCustomField>, IEnumerable<SKMDKMProgrammeCustomFieldDTO>>(data);
+                return _mapper.Map<IEnumerable<ProgrammeCustomField>, IEnumerable<SKMDKMProgrammeCustomFieldDTO>>(data);
             }
         }
 

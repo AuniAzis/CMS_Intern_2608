@@ -194,6 +194,7 @@ builder.Services.AddScoped<ITVETBatchRepository, TVETBatchRepository>();        
 builder.Services.AddScoped<ISKMDKMCourseRepository, SKMDKMCourseRepository>();         // the programmes' courses: Course tab
 builder.Services.AddScoped<ISKMDKMStudentService, SKMDKMStudentService>(); // the combined New Student form: the programme decides SKM or DKM
 builder.Services.AddScoped<ISKMDKMClassService, SKMDKMClassService>();     // the combined New Class form: the programme decides SKM or DKM
+builder.Services.AddScoped<ISKMDKMStudentRoleService, SKMDKMStudentRoleService>(); // sign-in gives a student their SKMStudent / DKMStudent role from their enrollment
 
 //Inventory
 builder.Services.AddScoped<IInventoryRepository, InventoryRepository>();
@@ -306,7 +307,6 @@ builder.Services.AddScoped<IEmailSender, EmailSender>();
 builder.Services.AddScoped<IExtendedEmailSender, EmailSender>();
 
 builder.Services.AddScoped<IUserRepository, UserRepository>(); // custom service
-builder.Services.AddScoped<IAppUserRepository, AppUserRepository>(); //
 builder.Services.AddScoped<IImpersonationLogRepository, ImpersonationLogRepository>();
 
 //builder.Services.AddScoped<TokenProvider>(); // 

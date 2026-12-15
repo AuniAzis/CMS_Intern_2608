@@ -60,7 +60,7 @@ else
                     <Template>
                         @{
                             var course = context as SKMDKMCourseDTO;
-                            if (course != null && CanManage(course.SKMDKMProgrammeId, course.ProgrammeType))
+                            if (course != null && CanManage(course.ProgrammeId, course.ProgrammeType))
                             {
                                 <button class="btn btn-sm btn-outline-primary" @onclick="() => EditCourse(course)"><span class="e-icons e-edit"></span></button>
                             }
@@ -71,7 +71,7 @@ else
                     <Template>
                         @{
                             var course = context as SKMDKMCourseDTO;
-                            if (course != null && CanManage(course.SKMDKMProgrammeId, course.ProgrammeType))
+                            if (course != null && CanManage(course.ProgrammeId, course.ProgrammeType))
                             {
                                 <button class="btn btn-sm btn-outline-danger" @onclick="() => AskDelete(course)"><span class="e-icons e-delete"></span></button>
                             }
@@ -161,7 +161,7 @@ else
     private async Task DeleteCourse()
     {
         ShowDeleteDialog = false;
-        if (ToDelete == null || !CanManage(ToDelete.SKMDKMProgrammeId, ToDelete.ProgrammeType)) return;
+        if (ToDelete == null || !CanManage(ToDelete.ProgrammeId, ToDelete.ProgrammeType)) return;
         try
         {
             await _SKMDKMCourseRepository.Delete(ToDelete.Id);

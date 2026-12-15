@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 namespace CMS_Business.Services
 {
     // The combined New Student form (Pages/SKMDKM/SKMDKMStudentCreate) fills one SKMStudentDTO for either module. The
-    // programme picked on it decides the module (SKMDKMProgrammes.Module): a DKM programme's student is copied into a
+    // programme picked on it decides the module (its ProgrammeType): a DKM programme's student is copied into a
     // DKMStudentDTO (the same fields, SKMClassId as DKMClassId) and created by the DKM repository, an SKM programme's by
     // the SKM repository. Each repository's Create still makes its own checks (unique login email, student badge...).
     public interface ISKMDKMStudentService

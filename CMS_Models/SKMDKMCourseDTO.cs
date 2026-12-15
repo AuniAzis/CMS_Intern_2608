@@ -10,7 +10,7 @@ namespace CMS_Models
         public int Id { get; set; }
 
         [Required(ErrorMessage = "Please choose the programme")]
-        public int? SKMDKMProgrammeId { get; set; }
+        public int? ProgrammeId { get; set; }
 
         public int? Level { get; set; }                     // required when the programme has levels
         [StringLength(SKMDKMConstants.CourseUnitCodeMaxLength, ErrorMessage = "The unit code can be at most 10 characters")]

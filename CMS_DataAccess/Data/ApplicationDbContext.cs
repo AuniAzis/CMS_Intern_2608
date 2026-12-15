@@ -95,8 +95,6 @@ namespace CMS_DataAccess.Data
         // App UI tables
         public DbSet<Favorite> Favorites { get; set; }
 
-        public DbSet<AppUser> AppUsers { get; set; }
-
         // Tickets
         public DbSet<TktTicket> TktTickets { get; set; }
         public DbSet<TktCategory> TktCategories { get; set; }
@@ -180,9 +178,9 @@ namespace CMS_DataAccess.Data
         public DbSet<DKMWarningLetter> DKMWarningLetters { get; set; }
         public DbSet<DKMStudentCustomFieldValue> DKMStudentCustomFieldValues { get; set; }
 
-        // SKM and DKM share one programme list; each programme says which module it belongs to (SKMDKMConstants)
-        public DbSet<SKMDKMProgramme> SKMDKMProgrammes { get; set; }
-        public DbSet<SKMDKMProgrammeCustomField> SKMDKMProgrammeCustomFields { get; set; }
+        // SKM and DKM share one programme list: the Programmes rows with a ProgrammeType (K-Youth, SKM, DKM; SKMDKMConstants),
+        // which had their own SKMDKMProgrammes table until 2026-11-11. Their custom fields are ProgrammeCustomFields rows, like a CMS
+        // programme's (SKMDKMProgrammeCustomFields until 2026-11-12).
         public DbSet<SKMDKMCourse> SKMDKMCourses { get; set; }                         // a programme's courses (Course tab)
         public DbSet<SKMDKMProgrammeLetterThreshold> SKMDKMProgrammeLetterThresholds { get; set; }   // when a programme's attendance letters are due
         public DbSet<TVETCompanyBuddy> TVETCompanyBuddies { get; set; }                // a batch's buddies (Intake tab; batches are TVETCompanies)
@@ -496,13 +494,7 @@ namespace CMS_DataAccess.Data
                 .OnDelete(DeleteBehavior.NoAction);
 
             builder.Entity<TVETEnrollment>()
-                .HasOne(e => e.SKMDKMProgramme)
-                .WithMany()
-                .HasForeignKey(e => e.SKMDKMProgrammeId)
-                .OnDelete(DeleteBehavior.NoAction);
-
-            builder.Entity<TVETEnrollment>()
-                .HasOne<Programme>()
+                .HasOne(e => e.Programme)
                 .WithMany()
                 .HasForeignKey(e => e.ProgrammeId)
                 .OnDelete(DeleteBehavior.NoAction);
@@ -511,18 +503,6 @@ namespace CMS_DataAccess.Data
                 .HasOne<TVETCompany>()
                 .WithMany()
                 .HasForeignKey(e => e.CompanyId)
-                .OnDelete(DeleteBehavior.NoAction);
-
-            builder.Entity<TVETEnrollment>()
-                .HasOne<SKMClass>()
-                .WithMany()
-                .HasForeignKey(e => e.SKMClassId)
-                .OnDelete(DeleteBehavior.NoAction);
-
-            builder.Entity<TVETEnrollment>()
-                .HasOne<DKMClass>()
-                .WithMany()
-                .HasForeignKey(e => e.DKMClassId)
                 .OnDelete(DeleteBehavior.NoAction);
 
             builder.Entity<TVETStudentQualification>()
@@ -602,21 +582,17 @@ namespace CMS_DataAccess.Data
                 .HasForeignKey(l => l.SKMAttendanceSessionId)
                 .OnDelete(DeleteBehavior.NoAction);
 
-            // A class's intake and course, and a class's students: NoAction, since classes, batches, courses and
+            // A class's programme, intake and course, and a class's students: NoAction, since classes, batches, courses and
             // enrollments are retired, never deleted.
             builder.Entity<SKMClass>().HasOne<TVETCompany>().WithMany().HasForeignKey(c => c.TVETCompanyId).OnDelete(DeleteBehavior.NoAction);
             builder.Entity<SKMClass>().HasOne<SKMDKMCourse>().WithMany().HasForeignKey(c => c.SKMDKMCourseId).OnDelete(DeleteBehavior.NoAction);
+            builder.Entity<SKMClass>().HasOne<Programme>().WithMany().HasForeignKey(c => c.ProgrammeId).OnDelete(DeleteBehavior.NoAction);
             builder.Entity<SKMClassStudent>().HasOne<SKMClass>().WithMany().HasForeignKey(s => s.SKMClassId).OnDelete(DeleteBehavior.NoAction);
             builder.Entity<SKMClassStudent>().HasOne<TVETEnrollment>().WithMany().HasForeignKey(s => s.SKMStudentId).OnDelete(DeleteBehavior.NoAction);
 
             // Batches (TVETCompanies with a programme) and the programmes' courses: NoAction, since programmes and batches
             // are retired, never deleted. A batch's buddies are the one cascade: they carry no history, and the TVET
             // Company tab can still delete a cohort that nobody is enrolled in.
-            builder.Entity<TVETCompany>()
-                .HasOne<SKMDKMProgramme>()
-                .WithMany()
-                .HasForeignKey(c => c.SKMDKMProgrammeId)
-                .OnDelete(DeleteBehavior.NoAction);
             builder.Entity<TVETCompany>()
                 .Property(c => c.IsActive)
                 .HasDefaultValue(true);
@@ -625,29 +601,20 @@ namespace CMS_DataAccess.Data
                 .WithMany()
                 .HasForeignKey(b => b.TVETCompanyId)
                 .OnDelete(DeleteBehavior.Cascade);
-            builder.Entity<SKMDKMCourse>()
-                .HasOne<SKMDKMProgramme>()
-                .WithMany()
-                .HasForeignKey(c => c.SKMDKMProgrammeId)
-                .OnDelete(DeleteBehavior.NoAction);
-            builder.Entity<SKMDKMProgrammeLetterThreshold>()
-                .HasOne<SKMDKMProgramme>()
-                .WithMany()
-                .HasForeignKey(t => t.SKMDKMProgrammeId)
-                .OnDelete(DeleteBehavior.NoAction);
+            // A batch's, CU's and letter threshold's programme: a TVET programme's row in Programmes (since
+            // 2026-11-11; SKMDKMProgrammes before). NoAction: programmes are retired, never deleted, and Programmes already
+            // cascades into Courses, TuitionFees and other CMS tables.
+            builder.Entity<TVETCompany>().HasOne<Programme>().WithMany().HasForeignKey(c => c.ProgrammeId).OnDelete(DeleteBehavior.NoAction);
+            builder.Entity<SKMDKMCourse>().HasOne<Programme>().WithMany().HasForeignKey(c => c.ProgrammeId).OnDelete(DeleteBehavior.NoAction);
+            builder.Entity<SKMDKMProgrammeLetterThreshold>().HasOne<Programme>().WithMany().HasForeignKey(t => t.ProgrammeId).OnDelete(DeleteBehavior.NoAction);
 
-            // Programme custom fields and the students' values: NoAction, since programmes and students are never deleted
-            // and a field with values can't be (SKMDKMProgrammeRepository.DeleteField refuses it).
-            builder.Entity<SKMDKMProgrammeCustomField>()
-                .HasOne<SKMDKMProgramme>()
-                .WithMany()
-                .HasForeignKey(f => f.SKMDKMProgrammeId)
-                .OnDelete(DeleteBehavior.NoAction);
-
+            // An SKM / DKM student's values for their programme's custom fields (ProgrammeCustomFields, shared with CMS
+            // programmes since 2026-11-12): NoAction, since a field with values can't be deleted (SKMDKMProgrammeRepository.DeleteField
+            // and ProgrammeCustomFieldRepository.Delete refuse it).
             builder.Entity<SKMStudentCustomFieldValue>()
-                .HasOne<SKMDKMProgrammeCustomField>()
+                .HasOne<ProgrammeCustomField>()
                 .WithMany()
-                .HasForeignKey(v => v.SKMDKMProgrammeCustomFieldId)
+                .HasForeignKey(v => v.ProgrammeCustomFieldId)
                 .OnDelete(DeleteBehavior.NoAction);
 
             // DKM: the same rules as SKM above. DKMAttendanceSession -> DKMAttendance is the only cascade; every other
@@ -685,13 +652,14 @@ namespace CMS_DataAccess.Data
 
             builder.Entity<DKMClass>().HasOne<TVETCompany>().WithMany().HasForeignKey(c => c.TVETCompanyId).OnDelete(DeleteBehavior.NoAction);
             builder.Entity<DKMClass>().HasOne<SKMDKMCourse>().WithMany().HasForeignKey(c => c.SKMDKMCourseId).OnDelete(DeleteBehavior.NoAction);
+            builder.Entity<DKMClass>().HasOne<Programme>().WithMany().HasForeignKey(c => c.ProgrammeId).OnDelete(DeleteBehavior.NoAction);
             builder.Entity<DKMClassStudent>().HasOne<DKMClass>().WithMany().HasForeignKey(s => s.DKMClassId).OnDelete(DeleteBehavior.NoAction);
             builder.Entity<DKMClassStudent>().HasOne<TVETEnrollment>().WithMany().HasForeignKey(s => s.DKMStudentId).OnDelete(DeleteBehavior.NoAction);
 
             builder.Entity<DKMStudentCustomFieldValue>()
-                .HasOne<SKMDKMProgrammeCustomField>()
+                .HasOne<ProgrammeCustomField>()
                 .WithMany()
-                .HasForeignKey(v => v.SKMDKMProgrammeCustomFieldId)
+                .HasForeignKey(v => v.ProgrammeCustomFieldId)
                 .OnDelete(DeleteBehavior.NoAction);
         }
     }

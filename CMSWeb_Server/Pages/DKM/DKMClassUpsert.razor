@@ -56,10 +56,11 @@
                         else
                         {
                             <SfDropDownList Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
-                                            DataSource="ProgrammeChoices" TItem="string" TValue="string"
-                                            @bind-Value="@DKMClass.Programme">
+                                            DataSource="ProgrammeChoices" TItem="SKMDKMProgrammeDTO" TValue="int"
+                                            @bind-Value="@DKMClass.ProgrammeId">
+                                            <DropDownListFieldSettings Text="Name" Value="Id"></DropDownListFieldSettings>
                             </SfDropDownList>
-                            <ValidationMessage For="() => DKMClass.Programme"></ValidationMessage>
+                            <ValidationMessage For="() => DKMClass.ProgrammeId"></ValidationMessage>
                             <small class="text-muted">Made before competency units, so this class has no batch.</small>
                         }
                     </div>
@@ -322,7 +323,7 @@
 
     // The active DKM programmes (SKM / DKM Programme tab), plus the class's own if it has since been retired. Only a class
     // made before courses (no intake) picks its programme here.
-    private List<string> ProgrammeChoices { get; set; } = new List<string>();
+    private List<SKMDKMProgrammeDTO> ProgrammeChoices { get; set; } = new List<SKMDKMProgrammeDTO>();
 
     // Set when the timetable or students of the class can't be loaded; shown instead of them.
     private string? LoadError { get; set; }
@@ -388,11 +389,11 @@
         {
             return;
         }
-        ProgrammeChoices = await _SKMDKMProgrammeRepository.GetActiveNames(SKMDKMConstants.Module_DKM);
-        if (!string.IsNullOrEmpty(DKMClass.Programme) && !ProgrammeChoices.Contains(DKMClass.Programme))
-        {
-            ProgrammeChoices.Add(DKMClass.Programme);
-        }
+        // The module's active programmes, and the class's own even when it has been retired.
+        ProgrammeChoices = (await _SKMDKMProgrammeRepository.GetAll())
+            .Where(p => p.Module == SKMDKMConstants.Module_DKM && (p.IsActive || p.Id == DKMClass.ProgrammeId))
+            .OrderBy(p => p.Name)
+            .ToList();
         await LoadClassDetails();
     }
 

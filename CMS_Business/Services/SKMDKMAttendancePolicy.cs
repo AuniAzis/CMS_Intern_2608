@@ -6,7 +6,7 @@ using System.Linq;
 
 namespace CMS_Business.Services
 {
-    // The one place that turns a programme's settings (SKMDKMProgramme.LeaveQuota, SKMDKMProgrammeLetterThresholds) and
+    // The one place that turns a programme's settings (Programme.LeaveQuota, SKMDKMProgrammeLetterThresholds) and
     // the modules' defaults into the numbers the leave balance and the attendance letters use. What each module counts
     // as absence stays in its repositories (SKM: every absence, approved leave included; DKM: only absences without
     // approved leave); only the leave quota and the days of absence at which each letter is due are per programme.
@@ -59,22 +59,22 @@ namespace CMS_Business.Services
             Thresholds(module, Enumerable.Empty<SKMDKMProgrammeLetterThreshold>());
 
         // A policy to show on the Programme page: every letter of the module, with the programme's values and the defaults.
-        public static SKMDKMProgrammePolicyDTO ToPolicy(SKMDKMProgramme programme, IEnumerable<SKMDKMProgrammeLetterThreshold> programmeRows)
+        public static SKMDKMProgrammePolicyDTO ToPolicy(Programme programme, IEnumerable<SKMDKMProgrammeLetterThreshold> programmeRows)
         {
             var own = programmeRows.ToDictionary(r => r.LetterType, r => r.Days);
             return new SKMDKMProgrammePolicyDTO
             {
-                SKMDKMProgrammeId = programme.Id,
-                Module = programme.Module,
+                ProgrammeId = programme.Id,
+                Module = programme.ProgrammeType ?? string.Empty,
                 ProgrammeName = programme.Name,
                 LeaveQuota = programme.LeaveQuota,
-                DefaultLeaveQuota = DefaultLeaveQuota(programme.Module),
-                Letters = LetterTypes(programme.Module).Select(t => new SKMDKMLetterThresholdDTO
+                DefaultLeaveQuota = DefaultLeaveQuota(programme.ProgrammeType),
+                Letters = LetterTypes(programme.ProgrammeType).Select(t => new SKMDKMLetterThresholdDTO
                 {
                     LetterType = t,
-                    Title = LetterTitle(programme.Module, t),
+                    Title = LetterTitle(programme.ProgrammeType, t),
                     Days = own.TryGetValue(t, out var days) ? days : null,
-                    DefaultDays = DefaultThreshold(programme.Module, t)
+                    DefaultDays = DefaultThreshold(programme.ProgrammeType, t)
                 }).ToList()
             };
         }

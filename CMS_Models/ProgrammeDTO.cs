@@ -44,6 +44,10 @@ namespace CMS_Models
         public int GradeSchemeId { get; set; }
         public bool IsActive { get; set; } = true;
         public decimal? StudyDuration { get; set; }
+
+        // Display only: K-Youth, SKM or DKM for a TVET programme, which is changed on SKM / DKM > Programme instead of the
+        // CMS Programme page (ProgrammeRepository.Update never saves it). Null for every other programme.
+        public string? ProgrammeType { get; set; }
     }
 
 }

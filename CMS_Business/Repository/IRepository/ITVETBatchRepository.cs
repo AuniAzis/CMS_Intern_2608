@@ -21,7 +21,7 @@ namespace CMS_Business.Repository.IRepository
         public Task<IEnumerable<TVETBatchDTO>> GetAllAssignedTo(Guid userId);
         // The number the programme's next batch of that year gets (its highest batch number that year + 1), so each year
         // starts again at 1.
-        public Task<int> NextBatchNumber(int skmdkmProgrammeId, int year);
+        public Task<int> NextBatchNumber(int programmeId, int year);
         // The programmes of the active batches this user is head instructor of (they may change those courses).
         public Task<List<int>> GetHeadedProgrammeIds(Guid userId);
     }

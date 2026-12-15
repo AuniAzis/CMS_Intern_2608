@@ -45,7 +45,7 @@
             <p class="text-danger">Competency unit not found.</p>
             <NavLink href="@(RoutePrefix + "cu")" class="btn btn-secondary">Back to CU list</NavLink>
         }
-        else if (Course.Id != 0 && !CanManage(Course.SKMDKMProgrammeId))
+        else if (Course.Id != 0 && !CanManage(Course.ProgrammeId))
         {
             <p class="text-danger">Only the TVET registry, a coordinator or a head instructor of a @Course.ProgrammeName batch can change this competency unit.</p>
             <NavLink href="@(RoutePrefix + "cu")" class="btn btn-secondary">Back to CU list</NavLink>
@@ -63,11 +63,11 @@
                 <div class="row">
                     <div class="col-md-6">
                         <SfDropDownList TValue="int?" TItem="SKMDKMProgrammeDTO" Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
-                                        DataSource="ProgrammeChoices" @bind-Value="@Course.SKMDKMProgrammeId">
+                                        DataSource="ProgrammeChoices" @bind-Value="@Course.ProgrammeId">
                             <DropDownListFieldSettings Value="Id" Text="Name"></DropDownListFieldSettings>
                             <DropDownListEvents TValue="int?" TItem="SKMDKMProgrammeDTO" ValueChange="OnProgrammeChanged"></DropDownListEvents>
                         </SfDropDownList>
-                        <ValidationMessage For="() => Course.SKMDKMProgrammeId"></ValidationMessage>
+                        <ValidationMessage For="() => Course.ProgrammeId"></ValidationMessage>
                     </div>
                     @if (HasLevels)
                     {
@@ -147,7 +147,7 @@
 
     private string RoutePrefix => SKMDKMStaffAccess.RoutePrefix;
 
-    private SKMDKMProgrammeDTO? SelectedProgramme => AllProgrammes.FirstOrDefault(p => p.Id == Course.SKMDKMProgrammeId);
+    private SKMDKMProgrammeDTO? SelectedProgramme => AllProgrammes.FirstOrDefault(p => p.Id == Course.ProgrammeId);
     private bool HasLevels => SelectedProgramme?.LevelFrom != null && SelectedProgramme?.LevelTo != null;
     private List<int?> LevelChoices => HasLevels
         ? Enumerable.Range(SelectedProgramme!.LevelFrom!.Value, SelectedProgramme.LevelTo!.Value - SelectedProgramme.LevelFrom.Value + 1).Select(l => (int?)l).ToList()
@@ -174,7 +174,7 @@
         {
             SaveOrUpdateCaption = "Update";
             Course = await _SKMDKMCourseRepository.Get(Id);
-            ProgrammeChoices = AllProgrammes.Where(p => p.Id == Course.SKMDKMProgrammeId || (p.IsActive && CanManage(p.Id))).ToList();
+            ProgrammeChoices = AllProgrammes.Where(p => p.Id == Course.ProgrammeId || (p.IsActive && CanManage(p.Id))).ToList();
         }
         else
         {
@@ -183,7 +183,7 @@
             ProgrammeChoices = AllProgrammes.Where(p => p.IsActive && CanManage(p.Id)).ToList();
             if (ProgrammeChoices.Count == 1)
             {
-                Course.SKMDKMProgrammeId = ProgrammeChoices[0].Id;
+                Course.ProgrammeId = ProgrammeChoices[0].Id;
                 SetDefaultLevel();
             }
         }
@@ -200,7 +200,7 @@
 
     private async Task UpsertRecord()
     {
-        if (!CanManage(Course.SKMDKMProgrammeId))
+        if (!CanManage(Course.ProgrammeId))
         {
             await _jsRuntime.ToastrError("Please choose a programme you can add competency units to.");
             return;

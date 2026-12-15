@@ -198,9 +198,7 @@
                 //create new record
                 StudentAccommodation.CreatedByUserId = currentUserId;
                 StudentAccommodation = await _studentAccommodationRepository.Create(StudentAccommodation);
-                Accommodation = await _accommodationRepository.Get(StudentAccommodation.AccommodationId);
-                Accommodation.CurrentCapacity--;
-                Accommodation = await _accommodationRepository.Update(Accommodation);
+                Accommodation = await _accommodationRepository.Get(StudentAccommodation.AccommodationId);   // free beds are counted from the stays
 
                 Id = StudentAccommodation.Id;
                 IsLoading = true;
@@ -216,12 +214,6 @@
         {
             StudentAccommodation.UpdatedByUserId = currentUserId;
             await _studentAccommodationRepository.Update(StudentAccommodation);
-            if (StudentAccommodation.CheckOutDate != null)
-            {
-                Accommodation = await _accommodationRepository.Get(StudentAccommodation.AccommodationId);
-                Accommodation.CurrentCapacity++;
-                Accommodation = await _accommodationRepository.Update(Accommodation);
-            }
             User.Email = await _userRepository.GetEmail(StudentAccommodation.CreatedByUserId);
             await _jsRuntime.ToastrSuccess("StudentAccommodation record updated successfully.");
             IsValidate = false;

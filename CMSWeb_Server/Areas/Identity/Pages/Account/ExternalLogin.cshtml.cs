@@ -30,13 +30,15 @@ namespace CMSWeb_Server.Areas.Identity.Pages.Account
         private readonly IUserEmailStore<IdentityUser> _emailStore;
         private readonly IEmailSender _emailSender;
         private readonly ILogger<ExternalLoginModel> _logger;
+        private readonly CMS_Business.Services.ISKMDKMStudentRoleService _studentRoleService;
 
         public ExternalLoginModel(
             SignInManager<IdentityUser> signInManager,
             UserManager<IdentityUser> userManager,
             IUserStore<IdentityUser> userStore,
             ILogger<ExternalLoginModel> logger,
-            IEmailSender emailSender)
+            IEmailSender emailSender,
+            CMS_Business.Services.ISKMDKMStudentRoleService studentRoleService)
         {
             _signInManager = signInManager;
             _userManager = userManager;
@@ -44,6 +46,31 @@ namespace CMSWeb_Server.Areas.Identity.Pages.Account
             _emailStore = GetEmailStore();
             _logger = logger;
             _emailSender = emailSender;
+            _studentRoleService = studentRoleService;
+        }
+
+        // An SKM / DKM student whose login email is on their enrollment gets their student role (SKMDKMStudentRoleService),
+        // only when the account's email is the one the provider (Google) confirmed. Returns whether a role was added. A
+        // problem here never stops the sign-in.
+        private async Task<bool> AddStudentRoles(IdentityUser user, ExternalLoginInfo info)
+        {
+            try
+            {
+                var providerEmail = info.Principal.FindFirstValue(ClaimTypes.Email);
+                var verified = !string.IsNullOrWhiteSpace(providerEmail)
+                               && string.Equals(user.Email?.Trim(), providerEmail.Trim(), StringComparison.OrdinalIgnoreCase);
+                var added = await _studentRoleService.AddMissingRoles(user, verified);
+                if (added.Count > 0)
+                {
+                    _logger.LogInformation("Gave {Roles} from the student's enrollment.", string.Join(", ", added));
+                }
+                return added.Count > 0;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not check the student roles at sign-in.");
+                return false;
+            }
         }
 
         /// <summary>
@@ -117,6 +144,14 @@ namespace CMSWeb_Server.Areas.Identity.Pages.Account
             if (result.Succeeded)
             {
                 _logger.LogInformation("{Name} logged in with {LoginProvider} provider.", info.Principal.Identity.Name, info.LoginProvider);
+
+                // An existing account: a student entered (or given a login email) after the account was made gets their
+                // role now. Signing in again puts the new role in the cookie.
+                var existingUser = await _userManager.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
+                if (existingUser != null && await AddStudentRoles(existingUser, info))
+                {
+                    await _signInManager.RefreshSignInAsync(existingUser);
+                }
                 return LocalRedirect(returnUrl);
             }
             if (result.IsLockedOut)
@@ -151,6 +186,17 @@ namespace CMSWeb_Server.Areas.Identity.Pages.Account
                 return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
             }
 
+            // An "skm_..." / "dkm_..." account must be the address Google confirmed (since 2026-12-15). Typing a student's
+            // address over your own Google account would otherwise take their address, so the student could never sign up.
+            var googleEmail = info.Principal.FindFirstValue(ClaimTypes.Email);
+            if (Input?.Email != null
+                && (CMS_DataAccess.SKMConstants.StudentRoleForEmail(Input.Email) ?? CMS_DataAccess.DKMConstants.StudentRoleForEmail(Input.Email)) != null
+                && !string.Equals(Input.Email.Trim(), googleEmail?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                ModelState.AddModelError(string.Empty,
+                    "An skm_ / dkm_ address can only be used by signing in with that Google account. Sign in with Google as that address, or keep the email Google gave.");
+            }
+
             if (ModelState.IsValid)
             {
                 var user = CreateUser();
@@ -178,6 +224,8 @@ namespace CMSWeb_Server.Areas.Identity.Pages.Account
                         {
                             await _userManager.AddToRoleAsync(user, skmStudentRole);
                         }
+                        // And by their enrollment, for a login email without the prefix (signed in just below).
+                        await AddStudentRoles(user, info);
 
                         var userId = await _userManager.GetUserIdAsync(user);
                         var code = await _userManager.GenerateEmailConfirmationTokenAsync(user);

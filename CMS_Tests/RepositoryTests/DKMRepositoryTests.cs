@@ -27,16 +27,16 @@ namespace CMS_UnitTests.RepositoryTests
 
                 // The shared programme list as SKMDKM_SeedProgrammes.sql leaves it: one SKM and one DKM programme.
                 using var context = _dbContextFactoryMock.CreateDbContext();
-                context.SKMDKMProgrammes.AddRange(
-                    new SKMDKMProgramme { Module = SKMDKMConstants.Module_SKM, Code = "CIA", Name = SKMConstants.Programme_SKM },
-                    new SKMDKMProgramme { Module = SKMDKMConstants.Module_DKM, Code = "CIA", Name = DKMConstants.Programme_DKM });
+                context.Programmes.AddRange(
+                    new Programme { IsActive = true, SchoolId = SKMDKMConstants.ProgrammeSchoolId, ProgrammeType = SKMDKMConstants.Module_SKM, Code = "CIA", Name = SKMConstants.Programme_SKM },
+                    new Programme { IsActive = true, SchoolId = SKMDKMConstants.ProgrammeSchoolId, ProgrammeType = SKMDKMConstants.Module_DKM, Code = "CIA", Name = DKMConstants.Programme_DKM });
                 context.SaveChanges();
             }
 
             protected int AddClass(Guid instructorId, bool isActive = true)
             {
                 using var context = _dbContextFactoryMock.CreateDbContext();
-                var obj = new DKMClass { Name = "CIA-" + Guid.NewGuid().ToString("N")[..6], Programme = DKMConstants.Programme_DKM, InstructorId = instructorId, IsActive = isActive };
+                var obj = new DKMClass { Name = "CIA-" + Guid.NewGuid().ToString("N")[..6], ProgrammeId = context.Programmes.Single(p => p.Name == DKMConstants.Programme_DKM).Id, InstructorId = instructorId, IsActive = isActive };
                 context.DKMClasses.Add(obj);
                 context.SaveChanges();
                 return obj.Id;
@@ -45,7 +45,7 @@ namespace CMS_UnitTests.RepositoryTests
             protected int DKMProgrammeId()
             {
                 using var context = _dbContextFactoryMock.CreateDbContext();
-                return context.SKMDKMProgrammes.Single(p => p.Name == DKMConstants.Programme_DKM).Id;
+                return context.Programmes.Single(p => p.Name == DKMConstants.Programme_DKM).Id;
             }
 
             // A new person (TVETStudents, with an IC number of their own) with a DKM enrollment, in the class if one is given
@@ -55,7 +55,7 @@ namespace CMS_UnitTests.RepositoryTests
                 using var context = _dbContextFactoryMock.CreateDbContext();
                 var obj = new TVETEnrollment
                 {
-                    SKMDKMProgrammeId = context.SKMDKMProgrammes.Single(p => p.Name == DKMConstants.Programme_DKM).Id,
+                    ProgrammeId = context.Programmes.Single(p => p.Name == DKMConstants.Programme_DKM).Id,
                     EduEmail = eduEmail ?? $"{Guid.NewGuid():N}@vitrox.edu.my",
                     Status = status,
                     LeaveQuota = leaveQuota
@@ -83,7 +83,7 @@ namespace CMS_UnitTests.RepositoryTests
             protected int AddBatch(string name, bool isActive = true)
             {
                 using var context = _dbContextFactoryMock.CreateDbContext();
-                var obj = new TVETCompany { Name = name, Year = 2026, SKMDKMProgrammeId = context.SKMDKMProgrammes.Single(p => p.Name == DKMConstants.Programme_DKM).Id, IsActive = isActive };
+                var obj = new TVETCompany { Name = name, Year = 2026, ProgrammeId = context.Programmes.Single(p => p.Name == DKMConstants.Programme_DKM).Id, IsActive = isActive };
                 context.TVETCompanies.Add(obj);
                 context.SaveChanges();
                 return obj.Id;
@@ -293,7 +293,7 @@ namespace CMS_UnitTests.RepositoryTests
                 new SKMDKMProgrammeDTO { Module = module, Code = code, Name = name, CreatedByUserId = _userId };
 
             private SKMDKMProgrammeCustomFieldDTO NewField(int programmeId, string name, string type = SKMDKMConstants.CustomFieldType_Text) =>
-                new SKMDKMProgrammeCustomFieldDTO { SKMDKMProgrammeId = programmeId, FieldName = name, FieldType = type, CreatedByUserId = _userId };
+                new SKMDKMProgrammeCustomFieldDTO { ProgrammeId = programmeId, FieldName = name, FieldType = type, CreatedByUserId = _userId };
 
             [Fact]
             public async Task FieldWithValues_CantBeDeletedOrChangeType_ButCanBeRetired()
@@ -336,7 +336,7 @@ namespace CMS_UnitTests.RepositoryTests
                 var notANumber = () => StudentRepository.SaveCustomFieldValues(student, new Dictionary<int, string?> { [shoeSize.Id] = "large" }, _userId);
                 await notANumber.Should().ThrowAsync<InvalidOperationException>();
 
-                var values = (await StudentRepository.GetCustomFieldValues(new[] { student })).ToDictionary(v => v.SKMDKMProgrammeCustomFieldId, v => v.Value);
+                var values = (await StudentRepository.GetCustomFieldValues(new[] { student })).ToDictionary(v => v.ProgrammeCustomFieldId, v => v.Value);
                 using (new AssertionScope())
                 {
                     values[induction.Id].Should().Be("2026-11-02");
@@ -345,7 +345,7 @@ namespace CMS_UnitTests.RepositoryTests
                 }
 
                 await StudentRepository.SaveCustomFieldValues(student, new Dictionary<int, string?> { [shoeSize.Id] = " " }, _userId);
-                (await StudentRepository.GetCustomFieldValues(new[] { student })).Select(v => v.SKMDKMProgrammeCustomFieldId).Should().Equal(induction.Id);
+                (await StudentRepository.GetCustomFieldValues(new[] { student })).Select(v => v.ProgrammeCustomFieldId).Should().Equal(induction.Id);
             }
 
             // A student's values belong to the programme they were filled in for: they're kept after a change of programme,
@@ -1235,7 +1235,7 @@ namespace CMS_UnitTests.RepositoryTests
                 using var context = _dbContextFactoryMock.CreateDbContext();
                 var obj = new TVETEnrollment
                 {
-                    SKMDKMProgrammeId = DKMProgrammeId(),
+                    ProgrammeId = DKMProgrammeId(),
                     EduEmail = eduEmail,
                     StudentNumber = studentNumber,
                     Status = status,

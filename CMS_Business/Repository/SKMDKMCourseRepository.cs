@@ -104,7 +104,7 @@ namespace CMS_Business.Repository
         // Copies and checks every editable field. A field missing here is silently never saved.
         private static async Task SetCourseFields(ApplicationDbContext _db, SKMDKMCourse course, SKMDKMCourseDTO dto)
         {
-            var programme = await _db.SKMDKMProgrammes.FirstOrDefaultAsync(p => p.Id == dto.SKMDKMProgrammeId)
+            var programme = await _db.Programmes.FirstOrDefaultAsync(p => p.Id == dto.ProgrammeId && p.ProgrammeType != null)
                 ?? throw new InvalidOperationException("Please choose the programme.");
             if (string.IsNullOrWhiteSpace(dto.Name))
             {
@@ -149,7 +149,7 @@ namespace CMS_Business.Repository
                 throw new InvalidOperationException($"The CU code {code} is already used by {taken}.");
             }
 
-            course.SKMDKMProgrammeId = programme.Id;
+            course.ProgrammeId = programme.Id;
             course.Level = level;
             course.UnitCode = unitCode;
             course.Code = code;
@@ -162,14 +162,14 @@ namespace CMS_Business.Repository
         private static async Task<List<SKMDKMCourseDTO>> Courses(ApplicationDbContext _db, IQueryable<SKMDKMCourse> query)
         {
             var rows = await query.AsNoTracking().ToListAsync();
-            var programmes = await _db.SKMDKMProgrammes.Select(p => new { p.Id, p.Name, p.Module }).ToDictionaryAsync(p => p.Id);
+            var programmes = await _db.Programmes.Where(p => p.ProgrammeType != null).Select(p => new { p.Id, p.Name, Module = p.ProgrammeType }).ToDictionaryAsync(p => p.Id);
             return rows.Select(c =>
             {
-                var programme = programmes.TryGetValue(c.SKMDKMProgrammeId, out var p) ? p : null;
+                var programme = programmes.TryGetValue(c.ProgrammeId, out var p) ? p : null;
                 return new SKMDKMCourseDTO
                 {
                     Id = c.Id,
-                    SKMDKMProgrammeId = c.SKMDKMProgrammeId,
+                    ProgrammeId = c.ProgrammeId,
                     Level = c.Level,
                     UnitCode = c.UnitCode,
                     Code = c.Code,

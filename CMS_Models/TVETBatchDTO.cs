@@ -12,7 +12,7 @@ namespace CMS_Models
         public int Id { get; set; }
 
         [Required(ErrorMessage = "Please choose the programme")]
-        public int? SKMDKMProgrammeId { get; set; }
+        public int? ProgrammeId { get; set; }
 
         [Required(ErrorMessage = "Please enter the batch number")]
         [Range(1, 999, ErrorMessage = "The batch number is a number from 1 to 999")]

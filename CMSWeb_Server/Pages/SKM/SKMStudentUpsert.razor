@@ -363,7 +363,7 @@
             ProgrammeChoices.Add(SKMStudent.Programme);
         }
         StoredValues = (await _SKMStudentRepository.GetCustomFieldValues(new[] { SKMStudent.Id }))
-            .ToDictionary(v => v.SKMDKMProgrammeCustomFieldId, v => v.Value);
+            .ToDictionary(v => v.ProgrammeCustomFieldId, v => v.Value);
         await LoadCustomFields();
     }
 

@@ -42,6 +42,13 @@ else
                 
                 <GridColumn HeaderText="Year" Field="@nameof(TVETCompanyDTO.Year)"></GridColumn>
 
+                @* A batch of a TVET programme (SKM / DKM / K-Youth) is changed only on SKM / DKM > Batch. *@
+                <GridColumn HeaderText="Managed on" Width="150" AllowEditing="false">
+                    <Template>
+                        @(((context as TVETCompanyDTO)?.ProgrammeId != null) ? "SKM / DKM > Batch" : "")
+                    </Template>
+                </GridColumn>
+
                 <GridColumn HeaderText="Actions" Width="110">
                     <GridCommandColumns>
                         <GridCommandColumn Type="CommandButtonType.Edit"
@@ -124,8 +131,17 @@ else
         tableData = await _TVETCompanyRepository.GetAll();
     }
 
-    public async void ActionBeginHandler(ActionEventArgs<TVETCompanyDTO> args)
+    public async Task ActionBeginHandler(ActionEventArgs<TVETCompanyDTO> args)
     {
+        // A batch of a TVET programme is changed only on SKM / DKM > Batch (TVETCompanyRepository refuses it too).
+        if ((args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.BeginEdit) || args.RequestType.ToString() == "Delete")
+            && args.Data?.ProgrammeId != null)
+        {
+            args.Cancel = true;
+            await _jsRuntime.ToastrError($"{args.Data.Name} {CMS_Business.Repository.TVETCompanyRepository.BatchIsManagedElsewhere}");
+            return;
+        }
+
         /* Handle confirm delete dialog box */
         if (args.RequestType.ToString() == "Delete" && enableDeleteConfirmation)
         {
@@ -136,13 +152,21 @@ else
         }
         if (args.RequestType.Equals(Syncfusion.Blazor.Grids.Action.Save))
         {
-            if (args.Action == "Add")
+            try
             {
-                await _TVETCompanyRepository.Create(args.Data);
+                if (args.Action == "Add")
+                {
+                    await _TVETCompanyRepository.Create(args.Data);
+                }
+                else if (args.Action == "Edit")
+                {
+                    await _TVETCompanyRepository.Update(args.Data);
+                }
             }
-            else if (args.Action == "Edit")
+            catch (InvalidOperationException ex)
             {
-                await _TVETCompanyRepository.Update(args.Data);
+                args.Cancel = true;
+                await _jsRuntime.ToastrError(ex.Message);
             }
         }
     }
@@ -187,9 +211,21 @@ else
     {
         selectedRowData = Args.Data.Name;
     }
-    private async void ConfirmDeleteDialogOkClick()
+    private async Task ConfirmDeleteDialogOkClick()
     {
-        await _TVETCompanyRepository.Delete((int)selectedRowId);
+        try
+        {
+            await _TVETCompanyRepository.Delete((int)selectedRowId);
+        }
+        catch (InvalidOperationException ex)
+        {
+            await _jsRuntime.ToastrError(ex.Message);
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException)
+        {
+            // Students' enrollments still point at this company (TVETEnrollments.CompanyId refuses the delete).
+            await _jsRuntime.ToastrError("This company is still used by students, so it can't be deleted.");
+        }
         await confirmDeleteDialog.HideAsync();
         await LoadMainData();
         SfTableGrid?.Refresh();

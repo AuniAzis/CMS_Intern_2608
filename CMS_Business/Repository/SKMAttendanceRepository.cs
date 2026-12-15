@@ -148,7 +148,7 @@ namespace CMS_Business.Repository
                                         StudentId = e.Id,
                                         StudentNumber = e.StudentNumber,
                                         StudentName = p.Name,
-                                        Programme = e.SKMDKMProgramme!.Name,
+                                        Programme = e.Programme!.Name,
                                         ClassId = c.Id,
                                         ClassName = c.Name,
                                         CourseCode = co != null ? co.Code : null,

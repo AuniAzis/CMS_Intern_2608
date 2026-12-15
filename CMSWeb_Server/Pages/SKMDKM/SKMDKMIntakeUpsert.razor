@@ -60,11 +60,11 @@
                 <div class="row">
                     <div class="col-md-6">
                         <SfDropDownList TValue="int?" TItem="SKMDKMProgrammeDTO" Placeholder="Programme*" FloatLabelType="@FloatLabelType.Auto"
-                                        DataSource="ProgrammeChoices" @bind-Value="@Batch.SKMDKMProgrammeId" Enabled="@(Batch.StudentCount == 0)">
+                                        DataSource="ProgrammeChoices" @bind-Value="@Batch.ProgrammeId" Enabled="@(Batch.StudentCount == 0)">
                             <DropDownListFieldSettings Value="Id" Text="Name"></DropDownListFieldSettings>
                             <DropDownListEvents TValue="int?" TItem="SKMDKMProgrammeDTO" ValueChange="OnProgrammeChanged"></DropDownListEvents>
                         </SfDropDownList>
-                        <ValidationMessage For="() => Batch.SKMDKMProgrammeId"></ValidationMessage>
+                        <ValidationMessage For="() => Batch.ProgrammeId"></ValidationMessage>
                         @if (Batch.StudentCount > 0)
                         {
                             <small class="text-muted">Students are enrolled in this batch, so its programme can't change.</small>
@@ -172,7 +172,7 @@
     {
         get
         {
-            var type = ProgrammeChoices.FirstOrDefault(p => p.Id == Batch.SKMDKMProgrammeId)?.Module;
+            var type = ProgrammeChoices.FirstOrDefault(p => p.Id == Batch.ProgrammeId)?.Module;
             return type == null || Batch.Batch == null ? "" : CMS_Business.Repository.TVETBatchRepository.BatchName(type, Batch.Batch.Value, Batch.Year);
         }
     }
@@ -189,7 +189,7 @@
             SaveOrUpdateCaption = "Update";
             Batch = await _TVETBatchRepository.Get(Id);
             SelectedBuddies = Batch.BuddyIds.ToArray();
-            ProgrammeChoices = programmes.Where(p => p.Id == Batch.SKMDKMProgrammeId || (p.IsActive && Access.ManagesBatches(p.Module))).ToList();
+            ProgrammeChoices = programmes.Where(p => p.Id == Batch.ProgrammeId || (p.IsActive && Access.ManagesBatches(p.Module))).ToList();
         }
         else
         {
@@ -199,7 +199,7 @@
             ProgrammeChoices = programmes.Where(p => p.IsActive && Access.ManagesBatches(p.Module)).ToList();
             if (ProgrammeChoices.Count == 1)
             {
-                Batch.SKMDKMProgrammeId = ProgrammeChoices[0].Id;
+                Batch.ProgrammeId = ProgrammeChoices[0].Id;
                 Batch.Batch = await _TVETBatchRepository.NextBatchNumber(ProgrammeChoices[0].Id, Batch.Year);
             }
         }
@@ -217,15 +217,15 @@
 
     private async Task OnYearChanged(Syncfusion.Blazor.Inputs.ChangeEventArgs<int> args)
     {
-        if (Batch.Id == 0 && Batch.SKMDKMProgrammeId != null && args.Value is >= 2000 and <= 2100)
+        if (Batch.Id == 0 && Batch.ProgrammeId != null && args.Value is >= 2000 and <= 2100)
         {
-            Batch.Batch = await _TVETBatchRepository.NextBatchNumber(Batch.SKMDKMProgrammeId.Value, args.Value);
+            Batch.Batch = await _TVETBatchRepository.NextBatchNumber(Batch.ProgrammeId.Value, args.Value);
         }
     }
 
     private async Task UpsertRecord()
     {
-        var programme = ProgrammeChoices.FirstOrDefault(p => p.Id == Batch.SKMDKMProgrammeId);
+        var programme = ProgrammeChoices.FirstOrDefault(p => p.Id == Batch.ProgrammeId);
         if (programme == null || !Access.ManagesBatches(programme.Module))
         {
             await _jsRuntime.ToastrError("Please choose the programme.");

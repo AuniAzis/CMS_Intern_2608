@@ -40,9 +40,6 @@ namespace CMS_DataAccess.Migrations
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("datetime2");
 
-                    b.Property<int>("CurrentCapacity")
-                        .HasColumnType("int");
-
                     b.Property<double?>("Deposit")
                         .HasColumnType("float");
 
@@ -151,35 +148,6 @@ namespace CMS_DataAccess.Migrations
                     b.HasIndex("IsExpired");
 
                     b.ToTable("Announcements");
-                });
-
-            modelBuilder.Entity("CMS_DataAccess.AppUser", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
-
-                    b.Property<Guid?>("AspNetUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Email")
-                        .HasColumnType("nvarchar(450)");
-
-                    b.Property<DateTime?>("LastLogin")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("NickName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("AspNetUserId");
-
-                    b.HasIndex("Email");
-
-                    b.ToTable("AppUsers");
                 });
 
             modelBuilder.Entity("CMS_DataAccess.Assessment", b =>
@@ -1501,9 +1469,8 @@ namespace CMS_DataAccess.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<string>("Programme")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                    b.Property<int>("ProgrammeId")
+                        .HasColumnType("int");
 
                     b.Property<int?>("SKMDKMCourseId")
                         .HasColumnType("int");
@@ -1523,6 +1490,8 @@ namespace CMS_DataAccess.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("InstructorId");
+
+                    b.HasIndex("ProgrammeId");
 
                     b.HasIndex("SKMDKMCourseId");
 
@@ -1651,7 +1620,7 @@ namespace CMS_DataAccess.Migrations
                     b.Property<int>("DKMStudentId")
                         .HasColumnType("int");
 
-                    b.Property<int>("SKMDKMProgrammeCustomFieldId")
+                    b.Property<int>("ProgrammeCustomFieldId")
                         .HasColumnType("int");
 
                     b.Property<Guid?>("UpdatedByUserId")
@@ -1665,9 +1634,9 @@ namespace CMS_DataAccess.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SKMDKMProgrammeCustomFieldId");
+                    b.HasIndex("ProgrammeCustomFieldId");
 
-                    b.HasIndex("DKMStudentId", "SKMDKMProgrammeCustomFieldId")
+                    b.HasIndex("DKMStudentId", "ProgrammeCustomFieldId")
                         .IsUnique();
 
                     b.ToTable("DKMStudentCustomFieldValues");
@@ -4079,9 +4048,22 @@ namespace CMS_DataAccess.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<double?>("LeaveQuota")
+                        .HasColumnType("float");
+
+                    b.Property<int?>("LevelFrom")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("LevelTo")
+                        .HasColumnType("int");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ProgrammeType")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<string>("Remark")
                         .HasColumnType("nvarchar(max)");
@@ -4855,9 +4837,8 @@ namespace CMS_DataAccess.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<string>("Programme")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                    b.Property<int>("ProgrammeId")
+                        .HasColumnType("int");
 
                     b.Property<int?>("SKMDKMCourseId")
                         .HasColumnType("int");
@@ -4877,6 +4858,8 @@ namespace CMS_DataAccess.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("InstructorId");
+
+                    b.HasIndex("ProgrammeId");
 
                     b.HasIndex("SKMDKMCourseId");
 
@@ -4950,7 +4933,7 @@ namespace CMS_DataAccess.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<int>("SKMDKMProgrammeId")
+                    b.Property<int>("ProgrammeId")
                         .HasColumnType("int");
 
                     b.Property<string>("UnitCode")
@@ -4968,116 +4951,9 @@ namespace CMS_DataAccess.Migrations
                     b.HasIndex("Code")
                         .IsUnique();
 
-                    b.HasIndex("SKMDKMProgrammeId");
+                    b.HasIndex("ProgrammeId");
 
                     b.ToTable("SKMDKMCourses");
-                });
-
-            modelBuilder.Entity("CMS_DataAccess.SKMDKMProgramme", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
-
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<Guid>("CreatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("CreatedDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("Description")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("bit");
-
-                    b.Property<double?>("LeaveQuota")
-                        .HasColumnType("float");
-
-                    b.Property<int?>("LevelFrom")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("LevelTo")
-                        .HasColumnType("int");
-
-                    b.Property<string>("Module")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<string>("Remark")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<decimal?>("StudyDuration")
-                        .HasPrecision(4, 1)
-                        .HasColumnType("decimal(4,1)");
-
-                    b.Property<Guid?>("UpdatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime?>("UpdatedDate")
-                        .HasColumnType("datetime2");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Name")
-                        .IsUnique();
-
-                    b.ToTable("SKMDKMProgrammes");
-                });
-
-            modelBuilder.Entity("CMS_DataAccess.SKMDKMProgrammeCustomField", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
-
-                    b.Property<Guid>("CreatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("CreatedDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<int>("DisplayOrder")
-                        .HasColumnType("int");
-
-                    b.Property<string>("FieldName")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("FieldType")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("bit");
-
-                    b.Property<int>("SKMDKMProgrammeId")
-                        .HasColumnType("int");
-
-                    b.Property<Guid?>("UpdatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime?>("UpdatedDate")
-                        .HasColumnType("datetime2");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("SKMDKMProgrammeId");
-
-                    b.ToTable("SKMDKMProgrammeCustomFields");
                 });
 
             modelBuilder.Entity("CMS_DataAccess.SKMDKMProgrammeLetterThreshold", b =>
@@ -5096,12 +4972,12 @@ namespace CMS_DataAccess.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("nvarchar(10)");
 
-                    b.Property<int>("SKMDKMProgrammeId")
+                    b.Property<int>("ProgrammeId")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SKMDKMProgrammeId", "LetterType")
+                    b.HasIndex("ProgrammeId", "LetterType")
                         .IsUnique();
 
                     b.ToTable("SKMDKMProgrammeLetterThresholds");
@@ -5194,7 +5070,7 @@ namespace CMS_DataAccess.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
 
-                    b.Property<int>("SKMDKMProgrammeCustomFieldId")
+                    b.Property<int>("ProgrammeCustomFieldId")
                         .HasColumnType("int");
 
                     b.Property<int>("SKMStudentId")
@@ -5211,9 +5087,9 @@ namespace CMS_DataAccess.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SKMDKMProgrammeCustomFieldId");
+                    b.HasIndex("ProgrammeCustomFieldId");
 
-                    b.HasIndex("SKMStudentId", "SKMDKMProgrammeCustomFieldId")
+                    b.HasIndex("SKMStudentId", "ProgrammeCustomFieldId")
                         .IsUnique();
 
                     b.ToTable("SKMStudentCustomFieldValues");
@@ -7102,7 +6978,7 @@ namespace CMS_DataAccess.Migrations
                     b.Property<DateTime?>("OrientationDate")
                         .HasColumnType("datetime2");
 
-                    b.Property<int?>("SKMDKMProgrammeId")
+                    b.Property<int?>("ProgrammeId")
                         .HasColumnType("int");
 
                     b.Property<string>("Shift")
@@ -7122,7 +6998,7 @@ namespace CMS_DataAccess.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SKMDKMProgrammeId");
+                    b.HasIndex("ProgrammeId");
 
                     b.ToTable("TVETCompanies");
                 });
@@ -7187,9 +7063,6 @@ namespace CMS_DataAccess.Migrations
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("datetime2");
 
-                    b.Property<int?>("DKMClassId")
-                        .HasColumnType("int");
-
                     b.Property<DateTime?>("DeclarationDate")
                         .HasColumnType("datetime2");
 
@@ -7242,12 +7115,6 @@ namespace CMS_DataAccess.Migrations
                     b.Property<DateTime?>("RegistrationSubmittedDate")
                         .HasColumnType("datetime2");
 
-                    b.Property<int?>("SKMClassId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("SKMDKMProgrammeId")
-                        .HasColumnType("int");
-
                     b.Property<string>("SponsorDetail")
                         .HasColumnType("nvarchar(max)");
 
@@ -7289,8 +7156,6 @@ namespace CMS_DataAccess.Migrations
 
                     b.HasIndex("CompanyId");
 
-                    b.HasIndex("DKMClassId");
-
                     b.HasIndex("EduEmail")
                         .IsUnique()
                         .HasFilter("[EduEmail] IS NOT NULL");
@@ -7302,10 +7167,6 @@ namespace CMS_DataAccess.Migrations
                     b.HasIndex("LegacyTVETStudentId");
 
                     b.HasIndex("ProgrammeId");
-
-                    b.HasIndex("SKMClassId");
-
-                    b.HasIndex("SKMDKMProgrammeId");
 
                     b.HasIndex("StudentNumber");
 
@@ -8301,6 +8162,12 @@ namespace CMS_DataAccess.Migrations
 
             modelBuilder.Entity("CMS_DataAccess.DKMClass", b =>
                 {
+                    b.HasOne("CMS_DataAccess.Programme", null)
+                        .WithMany()
+                        .HasForeignKey("ProgrammeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("CMS_DataAccess.SKMDKMCourse", null)
                         .WithMany()
                         .HasForeignKey("SKMDKMCourseId")
@@ -8354,9 +8221,9 @@ namespace CMS_DataAccess.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
-                    b.HasOne("CMS_DataAccess.SKMDKMProgrammeCustomField", null)
+                    b.HasOne("CMS_DataAccess.ProgrammeCustomField", null)
                         .WithMany()
-                        .HasForeignKey("SKMDKMProgrammeCustomFieldId")
+                        .HasForeignKey("ProgrammeCustomFieldId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
@@ -8972,6 +8839,12 @@ namespace CMS_DataAccess.Migrations
 
             modelBuilder.Entity("CMS_DataAccess.SKMClass", b =>
                 {
+                    b.HasOne("CMS_DataAccess.Programme", null)
+                        .WithMany()
+                        .HasForeignKey("ProgrammeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
                     b.HasOne("CMS_DataAccess.SKMDKMCourse", null)
                         .WithMany()
                         .HasForeignKey("SKMDKMCourseId")
@@ -9000,27 +8873,18 @@ namespace CMS_DataAccess.Migrations
 
             modelBuilder.Entity("CMS_DataAccess.SKMDKMCourse", b =>
                 {
-                    b.HasOne("CMS_DataAccess.SKMDKMProgramme", null)
+                    b.HasOne("CMS_DataAccess.Programme", null)
                         .WithMany()
-                        .HasForeignKey("SKMDKMProgrammeId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("CMS_DataAccess.SKMDKMProgrammeCustomField", b =>
-                {
-                    b.HasOne("CMS_DataAccess.SKMDKMProgramme", null)
-                        .WithMany()
-                        .HasForeignKey("SKMDKMProgrammeId")
+                        .HasForeignKey("ProgrammeId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("CMS_DataAccess.SKMDKMProgrammeLetterThreshold", b =>
                 {
-                    b.HasOne("CMS_DataAccess.SKMDKMProgramme", null)
+                    b.HasOne("CMS_DataAccess.Programme", null)
                         .WithMany()
-                        .HasForeignKey("SKMDKMProgrammeId")
+                        .HasForeignKey("ProgrammeId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
@@ -9046,9 +8910,9 @@ namespace CMS_DataAccess.Migrations
 
             modelBuilder.Entity("CMS_DataAccess.SKMStudentCustomFieldValue", b =>
                 {
-                    b.HasOne("CMS_DataAccess.SKMDKMProgrammeCustomField", null)
+                    b.HasOne("CMS_DataAccess.ProgrammeCustomField", null)
                         .WithMany()
-                        .HasForeignKey("SKMDKMProgrammeCustomFieldId")
+                        .HasForeignKey("ProgrammeCustomFieldId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
@@ -9343,9 +9207,9 @@ namespace CMS_DataAccess.Migrations
 
             modelBuilder.Entity("CMS_DataAccess.TVETCompany", b =>
                 {
-                    b.HasOne("CMS_DataAccess.SKMDKMProgramme", null)
+                    b.HasOne("CMS_DataAccess.Programme", null)
                         .WithMany()
-                        .HasForeignKey("SKMDKMProgrammeId")
+                        .HasForeignKey("ProgrammeId")
                         .OnDelete(DeleteBehavior.NoAction);
                 });
 
@@ -9365,24 +9229,9 @@ namespace CMS_DataAccess.Migrations
                         .HasForeignKey("CompanyId")
                         .OnDelete(DeleteBehavior.NoAction);
 
-                    b.HasOne("CMS_DataAccess.DKMClass", null)
-                        .WithMany()
-                        .HasForeignKey("DKMClassId")
-                        .OnDelete(DeleteBehavior.NoAction);
-
-                    b.HasOne("CMS_DataAccess.Programme", null)
+                    b.HasOne("CMS_DataAccess.Programme", "Programme")
                         .WithMany()
                         .HasForeignKey("ProgrammeId")
-                        .OnDelete(DeleteBehavior.NoAction);
-
-                    b.HasOne("CMS_DataAccess.SKMClass", null)
-                        .WithMany()
-                        .HasForeignKey("SKMClassId")
-                        .OnDelete(DeleteBehavior.NoAction);
-
-                    b.HasOne("CMS_DataAccess.SKMDKMProgramme", "SKMDKMProgramme")
-                        .WithMany()
-                        .HasForeignKey("SKMDKMProgrammeId")
                         .OnDelete(DeleteBehavior.NoAction);
 
                     b.HasOne("CMS_DataAccess.TVETStudent", "TVETStudent")
@@ -9391,7 +9240,7 @@ namespace CMS_DataAccess.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
-                    b.Navigation("SKMDKMProgramme");
+                    b.Navigation("Programme");
 
                     b.Navigation("TVETStudent");
                 });

@@ -42,6 +42,7 @@ namespace CMS_Business.Repository
                 var obj = await _db.TVETCompanies.FirstOrDefaultAsync(u => u.Id == id);
                 if (obj != null)
                 {
+                    EnsureNotABatch(obj);
                     _db.TVETCompanies.Remove(obj);
                     return await _db.SaveChangesAsync();
                 }
@@ -92,6 +93,7 @@ namespace CMS_Business.Repository
                 var objFromDb = await _db.TVETCompanies.FirstOrDefaultAsync(u => u.Id == objDTO.Id);
                 if (objFromDb != null)
                 {
+                    EnsureNotABatch(objFromDb);
                     objFromDb.Name = objDTO.Name;
                     objFromDb.Batch = objDTO.Batch;
                     objFromDb.Year = objDTO.Year;
@@ -106,6 +108,20 @@ namespace CMS_Business.Repository
                     return _mapper.Map<TVETCompany, TVETCompanyDTO>(objFromDb);
                 }
                 return objDTO;
+            }
+        }
+
+        // A batch of a TVET programme (ProgrammeId set: SKM, DKM or K-Youth) is changed only on SKM / DKM > Batch
+        // (TVETBatchRepository), which keeps its generated name, its number per year and who may change it (since
+        // 2026-12-15). This page (the TVET Company Partner List) keeps the older TVET cohorts, which have no programme.
+        public const string BatchIsManagedElsewhere =
+            "is a batch of a TVET programme. Change or retire it on SKM / DKM > Batch.";
+
+        private static void EnsureNotABatch(TVETCompany company)
+        {
+            if (company.ProgrammeId != null)
+            {
+                throw new InvalidOperationException($"{company.Name} {BatchIsManagedElsewhere}");
             }
         }
 

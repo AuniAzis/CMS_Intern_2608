@@ -9,7 +9,7 @@ namespace CMS_Business.Services
 {
     // The combined New Class form (Pages/SKMDKM/SKMDKMClassCreate) is laid out like the CMS New Class page, with the batch
     // in place of the semester: a class is one competency unit (a course, SKMDKMCourseId) taught to the students of one
-    // batch (TVETCompanyId). The batch's programme decides the module (SKMDKMProgrammes.Module): a DKM programme's class is
+    // batch (TVETCompanyId). The batch's programme decides the module (its ProgrammeType): a DKM programme's class is
     // created by the DKM class repository, an SKM programme's by the SKM one. A K-Youth batch has no SKM / DKM classes.
     // The registry and coordinators add classes to any batch; an instructor only to a batch they head or are a buddy of.
     public interface ISKMDKMClassService
@@ -59,7 +59,7 @@ namespace CMS_Business.Services
             {
                 throw new InvalidOperationException($"You can only add classes to the batches you head or are a buddy of, and {batch.Name} isn't one of them.");
             }
-            var programme = (await _SKMDKMProgrammeRepository.GetAll()).FirstOrDefault(p => p.Id == batch.SKMDKMProgrammeId);
+            var programme = (await _SKMDKMProgrammeRepository.GetAll()).FirstOrDefault(p => p.Id == batch.ProgrammeId);
             if (programme == null || !SKMDKMConstants.Modules_All.Contains(programme.Module))
             {
                 throw new InvalidOperationException($"{batch.Name} is not an SKM or DKM batch, so it has no classes here.");
@@ -69,7 +69,7 @@ namespace CMS_Business.Services
             {
                 throw new InvalidOperationException("Please select an active competency unit (CU).");
             }
-            if (course.SKMDKMProgrammeId != programme.Id)
+            if (course.ProgrammeId != programme.Id)
             {
                 throw new InvalidOperationException($"{course.Code} is a competency unit of {course.ProgrammeName}, not of {programme.Name}.");
             }
@@ -98,7 +98,7 @@ namespace CMS_Business.Services
                 var created = await _DKMClassRepository.Create(new DKMClassDTO
                 {
                     Name = name,
-                    Programme = programme.Name,
+                    ProgrammeId = programme.Id,
                     InstructorId = form.InstructorId,
                     SecondInstructorId = form.SecondInstructorId,
                     TVETCompanyId = batch.Id,
@@ -114,7 +114,7 @@ namespace CMS_Business.Services
             else
             {
                 form.Name = name;
-                form.Programme = programme.Name;
+                form.ProgrammeId = programme.Id;
                 form.TVETCompanyId = batch.Id;
                 form.SKMDKMCourseId = course.Id;
                 var created = await _SKMClassRepository.Create(form);

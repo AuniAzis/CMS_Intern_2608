@@ -110,10 +110,24 @@ namespace CMSWeb_Server.Areas.Identity.Pages.Account
             ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
         }
 
+        public const string SKMDKMStudentGoogleOnly =
+            "SKM and DKM students sign in with Google: go back to the login page and choose \"Google\" with your @vitrox.edu.my account.";
+
         public async Task<IActionResult> OnPostAsync(string returnUrl = null)
         {
             returnUrl ??= Url.Content("~/");
             ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
+
+            // SKM / DKM students ("skm_..." / "dkm_..." addresses) sign up only with "Sign in with Google" (since 2026-12-15).
+            // This page signs a new account in without proving the person owns the email, and the student pages find the
+            // student by that email, so a password account here could open another student's record.
+            if (Input?.Email != null && (CMS_DataAccess.SKMConstants.StudentRoleForEmail(Input.Email)
+                                         ?? CMS_DataAccess.DKMConstants.StudentRoleForEmail(Input.Email)) != null)
+            {
+                ModelState.AddModelError(string.Empty, SKMDKMStudentGoogleOnly);
+                return Page();
+            }
+
             if (ModelState.IsValid)
             {
                 var user = CreateUser();
@@ -124,15 +138,8 @@ namespace CMSWeb_Server.Areas.Identity.Pages.Account
 
                 if (result.Succeeded)
                 {
-                    // Exactly one role per new account. "skm_..." / "dkm_..." emails get SKMStudent / DKMStudent and nothing
-                    // else, so SKMAccessGuard keeps them inside the SKM/DKM module (an extra Customer role would let them out).
-                    var skmStudentRole = CMS_DataAccess.SKMConstants.StudentRoleForEmail(Input.Email)
-                                      ?? CMS_DataAccess.DKMConstants.StudentRoleForEmail(Input.Email);
-                    if (skmStudentRole != null)
-                    {
-                        await _userManager.AddToRoleAsync(user, skmStudentRole);
-                    }
-                    else if(Input.Email.Contains("st_"))
+                    // Exactly one role per new account. (SKM / DKM students never get here: they sign up with Google, see above.)
+                    if (Input.Email.Contains("st_"))
                     {
                         await _userManager.AddToRoleAsync(user, "Student");
                     }
